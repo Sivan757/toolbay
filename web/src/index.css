@@ -1,7 +1,92 @@
 @import "tailwindcss";
 
+:root {
+  --bg-canvas: #F8F8F6;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F1F1EE;
+  --border-hairline: #E5E5E0;
+  --border-strong: #CECEC7;
+  --ink-primary: #141413;
+  --ink-secondary: #52524E;
+  --ink-muted: #6E6E68;
+  --accent: #2347E5;
+  --accent-soft: #EEF2FF;
+  --ok: #0F766E;
+  --warn: #B45309;
+  --danger: #BE123C;
+
+  --text-heading: 1.0625rem;
+  --text-body: 0.9375rem;
+  --text-sm: 0.8125rem;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
 @layer base {
+  html,
   body {
-    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  button,
+  [role="button"] {
+    cursor: pointer;
+  }
+}
+
+.t-display {
+  font-size: clamp(1.75rem, 2.5vw, 2.125rem);
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  color: var(--ink-primary);
+}
+
+.t-heading {
+  font-size: var(--text-heading);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+  color: var(--ink-primary);
+}
+
+.t-body {
+  font-size: var(--text-body);
+  line-height: 1.55;
+}
+
+.t-sm {
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.t-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.t-mono {
+  font-family: var(--font-mono);
+}
+
+.ease-studio {
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  transition-duration: 160ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

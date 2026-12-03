@@ -1,0 +1,58 @@
+import React from 'react';
+
+interface ConfirmDialogProps {
+  open: boolean;
+  title: string;
+  description: string;
+  confirmLabel?: string;
+  danger?: boolean;
+  loading?: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}
+
+export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
+  open,
+  title,
+  description,
+  confirmLabel = '确认',
+  danger = false,
+  loading = false,
+  onCancel,
+  onConfirm,
+}) => {
+  if (!open) return null;
+
+  return (
+    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/30 p-4 backdrop-blur-[2px]">
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="w-full max-w-md rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 shadow-2xl"
+      >
+        <h3 className="t-heading">{title}</h3>
+        <p className="t-body mt-2 text-[var(--ink-secondary)]">{description}</p>
+        <div className="mt-6 flex items-center justify-end gap-2.5">
+          <button
+            type="button"
+            disabled={loading}
+            onClick={onCancel}
+            className="t-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2 font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] disabled:opacity-50"
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            disabled={loading}
+            onClick={onConfirm}
+            className={`t-sm rounded-lg px-4 py-2 font-medium text-white transition-opacity ease-studio hover:opacity-90 disabled:opacity-50 ${
+              danger ? 'bg-[var(--danger)]' : 'bg-[var(--ink-primary)]'
+            }`}
+          >
+            {loading ? '处理中...' : confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

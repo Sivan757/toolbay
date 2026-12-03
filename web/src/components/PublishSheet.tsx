@@ -1,0 +1,413 @@
+import React, { useEffect, useState } from 'react';
+import { ChevronDown, ChevronRight, FileCode2, Upload, X } from 'lucide-react';
+import { api } from '../api';
+import { useToast } from './Toast';
+import type { ToolItem, VersionItem } from '../types';
+
+interface PublishSheetProps {
+  existingTool?: ToolItem | null;
+  initialFile?: File | null;
+  onClose: () => void;
+  onPublished: (tool: ToolItem, version: VersionItem) => void;
+}
+
+const STARTER_HTML = `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>团队小工具</title>
+  <style>
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; background: #F8F8F6; color: #141413; padding: 32px 16px; }
+    .box { max-width: 640px; margin: 0 auto; background: #fff; border: 1px solid #E5E5E0; border-radius: 14px; padding: 24px; }
+    form { display: flex; gap: 8px; margin: 16px 0; }
+    input { flex: 1; padding: 9px 12px; border: 1px solid #E5E5E0; border-radius: 8px; font-size: 14px; }
+    button { padding: 9px 16px; background: #141413; color: #fff; border: none; border-radius: 8px; font-size: 14px; cursor: pointer; }
+    li { padding: 8px 0; border-bottom: 1px solid #F1F1EE; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h2 style="margin:0 0 6px;">团队共享备忘录</h2>
+    <p style="margin:0;color:#52524E;font-size:14px;">数据自动保存在 ToolBay 线上表格</p>
+    <form id="f"><input id="txt" placeholder="输入内容..." required /><button type="submit">保存</button></form>
+    <ul id="list" style="list-style:none;padding:0;margin:0;"></ul>
+  </div>
+  <script>
+    const notes = ToolBay.table('notes');
+    async function load() {
+      const items = await notes.list();
+      document.getElementById('list').innerHTML = items.map(i => '<li>' + String(i.data?.text || '') + '</li>').join('');
+    }
+    document.getElementById('f').onsubmit = async (e) => {
+      e.preventDefault();
+      await notes.add({ text: document.getElementById('txt').value });
+      e.target.reset();
+      load();
+    };
+    load();
+  </script>
+</body>
+</html>`;
+
+function slugifyFilename(filename: string): string {
+  const cleaned = filename
+    .replace(/\.(html?|zip)$/i, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  if (cleaned.length >= 2) return cleaned.slice(0, 48);
+  return 'tool-' + Math.random().toString(36).slice(2, 7);
+}
+
+export const PublishSheet: React.FC<PublishSheetProps> = ({
+  existingTool,
+  initialFile,
+  onClose,
+  onPublished,
+}) => {
+  const { notify } = useToast();
+  const [mode, setMode] = useState<'file' | 'paste'>('file');
+  const [slug, setSlug] = useState(existingTool?.slug || '');
+  const [name, setName] = useState(existingTool?.name || '');
+  const [description, setDescription] = useState(existingTool?.description || '');
+  const [category, setCategory] = useState(existingTool?.category || '效率工具');
+  const [changelog, setChangelog] = useState('');
+  const [visibility, setVisibility] = useState<'public' | 'private'>(
+    existingTool?.visibility || 'public'
+  );
+  const [strictCSP, setStrictCSP] = useState(existingTool?.strict_csp ?? true);
+  const [allowExternalCDN, setAllowExternalCDN] = useState(
+    existingTool?.allow_external_cdn ?? false
+  );
+  const [file, setFile] = useState<File | null>(null);
+  const [html, setHtml] = useState(STARTER_HTML);
+  const [dragging, setDragging] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  const handleFilePick = async (picked: File | null) => {
+    if (!picked) return;
+    setFile(picked);
+    setMode('file');
+
+    if (!existingTool) {
+      if (!slug) setSlug(slugifyFilename(picked.name));
+      const baseTitle = picked.name.replace(/\.(html?|zip)$/i, '');
+      let detectedTitle = baseTitle;
+      if (/\.html?$/i.test(picked.name) && picked.size < 2 * 1024 * 1024) {
+        try {
+          const text = await picked.slice(0, 65536).text();
+          const match = text.match(/<title[^>]*>([^<]{1,80})<\/title>/i);
+          if (match && match[1].trim()) {
+            detectedTitle = match[1].trim();
+          }
+        } catch {
+          // ignore read fallback
+        }
+      }
+      if (!name) setName(detectedTitle);
+    }
+  };
+
+  useEffect(() => {
+    if (initialFile) {
+      void handleFilePick(initialFile);
+    }
+  }, [initialFile]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setSubmitting(true);
+    try {
+      const effectiveSlug =
+        slug.trim() ||
+        (file ? slugifyFilename(file.name) : 'tool-' + Math.random().toString(36).slice(2, 7));
+      const effectiveName = name.trim() || effectiveSlug;
+
+      let res: { tool: ToolItem; version: VersionItem };
+      if (mode === 'file') {
+        if (!file) throw new Error('请拖入或选择一个 .html / .zip 文件');
+        const form = new FormData();
+        form.append('slug', effectiveSlug);
+        form.append('name', effectiveName);
+        form.append('description', description.trim());
+        form.append('category', category.trim() || '效率工具');
+        form.append('changelog', changelog.trim());
+        form.append('visibility', visibility);
+        form.append('strict_csp', String(strictCSP));
+        form.append('allow_external_cdn', String(allowExternalCDN));
+        form.append('file', file);
+        res = await api.publishForm(form);
+      } else {
+        if (!html.trim()) throw new Error('请粘贴 HTML 源码');
+        res = await api.publishJSON({
+          slug: effectiveSlug,
+          name: effectiveName,
+          description: description.trim(),
+          category: category.trim() || '效率工具',
+          changelog: changelog.trim(),
+          visibility,
+          strict_csp: strictCSP,
+          allow_external_cdn: allowExternalCDN,
+          html,
+        });
+      }
+
+      notify(
+        existingTool
+          ? `已发布 ${res.tool.name} v${res.version.version}`
+          : `${res.tool.name} 已上线`,
+        'success'
+      );
+      onPublished(res.tool, res.version);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '发布失败');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/30 p-4 backdrop-blur-[2px]"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl"
+      >
+        <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-6 py-4">
+          <h2 className="t-heading">
+            {existingTool ? `更新版本：${existingTool.name}` : '发布微应用'}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="关闭"
+            className="rounded-lg p-1 text-[var(--ink-muted)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-5 p-6">
+          {/* Segmented mode selector */}
+          <div className="inline-flex rounded-xl bg-[var(--bg-subtle)] p-1">
+            <button
+              type="button"
+              onClick={() => setMode('file')}
+              className={`t-sm inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-medium transition-colors ease-studio ${
+                mode === 'file'
+                  ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs'
+                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+              }`}
+            >
+              <Upload className="h-4 w-4" /> 上传 HTML / ZIP
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('paste')}
+              className={`t-sm inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-medium transition-colors ease-studio ${
+                mode === 'paste'
+                  ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs'
+                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+              }`}
+            >
+              <FileCode2 className="h-4 w-4" /> 粘贴代码
+            </button>
+          </div>
+
+          {mode === 'file' ? (
+            <label
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragging(true);
+              }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragging(false);
+                void handleFilePick(e.dataTransfer.files?.[0] || null);
+              }}
+              className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed px-6 py-9 text-center transition-colors ease-studio ${
+                dragging
+                  ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                  : 'border-[var(--border-strong)] bg-[var(--bg-canvas)] hover:border-[var(--ink-secondary)]'
+              }`}
+            >
+              <Upload className="h-6 w-6 text-[var(--ink-secondary)]" />
+              <p className="t-body mt-2.5 font-medium text-[var(--ink-primary)]">
+                {file
+                  ? `${file.name} (${(file.size / 1024).toFixed(1)} KB)`
+                  : '将 .html 或前端构建 .zip 拖到这里，或点击选择'}
+              </p>
+              <p className="t-sm mt-1 text-[var(--ink-muted)]">
+                自动生成预览链接并注入在线数据读写能力
+              </p>
+              <input
+                type="file"
+                accept=".html,.htm,.zip"
+                className="hidden"
+                onChange={(e) => void handleFilePick(e.target.files?.[0] || null)}
+              />
+            </label>
+          ) : (
+            <div>
+              <textarea
+                value={html}
+                onChange={(e) => setHtml(e.target.value)}
+                rows={9}
+                spellCheck={false}
+                className="t-sm t-mono w-full rounded-xl border border-[var(--border-hairline)] bg-[#191918] p-3.5 text-[#F4F4F1] focus:border-[var(--accent)] focus:outline-none"
+              />
+            </div>
+          )}
+
+          {/* Essential fields */}
+          <div className="space-y-3.5">
+            <div>
+              <label className="t-sm mb-1.5 block font-medium text-[var(--ink-primary)]">
+                工具名称
+              </label>
+              <input
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="例如：团队午餐拼单助手"
+                className="t-body w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
+              />
+            </div>
+
+            {existingTool ? (
+              <div>
+                <label className="t-sm mb-1.5 block font-medium text-[var(--ink-primary)]">
+                  本次更新说明（可选）
+                </label>
+                <input
+                  value={changelog}
+                  onChange={(e) => setChangelog(e.target.value)}
+                  placeholder="例如：优化移动端排版并新增导出功能"
+                  className="t-body w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
+                />
+              </div>
+            ) : (
+              <div>
+                <label className="t-sm mb-1.5 block font-medium text-[var(--ink-primary)]">
+                  一句话简介（可选）
+                </label>
+                <input
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="说明这个小工具能帮同事解决什么问题"
+                  className="t-body w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Collapsible advanced settings */}
+          <div className="border-t border-[var(--border-hairline)] pt-3">
+            <button
+              type="button"
+              onClick={() => setShowAdvanced((v) => !v)}
+              className="t-sm inline-flex items-center gap-1.5 font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+            >
+              {showAdvanced ? (
+                <ChevronDown className="h-4 w-4" />
+              ) : (
+                <ChevronRight className="h-4 w-4" />
+              )}
+              更多设置（访问路径、分类与内网安全）
+            </button>
+
+            {showAdvanced && (
+              <div className="mt-4 space-y-3.5 rounded-xl bg-[var(--bg-canvas)] p-4">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="t-sm mb-1 block text-[var(--ink-secondary)]">
+                      访问路径 Slug
+                    </label>
+                    <input
+                      disabled={Boolean(existingTool)}
+                      value={slug}
+                      onChange={(e) => setSlug(e.target.value.toLowerCase())}
+                      placeholder="team-lunch"
+                      pattern="^[a-z0-9][a-z0-9-]{1,79}$"
+                      className="t-sm t-mono w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 disabled:bg-[var(--bg-subtle)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="t-sm mb-1 block text-[var(--ink-secondary)]">分类</label>
+                    <input
+                      value={category}
+                      onChange={(e) => setCategory(e.target.value)}
+                      placeholder="效率工具"
+                      className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="t-sm mb-1 block text-[var(--ink-secondary)]">可见范围</label>
+                  <select
+                    value={visibility}
+                    onChange={(e) => setVisibility(e.target.value as 'public' | 'private')}
+                    className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5"
+                  >
+                    <option value="public">公开（展示在工具广场）</option>
+                    <option value="private">仅链接访问（不在广场列出）</option>
+                  </select>
+                </div>
+
+                <div className="space-y-2 pt-1">
+                  <label className="t-sm flex items-center gap-2 text-[var(--ink-primary)]">
+                    <input
+                      type="checkbox"
+                      checked={strictCSP}
+                      onChange={(e) => setStrictCSP(e.target.checked)}
+                    />
+                    启用严格内网 CSP（禁止脚本向外部域名发送数据）
+                  </label>
+                  <label className="t-sm flex items-center gap-2 text-[var(--ink-primary)]">
+                    <input
+                      type="checkbox"
+                      checked={allowExternalCDN}
+                      onChange={(e) => setAllowExternalCDN(e.target.checked)}
+                    />
+                    允许加载 HTTPS 外部静态脚本与样式库
+                  </label>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {error && (
+            <div className="t-sm rounded-lg border border-[var(--danger)]/30 bg-[var(--danger)]/5 px-3 py-2 text-[var(--danger)]">
+              {error}
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={onClose}
+              className="t-sm rounded-lg border border-[var(--border-hairline)] px-4 py-2 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
+            >
+              取消
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="t-sm rounded-lg bg-[var(--ink-primary)] px-5 py-2 font-medium text-white transition-opacity ease-studio hover:opacity-90 disabled:opacity-50"
+            >
+              {submitting ? '正在发布...' : existingTool ? '发布新版本' : '立即发布'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};

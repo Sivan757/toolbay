@@ -1,41 +1,35 @@
-import React, { useEffect, useState } from 'react';
-import {
-  Bot,
-  Box,
-  Database,
-  ExternalLink,
-  Layers,
-  Lock,
-  LogIn,
-  LogOut,
-  Plus,
-  Search,
-  Shield,
-  Sparkles,
-  X,
-} from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowUpRight, Plus, Search, Upload, X } from 'lucide-react';
 import { api, buildToolURL, getStoredJWT, setStoredJWT } from './api';
-import { MCPIntegration } from './components/MCPIntegration';
-import { PublishModal } from './components/PublishModal';
-import { ToolDetail } from './components/ToolDetail';
+import { CommandPalette } from './components/CommandPalette';
+import { MCPView } from './components/MCPView';
+import { PublishSheet } from './components/PublishSheet';
+import { ToastProvider, useToast } from './components/Toast';
+import { ToolThumbnail } from './components/ToolThumbnail';
+import { ToolWorkspace } from './components/ToolWorkspace';
 import type { PublicConfig, ToolItem } from './types';
 
-export function App() {
+function StudioShell() {
+  const { notify } = useToast();
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [adminEmail, setAdminEmail] = useState('');
   const [view, setView] = useState<'gallery' | 'mcp' | 'detail'>('gallery');
   const [selectedSlug, setSelectedSlug] = useState('');
   const [tools, setTools] = useState<ToolItem[]>([]);
+  const [categoryFilter, setCategoryFilter] = useState('全部');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
 
+  const [cmdOpen, setCmdOpen] = useState(false);
   const [showLogin, setShowLogin] = useState(false);
   const [loginEmail, setLoginEmail] = useState('admin@toolbay.local');
   const [loginPass, setLoginPass] = useState('');
   const [loginErr, setLoginErr] = useState('');
 
   const [publishTarget, setPublishTarget] = useState<ToolItem | null | undefined>(undefined);
+  const [droppedFile, setDroppedFile] = useState<File | null>(null);
+  const [windowDragging, setWindowDragging] = useState(false);
 
   const bootstrap = async () => {
     setLoading(true);
@@ -46,7 +40,7 @@ export function App() {
         try {
           const me = await api.checkMe();
           setIsAdmin(true);
-          setAdminEmail(me.email || 'Admin');
+          setAdminEmail(me.email || '管理员');
           const res = await api.listTools();
           setTools(res.items);
           setLoading(false);
@@ -64,8 +58,96 @@ export function App() {
   };
 
   useEffect(() => {
-    bootstrap();
+    void bootstrap();
   }, []);
+
+  // Cmd/Ctrl + K shortcut
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmdOpen((v) => !v);
+      }
+      if (e.key === 'Escape') {
+        setCmdOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  // Global file drag-and-drop publish
+  useEffect(() => {
+    let dragDepth = 0;
+    const hasFiles = (e: DragEvent) =>
+      Array.from(e.dataTransfer?.types || []).includes('Files');
+
+    const onDragEnter = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      dragDepth++;
+      setWindowDragging(true);
+    };
+    const onDragOver = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+    };
+    const onDragLeave = () => {
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) setWindowDragging(false);
+    };
+    const onDrop = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      dragDepth = 0;
+      setWindowDragging(false);
+      const file = e.dataTransfer?.files?.[0];
+      if (!file) return;
+      if (!/\.(html?|zip)$/i.test(file.name)) {
+        notify('仅支持拖入 .html 或 .zip 前端包', 'error');
+        return;
+      }
+      setDroppedFile(file);
+      if (!isAdmin) {
+        setShowLogin(true);
+        notify('请先登录管理员账号后完成发布', 'info');
+      } else {
+        setPublishTarget(null);
+      }
+    };
+
+    window.addEventListener('dragenter', onDragEnter);
+    window.addEventListener('dragover', onDragOver);
+    window.addEventListener('dragleave', onDragLeave);
+    window.addEventListener('drop', onDrop);
+    return () => {
+      window.removeEventListener('dragenter', onDragEnter);
+      window.removeEventListener('dragover', onDragOver);
+      window.removeEventListener('dragleave', onDragLeave);
+      window.removeEventListener('drop', onDrop);
+    };
+  }, [isAdmin, notify]);
+
+  const categories = useMemo(() => {
+    const set = new Set<string>(['全部']);
+    for (const t of tools) {
+      if (t.category) set.add(t.category);
+    }
+    return Array.from(set);
+  }, [tools]);
+
+  const filteredTools = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return tools.filter((t) => {
+      if (categoryFilter !== '全部' && t.category !== categoryFilter) return false;
+      if (!q) return true;
+      return (
+        t.name.toLowerCase().includes(q) ||
+        t.slug.toLowerCase().includes(q) ||
+        t.description.toLowerCase().includes(q)
+      );
+    });
+  }, [tools, categoryFilter, search]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -74,9 +156,13 @@ export function App() {
       await api.loginSuperuser(loginEmail.trim(), loginPass);
       setShowLogin(false);
       setLoginPass('');
+      notify('已登录管理员工作台', 'success');
       await bootstrap();
+      if (droppedFile) {
+        setPublishTarget(null);
+      }
     } catch (err) {
-      setLoginErr(err instanceof Error ? err.message : '账号或密码错误');
+      setLoginErr(err instanceof Error ? err.message : '邮箱或密码错误');
     }
   };
 
@@ -85,294 +171,388 @@ export function App() {
     setIsAdmin(false);
     setAdminEmail('');
     setView('gallery');
+    notify('已退出登录', 'info');
     await bootstrap();
   };
 
-  const filteredTools = tools.filter((t) => {
-    const q = search.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      t.name.toLowerCase().includes(q) ||
-      t.slug.toLowerCase().includes(q) ||
-      t.category.toLowerCase().includes(q) ||
-      t.description.toLowerCase().includes(q)
-    );
-  });
-
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      {/* Top Navbar */}
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-6">
+    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
+      {/* Single-line calm header */}
+      <header className="sticky top-0 z-30 h-14 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 backdrop-blur-md">
+        <div className="mx-auto flex h-full max-w-[1400px] items-center justify-between gap-4 px-4 sm:px-6">
+          <div className="flex items-center gap-7">
             <button
+              type="button"
               onClick={() => setView('gallery')}
               className="flex items-center gap-2.5 text-left"
             >
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-white shadow-xs">
-                <Box className="h-5 w-5" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-base font-bold tracking-tight text-slate-900">ToolBay</span>
-                  <span className="rounded-md bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700">
-                    v{config?.version || '0.1.0'}
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-500">微应用托管 · 版本回滚 · 在线数据中心</p>
-              </div>
+              <svg
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                aria-hidden="true"
+                className="shrink-0"
+              >
+                <rect x="2" y="2" width="20" height="20" rx="6" fill="#141413" />
+                <rect x="6" y="7" width="12" height="2.4" rx="1.2" fill="#FFFFFF" />
+                <rect x="6" y="11.5" width="7.5" height="5.5" rx="1.5" fill="#2347E5" />
+                <rect x="15" y="11.5" width="3" height="5.5" rx="1.2" fill="#FFFFFF" opacity="0.85" />
+              </svg>
+              <span className="text-[18px] font-bold tracking-[-0.03em] text-[var(--ink-primary)]">
+                ToolBay
+              </span>
             </button>
 
             <nav className="hidden md:flex items-center gap-1">
               <button
+                type="button"
                 onClick={() => setView('gallery')}
-                className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+                className={`t-sm rounded-lg px-3 py-1.5 font-medium transition-colors ease-studio ${
                   view === 'gallery' || view === 'detail'
-                    ? 'bg-slate-100 text-slate-900'
-                    : 'text-slate-600 hover:bg-slate-50'
+                    ? 'bg-[var(--bg-subtle)] text-[var(--ink-primary)]'
+                    : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                 }`}
               >
-                工具广场
+                工具
               </button>
               <button
+                type="button"
                 onClick={() => setView('mcp')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
-                  view === 'mcp' ? 'bg-slate-100 text-slate-900' : 'text-slate-600 hover:bg-slate-50'
+                className={`t-sm rounded-lg px-3 py-1.5 font-medium transition-colors ease-studio ${
+                  view === 'mcp'
+                    ? 'bg-[var(--bg-subtle)] text-[var(--ink-primary)]'
+                    : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                 }`}
               >
-                <Bot className="h-4 w-4" /> AI / MCP 接入
+                AI 接入
               </button>
               <a
                 href="/_/"
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
+                className="t-sm inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:text-[var(--ink-primary)]"
               >
-                PocketBase 后台 <ExternalLink className="h-3.5 w-3.5" />
+                底层数据 <ArrowUpRight className="h-3.5 w-3.5" />
               </a>
             </nav>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setCmdOpen(true)}
+              className="t-sm hidden sm:inline-flex items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 text-[var(--ink-muted)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
+            >
+              <Search className="h-3.5 w-3.5" />
+              <span>快速跳转</span>
+              <span className="t-mono text-[var(--ink-muted)]">⌘K</span>
+            </button>
+
             {isAdmin ? (
               <>
                 <button
-                  onClick={() => setPublishTarget(null)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-slate-800"
+                  type="button"
+                  onClick={() => {
+                    setDroppedFile(null);
+                    setPublishTarget(null);
+                  }}
+                  className="t-sm inline-flex items-center gap-1.5 rounded-lg bg-[var(--ink-primary)] px-3.5 py-1.5 font-medium text-white transition-opacity ease-studio hover:opacity-90"
                 >
                   <Plus className="h-4 w-4" /> 发布工具
                 </button>
-                <span className="hidden sm:inline text-xs text-slate-500 px-2">{adminEmail}</span>
                 <button
-                  onClick={handleLogout}
-                  title="退出登录"
-                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  type="button"
+                  onClick={() => void handleLogout()}
+                  title={adminEmail}
+                  className="t-sm rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
                 >
-                  <LogOut className="h-3.5 w-3.5" /> 退出
+                  退出
                 </button>
               </>
             ) : (
               <button
+                type="button"
                 onClick={() => setShowLogin(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                className="t-sm rounded-lg bg-[var(--ink-primary)] px-4 py-1.5 font-medium text-white transition-opacity ease-studio hover:opacity-90"
               >
-                <LogIn className="h-3.5 w-3.5" /> 管理员登录
+                管理员登录
               </button>
             )}
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
-        {view === 'gallery' && (
-          <div className="space-y-6">
-            {/* Hero Banner */}
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-              <div>
-                <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
-                  <Sparkles className="h-3.5 w-3.5" /> 单容器内网自托管 · 双端口 Origin 隔离 (:{config?.sandbox_port || 6081})
+      {/* Main content */}
+      {view === 'gallery' && (
+        <main className="mx-auto max-w-[1400px] px-4 py-8 sm:px-6 sm:py-10">
+          {/* Direct workspace gallery header (no marketing hero banner) */}
+          <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-hairline)] pb-6">
+            <div>
+              <h1 className="t-display">微应用广场</h1>
+              <p className="t-body mt-1.5 text-[var(--ink-secondary)]">
+                拖入 HTML 或静态包即可分享给全员使用，数据自动在线保存
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              {categories.length > 1 && (
+                <div className="inline-flex rounded-xl bg-[var(--bg-subtle)] p-1">
+                  {categories.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setCategoryFilter(cat)}
+                      className={`t-sm rounded-lg px-3 py-1 font-medium transition-colors ease-studio ${
+                        categoryFilter === cat
+                          ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs'
+                          : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
                 </div>
-                <h1 className="mt-2 text-xl font-bold text-slate-900">公司 AI 微应用与单 HTML 工具港湾</h1>
-                <p className="mt-1 text-sm text-slate-500">
-                  拖入 AI 生成的 HTML 或静态前端 ZIP 即可生成分享链接；版本秒级回滚，业务数据直接持久化到线上表格。
-                </p>
-              </div>
-              <div className="relative w-full sm:w-72">
-                <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+              )}
+
+              <div className="relative">
+                <Search className="absolute left-3 top-2.5 h-4 w-4 text-[var(--ink-muted)]" />
                 <input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="搜索工具名称、slug 或分类..."
-                  className="w-full rounded-xl border border-slate-300 bg-slate-50 py-2 pl-9 pr-3 text-sm focus:bg-white focus:border-blue-500 focus:outline-none"
+                  placeholder="筛选工具..."
+                  className="t-sm w-48 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] py-2 pl-9 pr-3 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none sm:w-56"
                 />
               </div>
             </div>
+          </div>
 
-            {/* Cards */}
-            {loading ? (
-              <div className="py-16 text-center text-sm text-slate-500">加载工具列表...</div>
-            ) : filteredTools.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-slate-300 bg-white py-16 text-center">
-                <p className="text-sm text-slate-500">暂无匹配的工具</p>
-                {isAdmin && (
-                  <button
-                    onClick={() => setPublishTarget(null)}
-                    className="mt-3 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white"
-                  >
-                    + 发布第一个 HTML 工具
-                  </button>
-                )}
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-                {filteredTools.map((tool) => (
-                  <div
+          {/* Visual gallery grid */}
+          {loading ? (
+            <div className="grid grid-cols-1 gap-6 pt-8 md:grid-cols-2 lg:grid-cols-3">
+              {[1, 2, 3].map((n) => (
+                <div
+                  key={n}
+                  className="overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+                >
+                  <div className="aspect-[16/10] bg-[var(--bg-subtle)]" />
+                  <div className="space-y-2 p-5">
+                    <div className="h-5 w-40 rounded bg-[var(--bg-subtle)]" />
+                    <div className="h-4 w-full rounded bg-[var(--bg-subtle)]" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : filteredTools.length === 0 ? (
+            <div className="mt-10 rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-20 text-center">
+              <p className="t-heading">还没有符合条件的微应用</p>
+              <p className="t-body mt-1.5 text-[var(--ink-secondary)]">
+                直接将 .html 文件拖到页面任意位置，即可立刻生成可分享的在线工具。
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-6 pt-8 md:grid-cols-2 lg:grid-cols-3">
+              {filteredTools.map((tool) => {
+                const liveURL = buildToolURL(config, tool.slug);
+                const metaParts = [
+                  tool.category || '效率工具',
+                  `v${tool.active_version}`,
+                  isAdmin ? `${tool.row_count || 0} 条记录` : null,
+                  tool.visibility === 'private' ? '仅直链' : null,
+                ].filter(Boolean);
+
+                return (
+                  <article
                     key={tool.id}
-                    className="group flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs transition hover:border-slate-300 hover:shadow-md"
+                    className="group overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] transition-colors ease-studio hover:border-[var(--border-strong)]"
                   >
-                    <div>
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
-                            {tool.category || '效率工具'}
-                          </span>
-                          <h3 className="mt-2 text-base font-bold text-slate-900">{tool.name}</h3>
-                        </div>
-                        <span className="rounded-full bg-blue-50 px-2.5 py-0.5 font-mono text-xs font-semibold text-blue-700">
-                          v{tool.active_version}
-                        </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedSlug(tool.slug);
+                        setView('detail');
+                      }}
+                      className="block w-full text-left focus:outline-none"
+                    >
+                      <ToolThumbnail src={liveURL} title={tool.name} />
+                    </button>
+
+                    <div className="p-5">
+                      <div className="flex items-start justify-between gap-3">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedSlug(tool.slug);
+                            setView('detail');
+                          }}
+                          className="t-heading text-left transition-colors ease-studio group-hover:text-[var(--accent)]"
+                        >
+                          {tool.name}
+                        </button>
+                        <a
+                          href={liveURL}
+                          target="_blank"
+                          rel="noreferrer"
+                          aria-label={`在新窗口打开 ${tool.name}`}
+                          className="shrink-0 rounded-md p-1 text-[var(--ink-muted)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
+                        >
+                          <ArrowUpRight className="h-4 w-4" />
+                        </a>
                       </div>
-                      <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-slate-500">
-                        {tool.description || '暂无说明'}
+
+                      <p className="t-body mt-1.5 line-clamp-2 text-[var(--ink-secondary)]">
+                        {tool.description || '独立运行在安全沙箱中的单页微应用'}
                       </p>
 
-                      <div className="mt-4 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
-                        <span className="inline-flex items-center gap-1 rounded bg-slate-50 px-2 py-0.5 font-mono">
-                          /{tool.slug}
-                        </span>
-                        {tool.visibility === 'private' && (
-                          <span className="inline-flex items-center gap-1 rounded bg-amber-50 px-2 py-0.5 text-amber-700">
-                            <Lock className="h-3 w-3" /> 私密
-                          </span>
-                        )}
-                        {tool.strict_csp && (
-                          <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-2 py-0.5 text-emerald-700">
-                            <Shield className="h-3 w-3" /> CSP
-                          </span>
-                        )}
-                        {isAdmin && (
-                          <>
-                            <span className="inline-flex items-center gap-1">
-                              <Layers className="h-3 w-3" /> {tool.version_count || tool.latest_version} 版
-                            </span>
-                            <span className="inline-flex items-center gap-1">
-                              <Database className="h-3 w-3" /> {tool.row_count || 0} 行数据
-                            </span>
-                          </>
-                        )}
+                      <div className="t-sm t-num mt-4 text-[var(--ink-muted)]">
+                        {metaParts.join(' · ')}
                       </div>
                     </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </main>
+      )}
 
-                    <div className="mt-5 flex items-center gap-2 border-t border-slate-100 pt-3">
-                      <button
-                        onClick={() => {
-                          setSelectedSlug(tool.slug);
-                          setView('detail');
-                        }}
-                        className="flex-1 rounded-xl bg-slate-900 py-2 text-xs font-semibold text-white hover:bg-slate-800"
-                      >
-                        {isAdmin ? '进入工作台 / 数据管理' : '沙箱预览'}
-                      </button>
-                      <a
-                        href={buildToolURL(config, tool.slug)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                      >
-                        直链
-                      </a>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
+      {view === 'mcp' && (
+        <MCPView isAdmin={isAdmin} onNeedLogin={() => setShowLogin(true)} />
+      )}
+
+      {view === 'detail' && selectedSlug && (
+        <ToolWorkspace
+          slug={selectedSlug}
+          config={config}
+          isAdmin={isAdmin}
+          onBack={() => {
+            setView('gallery');
+            void bootstrap();
+          }}
+          onOpenPublishModal={(t) => {
+            setDroppedFile(null);
+            setPublishTarget(t);
+          }}
+          onDeleted={() => {
+            setView('gallery');
+            void bootstrap();
+          }}
+        />
+      )}
+
+      {/* Global drag-and-drop overlay */}
+      {windowDragging && (
+        <div className="pointer-events-none fixed inset-0 z-[110] flex items-center justify-center bg-[var(--bg-canvas)]/90 p-6 backdrop-blur-xs">
+          <div className="flex flex-col items-center rounded-3xl border-2 border-dashed border-[var(--accent)] bg-[var(--bg-surface)] px-12 py-14 text-center shadow-2xl">
+            <Upload className="h-8 w-8 text-[var(--accent)]" />
+            <p className="t-heading mt-3">松开即可发布到 ToolBay</p>
+            <p className="t-body mt-1 text-[var(--ink-secondary)]">
+              支持单个 .html 文件或纯前端构建 .zip 压缩包
+            </p>
           </div>
-        )}
+        </div>
+      )}
 
-        {view === 'mcp' && (
-          <MCPIntegration isAdmin={isAdmin} onNeedLogin={() => setShowLogin(true)} />
-        )}
-
-        {view === 'detail' && selectedSlug && (
-          <ToolDetail
-            slug={selectedSlug}
-            config={config}
-            isAdmin={isAdmin}
-            onBack={() => {
-              setView('gallery');
-              bootstrap();
-            }}
-            onOpenPublishModal={(t) => setPublishTarget(t)}
-            onDeleted={() => {
-              setView('gallery');
-              bootstrap();
-            }}
-          />
-        )}
-      </main>
+      {/* Command Palette */}
+      <CommandPalette
+        open={cmdOpen}
+        tools={tools}
+        isAdmin={isAdmin}
+        onClose={() => setCmdOpen(false)}
+        onSelectTool={(slug) => {
+          setSelectedSlug(slug);
+          setView('detail');
+        }}
+        onOpenPublish={() => {
+          setDroppedFile(null);
+          setPublishTarget(null);
+        }}
+        onOpenMCP={() => setView('mcp')}
+      />
 
       {/* Login Modal */}
       {showLogin && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-          <form onSubmit={handleLogin} className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl space-y-4">
+        <div
+          onClick={() => setShowLogin(false)}
+          className="fixed inset-0 z-[85] flex items-center justify-center bg-black/30 p-4 backdrop-blur-[2px]"
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleLogin}
+            className="w-full max-w-sm space-y-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 shadow-2xl"
+          >
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-slate-900">PocketBase 管理员登录</h3>
-              <button type="button" onClick={() => setShowLogin(false)} className="text-slate-400 hover:text-slate-600">
-                <X className="h-5 w-5" />
+              <h2 className="t-heading">管理员登录</h2>
+              <button
+                type="button"
+                onClick={() => setShowLogin(false)}
+                className="rounded-md p-1 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+              >
+                <X className="h-4 w-4" />
               </button>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">管理员邮箱</label>
+              <label className="t-sm mb-1.5 block font-medium text-[var(--ink-secondary)]">
+                管理员邮箱
+              </label>
               <input
                 required
                 type="email"
                 value={loginEmail}
                 onChange={(e) => setLoginEmail(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                className="t-body w-full rounded-lg border border-[var(--border-hairline)] px-3 py-2"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">密码</label>
+              <label className="t-sm mb-1.5 block font-medium text-[var(--ink-secondary)]">
+                密码
+              </label>
               <input
                 required
                 type="password"
                 value={loginPass}
                 onChange={(e) => setLoginPass(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                className="t-body w-full rounded-lg border border-[var(--border-hairline)] px-3 py-2"
               />
             </div>
-            {loginErr && <p className="text-xs text-red-600">{loginErr}</p>}
-            <button type="submit" className="w-full rounded-xl bg-slate-900 py-2.5 text-sm font-semibold text-white hover:bg-slate-800">
-              登录工作台
+            {loginErr && <p className="t-sm text-[var(--danger)]">{loginErr}</p>}
+            <button
+              type="submit"
+              className="t-body w-full rounded-lg bg-[var(--ink-primary)] py-2.5 font-medium text-white transition-opacity ease-studio hover:opacity-90"
+            >
+              登录
             </button>
           </form>
         </div>
       )}
 
-      {/* Publish Modal */}
+      {/* Publish Sheet */}
       {publishTarget !== undefined && (
-        <PublishModal
+        <PublishSheet
           existingTool={publishTarget}
-          onClose={() => setPublishTarget(undefined)}
+          initialFile={droppedFile}
+          onClose={() => {
+            setPublishTarget(undefined);
+            setDroppedFile(null);
+          }}
           onPublished={(tool) => {
             setPublishTarget(undefined);
+            setDroppedFile(null);
             setSelectedSlug(tool.slug);
             setView('detail');
-            bootstrap();
+            void bootstrap();
           }}
         />
       )}
     </div>
+  );
+}
+
+export function App() {
+  return (
+    <ToastProvider>
+      <StudioShell />
+    </ToastProvider>
   );
 }
 
