@@ -39,7 +39,7 @@ export const SpotlightCard: React.FC<SpotlightCardProps> = ({
       whileHover={prefersReduced ? undefined : { y: -3 }}
       onMouseMove={handleMove}
       onMouseLeave={() => setSpot((s) => ({ ...s, active: false }))}
-      className={`group relative overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-[0_1px_2px_rgba(20,20,19,0.03)] transition-[border-color,box-shadow] ease-studio hover:border-[var(--border-strong)] hover:shadow-[0_12px_30px_-14px_rgba(20,20,19,0.14)] ${className}`}
+      className={`group relative flex h-full flex-col overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-[0_1px_2px_rgba(20,20,19,0.03)] transition-[border-color,box-shadow] ease-studio hover:border-[var(--border-strong)] hover:shadow-[0_12px_30px_-14px_rgba(20,20,19,0.14)] ${className}`}
     >
       {!prefersReduced && (
         <div
@@ -51,7 +51,7 @@ export const SpotlightCard: React.FC<SpotlightCardProps> = ({
           }}
         />
       )}
-      <div className="relative z-0">{children}</div>
+      <div className="relative z-0 flex h-full flex-col">{children}</div>
     </motion.article>
   );
 };

@@ -240,6 +240,14 @@ function StudioShell() {
           <div className="flex items-center gap-2.5">
             <button
               type="button"
+              onClick={() => setView(view === 'mcp' ? 'gallery' : 'mcp')}
+              className="t-sm md:hidden rounded-lg px-2 py-1 font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+            >
+              {view === 'mcp' ? '广场' : 'AI 接入'}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setCmdOpen(true)}
               className="t-sm hidden sm:inline-flex items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 text-[var(--ink-muted)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
             >
@@ -369,7 +377,7 @@ function StudioShell() {
                         <ToolThumbnail src={liveURL} title={tool.name} />
                       </button>
 
-                      <div className="p-5">
+                      <div className="flex flex-1 flex-col p-5">
                         <div className="flex items-start justify-between gap-3">
                           <button
                             type="button"
@@ -396,7 +404,7 @@ function StudioShell() {
                           {tool.description || '独立运行在安全沙箱中的单页微应用'}
                         </p>
 
-                        <div className="t-sm t-num mt-4 text-[var(--ink-muted)]">
+                        <div className="t-sm t-num mt-auto pt-4 text-[var(--ink-muted)]">
                           {metaParts.join(' · ')}
                         </div>
                       </div>
