@@ -1,0 +1,472 @@
+package seed
+
+import (
+	"github.com/Sivan757/toolbay/internal/schema"
+	"github.com/Sivan757/toolbay/internal/service"
+)
+
+// EnsureDemos seeds two self-contained Chinese micro-app demos on first boot when tb_tools is empty.
+func EnsureDemos(svc *service.Service) error {
+	count, err := svc.App().CountRecords(schema.ColTools)
+	if err != nil || count > 0 {
+		return err
+	}
+
+	strict := true
+	allowCDN := false
+
+	// 1. team-lunch v1
+	if _, _, err := svc.Publish(service.PublishInput{
+		Slug:             "team-lunch",
+		Name:             "团队午餐拼单助手",
+		Description:      "免登录在线拼单小工具：演示 v1/v2 不可变版本回滚，且线上数据表 orders 与 KV 在切换版本时保持持久共享。",
+		Category:         "团队协作",
+		Changelog:        "v1：基础拼单表单与实时点单列表",
+		Visibility:       "public",
+		StrictCSP:        &strict,
+		AllowExternalCDN: &allowCDN,
+		SourceType:       "seed",
+		HTMLBytes:        []byte(teamLunchV1HTML),
+		Activate:         true,
+	}); err != nil {
+		return err
+	}
+
+	// 2. team-lunch v2 (active)
+	if _, _, err := svc.Publish(service.PublishInput{
+		Slug:             "team-lunch",
+		Name:             "团队午餐拼单助手",
+		Description:      "免登录在线拼单小工具：演示 v1/v2 不可变版本回滚，且线上数据表 orders 与 KV 在切换版本时保持持久共享。",
+		Category:         "团队协作",
+		Changelog:        "v2：新增预算统计卡片、热门菜品排行柱状图、状态切换与一键导出 CSV",
+		Visibility:       "public",
+		StrictCSP:        &strict,
+		AllowExternalCDN: &allowCDN,
+		SourceType:       "seed",
+		HTMLBytes:        []byte(teamLunchV2HTML),
+		Activate:         true,
+	}); err != nil {
+		return err
+	}
+
+	// Seed KV and sample rows for team-lunch
+	_, _ = svc.SetKV("team-lunch", "restaurant_note", map[string]any{
+		"shop":     "潮汕黄牛肉火锅·拼单专场",
+		"deadline": "11:45 截单",
+		"notice":   "满 120 免配送费，请备注是否加香菜",
+	}, "seed")
+
+	sampleOrders := []map[string]any{
+		{"member": "林晓宇", "dish": "吊龙牛肉粿条", "price": 34, "note": "少葱多肉", "status": "已付款"},
+		{"member": "陈思远", "dish": "嫩肉牛肉炒饭", "price": 28, "note": "加煎蛋", "status": "已点"},
+		{"member": "周若琳", "dish": "牛丸鲜肉汤粉", "price": 26, "note": "不要香菜", "status": "已付款"},
+		{"member": "张明哲", "dish": "吊龙牛肉粿条", "price": 34, "note": "正常辣", "status": "已点"},
+	}
+	for _, row := range sampleOrders {
+		_, _ = svc.AddRow("team-lunch", "orders", row, "seed")
+	}
+
+	// 3. quick-feedback v1 (active)
+	if _, _, err := svc.Publish(service.PublishInput{
+		Slug:             "quick-feedback",
+		Name:             "团队需求与缺陷收集单",
+		Description:      "轻量内网问题收集与状态流转看板，纯单页 HTML 零外部依赖，数据自动持久化至 ToolBay 在线表。",
+		Category:         "研发效能",
+		Changelog:        "v1：支持提交工单、按状态筛选、实时变更处理进度",
+		Visibility:       "public",
+		StrictCSP:        &strict,
+		AllowExternalCDN: &allowCDN,
+		SourceType:       "seed",
+		HTMLBytes:        []byte(quickFeedbackHTML),
+		Activate:         true,
+	}); err != nil {
+		return err
+	}
+
+	sampleIssues := []map[string]any{
+		{"title": "内网知识库支持 PDF 批量拖拽上传", "reporter": "产品部-李敏", "priority": "高", "status": "进行中", "detail": "目前单次只能传一个文件"},
+		{"title": "周报生成器增加 Markdown 导出按钮", "reporter": "研发部-王磊", "priority": "中", "status": "待处理", "detail": "方便同步到飞书文档"},
+		{"title": "会议室大屏看板适配 1080P 竖屏", "reporter": "行政部-赵欣", "priority": "低", "status": "已完成", "detail": "已验证通过"},
+	}
+	for _, row := range sampleIssues {
+		_, _ = svc.AddRow("quick-feedback", "issues", row, "seed")
+	}
+
+	return nil
+}
+
+const teamLunchV1HTML = `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>团队午餐拼单助手 (v1 基础版)</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; background: #f4f6f9; color: #1e293b; padding: 24px; }
+    .wrap { max-width: 760px; margin: 0 auto; }
+    .badge { display: inline-block; background: #e2e8f0; color: #475569; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+    .card { background: #fff; border-radius: 12px; padding: 20px; margin-top: 16px; border: 1px solid #e2e8f0; }
+    h1 { margin: 8px 0 4px; font-size: 22px; }
+    .muted { color: #64748b; font-size: 14px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr 110px 1fr auto; gap: 10px; margin-top: 14px; }
+    input, button { padding: 9px 12px; border-radius: 8px; border: 1px solid #cbd5e1; font-size: 14px; }
+    button { background: #0f172a; color: #fff; border: none; cursor: pointer; font-weight: 600; }
+    button:hover { background: #1e293b; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 14px; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #f1f5f9; }
+    th { color: #64748b; font-weight: 600; }
+    .del { background: #fee2e2; color: #b91c1c; padding: 4px 10px; font-size: 12px; }
+    @media (max-width: 680px) { .grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <span class="badge">v1 基础版 · 零外部依赖</span>
+    <h1>团队午餐拼单助手</h1>
+    <div id="note" class="muted">加载今日店铺公告中...</div>
+
+    <div class="card">
+      <strong>我要点单</strong>
+      <form id="orderForm" class="grid">
+        <input id="member" placeholder="姓名（如：张三）" required />
+        <input id="dish" placeholder="菜品名称" required />
+        <input id="price" type="number" min="1" step="0.5" placeholder="金额" required />
+        <input id="noteInput" placeholder="忌口备注（可选）" />
+        <button type="submit">提交</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong>已点清单</strong>
+        <span id="summary" class="muted"></span>
+      </div>
+      <table>
+        <thead><tr><th>成员</th><th>菜品</th><th>金额</th><th>备注</th><th>操作</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </div>
+  <script>
+    const orders = ToolBay.table('orders');
+    async function load() {
+      const note = await ToolBay.kv.get('restaurant_note');
+      document.getElementById('note').textContent = note
+        ? '今日店铺：' + (note.shop || '') + ' ｜ ' + (note.deadline || '') + ' ｜ ' + (note.notice || '')
+        : '今日暂无店铺公告';
+      const list = await orders.list();
+      let total = 0;
+      const tbody = document.getElementById('rows');
+      tbody.innerHTML = '';
+      for (const item of list) {
+        const d = item.data || {};
+        total += Number(d.price || 0);
+        const tr = document.createElement('tr');
+        tr.innerHTML = '<td>' + esc(d.member) + '</td><td>' + esc(d.dish) + '</td><td>¥' + esc(d.price) + '</td><td>' + esc(d.note || '-') + '</td><td><button class="del" data-id="' + item.id + '">删除</button></td>';
+        tr.querySelector('button').onclick = async () => { await orders.remove(item.id); load(); };
+        tbody.appendChild(tr);
+      }
+      document.getElementById('summary').textContent = '共 ' + list.length + ' 份 · 合计 ¥' + total.toFixed(1);
+    }
+    function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+    document.getElementById('orderForm').onsubmit = async (e) => {
+      e.preventDefault();
+      await orders.add({
+        member: document.getElementById('member').value.trim(),
+        dish: document.getElementById('dish').value.trim(),
+        price: Number(document.getElementById('price').value),
+        note: document.getElementById('noteInput').value.trim(),
+        status: '已点'
+      });
+      e.target.reset();
+      load();
+    };
+    load();
+  </script>
+</body>
+</html>`
+
+const teamLunchV2HTML = `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>团队午餐拼单助手 (v2 增强版)</title>
+  <style>
+    :root { --bg: #f8fafc; --card: #ffffff; --ink: #0f172a; --muted: #64748b; --line: #e2e8f0; --brand: #2563eb; --ok: #059669; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--ink); padding: 24px 16px; }
+    .wrap { max-width: 960px; margin: 0 auto; }
+    .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; }
+    .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #dbeafe; color: #1d4ed8; }
+    h1 { margin: 8px 0 4px; font-size: 24px; }
+    .banner { margin-top: 14px; background: linear-gradient(135deg, #eff6ff, #f0fdf4); border: 1px solid #bfdbfe; border-radius: 12px; padding: 14px 16px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 16px; }
+    .stat { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+    .stat .label { font-size: 12px; color: var(--muted); }
+    .stat .val { font-size: 24px; font-weight: 700; margin-top: 4px; }
+    .layout { display: grid; grid-template-columns: 1.7fr 1fr; gap: 16px; margin-top: 16px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+    .form-grid { display: grid; grid-template-columns: 1fr 1.2fr 96px 1fr auto; gap: 8px; margin-top: 12px; }
+    input, button { padding: 9px 12px; border-radius: 8px; border: 1px solid #cbd5e1; font-size: 14px; }
+    button { background: var(--brand); color: #fff; border: none; cursor: pointer; font-weight: 600; }
+    button.ghost { background: #fff; color: var(--ink); border: 1px solid var(--line); }
+    button.sm { padding: 4px 10px; font-size: 12px; }
+    button.paid { background: #dcfce7; color: #166534; }
+    button.unpaid { background: #fef3c7; color: #92400e; }
+    button.danger { background: #fee2e2; color: #b91c1c; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 14px; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #f1f5f9; }
+    th { font-size: 12px; color: var(--muted); font-weight: 600; }
+    .bar-row { margin-top: 12px; }
+    .bar-head { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; }
+    .bar-track { height: 8px; background: #f1f5f9; border-radius: 999px; overflow: hidden; }
+    .bar-fill { height: 100%; background: var(--brand); border-radius: 999px; }
+    @media (max-width: 820px) { .layout { grid-template-columns: 1fr; } .form-grid { grid-template-columns: 1fr; } .stats { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="top">
+      <div>
+        <span class="pill">v2 增强版 · ToolBay 沙箱隔离运行</span>
+        <h1>团队午餐拼单助手</h1>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button class="ghost" id="refreshBtn">刷新</button>
+        <button class="ghost" id="exportBtn">导出 CSV</button>
+      </div>
+    </div>
+
+    <div class="banner">
+      <div id="noteText" style="font-size:14px;">正在读取店铺信息...</div>
+      <button class="ghost sm" id="editNoteBtn">修改今日公告</button>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><div class="label">参与人数 / 份数</div><div class="val" id="statCount">-</div></div>
+      <div class="stat"><div class="label">拼单总金额</div><div class="val" id="statSum">-</div></div>
+      <div class="stat"><div class="label">已付款进度</div><div class="val" id="statPaid">-</div></div>
+    </div>
+
+    <div class="card" style="margin-top:16px;">
+      <strong>新增点单</strong>
+      <form id="orderForm" class="form-grid">
+        <input id="member" placeholder="成员姓名" required />
+        <input id="dish" placeholder="菜品名称" required />
+        <input id="price" type="number" min="1" step="0.5" placeholder="价格" required />
+        <input id="noteInput" placeholder="备注（如：不要香菜）" />
+        <button type="submit">加入拼单</button>
+      </form>
+    </div>
+
+    <div class="layout">
+      <div class="card">
+        <strong>实时点单明细</strong>
+        <table>
+          <thead><tr><th>成员</th><th>菜品</th><th>金额</th><th>备注</th><th>状态</th><th>操作</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <div class="card">
+        <strong>热门菜品统计</strong>
+        <div id="chart" style="margin-top:8px;"></div>
+      </div>
+    </div>
+  </div>
+  <script>
+    const orders = ToolBay.table('orders');
+    let currentNote = {};
+
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    async function render() {
+      currentNote = (await ToolBay.kv.get('restaurant_note')) || {};
+      document.getElementById('noteText').innerHTML =
+        '<strong>' + esc(currentNote.shop || '今日拼单') + '</strong> · ' +
+        esc(currentNote.deadline || '11:45 截单') + ' · ' +
+        '<span style="color:#475569">' + esc(currentNote.notice || '欢迎拼单') + '</span>';
+
+      const list = await orders.list();
+      let sum = 0, paidCount = 0;
+      const dishCounts = {};
+      const tbody = document.getElementById('rows');
+      tbody.innerHTML = '';
+
+      for (const item of list) {
+        const d = item.data || {};
+        const price = Number(d.price || 0);
+        sum += price;
+        if (d.status === '已付款') paidCount++;
+        const dishName = d.dish || '未命名';
+        dishCounts[dishName] = (dishCounts[dishName] || 0) + 1;
+
+        const tr = document.createElement('tr');
+        const isPaid = d.status === '已付款';
+        tr.innerHTML =
+          '<td><strong>' + esc(d.member) + '</strong></td>' +
+          '<td>' + esc(dishName) + '</td>' +
+          '<td>¥' + price.toFixed(1) + '</td>' +
+          '<td style="color:#64748b">' + esc(d.note || '-') + '</td>' +
+          '<td><button class="sm ' + (isPaid ? 'paid' : 'unpaid') + '">' + esc(d.status || '已点') + '</button></td>' +
+          '<td><button class="sm danger">撤回</button></td>';
+        tr.children[4].querySelector('button').onclick = async () => {
+          await orders.update(item.id, { status: isPaid ? '已点' : '已付款' });
+          render();
+        };
+        tr.children[5].querySelector('button').onclick = async () => {
+          await orders.remove(item.id);
+          render();
+        };
+        tbody.appendChild(tr);
+      }
+
+      document.getElementById('statCount').textContent = list.length + ' 份';
+      document.getElementById('statSum').textContent = '¥' + sum.toFixed(1);
+      document.getElementById('statPaid').textContent = paidCount + ' / ' + list.length;
+
+      const entries = Object.entries(dishCounts).sort((a, b) => b[1] - a[1]);
+      const maxVal = entries.length ? entries[0][1] : 1;
+      const chart = document.getElementById('chart');
+      chart.innerHTML = entries.length ? '' : '<div style="color:#64748b;font-size:13px;">暂无菜品数据</div>';
+      for (const [dish, cnt] of entries) {
+        const pct = Math.round((cnt / maxVal) * 100);
+        const div = document.createElement('div');
+        div.className = 'bar-row';
+        div.innerHTML = '<div class="bar-head"><span>' + esc(dish) + '</span><span>' + cnt + ' 份</span></div>' +
+          '<div class="bar-track"><div class="bar-fill" style="width:' + pct + '%"></div></div>';
+        chart.appendChild(div);
+      }
+    }
+
+    document.getElementById('orderForm').onsubmit = async (e) => {
+      e.preventDefault();
+      await orders.add({
+        member: document.getElementById('member').value.trim(),
+        dish: document.getElementById('dish').value.trim(),
+        price: Number(document.getElementById('price').value),
+        note: document.getElementById('noteInput').value.trim(),
+        status: '已点'
+      });
+      e.target.reset();
+      render();
+    };
+    document.getElementById('refreshBtn').onclick = render;
+    document.getElementById('exportBtn').onclick = () => { window.open(orders.exportUrl('csv'), '_blank'); };
+    document.getElementById('editNoteBtn').onclick = async () => {
+      const shop = prompt('店铺名称：', currentNote.shop || '今日拼单');
+      if (shop === null) return;
+      const notice = prompt('拼单公告：', currentNote.notice || '');
+      if (notice === null) return;
+      await ToolBay.kv.set('restaurant_note', Object.assign({}, currentNote, { shop, notice }));
+      render();
+    };
+    render();
+  </script>
+</body>
+</html>`
+
+const quickFeedbackHTML = `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>团队需求与缺陷收集单</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; background: #f8fafc; color: #0f172a; padding: 24px 16px; }
+    .wrap { max-width: 860px; margin: 0 auto; }
+    .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 18px; margin-top: 16px; }
+    .form { display: grid; grid-template-columns: 1.5fr 1fr 100px; gap: 10px; margin-top: 12px; }
+    input, select, textarea, button { padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px; font-family: inherit; }
+    textarea { grid-column: 1 / -1; resize: vertical; min-height: 68px; }
+    button { background: #0f172a; color: #fff; border: none; cursor: pointer; font-weight: 600; }
+    .filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+    .tab { background: #f1f5f9; color: #334155; padding: 6px 12px; font-size: 13px; }
+    .tab.active { background: #0f172a; color: #fff; }
+    .item { border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; margin-top: 10px; display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+    .meta { font-size: 12px; color: #64748b; margin-top: 4px; }
+    .tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; margin-right: 6px; background: #e2e8f0; }
+    @media (max-width: 640px) { .form { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1 style="margin:0;font-size:22px;">团队需求与缺陷收集单</h1>
+    <p style="color:#64748b;margin:4px 0 0;font-size:14px;">单页 HTML 零构建直出 · 所有工单持久化保存在 ToolBay 在线表 issues</p>
+
+    <div class="card">
+      <strong>快速提报</strong>
+      <form id="f" class="form">
+        <input id="title" placeholder="需求或问题标题" required />
+        <input id="reporter" placeholder="提报人（如：研发-张三）" required />
+        <select id="priority"><option value="高">高优</option><option value="中" selected>中优</option><option value="低">低优</option></select>
+        <textarea id="detail" placeholder="补充背景说明或复现步骤..."></textarea>
+        <button type="submit" style="grid-column:1/-1;">提交工单</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="filters" id="filters">
+        <button class="tab active" data-s="全部">全部</button>
+        <button class="tab" data-s="待处理">待处理</button>
+        <button class="tab" data-s="进行中">进行中</button>
+        <button class="tab" data-s="已完成">已完成</button>
+      </div>
+      <div id="list"></div>
+    </div>
+  </div>
+  <script>
+    const issues = ToolBay.table('issues');
+    let filterStatus = '全部';
+    const nextStatus = { '待处理': '进行中', '进行中': '已完成', '已完成': '待处理' };
+    function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+    async function render() {
+      const rows = await issues.list();
+      const box = document.getElementById('list');
+      const filtered = rows.filter(r => filterStatus === '全部' || (r.data && r.data.status === filterStatus));
+      box.innerHTML = filtered.length ? '' : '<div style="color:#64748b;font-size:14px;">当前筛选下暂无工单</div>';
+      for (const r of filtered) {
+        const d = r.data || {};
+        const el = document.createElement('div');
+        el.className = 'item';
+        el.innerHTML =
+          '<div><div><span class="tag">' + esc(d.priority || '中') + '</span><span class="tag">' + esc(d.status || '待处理') + '</span><strong>' + esc(d.title) + '</strong></div>' +
+          '<div class="meta">提报人：' + esc(d.reporter) + (d.detail ? ' ｜ ' + esc(d.detail) : '') + '</div></div>' +
+          '<div style="display:flex;gap:6px;flex-shrink:0;"><button class="tab" data-act="next">流转状态</button><button class="tab" data-act="del" style="background:#fee2e2;color:#b91c1c;">删除</button></div>';
+        el.querySelector('[data-act="next"]').onclick = async () => {
+          await issues.update(r.id, { status: nextStatus[d.status] || '进行中' });
+          render();
+        };
+        el.querySelector('[data-act="del"]').onclick = async () => {
+          await issues.remove(r.id);
+          render();
+        };
+        box.appendChild(el);
+      }
+    }
+    document.getElementById('filters').onclick = (e) => {
+      if (!e.target.dataset.s) return;
+      filterStatus = e.target.dataset.s;
+      document.querySelectorAll('#filters .tab').forEach(b => b.classList.toggle('active', b.dataset.s === filterStatus));
+      render();
+    };
+    document.getElementById('f').onsubmit = async (e) => {
+      e.preventDefault();
+      await issues.add({
+        title: document.getElementById('title').value.trim(),
+        reporter: document.getElementById('reporter').value.trim(),
+        priority: document.getElementById('priority').value,
+        detail: document.getElementById('detail').value.trim(),
+        status: '待处理'
+      });
+      e.target.reset();
+      render();
+    };
+    render();
+  </script>
+</body>
+</html>`

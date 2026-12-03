@@ -1,0 +1,114 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/pocketbase/pocketbase"
+	"github.com/pocketbase/pocketbase/apis"
+	"github.com/pocketbase/pocketbase/core"
+	"github.com/Sivan757/toolbay/internal/api"
+	"github.com/Sivan757/toolbay/internal/cas"
+	"github.com/Sivan757/toolbay/internal/config"
+	"github.com/Sivan757/toolbay/internal/mcp"
+	"github.com/Sivan757/toolbay/internal/schema"
+	"github.com/Sivan757/toolbay/internal/seed"
+	"github.com/Sivan757/toolbay/internal/service"
+	"github.com/Sivan757/toolbay/internal/token"
+	"github.com/Sivan757/toolbay/internal/webui"
+)
+
+func main() {
+	cfg, err := config.Load()
+	if err != nil {
+		log.Fatalf("failed to load config: %v", err)
+	}
+
+	// Default to running PocketBase `serve` on configured ports & data dir when invoked directly.
+	if len(os.Args) == 1 {
+		os.Args = []string{
+			os.Args[0],
+			"serve",
+			fmt.Sprintf("--http=0.0.0.0:%d", cfg.Port),
+			fmt.Sprintf("--dir=%s", cfg.DataDir),
+		}
+	}
+
+	app := pocketbase.NewWithConfig(pocketbase.Config{
+		DefaultDataDir: cfg.DataDir,
+	})
+
+	casStore, err := cas.New(filepath.Join(cfg.DataDir, "cas"))
+	if err != nil {
+		log.Fatalf("failed to initialize CAS store: %v", err)
+	}
+
+	svc := service.New(app, casStore)
+	signer := token.NewSigner(cfg.Secret)
+
+	var sandboxSrv *http.Server
+
+	app.OnBootstrap().BindFunc(func(e *core.BootstrapEvent) error {
+		if err := e.Next(); err != nil {
+			return err
+		}
+		if err := schema.EnsureSchema(app, cfg); err != nil {
+			return fmt.Errorf("ensure schema: %w", err)
+		}
+		if cfg.SeedDemos {
+			if err := seed.EnsureDemos(svc); err != nil {
+				return fmt.Errorf("seed demos: %w", err)
+			}
+		}
+		return nil
+	})
+
+	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
+		api.RegisterManagementRoutes(se.Router, svc, cfg)
+		mcp.RegisterMCPRoutes(se.Router, svc, cfg)
+
+		// Serve embedded ToolBay Studio SPA without shadowing PocketBase /_/ or API/MCP routes.
+		staticHandler := apis.Static(webui.DistFS(), true)
+		se.Router.GET("/{path...}", func(e *core.RequestEvent) error {
+			p := e.Request.URL.Path
+			if strings.HasPrefix(p, "/api/") {
+				return e.NotFoundError("not found", nil)
+			}
+			if strings.HasPrefix(p, "/_/") || p == "/_" || p == "/mcp" {
+				return e.Next()
+			}
+			return staticHandler(e)
+		})
+
+		sandboxAddr := fmt.Sprintf("0.0.0.0:%d", cfg.SandboxPort)
+		sandboxSrv = api.NewSandboxServer(sandboxAddr, svc, signer)
+		go func() {
+			log.Printf("ToolBay Sandbox listening on http://%s", sandboxAddr)
+			if err := sandboxSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				log.Printf("ToolBay Sandbox server error: %v", err)
+			}
+		}()
+
+		return se.Next()
+	})
+
+	app.OnTerminate().BindFunc(func(te *core.TerminateEvent) error {
+		if sandboxSrv != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = sandboxSrv.Shutdown(ctx)
+		}
+		return te.Next()
+	})
+
+	if err := app.Start(); err != nil {
+		log.Fatal(err)
+	}
+}

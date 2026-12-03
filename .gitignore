@@ -1,0 +1,19 @@
+# Runtime & secrets
+.env
+*.env.local
+pb_data/
+data/
+build/
+tmp/
+
+# Frontend dependencies & build artifacts
+web/node_modules/
+web/.vite/
+internal/webui/dist/*
+!internal/webui/dist/.gitkeep
+
+# OS / IDE
+.DS_Store
+*.swp
+.idea/
+.vscode/

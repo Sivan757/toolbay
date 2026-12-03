@@ -1,0 +1,358 @@
+package mcp
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/pocketbase/pocketbase/core"
+	"github.com/pocketbase/pocketbase/tools/router"
+	"github.com/Sivan757/toolbay/internal/api"
+	"github.com/Sivan757/toolbay/internal/config"
+	"github.com/Sivan757/toolbay/internal/service"
+)
+
+type rpcRequest struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      any             `json:"id,omitempty"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params,omitempty"`
+}
+
+type rpcResponse struct {
+	JSONRPC string    `json:"jsonrpc"`
+	ID      any       `json:"id,omitempty"`
+	Result  any       `json:"result,omitempty"`
+	Error   *rpcError `json:"error,omitempty"`
+}
+
+type rpcError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+// RegisterMCPRoutes mounts the Streamable HTTP MCP endpoint at /mcp.
+func RegisterMCPRoutes(r *router.Router[*core.RequestEvent], svc *service.Service, cfg *config.Config) {
+	handler := NewHandler(svc, cfg)
+
+	r.GET("/mcp", func(e *core.RequestEvent) error {
+		return e.JSON(http.StatusOK, map[string]any{
+			"name":     "toolbay-mcp",
+			"version":  config.AppVersion,
+			"protocol": "2024-11-05",
+			"auth":     "Authorization: Bearer tb_<token> (POST JSON-RPC 2.0)",
+		})
+	})
+
+	r.POST("/mcp", func(e *core.RequestEvent) error {
+		if !e.HasSuperuserAuth() {
+			raw := api.ExtractBearerToken(e.Request)
+			if raw == "" {
+				return e.UnauthorizedError("Authorization: Bearer tb_... required", nil)
+			}
+			if _, err := svc.ValidateAPIToken(raw); err != nil {
+				return e.UnauthorizedError("invalid ToolBay API token", err)
+			}
+		}
+
+		body, err := io.ReadAll(io.LimitReader(e.Request.Body, 12*1024*1024))
+		if err != nil {
+			return e.JSON(http.StatusBadRequest, rpcResponse{
+				JSONRPC: "2.0",
+				Error:   &rpcError{Code: -32700, Message: "failed to read request body"},
+			})
+		}
+
+		status, resp := handler.HandleJSONRPC(body, requestHostOnly(e.Request))
+		if status == http.StatusAccepted {
+			return e.NoContent(http.StatusAccepted)
+		}
+		return e.JSON(status, resp)
+	})
+}
+
+// Handler processes MCP JSON-RPC 2.0 payloads.
+type Handler struct {
+	svc *service.Service
+	cfg *config.Config
+}
+
+// NewHandler creates an MCP Handler.
+func NewHandler(svc *service.Service, cfg *config.Config) *Handler {
+	return &Handler{svc: svc, cfg: cfg}
+}
+
+// HandleJSONRPC evaluates one JSON-RPC request and returns HTTP status + response payload.
+func (h *Handler) HandleJSONRPC(body []byte, host string) (int, *rpcResponse) {
+	var req rpcRequest
+	if err := json.Unmarshal(body, &req); err != nil {
+		return http.StatusOK, &rpcResponse{
+			JSONRPC: "2.0",
+			Error:   &rpcError{Code: -32700, Message: "invalid JSON"},
+		}
+	}
+
+	if req.Method == "notifications/initialized" || (req.ID == nil && strings.HasPrefix(req.Method, "notifications/")) {
+		return http.StatusAccepted, nil
+	}
+
+	switch req.Method {
+	case "initialize":
+		return http.StatusOK, &rpcResponse{
+			JSONRPC: "2.0",
+			ID:      req.ID,
+			Result: map[string]any{
+				"protocolVersion": "2024-11-05",
+				"capabilities": map[string]any{
+					"tools": map[string]any{"listChanged": false},
+				},
+				"serverInfo": map[string]any{
+					"name":    "toolbay",
+					"version": config.AppVersion,
+				},
+			},
+		}
+	case "ping":
+		return http.StatusOK, &rpcResponse{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{}}
+	case "tools/list":
+		return http.StatusOK, &rpcResponse{
+			JSONRPC: "2.0",
+			ID:      req.ID,
+			Result:  map[string]any{"tools": toolDefinitions()},
+		}
+	case "tools/call":
+		var params struct {
+			Name      string         `json:"name"`
+			Arguments map[string]any `json:"arguments"`
+		}
+		if err := json.Unmarshal(req.Params, &params); err != nil {
+			return http.StatusOK, &rpcResponse{
+				JSONRPC: "2.0",
+				ID:      req.ID,
+				Error:   &rpcError{Code: -32602, Message: "invalid tools/call params"},
+			}
+		}
+		res, isErr := h.callTool(params.Name, params.Arguments, host)
+		textBytes, _ := json.MarshalIndent(res, "", "  ")
+		return http.StatusOK, &rpcResponse{
+			JSONRPC: "2.0",
+			ID:      req.ID,
+			Result: map[string]any{
+				"content": []map[string]any{
+					{"type": "text", "text": string(textBytes)},
+				},
+				"isError": isErr,
+			},
+		}
+	default:
+		return http.StatusOK, &rpcResponse{
+			JSONRPC: "2.0",
+			ID:      req.ID,
+			Error:   &rpcError{Code: -32601, Message: fmt.Sprintf("method not found: %s", req.Method)},
+		}
+	}
+}
+
+func (h *Handler) callTool(name string, args map[string]any, host string) (any, bool) {
+	switch name {
+	case "toolbay_list_tools":
+		tools, err := h.svc.ListTools(false)
+		if err != nil {
+			return map[string]string{"error": err.Error()}, true
+		}
+		return map[string]any{"tools": tools}, false
+
+	case "toolbay_publish_html":
+		slug, _ := args["slug"].(string)
+		html, _ := args["html"].(string)
+		title, _ := args["name"].(string)
+		desc, _ := args["description"].(string)
+		cat, _ := args["category"].(string)
+		changelog, _ := args["changelog"].(string)
+		vis, _ := args["visibility"].(string)
+		strict := true
+		if b, ok := args["strict_csp"].(bool); ok {
+			strict = b
+		}
+		allowCDN := false
+		if b, ok := args["allow_external_cdn"].(bool); ok {
+			allowCDN = b
+		}
+		tool, ver, err := h.svc.Publish(service.PublishInput{
+			Slug:             slug,
+			Name:             title,
+			Description:      desc,
+			Category:         cat,
+			Changelog:        changelog,
+			Visibility:       vis,
+			StrictCSP:        &strict,
+			AllowExternalCDN: &allowCDN,
+			SourceType:       "mcp",
+			HTMLBytes:        []byte(html),
+			Activate:         true,
+		})
+		if err != nil {
+			return map[string]string{"error": err.Error()}, true
+		}
+		sandboxURL := h.sandboxURL(host, tool.Slug, 0)
+		return map[string]any{
+			"tool":        tool,
+			"version":     ver,
+			"sandbox_url": sandboxURL,
+			"pinned_url":  h.sandboxURL(host, tool.Slug, ver.Version),
+		}, false
+
+	case "toolbay_list_versions":
+		slug, _ := args["slug"].(string)
+		versions, err := h.svc.ListVersions(slug)
+		if err != nil {
+			return map[string]string{"error": err.Error()}, true
+		}
+		return map[string]any{"versions": versions}, false
+
+	case "toolbay_activate_version":
+		slug, _ := args["slug"].(string)
+		verF, _ := args["version"].(float64)
+		tool, err := h.svc.ActivateVersion(slug, int(verF))
+		if err != nil {
+			return map[string]string{"error": err.Error()}, true
+		}
+		return map[string]any{
+			"tool":        tool,
+			"sandbox_url": h.sandboxURL(host, tool.Slug, 0),
+		}, false
+
+	case "toolbay_query_table":
+		slug, _ := args["slug"].(string)
+		table, _ := args["table"].(string)
+		limit := 100
+		if l, ok := args["limit"].(float64); ok && l > 0 {
+			limit = int(l)
+		}
+		if table == "" {
+			summary, err := h.svc.GetDataSummary(slug)
+			if err != nil {
+				return map[string]string{"error": err.Error()}, true
+			}
+			return summary, false
+		}
+		rows, err := h.svc.ListRows(slug, table, limit)
+		if err != nil {
+			return map[string]string{"error": err.Error()}, true
+		}
+		return map[string]any{"table": table, "rows": rows}, false
+
+	case "toolbay_sdk_guide":
+		return map[string]any{
+			"overview": "Every HTML page hosted by ToolBay automatically receives window.ToolBay (no script tag or backend setup required). Use pure inline CSS/JS with zero external CDN links for air-gapped intranet compatibility.",
+			"api": map[string]string{
+				"info":         "ToolBay.info() -> { slug, version, readOnly, apiBase }",
+				"kv_get":       "await ToolBay.kv.get(key) -> any | null",
+				"kv_set":       "await ToolBay.kv.set(key, value) -> value",
+				"kv_del":       "await ToolBay.kv.del(key)",
+				"table_list":   "await ToolBay.table(name).list(limit?) -> [{ id, data, created, updated }]",
+				"table_add":    "await ToolBay.table(name).add(rowObj) -> { id, data, ... }",
+				"table_update": "await ToolBay.table(name).update(id, patchObj) -> { id, data, ... }",
+				"table_remove": "await ToolBay.table(name).remove(id)",
+				"table_export": "ToolBay.table(name).exportUrl('csv' | 'json')",
+			},
+		}, false
+
+	default:
+		return map[string]string{"error": "unknown tool: " + name}, true
+	}
+}
+
+func (h *Handler) sandboxURL(host, slug string, version int) string {
+	base := h.cfg.SandboxBaseURL
+	if base == "" {
+		if host == "" {
+			host = "localhost"
+		}
+		base = fmt.Sprintf("http://%s:%d", host, h.cfg.SandboxPort)
+	}
+	if version > 0 {
+		return fmt.Sprintf("%s/t/%s/v/%d/", base, slug, version)
+	}
+	return fmt.Sprintf("%s/t/%s/", base, slug)
+}
+
+func requestHostOnly(r *http.Request) string {
+	host := r.Host
+	if idx := strings.IndexByte(host, ':'); idx > 0 {
+		return host[:idx]
+	}
+	return host
+}
+
+func toolDefinitions() []map[string]any {
+	return []map[string]any{
+		{
+			"name":        "toolbay_list_tools",
+			"description": "List all micro-app tools hosted on ToolBay with active/latest version and online data counts.",
+			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
+		},
+		{
+			"name":        "toolbay_publish_html",
+			"description": "Publish or update a single-HTML micro-app tool on ToolBay as a new immutable version and make it active.",
+			"inputSchema": map[string]any{
+				"type":     "object",
+				"required": []string{"slug", "html"},
+				"properties": map[string]any{
+					"slug":               map[string]any{"type": "string", "description": "Lowercase URL slug, e.g. team-lunch"},
+					"name":               map[string]any{"type": "string", "description": "Human readable tool title"},
+					"description":        map[string]any{"type": "string"},
+					"category":           map[string]any{"type": "string"},
+					"changelog":          map[string]any{"type": "string"},
+					"visibility":         map[string]any{"type": "string", "enum": []string{"public", "private"}},
+					"strict_csp":         map[string]any{"type": "boolean", "default": true},
+					"allow_external_cdn": map[string]any{"type": "boolean", "default": false},
+					"html":               map[string]any{"type": "string", "description": "Complete self-contained HTML source"},
+				},
+			},
+		},
+		{
+			"name":        "toolbay_list_versions",
+			"description": "List immutable version history for a ToolBay tool.",
+			"inputSchema": map[string]any{
+				"type":     "object",
+				"required": []string{"slug"},
+				"properties": map[string]any{
+					"slug": map[string]any{"type": "string"},
+				},
+			},
+		},
+		{
+			"name":        "toolbay_activate_version",
+			"description": "Switch or rollback the active live version of a tool without losing online data.",
+			"inputSchema": map[string]any{
+				"type":     "object",
+				"required": []string{"slug", "version"},
+				"properties": map[string]any{
+					"slug":    map[string]any{"type": "string"},
+					"version": map[string]any{"type": "integer"},
+				},
+			},
+		},
+		{
+			"name":        "toolbay_query_table",
+			"description": "Inspect online tables, KV entries, or query rows of a specific table for a tool.",
+			"inputSchema": map[string]any{
+				"type":     "object",
+				"required": []string{"slug"},
+				"properties": map[string]any{
+					"slug":  map[string]any{"type": "string"},
+					"table": map[string]any{"type": "string", "description": "Optional table name; omit to summarize all tables & KV"},
+					"limit": map[string]any{"type": "integer"},
+				},
+			},
+		},
+		{
+			"name":        "toolbay_sdk_guide",
+			"description": "Get the exact window.ToolBay JS SDK documentation so generated HTML tools can persist KV and structured table data online.",
+			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
+		},
+	}
+}

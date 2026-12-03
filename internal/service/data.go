@@ -1,0 +1,410 @@
+package service
+
+import (
+	"bytes"
+	"database/sql"
+	"encoding/csv"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+
+	"github.com/pocketbase/dbx"
+	"github.com/pocketbase/pocketbase/core"
+	"github.com/Sivan757/toolbay/internal/schema"
+)
+
+var safeIdentifierRegex = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$`)
+
+// KVEntry represents a key-value entry scoped to a tool.
+type KVEntry struct {
+	ID        string `json:"id"`
+	Key       string `json:"key"`
+	Value     any    `json:"value"`
+	UpdatedBy string `json:"updated_by"`
+	Updated   string `json:"updated"`
+}
+
+// TableSummary describes a virtual table and its row count.
+type TableSummary struct {
+	Name     string `json:"name"`
+	RowCount int    `json:"row_count"`
+}
+
+// RowDTO represents one structured row in a tool's online table.
+type RowDTO struct {
+	ID        string         `json:"id"`
+	TableName string         `json:"table_name"`
+	Data      map[string]any `json:"data"`
+	CreatedBy string         `json:"created_by"`
+	Created   string         `json:"created"`
+	Updated   string         `json:"updated"`
+}
+
+// DataSummary bundles table summaries and KV entries for the Studio Data Hub.
+type DataSummary struct {
+	Tables []TableSummary `json:"tables"`
+	KV     []KVEntry      `json:"kv"`
+}
+
+func validateName(raw, kind string) (string, error) {
+	s := strings.TrimSpace(raw)
+	if !safeIdentifierRegex.MatchString(s) {
+		return "", fmt.Errorf("invalid %s name: must be 1-80 chars of letters, digits, _ or -", kind)
+	}
+	return s, nil
+}
+
+// GetDataSummary returns all tables and KV entries for a tool.
+func (s *Service) GetDataSummary(slug string) (*DataSummary, error) {
+	tables, err := s.ListTables(slug)
+	if err != nil {
+		return nil, err
+	}
+	kv, err := s.ListKV(slug)
+	if err != nil {
+		return nil, err
+	}
+	return &DataSummary{Tables: tables, KV: kv}, nil
+}
+
+// ListKV returns all KV pairs for a tool.
+func (s *Service) ListKV(slug string) ([]KVEntry, error) {
+	norm := strings.ToLower(strings.TrimSpace(slug))
+	records, err := s.app.FindRecordsByFilter(schema.ColKV, "tool_slug = {:slug}", "key", 500, 0, dbx.Params{"slug": norm})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]KVEntry, 0, len(records))
+	for _, r := range records {
+		var val any
+		_ = r.UnmarshalJSONField("value", &val)
+		out = append(out, KVEntry{
+			ID:        r.Id,
+			Key:       r.GetString("key"),
+			Value:     val,
+			UpdatedBy: r.GetString("updated_by"),
+			Updated:   r.GetDateTime("updated").String(),
+		})
+	}
+	return out, nil
+}
+
+// GetKV reads one key from a tool's KV store.
+func (s *Service) GetKV(slug, key string) (*KVEntry, error) {
+	k, err := validateName(key, "key")
+	if err != nil {
+		return nil, err
+	}
+	norm := strings.ToLower(strings.TrimSpace(slug))
+	rec, err := s.app.FindFirstRecordByFilter(schema.ColKV, "tool_slug = {:slug} && key = {:key}", dbx.Params{"slug": norm, "key": k})
+	if err != nil {
+		return nil, err
+	}
+	var val any
+	_ = rec.UnmarshalJSONField("value", &val)
+	return &KVEntry{
+		ID:        rec.Id,
+		Key:       rec.GetString("key"),
+		Value:     val,
+		UpdatedBy: rec.GetString("updated_by"),
+		Updated:   rec.GetDateTime("updated").String(),
+	}, nil
+}
+
+// SetKV upserts one key in a tool's KV store.
+func (s *Service) SetKV(slug, key string, value any, actor string) (*KVEntry, error) {
+	k, err := validateName(key, "key")
+	if err != nil {
+		return nil, err
+	}
+	norm := strings.ToLower(strings.TrimSpace(slug))
+	rec, err := s.app.FindFirstRecordByFilter(schema.ColKV, "tool_slug = {:slug} && key = {:key}", dbx.Params{"slug": norm, "key": k})
+	if err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		col, colErr := s.app.FindCollectionByNameOrId(schema.ColKV)
+		if colErr != nil {
+			return nil, colErr
+		}
+		rec = core.NewRecord(col)
+		rec.Set("tool_slug", norm)
+		rec.Set("key", k)
+	}
+	rec.Set("value", value)
+	if actor != "" {
+		rec.Set("updated_by", actor)
+	}
+	if err := s.app.Save(rec); err != nil {
+		return nil, err
+	}
+	return &KVEntry{
+		ID:        rec.Id,
+		Key:       rec.GetString("key"),
+		Value:     value,
+		UpdatedBy: rec.GetString("updated_by"),
+		Updated:   rec.GetDateTime("updated").String(),
+	}, nil
+}
+
+// DeleteKV deletes a KV entry.
+func (s *Service) DeleteKV(slug, key string) error {
+	k, err := validateName(key, "key")
+	if err != nil {
+		return err
+	}
+	norm := strings.ToLower(strings.TrimSpace(slug))
+	rec, err := s.app.FindFirstRecordByFilter(schema.ColKV, "tool_slug = {:slug} && key = {:key}", dbx.Params{"slug": norm, "key": k})
+	if err != nil {
+		return err
+	}
+	return s.app.Delete(rec)
+}
+
+// ListTables aggregates distinct table names and counts for a tool.
+func (s *Service) ListTables(slug string) ([]TableSummary, error) {
+	norm := strings.ToLower(strings.TrimSpace(slug))
+	records, err := s.app.FindRecordsByFilter(schema.ColRows, "tool_slug = {:slug}", "table_name", 10000, 0, dbx.Params{"slug": norm})
+	if err != nil {
+		return nil, err
+	}
+	counts := make(map[string]int)
+	for _, r := range records {
+		counts[r.GetString("table_name")]++
+	}
+	names := make([]string, 0, len(counts))
+	for n := range counts {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	out := make([]TableSummary, 0, len(names))
+	for _, n := range names {
+		out = append(out, TableSummary{Name: n, RowCount: counts[n]})
+	}
+	return out, nil
+}
+
+// ListRows returns rows in a tool's virtual table ordered newest first.
+func (s *Service) ListRows(slug, tableName string, limit int) ([]RowDTO, error) {
+	tbl, err := validateName(tableName, "table")
+	if err != nil {
+		return nil, err
+	}
+	if limit <= 0 || limit > 1000 {
+		limit = 500
+	}
+	norm := strings.ToLower(strings.TrimSpace(slug))
+	records, err := s.app.FindRecordsByFilter(
+		schema.ColRows,
+		"tool_slug = {:slug} && table_name = {:tbl}",
+		"-created",
+		limit,
+		0,
+		dbx.Params{"slug": norm, "tbl": tbl},
+	)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]RowDTO, 0, len(records))
+	for _, r := range records {
+		out = append(out, recordToRowDTO(r))
+	}
+	return out, nil
+}
+
+// AddRow inserts a new row into a tool's virtual table.
+func (s *Service) AddRow(slug, tableName string, data map[string]any, actor string) (*RowDTO, error) {
+	tbl, err := validateName(tableName, "table")
+	if err != nil {
+		return nil, err
+	}
+	if data == nil {
+		data = map[string]any{}
+	}
+	col, err := s.app.FindCollectionByNameOrId(schema.ColRows)
+	if err != nil {
+		return nil, err
+	}
+	rec := core.NewRecord(col)
+	rec.Set("tool_slug", strings.ToLower(strings.TrimSpace(slug)))
+	rec.Set("table_name", tbl)
+	rec.Set("data", data)
+	if actor != "" {
+		rec.Set("created_by", actor)
+	}
+	if err := s.app.Save(rec); err != nil {
+		return nil, err
+	}
+	dto := recordToRowDTO(rec)
+	return &dto, nil
+}
+
+// UpdateRow merges or replaces a row's data map.
+func (s *Service) UpdateRow(slug, tableName, rowID string, patch map[string]any, replace bool) (*RowDTO, error) {
+	tbl, err := validateName(tableName, "table")
+	if err != nil {
+		return nil, err
+	}
+	norm := strings.ToLower(strings.TrimSpace(slug))
+	rec, err := s.app.FindFirstRecordByFilter(
+		schema.ColRows,
+		"id = {:id} && tool_slug = {:slug} && table_name = {:tbl}",
+		dbx.Params{"id": rowID, "slug": norm, "tbl": tbl},
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	next := make(map[string]any)
+	if !replace {
+		_ = rec.UnmarshalJSONField("data", &next)
+		if next == nil {
+			next = make(map[string]any)
+		}
+	}
+	for k, v := range patch {
+		next[k] = v
+	}
+	rec.Set("data", next)
+	if err := s.app.Save(rec); err != nil {
+		return nil, err
+	}
+	dto := recordToRowDTO(rec)
+	return &dto, nil
+}
+
+// DeleteRow deletes one row from a tool's virtual table.
+func (s *Service) DeleteRow(slug, tableName, rowID string) error {
+	tbl, err := validateName(tableName, "table")
+	if err != nil {
+		return err
+	}
+	norm := strings.ToLower(strings.TrimSpace(slug))
+	rec, err := s.app.FindFirstRecordByFilter(
+		schema.ColRows,
+		"id = {:id} && tool_slug = {:slug} && table_name = {:tbl}",
+		dbx.Params{"id": rowID, "slug": norm, "tbl": tbl},
+	)
+	if err != nil {
+		return err
+	}
+	return s.app.Delete(rec)
+}
+
+// ClearTable removes all rows from a tool's virtual table.
+func (s *Service) ClearTable(slug, tableName string) (int, error) {
+	tbl, err := validateName(tableName, "table")
+	if err != nil {
+		return 0, err
+	}
+	norm := strings.ToLower(strings.TrimSpace(slug))
+	records, err := s.app.FindRecordsByFilter(
+		schema.ColRows,
+		"tool_slug = {:slug} && table_name = {:tbl}",
+		"",
+		10000,
+		0,
+		dbx.Params{"slug": norm, "tbl": tbl},
+	)
+	if err != nil {
+		return 0, err
+	}
+	deleted := 0
+	for _, r := range records {
+		if err := s.app.Delete(r); err == nil {
+			deleted++
+		}
+	}
+	return deleted, nil
+}
+
+// ExportTableCSV serializes a tool's table to UTF-8 CSV (with BOM for Excel compatibility).
+func (s *Service) ExportTableCSV(slug, tableName string) ([]byte, error) {
+	rows, err := s.ListRows(slug, tableName, 1000)
+	if err != nil {
+		return nil, err
+	}
+
+	colSet := make(map[string]struct{})
+	for _, r := range rows {
+		for k := range r.Data {
+			colSet[k] = struct{}{}
+		}
+	}
+	cols := make([]string, 0, len(colSet))
+	for k := range colSet {
+		cols = append(cols, k)
+	}
+	sort.Strings(cols)
+
+	var buf bytes.Buffer
+	// UTF-8 BOM so Chinese headers/cells open cleanly in Excel.
+	buf.Write([]byte{0xEF, 0xBB, 0xBF})
+	w := csv.NewWriter(&buf)
+
+	header := append([]string{"id", "created", "updated"}, cols...)
+	if err := w.Write(header); err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		line := make([]string, 0, len(header))
+		line = append(line, r.ID, r.Created, r.Updated)
+		for _, c := range cols {
+			line = append(line, formatCell(r.Data[c]))
+		}
+		if err := w.Write(line); err != nil {
+			return nil, err
+		}
+	}
+	w.Flush()
+	if err := w.Error(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// ExportTableJSON serializes a tool's table to pretty JSON.
+func (s *Service) ExportTableJSON(slug, tableName string) ([]byte, error) {
+	rows, err := s.ListRows(slug, tableName, 1000)
+	if err != nil {
+		return nil, err
+	}
+	return json.MarshalIndent(rows, "", "  ")
+}
+
+func formatCell(v any) string {
+	if v == nil {
+		return ""
+	}
+	switch t := v.(type) {
+	case string:
+		return t
+	case float64, int, int64, bool:
+		return fmt.Sprint(t)
+	default:
+		b, err := json.Marshal(t)
+		if err != nil {
+			return fmt.Sprint(t)
+		}
+		return string(b)
+	}
+}
+
+func recordToRowDTO(r *core.Record) RowDTO {
+	data := make(map[string]any)
+	_ = r.UnmarshalJSONField("data", &data)
+	if data == nil {
+		data = make(map[string]any)
+	}
+	return RowDTO{
+		ID:        r.Id,
+		TableName: r.GetString("table_name"),
+		Data:      data,
+		CreatedBy: r.GetString("created_by"),
+		Created:   r.GetDateTime("created").String(),
+		Updated:   r.GetDateTime("updated").String(),
+	}
+}

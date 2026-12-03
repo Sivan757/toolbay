@@ -1,0 +1,40 @@
+package mcp
+
+import (
+	"encoding/json"
+	"net/http"
+	"testing"
+
+	"github.com/Sivan757/toolbay/internal/config"
+)
+
+func TestMCPInitializeAndToolsList(t *testing.T) {
+	h := NewHandler(nil, &config.Config{SandboxPort: 6081})
+
+	status, resp := h.HandleJSONRPC([]byte(`{"jsonrpc":"2.0","id":1,"method":"initialize"}`), "localhost")
+	if status != http.StatusOK || resp.Error != nil {
+		t.Fatalf("unexpected initialize result: status=%d resp=%+v", status, resp)
+	}
+
+	status, resp = h.HandleJSONRPC([]byte(`{"jsonrpc":"2.0","method":"notifications/initialized"}`), "localhost")
+	if status != http.StatusAccepted {
+		t.Fatalf("expected 202 for notification, got %d", status)
+	}
+
+	status, resp = h.HandleJSONRPC([]byte(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`), "localhost")
+	if status != http.StatusOK || resp.Error != nil {
+		t.Fatalf("unexpected tools/list result: status=%d resp=%+v", status, resp)
+	}
+	raw, _ := json.Marshal(resp.Result)
+	var parsed struct {
+		Tools []struct {
+			Name string `json:"name"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		t.Fatalf("unmarshal tools/list: %v", err)
+	}
+	if len(parsed.Tools) != 6 {
+		t.Fatalf("expected 6 MCP tools, got %d", len(parsed.Tools))
+	}
+}

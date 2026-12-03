@@ -1,0 +1,16 @@
+# 若后续绑定域名并开启 HTTPS（例如独立管理域名 + 独立沙箱域名），可参考以下 Caddy 配置：
+# 强烈建议管理端与沙箱运行端使用不同域名（或不同端口），确保浏览器 Origin 完全隔离。
+
+tools.example.com {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:6080 {
+		flush_interval -1
+	}
+}
+
+sandbox.tools.example.com {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:6081 {
+		flush_interval -1
+	}
+}

@@ -1,0 +1,20 @@
+services:
+  toolbay:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: toolbay
+    restart: unless-stopped
+    ports:
+      - "${TOOLBAY_PORT:-6080}:6080"
+      - "${TOOLBAY_SANDBOX_PORT:-6081}:6081"
+    env_file:
+      - .env
+    volumes:
+      - ./data:/pb_data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:6080/api/toolbay/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

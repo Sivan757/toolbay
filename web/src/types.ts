@@ -1,0 +1,78 @@
+export interface PublicConfig {
+  sandbox_port: number;
+  sandbox_base_url: string;
+  version: string;
+}
+
+export interface ToolItem {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  category: string;
+  active_version: number;
+  latest_version: number;
+  visibility: 'public' | 'private';
+  strict_csp: boolean;
+  allow_external_cdn: boolean;
+  data_readonly: boolean;
+  external_urls?: string[];
+  external_url_count: number;
+  version_count?: number;
+  table_count?: number;
+  row_count?: number;
+  kv_count?: number;
+  created: string;
+  updated: string;
+}
+
+export interface VersionItem {
+  id: string;
+  tool_slug: string;
+  version: number;
+  entry_file: string;
+  changelog: string;
+  source_type: string;
+  bundle_hash: string;
+  file_count: number;
+  total_bytes: number;
+  external_urls: string[];
+  is_active: boolean;
+  created: string;
+}
+
+export interface TableSummary {
+  name: string;
+  row_count: number;
+}
+
+export interface KVEntry {
+  id: string;
+  key: string;
+  value: unknown;
+  updated_by: string;
+  updated: string;
+}
+
+export interface DataSummary {
+  tables: TableSummary[];
+  kv: KVEntry[];
+}
+
+export interface RowItem {
+  id: string;
+  table_name: string;
+  data: Record<string, unknown>;
+  created_by: string;
+  created: string;
+  updated: string;
+}
+
+export interface APITokenItem {
+  id: string;
+  name: string;
+  token_prefix: string;
+  scopes: string[];
+  last_used_at: string;
+  created: string;
+}

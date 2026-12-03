@@ -1,0 +1,192 @@
+import type {
+  APITokenItem,
+  DataSummary,
+  PublicConfig,
+  RowItem,
+  ToolItem,
+  VersionItem,
+} from './types';
+
+const TOKEN_STORAGE_KEY = 'toolbay_superuser_jwt';
+
+export function getStoredJWT(): string {
+  return localStorage.getItem(TOKEN_STORAGE_KEY) || '';
+}
+
+export function setStoredJWT(token: string) {
+  if (token) {
+    localStorage.setItem(TOKEN_STORAGE_KEY, token);
+  } else {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+  }
+}
+
+async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const jwt = getStoredJWT();
+  const headers = new Headers(init.headers || {});
+  if (jwt && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${jwt}`);
+  }
+  if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  const res = await fetch(path, { ...init, headers });
+  if (!res.ok) {
+    let msg = res.statusText;
+    try {
+      const err = await res.json();
+      msg = err.message || err.error || msg;
+    } catch {
+      // ignore parse failure
+    }
+    throw new Error(msg);
+  }
+  return res.json() as Promise<T>;
+}
+
+export const api = {
+  getPublicConfig: () => req<PublicConfig>('/api/toolbay/public/config'),
+  listPublicTools: () => req<{ items: ToolItem[] }>('/api/toolbay/public/tools'),
+
+  loginSuperuser: async (identity: string, password: string) => {
+    const data = await req<{ token: string; record: { email: string } }>(
+      '/api/collections/_superusers/auth-with-password',
+      {
+        method: 'POST',
+        body: JSON.stringify({ identity, password }),
+      }
+    );
+    setStoredJWT(data.token);
+    return data;
+  },
+
+  checkMe: () => req<{ authenticated: boolean; role: string; email: string }>('/api/toolbay/me'),
+  listTools: () => req<{ items: ToolItem[] }>('/api/toolbay/tools'),
+  getTool: (slug: string) =>
+    req<{ tool: ToolItem; versions: VersionItem[] }>(`/api/toolbay/tools/${encodeURIComponent(slug)}`),
+
+  publishForm: (form: FormData) =>
+    req<{ tool: ToolItem; version: VersionItem }>('/api/toolbay/tools/publish', {
+      method: 'POST',
+      body: form,
+    }),
+
+  publishJSON: (payload: {
+    slug: string;
+    name?: string;
+    description?: string;
+    category?: string;
+    changelog?: string;
+    visibility?: 'public' | 'private';
+    strict_csp?: boolean;
+    allow_external_cdn?: boolean;
+    html: string;
+  }) =>
+    req<{ tool: ToolItem; version: VersionItem }>('/api/toolbay/tools/publish', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateTool: (
+    slug: string,
+    patch: Partial<
+      Pick<
+        ToolItem,
+        'name' | 'description' | 'category' | 'visibility' | 'strict_csp' | 'allow_external_cdn' | 'data_readonly'
+      >
+    >
+  ) =>
+    req<{ tool: ToolItem }>(`/api/toolbay/tools/${encodeURIComponent(slug)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+
+  deleteTool: (slug: string) =>
+    req<{ deleted: boolean }>(`/api/toolbay/tools/${encodeURIComponent(slug)}`, {
+      method: 'DELETE',
+    }),
+
+  activateVersion: (slug: string, version: number) =>
+    req<{ tool: ToolItem }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/versions/${version}/activate`,
+      { method: 'POST' }
+    ),
+
+  getDataSummary: (slug: string) =>
+    req<DataSummary>(`/api/toolbay/tools/${encodeURIComponent(slug)}/data/summary`),
+
+  listRows: (slug: string, table: string) =>
+    req<{ items: RowItem[] }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/data/tables/${encodeURIComponent(table)}`
+    ),
+
+  addRow: (slug: string, table: string, data: Record<string, unknown>) =>
+    req<RowItem>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/data/tables/${encodeURIComponent(table)}`,
+      { method: 'POST', body: JSON.stringify({ data }) }
+    ),
+
+  updateRow: (slug: string, table: string, id: string, data: Record<string, unknown>, replace = true) =>
+    req<RowItem>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/data/tables/${encodeURIComponent(table)}/${encodeURIComponent(id)}`,
+      { method: 'PATCH', body: JSON.stringify({ data, replace }) }
+    ),
+
+  deleteRow: (slug: string, table: string, id: string) =>
+    req<{ deleted: boolean }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/data/tables/${encodeURIComponent(table)}/${encodeURIComponent(id)}`,
+      { method: 'DELETE' }
+    ),
+
+  downloadExport: async (slug: string, table: string, format: 'csv' | 'json') => {
+    const jwt = getStoredJWT();
+    const res = await fetch(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/data/export/${encodeURIComponent(table)}?format=${format}`,
+      { headers: jwt ? { Authorization: `Bearer ${jwt}` } : {} }
+    );
+    if (!res.ok) throw new Error('导出失败');
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${slug}-${table}.${format}`;
+    a.click();
+    URL.revokeObjectURL(url);
+  },
+
+  setKV: (slug: string, key: string, value: unknown) =>
+    req(`/api/toolbay/tools/${encodeURIComponent(slug)}/data/kv/${encodeURIComponent(key)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ value }),
+    }),
+
+  deleteKV: (slug: string, key: string) =>
+    req(`/api/toolbay/tools/${encodeURIComponent(slug)}/data/kv/${encodeURIComponent(key)}`, {
+      method: 'DELETE',
+    }),
+
+  listTokens: () => req<{ items: APITokenItem[] }>('/api/toolbay/tokens'),
+  createToken: (name: string) =>
+    req<{ token: APITokenItem; raw_token: string }>('/api/toolbay/tokens', {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    }),
+  deleteToken: (id: string) =>
+    req<{ deleted: boolean }>(`/api/toolbay/tokens/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+};
+
+export function resolveSandboxBase(cfg: PublicConfig | null): string {
+  if (cfg?.sandbox_base_url) return cfg.sandbox_base_url;
+  const port = cfg?.sandbox_port || 6081;
+  return `${window.location.protocol}//${window.location.hostname}:${port}`;
+}
+
+export function buildToolURL(cfg: PublicConfig | null, slug: string, version?: number): string {
+  const base = resolveSandboxBase(cfg);
+  if (version && version > 0) {
+    return `${base}/t/${encodeURIComponent(slug)}/v/${version}/`;
+  }
+  return `${base}/t/${encodeURIComponent(slug)}/`;
+}

@@ -1,0 +1,92 @@
+# ToolBay
+
+> 开源、单容器、面向企业内网的 **AI 微应用 / 单 HTML 工具托管、不可变版本管理、在线数据中心与 MCP 发布平台**（基于 [PocketBase](https://pocketbase.io/) MIT 底座构建）。
+
+---
+
+## 核心特性
+
+- **单 HTML / 前端静态包零门槛托管**：拖拽 `.html` / `.zip`（自动剥离单层 `dist/` 并防 Zip-Slip 穿越）或直接粘贴代码即可上线。
+- **CAS 内容寻址与不可变版本回滚**：基于 SHA-256 去重存储历史版本；支持任意历史版本独立预览、一键切换/回滚线上版本，且线上业务数据不受代码回滚影响。
+- **免后端在线数据管理（`window.ToolBay` SDK）**：沙箱自动为托管页面注入 `ToolBay.kv`（键值存储）与 `ToolBay.table(name)`（结构化数据表 CRUD），并在管理台提供可视化表格浏览、行编辑、搜索与 CSV/JSON 一键导出。
+- **企业内网安全优先**：
+  - **双端口 Origin 隔离**：管理端（默认 `:6080`）与沙箱运行端（默认 `:6081`）天然分离，无需配置泛域名 DNS 或公网证书即可防止 XSS 窃取后台登录态。
+  - **防数据外泄 CSP + 外链扫描**：上传时自动扫描外部 CDN/HTTP URL；沙箱默认下发严格 CSP（`connect-src 'self'`），阻止恶意或 AI 夹带脚本将内网数据外传。
+  - **Tool-Scoped HMAC Token**：每个工具仅能读写自身命名空间的 `/_data/{slug}/...` 数据接口，跨工具越权直接拒绝。
+- **AI 原生 MCP Server（`/mcp`）**：内置 Streamable HTTP JSON-RPC 2.0 MCP 服务，Cursor / Claude Code 等 AI 工具可直接读取 SDK 规范并一键发布新版本。
+
+---
+
+## 架构概览
+
+| 端口 | 职责 | 主要路由 |
+| :--- | :--- | :--- |
+| **`6080`** | **控制面 + 数据后台 + MCP** | `/` (ToolBay Studio)、`/_/` (PocketBase Admin)、`/api/toolbay/*`、`/mcp` |
+| **`6081`** | **Cookieless 沙箱运行面** | `/t/{slug}/`、`/t/{slug}/v/{version}/`、`/_sdk/toolbay.js`、`/_data/{slug}/*` |
+
+所有静态版本包（`/pb_data/cas`）与 SQLite 数据库（`/pb_data/data.db`）均持久化在同一目录 `/pb_data` 下，单容器无外部数据库依赖即可运行。
+
+---
+
+## 快速自托管（Docker Compose）
+
+```bash
+cp deploy/.env.example .env
+# 修改 .env 中的 TOOLBAY_ADMIN_PASSWORD
+docker compose -f deploy/docker-compose.yml up -d --build
+```
+
+启动后访问：
+- **ToolBay Studio**: `http://<server-ip>:6080`
+- **PocketBase 原生管理后台**: `http://<server-ip>:6080/_/`
+- **示例工具（团队午餐拼单助手）**: `http://<server-ip>:6081/t/team-lunch/`
+
+---
+
+## `window.ToolBay` 前端 SDK 速查
+
+托管在 ToolBay 中的 HTML 无需手动引入脚本或配置后端，沙箱网关会自动注入 `window.ToolBay`：
+
+```js
+// 1. 键值存储 (KV)
+await ToolBay.kv.set('notice', { text: '11:45 截单' });
+const notice = await ToolBay.kv.get('notice');
+
+// 2. 结构化在线表 (Table CRUD)
+const orders = ToolBay.table('orders');
+await orders.add({ member: '张三', dish: '牛肉粿条', price: 34 });
+const list = await orders.list();
+await orders.update(list[0].id, { status: '已付款' });
+await orders.remove(list[0].id);
+
+// 3. 一键导出 CSV / JSON
+window.open(orders.exportUrl('csv'), '_blank');
+```
+
+---
+
+## MCP 接入配置
+
+在管理台「AI / MCP 接入」页面生成 `tb_...` Token 后，在 Cursor / Claude Code 中配置：
+
+```json
+{
+  "mcpServers": {
+    "toolbay": {
+      "type": "http",
+      "url": "http://<your-host>:6080/mcp",
+      "headers": {
+        "Authorization": "Bearer tb_your_token_here"
+      }
+    }
+  }
+}
+```
+
+内置 MCP 工具：`toolbay_list_tools`、`toolbay_publish_html`、`toolbay_list_versions`、`toolbay_activate_version`、`toolbay_query_table`、`toolbay_sdk_guide`。
+
+---
+
+## License
+
+[MIT](./LICENSE)
