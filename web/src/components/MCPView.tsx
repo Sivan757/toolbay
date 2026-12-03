@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Check, Copy, Plus, Trash2 } from 'lucide-react';
 import { api } from '../api';
 import { ConfirmDialog } from './ConfirmDialog';
+import { BlurText } from './motion';
 import { useToast } from './Toast';
 import type { APITokenItem } from '../types';
 
@@ -83,7 +84,7 @@ export const MCPView: React.FC<{ isAdmin: boolean; onNeedLogin: () => void }> = 
   return (
     <div className="mx-auto max-w-5xl space-y-8 px-4 py-10 sm:px-6">
       <div>
-        <h1 className="t-display">AI 与 MCP 自动化接入</h1>
+        <BlurText text="AI 与 MCP 自动化接入" as="h1" className="t-display" />
         <p className="t-body mt-2 max-w-2xl text-[var(--ink-secondary)]">
           将 ToolBay 接入 Cursor、Claude Code 或内部 Agent 后，AI 写完 HTML 工具即可一键发布为新版本，并自动读写线上数据表。
         </p>

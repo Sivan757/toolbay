@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Download, Plus, Search, Table2, Trash2, X } from 'lucide-react';
 import { api } from '../api';
 import { ConfirmDialog } from './ConfirmDialog';
+import { SpringTabs } from './motion';
 import { useToast } from './Toast';
 import type { DataSummary, KVEntry, RowItem } from '../types';
 
@@ -448,33 +449,21 @@ export const DataWorkspace: React.FC<DataWorkspaceProps> = ({ slug }) => {
             <div className="flex items-center justify-between">
               <h3 className="t-heading">{editingRow ? '编辑记录' : '新增记录'}</h3>
               <div className="flex items-center gap-2">
-                <div className="inline-flex rounded-lg bg-[var(--bg-subtle)] p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setEditorMode('form')}
-                    className={`t-sm rounded-md px-2.5 py-1 font-medium ${
-                      editorMode === 'form'
-                        ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs'
-                        : 'text-[var(--ink-secondary)]'
-                    }`}
-                  >
-                    表单模式
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
+                <SpringTabs
+                  layoutId="row-editor-mode"
+                  size="sm"
+                  value={editorMode}
+                  onChange={(m) => {
+                    if (m === 'json') {
                       setRawJson(JSON.stringify(draftsToObj(fields), null, 2));
-                      setEditorMode('json');
-                    }}
-                    className={`t-sm rounded-md px-2.5 py-1 font-medium ${
-                      editorMode === 'json'
-                        ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs'
-                        : 'text-[var(--ink-secondary)]'
-                    }`}
-                  >
-                    JSON 模式
-                  </button>
-                </div>
+                    }
+                    setEditorMode(m);
+                  }}
+                  options={[
+                    { value: 'form', label: '表单模式' },
+                    { value: 'json', label: 'JSON 模式' },
+                  ]}
+                />
                 <button
                   type="button"
                   onClick={() => setRowModalOpen(false)}

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
   Monitor,
@@ -11,6 +12,7 @@ import {
 import { api, buildToolURL } from '../api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { DataWorkspace } from './DataWorkspace';
+import { SpringTabs } from './motion';
 import { SharePopover } from './SharePopover';
 import { useToast } from './Toast';
 import type { PublicConfig, ToolItem, VersionItem } from '../types';
@@ -208,60 +210,34 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
           </div>
 
           {isAdmin && (
-            <div className="inline-flex rounded-xl bg-[var(--bg-subtle)] p-1">
-              {(
-                [
-                  ['preview', '预览'],
-                  ['data', '数据'],
-                  ['versions', `版本 (${versions.length})`],
-                  ['settings', '设置'],
-                ] as const
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setTab(key)}
-                  className={`t-sm t-num rounded-lg px-3.5 py-1 font-medium transition-colors ease-studio ${
-                    tab === key
-                      ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs'
-                      : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            <SpringTabs
+              layoutId="workspace-tab"
+              size="sm"
+              value={tab}
+              onChange={setTab}
+              options={[
+                { value: 'preview', label: '预览' },
+                { value: 'data', label: '数据' },
+                { value: 'versions', label: `版本 (${versions.length})` },
+                { value: 'settings', label: '设置' },
+              ]}
+            />
           )}
 
           <div className="flex items-center gap-2">
             {tab === 'preview' && (
               <>
-                <div className="hidden sm:inline-flex rounded-lg bg-[var(--bg-subtle)] p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setViewport('desktop')}
-                    aria-label="桌面视图"
-                    className={`rounded-md p-1.5 transition-colors ease-studio ${
-                      viewport === 'desktop'
-                        ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs'
-                        : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-                    }`}
-                  >
-                    <Monitor className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setViewport('mobile')}
-                    aria-label="手机视图"
-                    className={`rounded-md p-1.5 transition-colors ease-studio ${
-                      viewport === 'mobile'
-                        ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs'
-                        : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-                    }`}
-                  >
-                    <Smartphone className="h-4 w-4" />
-                  </button>
-                </div>
+                <SpringTabs
+                  layoutId="viewport-tab"
+                  size="sm"
+                  value={viewport}
+                  onChange={setViewport}
+                  className="hidden sm:inline-flex"
+                  options={[
+                    { value: 'desktop', label: '', icon: <Monitor className="h-4 w-4" />, ariaLabel: '桌面视图' },
+                    { value: 'mobile', label: '', icon: <Smartphone className="h-4 w-4" />, ariaLabel: '手机视图' },
+                  ]}
+                />
                 <button
                   type="button"
                   onClick={() => setIframeKey((k) => k + 1)}
@@ -311,110 +287,139 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
         )}
       </div>
 
-      {/* Preview Canvas */}
-      {tab === 'preview' && (
-        <div
-          className={
-            viewport === 'mobile'
-              ? 'flex justify-center bg-[var(--bg-subtle)] px-4 py-8'
-              : 'bg-[var(--bg-surface)]'
-          }
-        >
-          <iframe
-            key={`${previewUrl}-${iframeKey}`}
-            src={previewUrl}
-            title={tool.name}
-            sandbox="allow-scripts allow-forms allow-downloads allow-popups allow-modals"
+      <AnimatePresence mode="wait">
+        {tab === 'preview' && (
+          <motion.div
+            key="tab-preview"
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
             className={
               viewport === 'mobile'
-                ? 'h-[720px] w-[390px] rounded-2xl border border-[var(--border-hairline)] bg-white shadow-xl'
-                : 'h-[calc(100vh-114px)] w-full border-0 bg-white'
+                ? 'flex justify-center bg-[var(--bg-subtle)] px-4 py-8'
+                : 'bg-[var(--bg-surface)]'
             }
-          />
-        </div>
-      )}
+          >
+            <iframe
+              key={`${previewUrl}-${iframeKey}`}
+              src={previewUrl}
+              title={tool.name}
+              sandbox="allow-scripts allow-forms allow-downloads allow-popups allow-modals"
+              className={
+                viewport === 'mobile'
+                  ? 'h-[720px] w-[390px] rounded-2xl border border-[var(--border-hairline)] bg-white shadow-xl'
+                  : 'h-[calc(100vh-114px)] w-full border-0 bg-white'
+              }
+            />
+          </motion.div>
+        )}
 
-      {/* Online Data Hub */}
-      {tab === 'data' && isAdmin && <DataWorkspace slug={slug} />}
+        {tab === 'data' && isAdmin && (
+          <motion.div
+            key="tab-data"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <DataWorkspace slug={slug} />
+          </motion.div>
+        )}
 
-      {/* Immutable Versions List */}
-      {tab === 'versions' && isAdmin && (
-        <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
-          <div className="flex flex-wrap items-end justify-between gap-3 pb-4">
-            <div>
-              <h2 className="t-heading">版本历史</h2>
-              <p className="t-body mt-1 text-[var(--ink-secondary)]">
-                每次发布都会生成不可变快照。回滚或切换版本时，工具的在线表格数据会完整保留。
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => onOpenPublishModal(tool)}
-              className="t-sm inline-flex items-center gap-1.5 rounded-lg bg-[var(--ink-primary)] px-3.5 py-2 font-medium text-white"
-            >
-              <Plus className="h-4 w-4" /> 发布新版本
-            </button>
-          </div>
-
-          <div className="divide-y divide-[var(--border-hairline)] rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
-            {versions.map((v) => (
-              <div
-                key={v.id}
-                className="flex flex-wrap items-center justify-between gap-4 px-5 py-4"
+        {tab === 'versions' && isAdmin && (
+          <motion.div
+            key="tab-versions"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            className="mx-auto max-w-4xl px-4 py-8 sm:px-6"
+          >
+            <div className="flex flex-wrap items-end justify-between gap-3 pb-4">
+              <div>
+                <h2 className="t-heading">版本历史</h2>
+                <p className="t-body mt-1 text-[var(--ink-secondary)]">
+                  每次发布都会生成不可变快照。回滚或切换版本时，工具的在线表格数据会完整保留。
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onOpenPublishModal(tool)}
+                className="t-sm inline-flex items-center gap-1.5 rounded-lg bg-[var(--ink-primary)] px-3.5 py-2 font-medium text-white"
               >
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <span className="t-heading t-num">v{v.version}</span>
-                    {v.is_active && (
-                      <span className="t-sm inline-flex items-center gap-1.5 font-medium text-[var(--ok)]">
-                        <span className="h-2 w-2 rounded-full bg-[var(--ok)]" />
-                        当前线上
-                      </span>
-                    )}
-                    <span className="t-sm t-num text-[var(--ink-muted)]">
-                      {v.file_count} 个文件 · {(v.total_bytes / 1024).toFixed(1)} KB · #{v.bundle_hash.slice(0, 8)}
-                    </span>
-                  </div>
-                  <p className="t-body text-[var(--ink-secondary)]">{v.changelog}</p>
-                  {v.external_urls.length > 0 && (
-                    <p className="t-sm text-[var(--warn)]">
-                      检测到 {v.external_urls.length} 处外部链接：{v.external_urls.slice(0, 2).join(', ')}
-                    </p>
-                  )}
-                  <div className="t-sm t-num text-[var(--ink-muted)]">{v.created}</div>
-                </div>
+                <Plus className="h-4 w-4" /> 发布新版本
+              </button>
+            </div>
 
-                <div className="flex shrink-0 items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPreviewVersion(v.version);
-                      setTab('preview');
-                      setIframeKey((k) => k + 1);
-                    }}
-                    className="t-sm rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
-                  >
-                    预览
-                  </button>
-                  {!v.is_active && (
+            <div className="divide-y divide-[var(--border-hairline)] rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
+              {versions.map((v, idx) => (
+                <motion.div
+                  key={v.id}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.2, delay: Math.min(idx * 0.04, 0.2), ease: [0.22, 1, 0.36, 1] }}
+                  className="flex flex-wrap items-center justify-between gap-4 px-5 py-4"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <span className="t-heading t-num">v{v.version}</span>
+                      {v.is_active && (
+                        <span className="t-sm inline-flex items-center gap-1.5 font-medium text-[var(--ok)]">
+                          <span className="h-2 w-2 rounded-full bg-[var(--ok)]" />
+                          当前线上
+                        </span>
+                      )}
+                      <span className="t-sm t-num text-[var(--ink-muted)]">
+                        {v.file_count} 个文件 · {(v.total_bytes / 1024).toFixed(1)} KB · #{v.bundle_hash.slice(0, 8)}
+                      </span>
+                    </div>
+                    <p className="t-body text-[var(--ink-secondary)]">{v.changelog}</p>
+                    {v.external_urls.length > 0 && (
+                      <p className="t-sm text-[var(--warn)]">
+                        检测到 {v.external_urls.length} 处外部链接：{v.external_urls.slice(0, 2).join(', ')}
+                      </p>
+                    )}
+                    <div className="t-sm t-num text-[var(--ink-muted)]">{v.created}</div>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => void handleActivate(v.version)}
-                      className="t-sm inline-flex items-center gap-1 rounded-lg bg-[var(--accent)] px-3 py-1.5 font-medium text-white transition-opacity ease-studio hover:opacity-90"
+                      onClick={() => {
+                        setPreviewVersion(v.version);
+                        setTab('preview');
+                        setIframeKey((k) => k + 1);
+                      }}
+                      className="t-sm rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
                     >
-                      <RotateCcw className="h-3.5 w-3.5" /> 设为线上
+                      预览
                     </button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+                    {!v.is_active && (
+                      <button
+                        type="button"
+                        onClick={() => void handleActivate(v.version)}
+                        className="t-sm inline-flex items-center gap-1 rounded-lg bg-[var(--accent)] px-3 py-1.5 font-medium text-white transition-opacity ease-studio hover:opacity-90"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" /> 设为线上
+                      </button>
+                    )}
+                  </div>
+                </motion.div>
+              ))}
+            </div>
+          </motion.div>
+        )}
 
-      {/* Calm Settings View */}
-      {tab === 'settings' && isAdmin && (
-        <div className="mx-auto grid max-w-5xl grid-cols-1 gap-6 px-4 py-8 sm:px-6 lg:grid-cols-[1.6fr_1fr]">
+        {tab === 'settings' && isAdmin && (
+          <motion.div
+            key="tab-settings"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            className="mx-auto grid max-w-5xl grid-cols-1 gap-6 px-4 py-8 sm:px-6 lg:grid-cols-[1.6fr_1fr]"
+          >
           <form
             onSubmit={handleSaveSettings}
             className="space-y-5 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6"
@@ -535,8 +540,9 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
               </button>
             </div>
           </div>
-        </div>
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <ConfirmDialog
         open={confirmDeleteOpen}

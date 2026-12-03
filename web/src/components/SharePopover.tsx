@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import QRCode from 'qrcode';
 import { Check, Copy, ExternalLink, QrCode, X } from 'lucide-react';
 import { useToast } from './Toast';
@@ -67,8 +68,15 @@ export const SharePopover: React.FC<SharePopoverProps> = ({
         分享
       </button>
 
-      {open && (
-        <div className="absolute right-0 top-full z-40 mt-2 w-80 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 shadow-xl">
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            initial={{ opacity: 0, y: 6, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 4, scale: 0.97 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            className="absolute right-0 top-full z-40 mt-2 w-80 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 shadow-xl"
+          >
           <div className="flex items-center justify-between">
             <span className="t-heading">分享与扫码打开</span>
             <button
@@ -139,8 +147,9 @@ export const SharePopover: React.FC<SharePopoverProps> = ({
               </div>
             </div>
           </div>
-        </div>
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

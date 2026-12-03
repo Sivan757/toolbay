@@ -1,8 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { ArrowUpRight, Plus, Search, Upload, X } from 'lucide-react';
 import { api, buildToolURL, getStoredJWT, setStoredJWT } from './api';
 import { CommandPalette } from './components/CommandPalette';
 import { MCPView } from './components/MCPView';
+import {
+  AmbientDotGrid,
+  BlurText,
+  ClickSpark,
+  Magnet,
+  SpotlightCard,
+  SpringTabs,
+} from './components/motion';
 import { PublishSheet } from './components/PublishSheet';
 import { ToastProvider, useToast } from './components/Toast';
 import { ToolThumbnail } from './components/ToolThumbnail';
@@ -61,7 +70,6 @@ function StudioShell() {
     void bootstrap();
   }, []);
 
-  // Cmd/Ctrl + K shortcut
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -76,7 +84,6 @@ function StudioShell() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  // Global file drag-and-drop publish
   useEffect(() => {
     let dragDepth = 0;
     const hasFiles = (e: DragEvent) =>
@@ -175,63 +182,55 @@ function StudioShell() {
     await bootstrap();
   };
 
+  const activeNavTab: 'gallery' | 'mcp' = view === 'mcp' ? 'mcp' : 'gallery';
+
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
       {/* Single-line calm header */}
       <header className="sticky top-0 z-30 h-14 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 backdrop-blur-md">
         <div className="mx-auto flex h-full max-w-[1400px] items-center justify-between gap-4 px-4 sm:px-6">
-          <div className="flex items-center gap-7">
-            <button
-              type="button"
-              onClick={() => setView('gallery')}
-              className="flex items-center gap-2.5 text-left"
-            >
-              <svg
-                width="24"
-                height="24"
-                viewBox="0 0 24 24"
-                fill="none"
-                aria-hidden="true"
-                className="shrink-0"
-              >
-                <rect x="2" y="2" width="20" height="20" rx="6" fill="#141413" />
-                <rect x="6" y="7" width="12" height="2.4" rx="1.2" fill="#FFFFFF" />
-                <rect x="6" y="11.5" width="7.5" height="5.5" rx="1.5" fill="#2347E5" />
-                <rect x="15" y="11.5" width="3" height="5.5" rx="1.2" fill="#FFFFFF" opacity="0.85" />
-              </svg>
-              <span className="text-[18px] font-bold tracking-[-0.03em] text-[var(--ink-primary)]">
-                ToolBay
-              </span>
-            </button>
-
-            <nav className="hidden md:flex items-center gap-1">
+          <div className="flex items-center gap-6">
+            <Magnet strength={0.14} maxOffset={3}>
               <button
                 type="button"
                 onClick={() => setView('gallery')}
-                className={`t-sm rounded-lg px-3 py-1.5 font-medium transition-colors ease-studio ${
-                  view === 'gallery' || view === 'detail'
-                    ? 'bg-[var(--bg-subtle)] text-[var(--ink-primary)]'
-                    : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-                }`}
+                className="flex items-center gap-2.5 text-left"
               >
-                工具
+                <svg
+                  width="24"
+                  height="24"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  aria-hidden="true"
+                  className="shrink-0"
+                >
+                  <rect x="2" y="2" width="20" height="20" rx="6" fill="#141413" />
+                  <rect x="6" y="7" width="12" height="2.4" rx="1.2" fill="#FFFFFF" />
+                  <rect x="6" y="11.5" width="7.5" height="5.5" rx="1.5" fill="#2347E5" />
+                  <rect x="15" y="11.5" width="3" height="5.5" rx="1.2" fill="#FFFFFF" opacity="0.85" />
+                </svg>
+                <span className="text-[18px] font-bold tracking-[-0.03em] text-[var(--ink-primary)]">
+                  ToolBay
+                </span>
               </button>
-              <button
-                type="button"
-                onClick={() => setView('mcp')}
-                className={`t-sm rounded-lg px-3 py-1.5 font-medium transition-colors ease-studio ${
-                  view === 'mcp'
-                    ? 'bg-[var(--bg-subtle)] text-[var(--ink-primary)]'
-                    : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-                }`}
-              >
-                AI 接入
-              </button>
+            </Magnet>
+
+            <nav className="hidden md:flex items-center gap-2">
+              <SpringTabs
+                layoutId="nav-tab"
+                size="sm"
+                value={activeNavTab}
+                onChange={(v) => setView(v)}
+                options={[
+                  { value: 'gallery', label: '工具' },
+                  { value: 'mcp', label: 'AI 接入' },
+                ]}
+              />
               <a
                 href="/_/"
                 target="_blank"
                 rel="noreferrer"
-                className="t-sm inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:text-[var(--ink-primary)]"
+                className="t-sm inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:text-[var(--ink-primary)]"
               >
                 底层数据 <ArrowUpRight className="h-3.5 w-3.5" />
               </a>
@@ -251,16 +250,18 @@ function StudioShell() {
 
             {isAdmin ? (
               <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDroppedFile(null);
-                    setPublishTarget(null);
-                  }}
-                  className="t-sm inline-flex items-center gap-1.5 rounded-lg bg-[var(--ink-primary)] px-3.5 py-1.5 font-medium text-white transition-opacity ease-studio hover:opacity-90"
-                >
-                  <Plus className="h-4 w-4" /> 发布工具
-                </button>
+                <Magnet strength={0.18} maxOffset={5}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDroppedFile(null);
+                      setPublishTarget(null);
+                    }}
+                    className="t-sm inline-flex items-center gap-1.5 rounded-lg bg-[var(--ink-primary)] px-3.5 py-1.5 font-medium text-white transition-opacity ease-studio hover:opacity-90"
+                  >
+                    <Plus className="h-4 w-4" /> 发布工具
+                  </button>
+                </Magnet>
                 <button
                   type="button"
                   onClick={() => void handleLogout()}
@@ -271,13 +272,15 @@ function StudioShell() {
                 </button>
               </>
             ) : (
-              <button
-                type="button"
-                onClick={() => setShowLogin(true)}
-                className="t-sm rounded-lg bg-[var(--ink-primary)] px-4 py-1.5 font-medium text-white transition-opacity ease-studio hover:opacity-90"
-              >
-                管理员登录
-              </button>
+              <Magnet strength={0.18} maxOffset={5}>
+                <button
+                  type="button"
+                  onClick={() => setShowLogin(true)}
+                  className="t-sm rounded-lg bg-[var(--ink-primary)] px-4 py-1.5 font-medium text-white transition-opacity ease-studio hover:opacity-90"
+                >
+                  管理员登录
+                </button>
+              </Magnet>
             )}
           </div>
         </div>
@@ -285,134 +288,124 @@ function StudioShell() {
 
       {/* Main content */}
       {view === 'gallery' && (
-        <main className="mx-auto max-w-[1400px] px-4 py-8 sm:px-6 sm:py-10">
-          {/* Direct workspace gallery header (no marketing hero banner) */}
-          <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-hairline)] pb-6">
-            <div>
-              <h1 className="t-display">微应用广场</h1>
-              <p className="t-body mt-1.5 text-[var(--ink-secondary)]">
-                拖入 HTML 或静态包即可分享给全员使用，数据自动在线保存
-              </p>
-            </div>
+        <main className="relative overflow-hidden">
+          <AmbientDotGrid />
 
-            <div className="flex flex-wrap items-center gap-3">
-              {categories.length > 1 && (
-                <div className="inline-flex rounded-xl bg-[var(--bg-subtle)] p-1">
-                  {categories.map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => setCategoryFilter(cat)}
-                      className={`t-sm rounded-lg px-3 py-1 font-medium transition-colors ease-studio ${
-                        categoryFilter === cat
-                          ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs'
-                          : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-                      }`}
-                    >
-                      {cat}
-                    </button>
-                  ))}
+          <div className="relative mx-auto max-w-[1400px] px-4 py-8 sm:px-6 sm:py-10">
+            <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-hairline)] pb-6">
+              <div>
+                <BlurText text="微应用广场" as="h1" className="t-display" />
+                <p className="t-body mt-1.5 text-[var(--ink-secondary)]">
+                  拖入 HTML 或静态包即可分享给全员使用，数据自动在线保存
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                {categories.length > 1 && (
+                  <SpringTabs
+                    layoutId="gallery-cat"
+                    size="sm"
+                    value={categoryFilter}
+                    onChange={setCategoryFilter}
+                    options={categories.map((cat) => ({ value: cat, label: cat }))}
+                  />
+                )}
+
+                <div className="relative">
+                  <Search className="absolute left-3 top-2.5 h-4 w-4 text-[var(--ink-muted)]" />
+                  <input
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="筛选工具..."
+                    className="t-sm w-48 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] py-2 pl-9 pr-3 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none sm:w-56"
+                  />
                 </div>
-              )}
-
-              <div className="relative">
-                <Search className="absolute left-3 top-2.5 h-4 w-4 text-[var(--ink-muted)]" />
-                <input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="筛选工具..."
-                  className="t-sm w-48 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] py-2 pl-9 pr-3 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none sm:w-56"
-                />
               </div>
             </div>
-          </div>
 
-          {/* Visual gallery grid */}
-          {loading ? (
-            <div className="grid grid-cols-1 gap-6 pt-8 md:grid-cols-2 lg:grid-cols-3">
-              {[1, 2, 3].map((n) => (
-                <div
-                  key={n}
-                  className="overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
-                >
-                  <div className="aspect-[16/10] bg-[var(--bg-subtle)]" />
-                  <div className="space-y-2 p-5">
-                    <div className="h-5 w-40 rounded bg-[var(--bg-subtle)]" />
-                    <div className="h-4 w-full rounded bg-[var(--bg-subtle)]" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : filteredTools.length === 0 ? (
-            <div className="mt-10 rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-20 text-center">
-              <p className="t-heading">还没有符合条件的微应用</p>
-              <p className="t-body mt-1.5 text-[var(--ink-secondary)]">
-                直接将 .html 文件拖到页面任意位置，即可立刻生成可分享的在线工具。
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-6 pt-8 md:grid-cols-2 lg:grid-cols-3">
-              {filteredTools.map((tool) => {
-                const liveURL = buildToolURL(config, tool.slug);
-                const metaParts = [
-                  tool.category || '效率工具',
-                  `v${tool.active_version}`,
-                  isAdmin ? `${tool.row_count || 0} 条记录` : null,
-                  tool.visibility === 'private' ? '仅直链' : null,
-                ].filter(Boolean);
-
-                return (
-                  <article
-                    key={tool.id}
-                    className="group overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] transition-colors ease-studio hover:border-[var(--border-strong)]"
+            {loading ? (
+              <div className="grid grid-cols-1 gap-6 pt-8 md:grid-cols-2 lg:grid-cols-3">
+                {[1, 2, 3].map((n) => (
+                  <div
+                    key={n}
+                    className="overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
                   >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedSlug(tool.slug);
-                        setView('detail');
-                      }}
-                      className="block w-full text-left focus:outline-none"
-                    >
-                      <ToolThumbnail src={liveURL} title={tool.name} />
-                    </button>
-
-                    <div className="p-5">
-                      <div className="flex items-start justify-between gap-3">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedSlug(tool.slug);
-                            setView('detail');
-                          }}
-                          className="t-heading text-left transition-colors ease-studio group-hover:text-[var(--accent)]"
-                        >
-                          {tool.name}
-                        </button>
-                        <a
-                          href={liveURL}
-                          target="_blank"
-                          rel="noreferrer"
-                          aria-label={`在新窗口打开 ${tool.name}`}
-                          className="shrink-0 rounded-md p-1 text-[var(--ink-muted)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
-                        >
-                          <ArrowUpRight className="h-4 w-4" />
-                        </a>
-                      </div>
-
-                      <p className="t-body mt-1.5 line-clamp-2 text-[var(--ink-secondary)]">
-                        {tool.description || '独立运行在安全沙箱中的单页微应用'}
-                      </p>
-
-                      <div className="t-sm t-num mt-4 text-[var(--ink-muted)]">
-                        {metaParts.join(' · ')}
-                      </div>
+                    <div className="aspect-[16/10] bg-[var(--bg-subtle)]" />
+                    <div className="space-y-2 p-5">
+                      <div className="h-5 w-40 rounded bg-[var(--bg-subtle)]" />
+                      <div className="h-4 w-full rounded bg-[var(--bg-subtle)]" />
                     </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
+                  </div>
+                ))}
+              </div>
+            ) : filteredTools.length === 0 ? (
+              <div className="mt-10 rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-20 text-center">
+                <p className="t-heading">还没有符合条件的微应用</p>
+                <p className="t-body mt-1.5 text-[var(--ink-secondary)]">
+                  直接将 .html 文件拖到页面任意位置，即可立刻生成可分享的在线工具。
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-6 pt-8 md:grid-cols-2 lg:grid-cols-3">
+                {filteredTools.map((tool, index) => {
+                  const liveURL = buildToolURL(config, tool.slug);
+                  const metaParts = [
+                    tool.category || '效率工具',
+                    `v${tool.active_version}`,
+                    isAdmin ? `${tool.row_count || 0} 条记录` : null,
+                    tool.visibility === 'private' ? '仅直链' : null,
+                  ].filter(Boolean);
+
+                  return (
+                    <SpotlightCard key={tool.id} index={index}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedSlug(tool.slug);
+                          setView('detail');
+                        }}
+                        className="block w-full text-left focus:outline-none"
+                      >
+                        <ToolThumbnail src={liveURL} title={tool.name} />
+                      </button>
+
+                      <div className="p-5">
+                        <div className="flex items-start justify-between gap-3">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedSlug(tool.slug);
+                              setView('detail');
+                            }}
+                            className="t-heading text-left transition-colors ease-studio group-hover:text-[var(--accent)]"
+                          >
+                            {tool.name}
+                          </button>
+                          <a
+                            href={liveURL}
+                            target="_blank"
+                            rel="noreferrer"
+                            aria-label={`在新窗口打开 ${tool.name}`}
+                            className="shrink-0 rounded-md p-1 text-[var(--ink-muted)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
+                          >
+                            <ArrowUpRight className="h-4 w-4" />
+                          </a>
+                        </div>
+
+                        <p className="t-body mt-1.5 line-clamp-2 text-[var(--ink-secondary)]">
+                          {tool.description || '独立运行在安全沙箱中的单页微应用'}
+                        </p>
+
+                        <div className="t-sm t-num mt-4 text-[var(--ink-muted)]">
+                          {metaParts.join(' · ')}
+                        </div>
+                      </div>
+                    </SpotlightCard>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </main>
       )}
 
@@ -441,17 +434,31 @@ function StudioShell() {
       )}
 
       {/* Global drag-and-drop overlay */}
-      {windowDragging && (
-        <div className="pointer-events-none fixed inset-0 z-[110] flex items-center justify-center bg-[var(--bg-canvas)]/90 p-6 backdrop-blur-xs">
-          <div className="flex flex-col items-center rounded-3xl border-2 border-dashed border-[var(--accent)] bg-[var(--bg-surface)] px-12 py-14 text-center shadow-2xl">
-            <Upload className="h-8 w-8 text-[var(--accent)]" />
-            <p className="t-heading mt-3">松开即可发布到 ToolBay</p>
-            <p className="t-body mt-1 text-[var(--ink-secondary)]">
-              支持单个 .html 文件或纯前端构建 .zip 压缩包
-            </p>
-          </div>
-        </div>
-      )}
+      <AnimatePresence>
+        {windowDragging && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            className="pointer-events-none fixed inset-0 z-[110] flex items-center justify-center bg-[var(--bg-canvas)]/90 p-6 backdrop-blur-xs"
+          >
+            <motion.div
+              initial={{ scale: 0.96, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.96, opacity: 0 }}
+              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+              className="flex flex-col items-center rounded-3xl border-2 border-dashed border-[var(--accent)] bg-[var(--bg-surface)] px-12 py-14 text-center shadow-2xl"
+            >
+              <Upload className="h-8 w-8 text-[var(--accent)]" />
+              <p className="t-heading mt-3">松开即可发布到 ToolBay</p>
+              <p className="t-body mt-1 text-[var(--ink-secondary)]">
+                支持单个 .html 文件或纯前端构建 .zip 压缩包
+              </p>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Command Palette */}
       <CommandPalette
@@ -471,88 +478,104 @@ function StudioShell() {
       />
 
       {/* Login Modal */}
-      {showLogin && (
-        <div
-          onClick={() => setShowLogin(false)}
-          className="fixed inset-0 z-[85] flex items-center justify-center bg-black/30 p-4 backdrop-blur-[2px]"
-        >
-          <form
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={handleLogin}
-            className="w-full max-w-sm space-y-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 shadow-2xl"
+      <AnimatePresence>
+        {showLogin && (
+          <motion.div
+            onClick={() => setShowLogin(false)}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            className="fixed inset-0 z-[85] flex items-center justify-center bg-black/30 p-4 backdrop-blur-[2px]"
           >
-            <div className="flex items-center justify-between">
-              <h2 className="t-heading">管理员登录</h2>
-              <button
-                type="button"
-                onClick={() => setShowLogin(false)}
-                className="rounded-md p-1 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div>
-              <label className="t-sm mb-1.5 block font-medium text-[var(--ink-secondary)]">
-                管理员邮箱
-              </label>
-              <input
-                required
-                type="email"
-                value={loginEmail}
-                onChange={(e) => setLoginEmail(e.target.value)}
-                className="t-body w-full rounded-lg border border-[var(--border-hairline)] px-3 py-2"
-              />
-            </div>
-            <div>
-              <label className="t-sm mb-1.5 block font-medium text-[var(--ink-secondary)]">
-                密码
-              </label>
-              <input
-                required
-                type="password"
-                value={loginPass}
-                onChange={(e) => setLoginPass(e.target.value)}
-                className="t-body w-full rounded-lg border border-[var(--border-hairline)] px-3 py-2"
-              />
-            </div>
-            {loginErr && <p className="t-sm text-[var(--danger)]">{loginErr}</p>}
-            <button
-              type="submit"
-              className="t-body w-full rounded-lg bg-[var(--ink-primary)] py-2.5 font-medium text-white transition-opacity ease-studio hover:opacity-90"
+            <motion.form
+              onClick={(e) => e.stopPropagation()}
+              onSubmit={handleLogin}
+              initial={{ opacity: 0, y: 10, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 6, scale: 0.97 }}
+              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+              className="w-full max-w-sm space-y-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 shadow-2xl"
             >
-              登录
-            </button>
-          </form>
-        </div>
-      )}
+              <div className="flex items-center justify-between">
+                <h2 className="t-heading">管理员登录</h2>
+                <button
+                  type="button"
+                  onClick={() => setShowLogin(false)}
+                  className="rounded-md p-1 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div>
+                <label className="t-sm mb-1.5 block font-medium text-[var(--ink-secondary)]">
+                  管理员邮箱
+                </label>
+                <input
+                  required
+                  type="email"
+                  value={loginEmail}
+                  onChange={(e) => setLoginEmail(e.target.value)}
+                  className="t-body w-full rounded-lg border border-[var(--border-hairline)] px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="t-sm mb-1.5 block font-medium text-[var(--ink-secondary)]">
+                  密码
+                </label>
+                <input
+                  required
+                  type="password"
+                  value={loginPass}
+                  onChange={(e) => setLoginPass(e.target.value)}
+                  className="t-body w-full rounded-lg border border-[var(--border-hairline)] px-3 py-2"
+                />
+              </div>
+              {loginErr && <p className="t-sm text-[var(--danger)]">{loginErr}</p>}
+              <button
+                type="submit"
+                className="t-body w-full rounded-lg bg-[var(--ink-primary)] py-2.5 font-medium text-white transition-opacity ease-studio hover:opacity-90"
+              >
+                登录
+              </button>
+            </motion.form>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Publish Sheet */}
-      {publishTarget !== undefined && (
-        <PublishSheet
-          existingTool={publishTarget}
-          initialFile={droppedFile}
-          onClose={() => {
-            setPublishTarget(undefined);
-            setDroppedFile(null);
-          }}
-          onPublished={(tool) => {
-            setPublishTarget(undefined);
-            setDroppedFile(null);
-            setSelectedSlug(tool.slug);
-            setView('detail');
-            void bootstrap();
-          }}
-        />
-      )}
+      <AnimatePresence>
+        {publishTarget !== undefined && (
+          <PublishSheet
+            existingTool={publishTarget}
+            initialFile={droppedFile}
+            onClose={() => {
+              setPublishTarget(undefined);
+              setDroppedFile(null);
+            }}
+            onPublished={(tool) => {
+              setPublishTarget(undefined);
+              setDroppedFile(null);
+              setSelectedSlug(tool.slug);
+              setView('detail');
+              void bootstrap();
+            }}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }
 
 export function App() {
   return (
-    <ToastProvider>
-      <StudioShell />
-    </ToastProvider>
+    <MotionConfig reducedMotion="user">
+      <ClickSpark>
+        <ToastProvider>
+          <StudioShell />
+        </ToastProvider>
+      </ClickSpark>
+    </MotionConfig>
   );
 }
 

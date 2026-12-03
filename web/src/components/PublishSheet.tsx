@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
+import { motion } from 'motion/react';
 import { ChevronDown, ChevronRight, FileCode2, Upload, X } from 'lucide-react';
 import { api } from '../api';
+import { SpringTabs } from './motion';
 import { useToast } from './Toast';
 import type { ToolItem, VersionItem } from '../types';
 
@@ -171,12 +173,20 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
   };
 
   return (
-    <div
+    <motion.div
       onClick={onClose}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
       className="fixed inset-0 z-[80] flex items-center justify-center bg-black/30 p-4 backdrop-blur-[2px]"
     >
-      <div
+      <motion.div
         onClick={(e) => e.stopPropagation()}
+        initial={{ opacity: 0, y: 10, scale: 0.97 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, y: 6, scale: 0.97 }}
+        transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
         className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl"
       >
         <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-6 py-4">
@@ -195,30 +205,15 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
 
         <form onSubmit={handleSubmit} className="space-y-5 p-6">
           {/* Segmented mode selector */}
-          <div className="inline-flex rounded-xl bg-[var(--bg-subtle)] p-1">
-            <button
-              type="button"
-              onClick={() => setMode('file')}
-              className={`t-sm inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-medium transition-colors ease-studio ${
-                mode === 'file'
-                  ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs'
-                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-              }`}
-            >
-              <Upload className="h-4 w-4" /> 上传 HTML / ZIP
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('paste')}
-              className={`t-sm inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-medium transition-colors ease-studio ${
-                mode === 'paste'
-                  ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs'
-                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-              }`}
-            >
-              <FileCode2 className="h-4 w-4" /> 粘贴代码
-            </button>
-          </div>
+          <SpringTabs
+            layoutId="publish-mode"
+            value={mode}
+            onChange={setMode}
+            options={[
+              { value: 'file', label: '上传 HTML / ZIP', icon: <Upload className="h-4 w-4" /> },
+              { value: 'paste', label: '粘贴代码', icon: <FileCode2 className="h-4 w-4" /> },
+            ]}
+          />
 
           {mode === 'file' ? (
             <label
@@ -407,7 +402,7 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 };

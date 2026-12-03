@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { ArrowRight, Bot, Plus, Search, X } from 'lucide-react';
 import type { ToolItem } from '../types';
 
@@ -43,17 +44,25 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     );
   }, [tools, query]);
 
-  if (!open) return null;
-
   return (
-    <div
-      onClick={onClose}
-      className="fixed inset-0 z-[95] flex items-start justify-center bg-black/25 px-4 pt-[14vh] backdrop-blur-[2px]"
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl"
-      >
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          onClick={onClose}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+          className="fixed inset-0 z-[95] flex items-start justify-center bg-black/25 px-4 pt-[14vh] backdrop-blur-[2px]"
+        >
+          <motion.div
+            onClick={(e) => e.stopPropagation()}
+            initial={{ opacity: 0, y: -8, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6, scale: 0.97 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            className="w-full max-w-xl overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl"
+          >
         <div className="flex items-center gap-2.5 border-b border-[var(--border-hairline)] px-4 py-3">
           <Search className="h-4 w-4 text-[var(--ink-muted)]" />
           <input
@@ -133,8 +142,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               </button>
             ))
           )}
-        </div>
-      </div>
-    </div>
+          </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };
