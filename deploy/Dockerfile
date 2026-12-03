@@ -1,6 +1,7 @@
 FROM mirror.ccs.tencentyun.com/library/alpine:3.21
 
-RUN apk add --no-cache ca-certificates tzdata wget \
+RUN sed -i 's/dl-cdn.alpinelinux.org/mirrors.cloud.tencent.com/g' /etc/apk/repositories \
+    && apk add --no-cache ca-certificates tzdata \
     && mkdir -p /pb_data
 
 COPY toolbay-linux-amd64 /usr/local/bin/toolbay
