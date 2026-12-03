@@ -6,8 +6,8 @@ import { BlurText } from './motion';
 import { useToast } from './Toast';
 import type { APITokenItem } from '../types';
 
-export const MCPView: React.FC<{ isAdmin: boolean; onNeedLogin: () => void }> = ({
-  isAdmin,
+export const MCPView: React.FC<{ isLoggedIn: boolean; onNeedLogin: () => void }> = ({
+  isLoggedIn,
   onNeedLogin,
 }) => {
   const { notify } = useToast();
@@ -18,7 +18,7 @@ export const MCPView: React.FC<{ isAdmin: boolean; onNeedLogin: () => void }> = 
   const [revokeTarget, setRevokeTarget] = useState<APITokenItem | null>(null);
 
   const loadTokens = async () => {
-    if (!isAdmin) return;
+    if (!isLoggedIn) return;
     try {
       const res = await api.listTokens();
       setTokens(res.items);
@@ -29,7 +29,7 @@ export const MCPView: React.FC<{ isAdmin: boolean; onNeedLogin: () => void }> = 
 
   useEffect(() => {
     void loadTokens();
-  }, [isAdmin]);
+  }, [isLoggedIn]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -127,19 +127,24 @@ export const MCPView: React.FC<{ isAdmin: boolean; onNeedLogin: () => void }> = 
       </div>
 
       <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6">
-        <h2 className="t-heading">访问令牌管理</h2>
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="t-heading">个人访问令牌</h2>
+          <span className="t-sm text-[var(--ink-muted)]">
+            令牌仅拥有你名下工具的发布、版本与数据权限
+          </span>
+        </div>
 
-        {!isAdmin ? (
+        {!isLoggedIn ? (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[var(--bg-canvas)] p-4">
             <span className="t-body text-[var(--ink-secondary)]">
-              登录后可创建或吊销 MCP 访问令牌。
+              登录或注册账号后，即可创建个人 MCP 访问令牌。
             </span>
             <button
               type="button"
               onClick={onNeedLogin}
               className="t-sm rounded-lg bg-[var(--ink-primary)] px-4 py-2 font-medium text-white"
             >
-              管理员登录
+              登录 / 注册
             </button>
           </div>
         ) : (

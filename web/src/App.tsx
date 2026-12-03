@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
-import { ArrowUpRight, Plus, Search, Upload, X } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, Plus, Search, Upload } from 'lucide-react';
 import { api, buildToolURL, getStoredJWT, setStoredJWT } from './api';
+import { AuthModal } from './components/AuthModal';
 import { CommandPalette } from './components/CommandPalette';
 import { MCPView } from './components/MCPView';
 import {
@@ -16,31 +17,33 @@ import { PublishSheet } from './components/PublishSheet';
 import { ToastProvider, useToast } from './components/Toast';
 import { ToolThumbnail } from './components/ToolThumbnail';
 import { ToolWorkspace } from './components/ToolWorkspace';
-import type { PublicConfig, ToolItem } from './types';
+import type { PublicConfig, ToolItem, UserActor } from './types';
 
 function StudioShell() {
   const { notify } = useToast();
   const [config, setConfig] = useState<PublicConfig | null>(null);
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [adminEmail, setAdminEmail] = useState('');
+  const [user, setUser] = useState<UserActor | null>(null);
   const [view, setView] = useState<'gallery' | 'mcp' | 'detail'>('gallery');
   const [selectedSlug, setSelectedSlug] = useState('');
   const [tools, setTools] = useState<ToolItem[]>([]);
+  const [scope, setScope] = useState<'all' | 'mine'>('all');
   const [categoryFilter, setCategoryFilter] = useState('全部');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
 
   const [cmdOpen, setCmdOpen] = useState(false);
-  const [showLogin, setShowLogin] = useState(false);
-  const [loginEmail, setLoginEmail] = useState('admin@toolbay.local');
-  const [loginPass, setLoginPass] = useState('');
-  const [loginErr, setLoginErr] = useState('');
+  const [authModalMode, setAuthModalMode] = useState<'login' | 'register' | null>(null);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const userMenuRef = useRef<HTMLDivElement>(null);
 
   const [publishTarget, setPublishTarget] = useState<ToolItem | null | undefined>(undefined);
   const [droppedFile, setDroppedFile] = useState<File | null>(null);
   const [windowDragging, setWindowDragging] = useState(false);
 
-  const bootstrap = async () => {
+  const isLoggedIn = Boolean(user);
+  const isAdmin = Boolean(user?.is_admin);
+
+  const bootstrap = async (nextScope: 'all' | 'mine' = scope) => {
     setLoading(true);
     try {
       const cfg = await api.getPublicConfig();
@@ -48,9 +51,8 @@ function StudioShell() {
       if (getStoredJWT()) {
         try {
           const me = await api.checkMe();
-          setIsAdmin(true);
-          setAdminEmail(me.email || '管理员');
-          const res = await api.listTools();
+          setUser(me.user);
+          const res = await api.listTools(nextScope);
           setTools(res.items);
           setLoading(false);
           return;
@@ -58,7 +60,8 @@ function StudioShell() {
           setStoredJWT('');
         }
       }
-      setIsAdmin(false);
+      setUser(null);
+      setScope('all');
       const res = await api.listPublicTools();
       setTools(res.items);
     } finally {
@@ -67,8 +70,19 @@ function StudioShell() {
   };
 
   useEffect(() => {
-    void bootstrap();
+    void bootstrap('all');
   }, []);
+
+  useEffect(() => {
+    if (!userMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+        setUserMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [userMenuOpen]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -78,6 +92,7 @@ function StudioShell() {
       }
       if (e.key === 'Escape') {
         setCmdOpen(false);
+        setUserMenuOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -115,9 +130,9 @@ function StudioShell() {
         return;
       }
       setDroppedFile(file);
-      if (!isAdmin) {
-        setShowLogin(true);
-        notify('请先登录管理员账号后完成发布', 'info');
+      if (!isLoggedIn) {
+        setAuthModalMode('login');
+        notify('请先登录或注册账号后完成发布', 'info');
       } else {
         setPublishTarget(null);
       }
@@ -133,7 +148,7 @@ function StudioShell() {
       window.removeEventListener('dragleave', onDragLeave);
       window.removeEventListener('drop', onDrop);
     };
-  }, [isAdmin, notify]);
+  }, [isLoggedIn, notify]);
 
   const categories = useMemo(() => {
     const set = new Set<string>(['全部']);
@@ -151,38 +166,30 @@ function StudioShell() {
       return (
         t.name.toLowerCase().includes(q) ||
         t.slug.toLowerCase().includes(q) ||
+        (t.owner_name || '').toLowerCase().includes(q) ||
         t.description.toLowerCase().includes(q)
       );
     });
   }, [tools, categoryFilter, search]);
 
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoginErr('');
-    try {
-      await api.loginSuperuser(loginEmail.trim(), loginPass);
-      setShowLogin(false);
-      setLoginPass('');
-      notify('已登录管理员工作台', 'success');
-      await bootstrap();
-      if (droppedFile) {
-        setPublishTarget(null);
-      }
-    } catch (err) {
-      setLoginErr(err instanceof Error ? err.message : '邮箱或密码错误');
-    }
+  const handleScopeChange = async (nextScope: 'all' | 'mine') => {
+    setScope(nextScope);
+    setCategoryFilter('全部');
+    await bootstrap(nextScope);
   };
 
   const handleLogout = async () => {
     setStoredJWT('');
-    setIsAdmin(false);
-    setAdminEmail('');
+    setUser(null);
+    setUserMenuOpen(false);
+    setScope('all');
     setView('gallery');
     notify('已退出登录', 'info');
-    await bootstrap();
+    await bootstrap('all');
   };
 
   const activeNavTab: 'gallery' | 'mcp' = view === 'mcp' ? 'mcp' : 'gallery';
+  const avatarInitial = (user?.name || user?.email || 'U').slice(0, 1).toUpperCase();
 
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
@@ -226,14 +233,16 @@ function StudioShell() {
                   { value: 'mcp', label: 'AI 接入' },
                 ]}
               />
-              <a
-                href="/_/"
-                target="_blank"
-                rel="noreferrer"
-                className="t-sm inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:text-[var(--ink-primary)]"
-              >
-                底层数据 <ArrowUpRight className="h-3.5 w-3.5" />
-              </a>
+              {isAdmin && (
+                <a
+                  href="/_/"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="t-sm inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:text-[var(--ink-primary)]"
+                >
+                  底层数据 <ArrowUpRight className="h-3.5 w-3.5" />
+                </a>
+              )}
             </nav>
           </div>
 
@@ -256,7 +265,7 @@ function StudioShell() {
               <span className="t-mono text-[var(--ink-muted)]">⌘K</span>
             </button>
 
-            {isAdmin ? (
+            {isLoggedIn && user ? (
               <>
                 <Magnet strength={0.18} maxOffset={5}>
                   <button
@@ -270,23 +279,83 @@ function StudioShell() {
                     <Plus className="h-4 w-4" /> 发布工具
                   </button>
                 </Magnet>
-                <button
-                  type="button"
-                  onClick={() => void handleLogout()}
-                  title={adminEmail}
-                  className="t-sm rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
-                >
-                  退出
-                </button>
+
+                <div ref={userMenuRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setUserMenuOpen((v) => !v)}
+                    aria-label="用户菜单"
+                    className="t-sm inline-flex items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]"
+                  >
+                    <span className="flex h-5 w-5 items-center justify-center rounded-md bg-[var(--ink-primary)] text-[13px] font-semibold text-white">
+                      {avatarInitial}
+                    </span>
+                    <span className="hidden sm:inline max-w-[110px] truncate">{user.name}</span>
+                    <ChevronDown className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
+                  </button>
+
+                  <AnimatePresence>
+                    {userMenuOpen && (
+                      <motion.div
+                        initial={{ opacity: 0, y: 6, scale: 0.97 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: 4, scale: 0.97 }}
+                        transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                        className="absolute right-0 top-full z-40 mt-2 w-60 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2 shadow-xl"
+                      >
+                        <div className="border-b border-[var(--border-hairline)] px-3 py-2.5">
+                          <div className="t-body truncate font-semibold text-[var(--ink-primary)]">
+                            {user.name}
+                          </div>
+                          <div className="t-sm truncate text-[var(--ink-muted)]">{user.email}</div>
+                          <div className="t-sm mt-1 text-[var(--ink-secondary)]">
+                            身份：{user.is_admin ? '平台管理员' : '团队成员'}
+                          </div>
+                        </div>
+
+                        <div className="pt-1.5 space-y-0.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setUserMenuOpen(false);
+                              setView('gallery');
+                              void handleScopeChange('mine');
+                            }}
+                            className="t-sm flex w-full items-center rounded-lg px-3 py-2 text-left text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
+                          >
+                            我创建的工具
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setUserMenuOpen(false);
+                              setView('mcp');
+                            }}
+                            className="t-sm flex w-full items-center rounded-lg px-3 py-2 text-left text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
+                          >
+                            我的 MCP 令牌
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleLogout()}
+                            className="t-sm flex w-full items-center rounded-lg px-3 py-2 text-left text-[var(--danger)] transition-colors ease-studio hover:bg-[var(--danger)]/5"
+                          >
+                            退出登录
+                          </button>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
               </>
             ) : (
               <Magnet strength={0.18} maxOffset={5}>
                 <button
                   type="button"
-                  onClick={() => setShowLogin(true)}
+                  onClick={() => setAuthModalMode('login')}
                   className="t-sm rounded-lg bg-[var(--ink-primary)] px-4 py-1.5 font-medium text-white transition-opacity ease-studio hover:opacity-90"
                 >
-                  管理员登录
+                  登录 / 注册
                 </button>
               </Magnet>
             )}
@@ -309,6 +378,19 @@ function StudioShell() {
               </div>
 
               <div className="flex flex-wrap items-center gap-3">
+                {isLoggedIn && (
+                  <SpringTabs
+                    layoutId="gallery-scope"
+                    size="sm"
+                    value={scope}
+                    onChange={(s) => void handleScopeChange(s)}
+                    options={[
+                      { value: 'all', label: '全部广场' },
+                      { value: 'mine', label: '我的工具' },
+                    ]}
+                  />
+                )}
+
                 {categories.length > 1 && (
                   <SpringTabs
                     layoutId="gallery-cat"
@@ -348,7 +430,9 @@ function StudioShell() {
               </div>
             ) : filteredTools.length === 0 ? (
               <div className="mt-10 rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-20 text-center">
-                <p className="t-heading">还没有符合条件的微应用</p>
+                <p className="t-heading">
+                  {scope === 'mine' ? '你还没有发布过自己的工具' : '还没有符合条件的微应用'}
+                </p>
                 <p className="t-body mt-1.5 text-[var(--ink-secondary)]">
                   直接将 .html 文件拖到页面任意位置，即可立刻生成可分享的在线工具。
                 </p>
@@ -360,7 +444,8 @@ function StudioShell() {
                   const metaParts = [
                     tool.category || '效率工具',
                     `v${tool.active_version}`,
-                    isAdmin ? `${tool.row_count || 0} 条记录` : null,
+                    tool.owner_name || null,
+                    tool.can_manage ? `${tool.row_count || 0} 条记录` : null,
                     tool.visibility === 'private' ? '仅直链' : null,
                   ].filter(Boolean);
 
@@ -418,17 +503,17 @@ function StudioShell() {
       )}
 
       {view === 'mcp' && (
-        <MCPView isAdmin={isAdmin} onNeedLogin={() => setShowLogin(true)} />
+        <MCPView isLoggedIn={isLoggedIn} onNeedLogin={() => setAuthModalMode('login')} />
       )}
 
       {view === 'detail' && selectedSlug && (
         <ToolWorkspace
           slug={selectedSlug}
           config={config}
-          isAdmin={isAdmin}
+          isLoggedIn={isLoggedIn}
           onBack={() => {
             setView('gallery');
-            void bootstrap();
+            void bootstrap(scope);
           }}
           onOpenPublishModal={(t) => {
             setDroppedFile(null);
@@ -436,7 +521,7 @@ function StudioShell() {
           }}
           onDeleted={() => {
             setView('gallery');
-            void bootstrap();
+            void bootstrap(scope);
           }}
         />
       )}
@@ -472,7 +557,7 @@ function StudioShell() {
       <CommandPalette
         open={cmdOpen}
         tools={tools}
-        isAdmin={isAdmin}
+        isAdmin={isLoggedIn}
         onClose={() => setCmdOpen(false)}
         onSelectTool={(slug) => {
           setSelectedSlug(slug);
@@ -485,69 +570,21 @@ function StudioShell() {
         onOpenMCP={() => setView('mcp')}
       />
 
-      {/* Login Modal */}
+      {/* Login & Registration Modal */}
       <AnimatePresence>
-        {showLogin && (
-          <motion.div
-            onClick={() => setShowLogin(false)}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-            className="fixed inset-0 z-[85] flex items-center justify-center bg-black/30 p-4 backdrop-blur-[2px]"
-          >
-            <motion.form
-              onClick={(e) => e.stopPropagation()}
-              onSubmit={handleLogin}
-              initial={{ opacity: 0, y: 10, scale: 0.97 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 6, scale: 0.97 }}
-              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-              className="w-full max-w-sm space-y-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 shadow-2xl"
-            >
-              <div className="flex items-center justify-between">
-                <h2 className="t-heading">管理员登录</h2>
-                <button
-                  type="button"
-                  onClick={() => setShowLogin(false)}
-                  className="rounded-md p-1 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-              <div>
-                <label className="t-sm mb-1.5 block font-medium text-[var(--ink-secondary)]">
-                  管理员邮箱
-                </label>
-                <input
-                  required
-                  type="email"
-                  value={loginEmail}
-                  onChange={(e) => setLoginEmail(e.target.value)}
-                  className="t-body w-full rounded-lg border border-[var(--border-hairline)] px-3 py-2"
-                />
-              </div>
-              <div>
-                <label className="t-sm mb-1.5 block font-medium text-[var(--ink-secondary)]">
-                  密码
-                </label>
-                <input
-                  required
-                  type="password"
-                  value={loginPass}
-                  onChange={(e) => setLoginPass(e.target.value)}
-                  className="t-body w-full rounded-lg border border-[var(--border-hairline)] px-3 py-2"
-                />
-              </div>
-              {loginErr && <p className="t-sm text-[var(--danger)]">{loginErr}</p>}
-              <button
-                type="submit"
-                className="t-body w-full rounded-lg bg-[var(--ink-primary)] py-2.5 font-medium text-white transition-opacity ease-studio hover:opacity-90"
-              >
-                登录
-              </button>
-            </motion.form>
-          </motion.div>
+        {authModalMode && (
+          <AuthModal
+            config={config}
+            initialMode={authModalMode}
+            onClose={() => setAuthModalMode(null)}
+            onSuccess={() => {
+              setAuthModalMode(null);
+              void bootstrap(scope);
+              if (droppedFile) {
+                setPublishTarget(null);
+              }
+            }}
+          />
         )}
       </AnimatePresence>
 
@@ -566,7 +603,7 @@ function StudioShell() {
               setDroppedFile(null);
               setSelectedSlug(tool.slug);
               setView('detail');
-              void bootstrap();
+              void bootstrap(scope);
             }}
           />
         )}

@@ -13,6 +13,7 @@
   - **双端口 Origin 隔离**：管理端（默认 `:6080`）与沙箱运行端（默认 `:6081`）天然分离，无需配置泛域名 DNS 或公网证书即可防止 XSS 窃取后台登录态。
   - **防数据外泄 CSP + 外链扫描**：上传时自动扫描外部 CDN/HTTP URL；沙箱默认下发严格 CSP（`connect-src 'self'`），阻止恶意或 AI 夹带脚本将内网数据外传。
   - **Tool-Scoped HMAC Token**：每个工具仅能读写自身命名空间的 `/_data/{slug}/...` 数据接口，跨工具越权直接拒绝。
+- **多用户自助注册与权限隔离**：支持直接注册登录，并可通过 `TOOLBAY_AUTH_PB_URL` 对接线上共享 PocketBase 的 `users` 统一账号体系（未配置时自动降级为内置本地 PocketBase 用户表）；每个工具、线上数据表与个人 MCP Token 严格按归属权隔离。
 - **AI 原生 MCP Server（`/mcp`）**：内置 Streamable HTTP JSON-RPC 2.0 MCP 服务，Cursor / Claude Code 等 AI 工具可直接读取 SDK 规范并一键发布新版本。
 
 ---

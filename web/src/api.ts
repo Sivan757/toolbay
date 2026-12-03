@@ -4,20 +4,28 @@ import type {
   PublicConfig,
   RowItem,
   ToolItem,
+  UserActor,
   VersionItem,
 } from './types';
 
-const TOKEN_STORAGE_KEY = 'toolbay_superuser_jwt';
+const TOKEN_STORAGE_KEY = 'toolbay_auth_jwt';
+const LEGACY_TOKEN_KEY = 'toolbay_superuser_jwt';
 
 export function getStoredJWT(): string {
-  return localStorage.getItem(TOKEN_STORAGE_KEY) || '';
+  return (
+    localStorage.getItem(TOKEN_STORAGE_KEY) ||
+    localStorage.getItem(LEGACY_TOKEN_KEY) ||
+    ''
+  );
 }
 
 export function setStoredJWT(token: string) {
   if (token) {
     localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    localStorage.removeItem(LEGACY_TOKEN_KEY);
   } else {
     localStorage.removeItem(TOKEN_STORAGE_KEY);
+    localStorage.removeItem(LEGACY_TOKEN_KEY);
   }
 }
 
@@ -48,22 +56,45 @@ export const api = {
   getPublicConfig: () => req<PublicConfig>('/api/toolbay/public/config'),
   listPublicTools: () => req<{ items: ToolItem[] }>('/api/toolbay/public/tools'),
 
-  loginSuperuser: async (identity: string, password: string) => {
-    const data = await req<{ token: string; record: { email: string } }>(
-      '/api/collections/_superusers/auth-with-password',
-      {
-        method: 'POST',
-        body: JSON.stringify({ identity, password }),
-      }
-    );
+  login: async (identity: string, password: string) => {
+    const data = await req<{ token: string; user: UserActor }>('/api/toolbay/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ identity, password }),
+    });
     setStoredJWT(data.token);
     return data;
   },
 
-  checkMe: () => req<{ authenticated: boolean; role: string; email: string }>('/api/toolbay/me'),
-  listTools: () => req<{ items: ToolItem[] }>('/api/toolbay/tools'),
+  register: async (payload: {
+    email: string;
+    password: string;
+    password_confirm: string;
+    name?: string;
+    handle?: string;
+  }) => {
+    const data = await req<{ token: string; user: UserActor }>('/api/toolbay/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    setStoredJWT(data.token);
+    return data;
+  },
+
+  checkMe: () =>
+    req<{
+      authenticated: boolean;
+      user: UserActor;
+      auth_mode: string;
+      auth_pb_host?: string;
+    }>('/api/toolbay/me'),
+
+  listTools: (scope: 'all' | 'mine' = 'all') =>
+    req<{ items: ToolItem[] }>(`/api/toolbay/tools?scope=${scope}`),
+
   getTool: (slug: string) =>
-    req<{ tool: ToolItem; versions: VersionItem[] }>(`/api/toolbay/tools/${encodeURIComponent(slug)}`),
+    req<{ tool: ToolItem; versions: VersionItem[] }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}`
+    ),
 
   publishForm: (form: FormData) =>
     req<{ tool: ToolItem; version: VersionItem }>('/api/toolbay/tools/publish', {
@@ -92,7 +123,13 @@ export const api = {
     patch: Partial<
       Pick<
         ToolItem,
-        'name' | 'description' | 'category' | 'visibility' | 'strict_csp' | 'allow_external_cdn' | 'data_readonly'
+        | 'name'
+        | 'description'
+        | 'category'
+        | 'visibility'
+        | 'strict_csp'
+        | 'allow_external_cdn'
+        | 'data_readonly'
       >
     >
   ) =>
@@ -126,7 +163,13 @@ export const api = {
       { method: 'POST', body: JSON.stringify({ data }) }
     ),
 
-  updateRow: (slug: string, table: string, id: string, data: Record<string, unknown>, replace = true) =>
+  updateRow: (
+    slug: string,
+    table: string,
+    id: string,
+    data: Record<string, unknown>,
+    replace = true
+  ) =>
     req<RowItem>(
       `/api/toolbay/tools/${encodeURIComponent(slug)}/data/tables/${encodeURIComponent(table)}/${encodeURIComponent(id)}`,
       { method: 'PATCH', body: JSON.stringify({ data, replace }) }

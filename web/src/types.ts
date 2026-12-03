@@ -1,7 +1,19 @@
+export interface UserActor {
+  id: string;
+  email: string;
+  name: string;
+  handle?: string;
+  role: string;
+  is_admin: boolean;
+}
+
 export interface PublicConfig {
   sandbox_port: number;
   sandbox_base_url: string;
   version: string;
+  auth_mode: 'remote_pb' | 'local_pb';
+  auth_pb_host?: string;
+  registration_enabled: boolean;
 }
 
 export interface ToolItem {
@@ -10,6 +22,10 @@ export interface ToolItem {
   name: string;
   description: string;
   category: string;
+  owner_id?: string;
+  owner_name?: string;
+  owner_email?: string;
+  can_manage: boolean;
   active_version: number;
   latest_version: number;
   visibility: 'public' | 'private';
@@ -72,6 +88,8 @@ export interface APITokenItem {
   id: string;
   name: string;
   token_prefix: string;
+  owner_id?: string;
+  owner_name?: string;
   scopes: string[];
   last_used_at: string;
   created: string;

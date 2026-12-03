@@ -20,7 +20,7 @@ import type { PublicConfig, ToolItem, VersionItem } from '../types';
 interface ToolWorkspaceProps {
   slug: string;
   config: PublicConfig | null;
-  isAdmin: boolean;
+  isLoggedIn: boolean;
   onBack: () => void;
   onOpenPublishModal: (tool: ToolItem) => void;
   onDeleted: () => void;
@@ -31,7 +31,7 @@ type WorkspaceTab = 'preview' | 'data' | 'versions' | 'settings';
 export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
   slug,
   config,
-  isAdmin,
+  isLoggedIn,
   onBack,
   onOpenPublishModal,
   onDeleted,
@@ -62,7 +62,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
     setLoading(true);
     setError('');
     try {
-      if (isAdmin) {
+      if (isLoggedIn) {
         const res = await api.getTool(slug);
         setTool(res.tool);
         setVersions(res.versions);
@@ -90,7 +90,9 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
 
   useEffect(() => {
     void loadTool();
-  }, [slug, isAdmin]);
+  }, [slug, isLoggedIn]);
+
+  const canManage = Boolean(tool?.can_manage);
 
   const liveUrl = useMemo(() => buildToolURL(config, slug), [config, slug]);
   const viewingHistorical = Boolean(
@@ -189,7 +191,13 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
             </button>
             <h1 className="t-heading truncate">{tool.name}</h1>
 
-            {versions.length > 0 && (
+            {tool.owner_name && (
+              <span className="t-sm hidden sm:inline text-[var(--ink-muted)]">
+                作者：{tool.owner_name}
+              </span>
+            )}
+
+            {canManage && versions.length > 0 && (
               <select
                 aria-label="选择预览版本"
                 value={previewVersion}
@@ -209,7 +217,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
             )}
           </div>
 
-          {isAdmin && (
+          {canManage && (
             <SpringTabs
               layoutId="workspace-tab"
               size="sm"
@@ -255,7 +263,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
               pinnedVersion={viewingHistorical ? previewVersion : undefined}
             />
 
-            {isAdmin && (
+            {canManage && (
               <button
                 type="button"
                 onClick={() => onOpenPublishModal(tool)}
@@ -273,7 +281,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
               <span className="t-sm text-[var(--ink-primary)]">
                 当前正在预览历史版本 v{previewVersion}，同事打开直链默认访问的是线上 v{tool.active_version}。
               </span>
-              {isAdmin && (
+              {canManage && (
                 <button
                   type="button"
                   onClick={() => void handleActivate(previewVersion)}
@@ -315,7 +323,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
           </motion.div>
         )}
 
-        {tab === 'data' && isAdmin && (
+        {tab === 'data' && canManage && (
           <motion.div
             key="tab-data"
             initial={{ opacity: 0, y: 6 }}
@@ -327,7 +335,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
           </motion.div>
         )}
 
-        {tab === 'versions' && isAdmin && (
+        {tab === 'versions' && canManage && (
           <motion.div
             key="tab-versions"
             initial={{ opacity: 0, y: 6 }}
@@ -411,7 +419,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
           </motion.div>
         )}
 
-        {tab === 'settings' && isAdmin && (
+        {tab === 'settings' && canManage && (
           <motion.div
             key="tab-settings"
             initial={{ opacity: 0, y: 6 }}

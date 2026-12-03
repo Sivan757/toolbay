@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/pocketbase/pocketbase/core"
+	"github.com/pocketbase/pocketbase/tools/types"
 	"github.com/Sivan757/toolbay/internal/config"
 )
 
@@ -38,6 +39,23 @@ func EnsureSchema(app core.App, cfg *config.Config) error {
 	if err := ensureAPITokensCollection(app); err != nil {
 		return err
 	}
+	if cfg.AuthPBURL == "" {
+		if err := ensureLocalUsersRegistration(app); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func ensureLocalUsersRegistration(app core.App) error {
+	usersCol, err := app.FindCollectionByNameOrId("users")
+	if err != nil {
+		return nil
+	}
+	if usersCol.CreateRule == nil {
+		usersCol.CreateRule = types.Pointer("")
+		return app.Save(usersCol)
+	}
 	return nil
 }
 
@@ -67,6 +85,25 @@ func ensureSuperuser(app core.App, email, password string) error {
 
 func ensureToolsCollection(app core.App) (*core.Collection, error) {
 	if existing, err := app.FindCollectionByNameOrId(ColTools); err == nil {
+		changed := false
+		if existing.Fields.GetByName("owner_id") == nil {
+			existing.Fields.Add(&core.TextField{Name: "owner_id", Max: 80})
+			changed = true
+		}
+		if existing.Fields.GetByName("owner_name") == nil {
+			existing.Fields.Add(&core.TextField{Name: "owner_name", Max: 120})
+			changed = true
+		}
+		if existing.Fields.GetByName("owner_email") == nil {
+			existing.Fields.Add(&core.TextField{Name: "owner_email", Max: 160})
+			changed = true
+		}
+		if changed {
+			existing.AddIndex("idx_tb_tools_owner", false, "owner_id", "")
+			if err := app.Save(existing); err != nil {
+				return nil, err
+			}
+		}
 		return existing, nil
 	}
 
@@ -76,6 +113,9 @@ func ensureToolsCollection(app core.App) (*core.Collection, error) {
 		&core.TextField{Name: "name", Required: true, Min: 1, Max: 120},
 		&core.TextField{Name: "description", Max: 1000},
 		&core.TextField{Name: "category", Max: 60},
+		&core.TextField{Name: "owner_id", Max: 80},
+		&core.TextField{Name: "owner_name", Max: 120},
+		&core.TextField{Name: "owner_email", Max: 160},
 		&core.NumberField{Name: "active_version", OnlyInt: true},
 		&core.NumberField{Name: "latest_version", OnlyInt: true},
 		&core.SelectField{Name: "visibility", Values: []string{"public", "private"}, MaxSelect: 1, Required: true},
@@ -86,6 +126,7 @@ func ensureToolsCollection(app core.App) (*core.Collection, error) {
 		&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
 	)
 	col.AddIndex("idx_tb_tools_slug", true, "slug", "")
+	col.AddIndex("idx_tb_tools_owner", false, "owner_id", "")
 
 	if err := app.Save(col); err != nil {
 		return nil, err
@@ -160,7 +201,28 @@ func ensureRowsCollection(app core.App) error {
 }
 
 func ensureAPITokensCollection(app core.App) error {
-	if _, err := app.FindCollectionByNameOrId(ColAPITokens); err == nil {
+	if existing, err := app.FindCollectionByNameOrId(ColAPITokens); err == nil {
+		changed := false
+		if existing.Fields.GetByName("owner_id") == nil {
+			existing.Fields.Add(&core.TextField{Name: "owner_id", Max: 80})
+			changed = true
+		}
+		if existing.Fields.GetByName("owner_email") == nil {
+			existing.Fields.Add(&core.TextField{Name: "owner_email", Max: 160})
+			changed = true
+		}
+		if existing.Fields.GetByName("owner_name") == nil {
+			existing.Fields.Add(&core.TextField{Name: "owner_name", Max: 120})
+			changed = true
+		}
+		if existing.Fields.GetByName("owner_role") == nil {
+			existing.Fields.Add(&core.TextField{Name: "owner_role", Max: 32})
+			changed = true
+		}
+		if changed {
+			existing.AddIndex("idx_tb_api_tokens_owner", false, "owner_id", "")
+			return app.Save(existing)
+		}
 		return nil
 	}
 
@@ -169,10 +231,15 @@ func ensureAPITokensCollection(app core.App) error {
 		&core.TextField{Name: "name", Required: true, Max: 120},
 		&core.TextField{Name: "token_hash", Required: true, Max: 128},
 		&core.TextField{Name: "token_prefix", Required: true, Max: 32},
+		&core.TextField{Name: "owner_id", Max: 80},
+		&core.TextField{Name: "owner_email", Max: 160},
+		&core.TextField{Name: "owner_name", Max: 120},
+		&core.TextField{Name: "owner_role", Max: 32},
 		&core.JSONField{Name: "scopes", MaxSize: 65536},
 		&core.TextField{Name: "last_used_at", Max: 64},
 		&core.AutodateField{Name: "created", OnCreate: true},
 	)
 	col.AddIndex("idx_tb_api_tokens_hash", true, "token_hash", "")
+	col.AddIndex("idx_tb_api_tokens_owner", false, "owner_id", "")
 	return app.Save(col)
 }

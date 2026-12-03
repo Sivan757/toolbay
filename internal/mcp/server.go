@@ -10,6 +10,7 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/router"
 	"github.com/Sivan757/toolbay/internal/api"
+	"github.com/Sivan757/toolbay/internal/auth"
 	"github.com/Sivan757/toolbay/internal/config"
 	"github.com/Sivan757/toolbay/internal/service"
 )
@@ -34,7 +35,12 @@ type rpcError struct {
 }
 
 // RegisterMCPRoutes mounts the Streamable HTTP MCP endpoint at /mcp.
-func RegisterMCPRoutes(r *router.Router[*core.RequestEvent], svc *service.Service, cfg *config.Config) {
+func RegisterMCPRoutes(
+	r *router.Router[*core.RequestEvent],
+	svc *service.Service,
+	authProvider *auth.Provider,
+	cfg *config.Config,
+) {
 	handler := NewHandler(svc, cfg)
 
 	r.GET("/mcp", func(e *core.RequestEvent) error {
@@ -47,14 +53,9 @@ func RegisterMCPRoutes(r *router.Router[*core.RequestEvent], svc *service.Servic
 	})
 
 	r.POST("/mcp", func(e *core.RequestEvent) error {
-		if !e.HasSuperuserAuth() {
-			raw := api.ExtractBearerToken(e.Request)
-			if raw == "" {
-				return e.UnauthorizedError("Authorization: Bearer tb_... required", nil)
-			}
-			if _, err := svc.ValidateAPIToken(raw); err != nil {
-				return e.UnauthorizedError("invalid ToolBay API token", err)
-			}
+		actor, err := api.ResolveActor(e.Request, authProvider, svc)
+		if err != nil || actor == nil {
+			return e.UnauthorizedError("Authorization: Bearer tb_... or valid user JWT required", err)
 		}
 
 		body, err := io.ReadAll(io.LimitReader(e.Request.Body, 12*1024*1024))
@@ -65,7 +66,7 @@ func RegisterMCPRoutes(r *router.Router[*core.RequestEvent], svc *service.Servic
 			})
 		}
 
-		status, resp := handler.HandleJSONRPC(body, requestHostOnly(e.Request))
+		status, resp := handler.HandleJSONRPC(body, requestHostOnly(e.Request), actor)
 		if status == http.StatusAccepted {
 			return e.NoContent(http.StatusAccepted)
 		}
@@ -84,8 +85,8 @@ func NewHandler(svc *service.Service, cfg *config.Config) *Handler {
 	return &Handler{svc: svc, cfg: cfg}
 }
 
-// HandleJSONRPC evaluates one JSON-RPC request and returns HTTP status + response payload.
-func (h *Handler) HandleJSONRPC(body []byte, host string) (int, *rpcResponse) {
+// HandleJSONRPC evaluates one JSON-RPC request scoped to actor.
+func (h *Handler) HandleJSONRPC(body []byte, host string, actor *auth.Actor) (int, *rpcResponse) {
 	var req rpcRequest
 	if err := json.Unmarshal(body, &req); err != nil {
 		return http.StatusOK, &rpcResponse{
@@ -134,7 +135,7 @@ func (h *Handler) HandleJSONRPC(body []byte, host string) (int, *rpcResponse) {
 				Error:   &rpcError{Code: -32602, Message: "invalid tools/call params"},
 			}
 		}
-		res, isErr := h.callTool(params.Name, params.Arguments, host)
+		res, isErr := h.callTool(params.Name, params.Arguments, host, actor)
 		textBytes, _ := json.MarshalIndent(res, "", "  ")
 		return http.StatusOK, &rpcResponse{
 			JSONRPC: "2.0",
@@ -155,10 +156,10 @@ func (h *Handler) HandleJSONRPC(body []byte, host string) (int, *rpcResponse) {
 	}
 }
 
-func (h *Handler) callTool(name string, args map[string]any, host string) (any, bool) {
+func (h *Handler) callTool(name string, args map[string]any, host string, actor *auth.Actor) (any, bool) {
 	switch name {
 	case "toolbay_list_tools":
-		tools, err := h.svc.ListTools(false)
+		tools, err := h.svc.ListTools(actor, "all")
 		if err != nil {
 			return map[string]string{"error": err.Error()}, true
 		}
@@ -192,7 +193,7 @@ func (h *Handler) callTool(name string, args map[string]any, host string) (any, 
 			SourceType:       "mcp",
 			HTMLBytes:        []byte(html),
 			Activate:         true,
-		})
+		}, actor)
 		if err != nil {
 			return map[string]string{"error": err.Error()}, true
 		}
@@ -206,7 +207,7 @@ func (h *Handler) callTool(name string, args map[string]any, host string) (any, 
 
 	case "toolbay_list_versions":
 		slug, _ := args["slug"].(string)
-		versions, err := h.svc.ListVersions(slug)
+		versions, err := h.svc.ListVersions(slug, actor)
 		if err != nil {
 			return map[string]string{"error": err.Error()}, true
 		}
@@ -215,7 +216,7 @@ func (h *Handler) callTool(name string, args map[string]any, host string) (any, 
 	case "toolbay_activate_version":
 		slug, _ := args["slug"].(string)
 		verF, _ := args["version"].(float64)
-		tool, err := h.svc.ActivateVersion(slug, int(verF))
+		tool, err := h.svc.ActivateVersion(slug, int(verF), actor)
 		if err != nil {
 			return map[string]string{"error": err.Error()}, true
 		}
@@ -226,6 +227,9 @@ func (h *Handler) callTool(name string, args map[string]any, host string) (any, 
 
 	case "toolbay_query_table":
 		slug, _ := args["slug"].(string)
+		if _, err := h.svc.RequireManage(slug, actor); err != nil {
+			return map[string]string{"error": err.Error()}, true
+		}
 		table, _ := args["table"].(string)
 		limit := 100
 		if l, ok := args["limit"].(float64); ok && l > 0 {
@@ -291,12 +295,12 @@ func toolDefinitions() []map[string]any {
 	return []map[string]any{
 		{
 			"name":        "toolbay_list_tools",
-			"description": "List all micro-app tools hosted on ToolBay with active/latest version and online data counts.",
+			"description": "List all micro-app tools hosted on ToolBay visible to your account.",
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
 		},
 		{
 			"name":        "toolbay_publish_html",
-			"description": "Publish or update a single-HTML micro-app tool on ToolBay as a new immutable version and make it active.",
+			"description": "Publish or update a single-HTML micro-app tool owned by you as a new immutable version.",
 			"inputSchema": map[string]any{
 				"type":     "object",
 				"required": []string{"slug", "html"},
@@ -315,7 +319,7 @@ func toolDefinitions() []map[string]any {
 		},
 		{
 			"name":        "toolbay_list_versions",
-			"description": "List immutable version history for a ToolBay tool.",
+			"description": "List immutable version history for a ToolBay tool you own.",
 			"inputSchema": map[string]any{
 				"type":     "object",
 				"required": []string{"slug"},
@@ -326,7 +330,7 @@ func toolDefinitions() []map[string]any {
 		},
 		{
 			"name":        "toolbay_activate_version",
-			"description": "Switch or rollback the active live version of a tool without losing online data.",
+			"description": "Switch or rollback the active live version of your tool without losing online data.",
 			"inputSchema": map[string]any{
 				"type":     "object",
 				"required": []string{"slug", "version"},
@@ -338,7 +342,7 @@ func toolDefinitions() []map[string]any {
 		},
 		{
 			"name":        "toolbay_query_table",
-			"description": "Inspect online tables, KV entries, or query rows of a specific table for a tool.",
+			"description": "Inspect online tables, KV entries, or query rows of a specific table for a tool you own.",
 			"inputSchema": map[string]any{
 				"type":     "object",
 				"required": []string{"slug"},

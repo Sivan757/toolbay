@@ -15,6 +15,7 @@ import (
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/Sivan757/toolbay/internal/api"
+	"github.com/Sivan757/toolbay/internal/auth"
 	"github.com/Sivan757/toolbay/internal/cas"
 	"github.com/Sivan757/toolbay/internal/config"
 	"github.com/Sivan757/toolbay/internal/mcp"
@@ -51,6 +52,7 @@ func main() {
 	}
 
 	svc := service.New(app, casStore)
+	authProvider := auth.NewProvider(app, cfg.AuthPBURL)
 	signer := token.NewSigner(cfg.Secret)
 
 	var sandboxSrv *http.Server
@@ -71,8 +73,8 @@ func main() {
 	})
 
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
-		api.RegisterManagementRoutes(se.Router, svc, cfg)
-		mcp.RegisterMCPRoutes(se.Router, svc, cfg)
+		api.RegisterManagementRoutes(se.Router, svc, authProvider, cfg)
+		mcp.RegisterMCPRoutes(se.Router, svc, authProvider, cfg)
 
 		// Serve embedded ToolBay Studio SPA without shadowing PocketBase /_/ or API/MCP routes.
 		staticHandler := apis.Static(webui.DistFS(), true)

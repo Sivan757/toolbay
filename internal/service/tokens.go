@@ -6,6 +6,7 @@ import (
 
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
+	"github.com/Sivan757/toolbay/internal/auth"
 	"github.com/Sivan757/toolbay/internal/schema"
 	"github.com/Sivan757/toolbay/internal/token"
 )
@@ -15,6 +16,8 @@ type APITokenDTO struct {
 	ID          string   `json:"id"`
 	Name        string   `json:"name"`
 	TokenPrefix string   `json:"token_prefix"`
+	OwnerID     string   `json:"owner_id,omitempty"`
+	OwnerName   string   `json:"owner_name,omitempty"`
 	Scopes      []string `json:"scopes"`
 	LastUsedAt  string   `json:"last_used_at"`
 	Created     string   `json:"created"`
@@ -26,9 +29,20 @@ type CreateAPITokenResult struct {
 	RawToken string      `json:"raw_token"`
 }
 
-// ListAPITokens lists all configured API tokens.
-func (s *Service) ListAPITokens() ([]APITokenDTO, error) {
-	records, err := s.app.FindRecordsByFilter(schema.ColAPITokens, "", "-created", 200, 0)
+// ListAPITokens lists API tokens visible to actor (admins see all, users see their own).
+func (s *Service) ListAPITokens(actor *auth.Actor) ([]APITokenDTO, error) {
+	if actor == nil {
+		return nil, ErrForbidden
+	}
+	var (
+		records []*core.Record
+		err     error
+	)
+	if actor.IsAdmin {
+		records, err = s.app.FindRecordsByFilter(schema.ColAPITokens, "", "-created", 200, 0)
+	} else {
+		records, err = s.app.FindRecordsByFilter(schema.ColAPITokens, "owner_id = {:uid}", "-created", 200, 0, dbx.Params{"uid": actor.ID})
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -43,6 +57,8 @@ func (s *Service) ListAPITokens() ([]APITokenDTO, error) {
 			ID:          r.Id,
 			Name:        r.GetString("name"),
 			TokenPrefix: r.GetString("token_prefix"),
+			OwnerID:     r.GetString("owner_id"),
+			OwnerName:   r.GetString("owner_name"),
 			Scopes:      scopes,
 			LastUsedAt:  r.GetString("last_used_at"),
 			Created:     r.GetDateTime("created").String(),
@@ -51,8 +67,11 @@ func (s *Service) ListAPITokens() ([]APITokenDTO, error) {
 	return out, nil
 }
 
-// CreateAPIToken generates and persists a hashed API token for CLI / MCP automation.
-func (s *Service) CreateAPIToken(name string, scopes []string) (*CreateAPITokenResult, error) {
+// CreateAPIToken generates and persists a hashed API token bound to actor.
+func (s *Service) CreateAPIToken(name string, scopes []string, actor *auth.Actor) (*CreateAPITokenResult, error) {
+	if actor == nil {
+		return nil, ErrForbidden
+	}
 	trimmed := strings.TrimSpace(name)
 	if trimmed == "" {
 		return nil, errors.New("token name is required")
@@ -74,6 +93,10 @@ func (s *Service) CreateAPIToken(name string, scopes []string) (*CreateAPITokenR
 	rec.Set("name", trimmed)
 	rec.Set("token_hash", hash)
 	rec.Set("token_prefix", prefix)
+	rec.Set("owner_id", actor.ID)
+	rec.Set("owner_email", actor.Email)
+	rec.Set("owner_name", actor.Name)
+	rec.Set("owner_role", actor.Role)
 	rec.Set("scopes", scopes)
 	if err := s.app.Save(rec); err != nil {
 		return nil, err
@@ -85,6 +108,8 @@ func (s *Service) CreateAPIToken(name string, scopes []string) (*CreateAPITokenR
 			ID:          rec.Id,
 			Name:        rec.GetString("name"),
 			TokenPrefix: rec.GetString("token_prefix"),
+			OwnerID:     actor.ID,
+			OwnerName:   actor.Name,
 			Scopes:      scopes,
 			LastUsedAt:  "",
 			Created:     rec.GetDateTime("created").String(),
@@ -92,17 +117,23 @@ func (s *Service) CreateAPIToken(name string, scopes []string) (*CreateAPITokenR
 	}, nil
 }
 
-// DeleteAPIToken revokes an API token by record ID.
-func (s *Service) DeleteAPIToken(id string) error {
+// DeleteAPIToken revokes an API token if actor owns it or is admin.
+func (s *Service) DeleteAPIToken(id string, actor *auth.Actor) error {
+	if actor == nil {
+		return ErrForbidden
+	}
 	rec, err := s.app.FindRecordById(schema.ColAPITokens, id)
 	if err != nil {
 		return err
 	}
+	if !actor.IsAdmin && rec.GetString("owner_id") != actor.ID {
+		return ErrForbidden
+	}
 	return s.app.Delete(rec)
 }
 
-// ValidateAPIToken verifies a `tb_...` bearer token and updates last_used_at.
-func (s *Service) ValidateAPIToken(raw string) (*core.Record, error) {
+// ValidateAPIToken verifies a `tb_...` bearer token, updates last_used_at, and returns its owner Actor.
+func (s *Service) ValidateAPIToken(raw string) (*auth.Actor, error) {
 	trimmed := strings.TrimSpace(raw)
 	if !strings.HasPrefix(trimmed, "tb_") {
 		return nil, errors.New("invalid token prefix")
@@ -113,5 +144,20 @@ func (s *Service) ValidateAPIToken(raw string) (*core.Record, error) {
 		return nil, err
 	}
 	s.TouchTokenLastUsed(rec)
-	return rec, nil
+
+	ownerID := rec.GetString("owner_id")
+	ownerRole := rec.GetString("owner_role")
+	if ownerID == "" {
+		// Legacy bootstrap tokens without owner_id default to admin.
+		ownerRole = "admin"
+	}
+	isAdmin := ownerRole == "admin" || strings.HasPrefix(ownerID, "superuser:")
+	return &auth.Actor{
+		ID:       ownerID,
+		Email:    rec.GetString("owner_email"),
+		Name:     rec.GetString("owner_name"),
+		Role:     ownerRole,
+		IsAdmin:  isAdmin,
+		ViaToken: true,
+	}, nil
 }

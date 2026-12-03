@@ -1,6 +1,7 @@
 package seed
 
 import (
+	"github.com/Sivan757/toolbay/internal/auth"
 	"github.com/Sivan757/toolbay/internal/schema"
 	"github.com/Sivan757/toolbay/internal/service"
 )
@@ -10,6 +11,14 @@ func EnsureDemos(svc *service.Service) error {
 	count, err := svc.App().CountRecords(schema.ColTools)
 	if err != nil || count > 0 {
 		return err
+	}
+
+	official := &auth.Actor{
+		ID:      "",
+		Email:   "",
+		Name:    "ToolBay 官方",
+		Role:    "admin",
+		IsAdmin: true,
 	}
 
 	strict := true
@@ -28,7 +37,7 @@ func EnsureDemos(svc *service.Service) error {
 		SourceType:       "seed",
 		HTMLBytes:        []byte(teamLunchV1HTML),
 		Activate:         true,
-	}); err != nil {
+	}, official); err != nil {
 		return err
 	}
 
@@ -45,7 +54,7 @@ func EnsureDemos(svc *service.Service) error {
 		SourceType:       "seed",
 		HTMLBytes:        []byte(teamLunchV2HTML),
 		Activate:         true,
-	}); err != nil {
+	}, official); err != nil {
 		return err
 	}
 
@@ -78,7 +87,7 @@ func EnsureDemos(svc *service.Service) error {
 		SourceType:       "seed",
 		HTMLBytes:        []byte(quickFeedbackHTML),
 		Activate:         true,
-	}); err != nil {
+	}, official); err != nil {
 		return err
 	}
 

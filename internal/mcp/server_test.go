@@ -5,23 +5,25 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/Sivan757/toolbay/internal/auth"
 	"github.com/Sivan757/toolbay/internal/config"
 )
 
 func TestMCPInitializeAndToolsList(t *testing.T) {
 	h := NewHandler(nil, &config.Config{SandboxPort: 6081})
+	actor := &auth.Actor{ID: "u1", Role: "user"}
 
-	status, resp := h.HandleJSONRPC([]byte(`{"jsonrpc":"2.0","id":1,"method":"initialize"}`), "localhost")
+	status, resp := h.HandleJSONRPC([]byte(`{"jsonrpc":"2.0","id":1,"method":"initialize"}`), "localhost", actor)
 	if status != http.StatusOK || resp.Error != nil {
 		t.Fatalf("unexpected initialize result: status=%d resp=%+v", status, resp)
 	}
 
-	status, resp = h.HandleJSONRPC([]byte(`{"jsonrpc":"2.0","method":"notifications/initialized"}`), "localhost")
+	status, resp = h.HandleJSONRPC([]byte(`{"jsonrpc":"2.0","method":"notifications/initialized"}`), "localhost", actor)
 	if status != http.StatusAccepted {
 		t.Fatalf("expected 202 for notification, got %d", status)
 	}
 
-	status, resp = h.HandleJSONRPC([]byte(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`), "localhost")
+	status, resp = h.HandleJSONRPC([]byte(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`), "localhost", actor)
 	if status != http.StatusOK || resp.Error != nil {
 		t.Fatalf("unexpected tools/list result: status=%d resp=%+v", status, resp)
 	}

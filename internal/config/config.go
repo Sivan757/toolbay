@@ -16,6 +16,7 @@ type Config struct {
 	Port           int
 	SandboxPort    int
 	SandboxBaseURL string
+	AuthPBURL      string
 	DataDir        string
 	AdminEmail     string
 	AdminPassword  string
@@ -51,6 +52,7 @@ func Load() (*Config, error) {
 		Port:           envInt("TOOLBAY_PORT", 6080),
 		SandboxPort:    envInt("TOOLBAY_SANDBOX_PORT", 6081),
 		SandboxBaseURL: strings.TrimRight(strings.TrimSpace(os.Getenv("TOOLBAY_SANDBOX_BASE_URL")), "/"),
+		AuthPBURL:      strings.TrimRight(strings.TrimSpace(os.Getenv("TOOLBAY_AUTH_PB_URL")), "/"),
 		DataDir:        dataDir,
 		AdminEmail:     envOrDefault("TOOLBAY_ADMIN_EMAIL", "admin@toolbay.local"),
 		AdminPassword:  envOrDefault("TOOLBAY_ADMIN_PASSWORD", "toolbay-admin-2026"),
