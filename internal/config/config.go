@@ -13,15 +13,17 @@ const AppVersion = "0.1.0"
 
 // Config holds runtime settings for ToolBay.
 type Config struct {
-	Port           int
-	SandboxPort    int
-	SandboxBaseURL string
-	AuthPBURL      string
-	DataDir        string
-	AdminEmail     string
-	AdminPassword  string
-	Secret         string
-	SeedDemos      bool
+	Port                  int
+	SandboxPort           int
+	SandboxBaseURL        string
+	SandboxWildcardDomain string
+	SandboxWildcardScheme string
+	AuthPBURL             string
+	DataDir               string
+	AdminEmail            string
+	AdminPassword         string
+	Secret                string
+	SeedDemos             bool
 }
 
 // Load reads configuration from environment variables and ensures persistent secret setup.
@@ -48,17 +50,51 @@ func Load() (*Config, error) {
 		}
 	}
 
+	wildcardScheme, wildcardDomain := ParseWildcardDomain(os.Getenv("TOOLBAY_SANDBOX_WILDCARD_DOMAIN"))
+
 	return &Config{
-		Port:           envInt("TOOLBAY_PORT", 6080),
-		SandboxPort:    envInt("TOOLBAY_SANDBOX_PORT", 6081),
-		SandboxBaseURL: strings.TrimRight(strings.TrimSpace(os.Getenv("TOOLBAY_SANDBOX_BASE_URL")), "/"),
-		AuthPBURL:      strings.TrimRight(strings.TrimSpace(os.Getenv("TOOLBAY_AUTH_PB_URL")), "/"),
-		DataDir:        dataDir,
-		AdminEmail:     envOrDefault("TOOLBAY_ADMIN_EMAIL", "admin@toolbay.local"),
-		AdminPassword:  envOrDefault("TOOLBAY_ADMIN_PASSWORD", "toolbay-admin-2026"),
-		Secret:         secret,
-		SeedDemos:      envBool("TOOLBAY_SEED_DEMOS", true),
+		Port:                  envInt("TOOLBAY_PORT", 6080),
+		SandboxPort:           envInt("TOOLBAY_SANDBOX_PORT", 6081),
+		SandboxBaseURL:        strings.TrimRight(strings.TrimSpace(os.Getenv("TOOLBAY_SANDBOX_BASE_URL")), "/"),
+		SandboxWildcardDomain: wildcardDomain,
+		SandboxWildcardScheme: wildcardScheme,
+		AuthPBURL:             strings.TrimRight(strings.TrimSpace(os.Getenv("TOOLBAY_AUTH_PB_URL")), "/"),
+		DataDir:               dataDir,
+		AdminEmail:            envOrDefault("TOOLBAY_ADMIN_EMAIL", "admin@toolbay.local"),
+		AdminPassword:         envOrDefault("TOOLBAY_ADMIN_PASSWORD", "toolbay-admin-2026"),
+		Secret:                secret,
+		SeedDemos:             envBool("TOOLBAY_SEED_DEMOS", true),
 	}, nil
+}
+
+// ParseWildcardDomain normalizes TOOLBAY_SANDBOX_WILDCARD_DOMAIN into a scheme and bare domain.
+func ParseWildcardDomain(raw string) (scheme, domain string) {
+	v := strings.TrimSpace(raw)
+	if v == "" {
+		return "", ""
+	}
+	scheme = "https"
+	lower := strings.ToLower(v)
+	if strings.HasPrefix(lower, "http://") {
+		scheme = "http"
+		v = v[7:]
+	} else if strings.HasPrefix(lower, "https://") {
+		v = v[8:]
+	}
+	v = strings.TrimRight(v, "/")
+	for {
+		trimmed := strings.TrimPrefix(v, "*.")
+		trimmed = strings.TrimPrefix(trimmed, ".")
+		if trimmed == v {
+			break
+		}
+		v = trimmed
+	}
+	v = strings.ToLower(v)
+	if v == "" {
+		return "", ""
+	}
+	return scheme, v
 }
 
 func envOrDefault(key, fallback string) string {

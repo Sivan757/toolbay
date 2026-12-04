@@ -6,7 +6,16 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
     outDir: '../internal/webui/dist',
-    emptyOutDir: true
+    emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'react-vendor': ['react', 'react-dom'],
+          'motion-vendor': ['motion'],
+          'ui-vendor': ['lucide-react', 'qrcode'],
+        },
+      },
+    },
   },
   server: {
     port: 5173,

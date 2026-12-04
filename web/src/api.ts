@@ -227,6 +227,15 @@ export function resolveSandboxBase(cfg: PublicConfig | null): string {
 }
 
 export function buildToolURL(cfg: PublicConfig | null, slug: string, version?: number): string {
+  if (cfg?.sandbox_wildcard_domain) {
+    const scheme =
+      cfg.sandbox_wildcard_scheme || window.location.protocol.replace(':', '') || 'https';
+    const origin = `${scheme}://${encodeURIComponent(slug)}.${cfg.sandbox_wildcard_domain}`;
+    if (version && version > 0) {
+      return `${origin}/v/${version}/`;
+    }
+    return `${origin}/`;
+  }
   const base = resolveSandboxBase(cfg);
   if (version && version > 0) {
     return `${base}/t/${encodeURIComponent(slug)}/v/${version}/`;

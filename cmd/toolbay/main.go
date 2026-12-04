@@ -86,11 +86,16 @@ func main() {
 			if strings.HasPrefix(p, "/_/") || p == "/_" || p == "/mcp" {
 				return e.Next()
 			}
+			if strings.HasPrefix(p, "/assets/") {
+				e.Response.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			} else if p == "/" || p == "/index.html" {
+				e.Response.Header().Set("Cache-Control", "no-cache")
+			}
 			return staticHandler(e)
 		})
 
 		sandboxAddr := fmt.Sprintf("0.0.0.0:%d", cfg.SandboxPort)
-		sandboxSrv = api.NewSandboxServer(sandboxAddr, svc, signer)
+		sandboxSrv = api.NewSandboxServer(sandboxAddr, svc, signer, cfg.SandboxWildcardDomain)
 		go func() {
 			log.Printf("ToolBay Sandbox listening on http://%s", sandboxAddr)
 			if err := sandboxSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {

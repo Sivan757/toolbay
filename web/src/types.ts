@@ -10,6 +10,8 @@ export interface UserActor {
 export interface PublicConfig {
   sandbox_port: number;
   sandbox_base_url: string;
+  sandbox_wildcard_domain?: string;
+  sandbox_wildcard_scheme?: string;
   version: string;
   auth_mode: 'remote_pb' | 'local_pb';
   auth_pb_host?: string;

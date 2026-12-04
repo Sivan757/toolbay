@@ -40,3 +40,22 @@ func TestMCPInitializeAndToolsList(t *testing.T) {
 		t.Fatalf("expected 6 MCP tools, got %d", len(parsed.Tools))
 	}
 }
+
+func TestMCPSandboxURLWildcard(t *testing.T) {
+	hWildcard := NewHandler(nil, &config.Config{
+		SandboxPort:           6081,
+		SandboxWildcardScheme: "https",
+		SandboxWildcardDomain: "app.toolbay.kapukapu.cn",
+	})
+	if got := hWildcard.sandboxURL("toolbay.kapukapu.cn", "team-lunch", 0); got != "https://team-lunch.app.toolbay.kapukapu.cn/" {
+		t.Fatalf("unexpected active wildcard URL: %q", got)
+	}
+	if got := hWildcard.sandboxURL("toolbay.kapukapu.cn", "team-lunch", 2); got != "https://team-lunch.app.toolbay.kapukapu.cn/v/2/" {
+		t.Fatalf("unexpected pinned wildcard URL: %q", got)
+	}
+
+	hFallback := NewHandler(nil, &config.Config{SandboxPort: 6081})
+	if got := hFallback.sandboxURL("localhost", "team-lunch", 0); got != "http://localhost:6081/t/team-lunch/" {
+		t.Fatalf("unexpected fallback URL: %q", got)
+	}
+}

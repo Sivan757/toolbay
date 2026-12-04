@@ -270,6 +270,17 @@ func (h *Handler) callTool(name string, args map[string]any, host string, actor 
 }
 
 func (h *Handler) sandboxURL(host, slug string, version int) string {
+	if h.cfg.SandboxWildcardDomain != "" {
+		scheme := h.cfg.SandboxWildcardScheme
+		if scheme == "" {
+			scheme = "https"
+		}
+		origin := fmt.Sprintf("%s://%s.%s", scheme, slug, h.cfg.SandboxWildcardDomain)
+		if version > 0 {
+			return fmt.Sprintf("%s/v/%d/", origin, version)
+		}
+		return origin + "/"
+	}
 	base := h.cfg.SandboxBaseURL
 	if base == "" {
 		if host == "" {

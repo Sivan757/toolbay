@@ -2,12 +2,15 @@ package api
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"database/sql"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"mime"
+	"net"
 	"net/http"
 	"path"
 	"regexp"
@@ -16,6 +19,7 @@ import (
 	"time"
 
 	"github.com/pocketbase/pocketbase/core"
+	"github.com/Sivan757/toolbay/internal/config"
 	"github.com/Sivan757/toolbay/internal/scanner"
 	"github.com/Sivan757/toolbay/internal/service"
 	"github.com/Sivan757/toolbay/internal/token"
@@ -24,15 +28,26 @@ import (
 //go:embed sdk.js
 var sdkJS []byte
 
+var sdkHash = computeSDKHash(sdkJS)
+
+func computeSDKHash(raw []byte) string {
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])[:10]
+}
+
 var (
 	headCloseRe = regexp.MustCompile(`(?i)</head>`)
 	bodyCloseRe = regexp.MustCompile(`(?i)</body>`)
 )
 
 // NewSandboxServer builds the isolated HTTP server for running tools and tool-scoped data APIs.
-func NewSandboxServer(addr string, svc *service.Service, signer *token.Signer) *http.Server {
+func NewSandboxServer(addr string, svc *service.Service, signer *token.Signer, wildcardDomain string) *http.Server {
 	mux := http.NewServeMux()
-	h := &sandboxHandler{svc: svc, signer: signer}
+	h := &sandboxHandler{
+		svc:          svc,
+		signer:       signer,
+		wildcardHost: normalizeWildcardHost(wildcardDomain),
+	}
 
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "role": "sandbox"})
@@ -40,15 +55,29 @@ func NewSandboxServer(addr string, svc *service.Service, signer *token.Signer) *
 
 	mux.HandleFunc("GET /_sdk/toolbay.js", func(w http.ResponseWriter, r *http.Request) {
 		setSandboxCORS(w)
+		etag := `"` + sdkHash + `"`
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("ETag", etag)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if r.URL.Query().Get("v") == sdkHash {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "public, max-age=300")
+		}
+		if r.Header.Get("If-None-Match") == etag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
 		_, _ = w.Write(sdkJS)
 	})
 
 	mux.HandleFunc("/_data/", h.handleData)
 	mux.HandleFunc("/t/", h.handleTool)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if slug, ok := h.extractWildcardSlug(r.Host); ok {
+			h.serveTool(w, r, slug, strings.TrimPrefix(r.URL.Path, "/"), true)
+			return
+		}
 		if r.URL.Path == "/" {
 			writeJSON(w, http.StatusOK, map[string]string{
 				"service": "ToolBay Sandbox Runtime",
@@ -69,16 +98,47 @@ func NewSandboxServer(addr string, svc *service.Service, signer *token.Signer) *
 }
 
 type sandboxHandler struct {
-	svc    *service.Service
-	signer *token.Signer
+	svc          *service.Service
+	signer       *token.Signer
+	wildcardHost string
+}
+
+func normalizeWildcardHost(raw string) string {
+	_, domain := config.ParseWildcardDomain(raw)
+	return stripHostPort(domain)
+}
+
+func stripHostPort(host string) string {
+	h := strings.ToLower(strings.TrimSpace(host))
+	if h == "" {
+		return ""
+	}
+	if parsed, _, err := net.SplitHostPort(h); err == nil {
+		return strings.Trim(parsed, "[]")
+	}
+	if idx := strings.LastIndexByte(h, ':'); idx > 0 && !strings.Contains(h[idx+1:], "]") {
+		return strings.Trim(h[:idx], "[]")
+	}
+	return strings.Trim(h, "[]")
+}
+
+func (h *sandboxHandler) extractWildcardSlug(reqHost string) (string, bool) {
+	if h.wildcardHost == "" {
+		return "", false
+	}
+	hostOnly := stripHostPort(reqHost)
+	suffix := "." + h.wildcardHost
+	if !strings.HasSuffix(hostOnly, suffix) {
+		return "", false
+	}
+	slug := strings.TrimSuffix(hostOnly, suffix)
+	if slug == "" || strings.Contains(slug, ".") {
+		return "", false
+	}
+	return slug, true
 }
 
 func (h *sandboxHandler) handleTool(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
 	trimmed := strings.TrimPrefix(r.URL.Path, "/t/")
 	if trimmed == "" {
 		http.NotFound(w, r)
@@ -103,6 +163,15 @@ func (h *sandboxHandler) handleTool(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.serveTool(w, r, slug, rest, false)
+}
+
+func (h *sandboxHandler) serveTool(w http.ResponseWriter, r *http.Request, slug, rest string, wildcardMode bool) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
 	version := 0
 	filepathRel := rest
 	if strings.HasPrefix(rest, "v/") {
@@ -114,7 +183,12 @@ func (h *sandboxHandler) handleTool(w http.ResponseWriter, r *http.Request) {
 		}
 		version = vNum
 		if len(vParts) == 1 {
-			target := fmt.Sprintf("/t/%s/v/%d/", slug, version)
+			var target string
+			if wildcardMode {
+				target = fmt.Sprintf("/v/%d/", version)
+			} else {
+				target = fmt.Sprintf("/t/%s/v/%d/", slug, version)
+			}
 			if r.URL.RawQuery != "" {
 				target += "?" + r.URL.RawQuery
 			}
@@ -171,10 +245,10 @@ func (h *sandboxHandler) handleTool(w http.ResponseWriter, r *http.Request) {
 	))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("Cache-Control", "no-store")
 
 	ext := strings.ToLower(path.Ext(targetFile))
 	if ext == ".html" || ext == ".htm" {
+		w.Header().Set("Cache-Control", "no-store")
 		tok, err := h.signer.IssueSandboxToken(toolRec.GetString("slug"), 24*time.Hour)
 		if err != nil {
 			http.Error(w, "Failed to sign runtime token", http.StatusInternalServerError)
@@ -186,6 +260,18 @@ func (h *sandboxHandler) handleTool(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_, _ = w.Write(rendered)
+		return
+	}
+
+	etag := `"` + fileEntry.Hash + `"`
+	w.Header().Set("ETag", etag)
+	if version > 0 {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	} else {
+		w.Header().Set("Cache-Control", "public, max-age=300")
+	}
+	if r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
 		return
 	}
 
@@ -211,9 +297,10 @@ func injectSDKContext(html []byte, selfOrigin string, toolRec *core.Record, vers
 	}
 	ctxJSON, _ := json.Marshal(ctxPayload)
 	snippet := fmt.Sprintf(
-		`<script>window.__TOOLBAY_CTX__=%s;</script><script src="%s/_sdk/toolbay.js"></script>`,
+		`<script>window.__TOOLBAY_CTX__=%s;</script><script src="%s/_sdk/toolbay.js?v=%s"></script>`,
 		string(ctxJSON),
 		selfOrigin,
+		sdkHash,
 	)
 
 	if loc := headCloseRe.FindIndex(html); loc != nil {
@@ -248,6 +335,11 @@ func (h *sandboxHandler) handleData(w http.ResponseWriter, r *http.Request) {
 	}
 	slug := parts[0]
 	resource := parts[1]
+
+	if hostSlug, ok := h.extractWildcardSlug(r.Host); ok && hostSlug != slug {
+		writeJSONError(w, http.StatusForbidden, "tool slug mismatch for host")
+		return
+	}
 
 	rawToken := strings.TrimSpace(r.Header.Get("X-ToolBay-Token"))
 	if rawToken == "" {

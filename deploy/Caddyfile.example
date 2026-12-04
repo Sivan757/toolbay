@@ -1,16 +1,20 @@
-# 若后续绑定域名并开启 HTTPS（例如独立管理域名 + 独立沙箱域名），可参考以下 Caddy 配置：
-# 强烈建议管理端与沙箱运行端使用不同域名（或不同端口），确保浏览器 Origin 完全隔离。
+# 若后续绑定域名并开启 HTTPS（例如独立管理域名 + 泛域名沙箱隔离），可参考以下 Caddy 配置：
+# 强烈建议每个小工具使用独立子域名 Origin（例如 https://{slug}.app.tools.example.com），实现完整浏览器隔离。
 
 tools.example.com {
 	encode zstd gzip
 	reverse_proxy 127.0.0.1:6080 {
 		flush_interval -1
+		header_up Host {host}
 	}
 }
 
-sandbox.tools.example.com {
+*.app.tools.example.com {
+	# Let's Encrypt DNS-01 通配符证书（需配合 acme.sh / dns_cf 或带 DNS 插件的 Caddy）
+	tls /etc/caddy/certs/toolbay.fullchain.pem /etc/caddy/certs/toolbay.key
 	encode zstd gzip
 	reverse_proxy 127.0.0.1:6081 {
 		flush_interval -1
+		header_up Host {host}
 	}
 }

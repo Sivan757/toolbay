@@ -37,12 +37,14 @@ func RegisterManagementRoutes(
 
 	r.GET("/api/toolbay/public/config", func(e *core.RequestEvent) error {
 		return e.JSON(http.StatusOK, map[string]any{
-			"sandbox_port":         cfg.SandboxPort,
-			"sandbox_base_url":     cfg.SandboxBaseURL,
-			"version":              config.AppVersion,
-			"auth_mode":            authProvider.Mode(),
-			"auth_pb_host":         authProvider.RemoteHost(),
-			"registration_enabled": true,
+			"sandbox_port":            cfg.SandboxPort,
+			"sandbox_base_url":        cfg.SandboxBaseURL,
+			"sandbox_wildcard_domain": cfg.SandboxWildcardDomain,
+			"sandbox_wildcard_scheme": cfg.SandboxWildcardScheme,
+			"version":                 config.AppVersion,
+			"auth_mode":               authProvider.Mode(),
+			"auth_pb_host":            authProvider.RemoteHost(),
+			"registration_enabled":    true,
 		})
 	})
 
