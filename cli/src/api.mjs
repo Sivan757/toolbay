@@ -3,6 +3,16 @@ import path from 'node:path';
 import { zipDirectory } from './zip.mjs';
 
 export function buildToolURL(cfg, slug, version = 0, fallbackServer = '') {
+  if (cfg?.custom_domains && typeof cfg.custom_domains === 'object') {
+    const target = String(slug || '').toLowerCase();
+    for (const [host, mappedSlug] of Object.entries(cfg.custom_domains)) {
+      if (typeof mappedSlug === 'string' && mappedSlug.toLowerCase() === target) {
+        const scheme = cfg.sandbox_wildcard_scheme || 'https';
+        const origin = `${scheme}://${host}`;
+        return version > 0 ? `${origin}/v/${version}/` : `${origin}/`;
+      }
+    }
+  }
   if (cfg?.sandbox_wildcard_domain) {
     const scheme = cfg.sandbox_wildcard_scheme || 'https';
     const origin = `${scheme}://${encodeURIComponent(slug)}.${cfg.sandbox_wildcard_domain}`;
@@ -43,7 +53,15 @@ export class ToolBayClient {
     }
     if (!res.ok) {
       const msg = (parsed && (parsed.message || parsed.error)) || res.statusText || `HTTP ${res.status}`;
-      throw new Error(msg);
+      const err = new Error(msg);
+      err.status = res.status;
+      if (parsed && typeof parsed === 'object') {
+        if (parsed.code !== undefined) err.code = parsed.code;
+        err.requiresSunset = Boolean(parsed.requires_sunset);
+        if (parsed.sunset_at !== undefined) err.sunsetAt = parsed.sunset_at;
+        err.data = parsed;
+      }
+      throw err;
     }
     return parsed;
   }
@@ -69,6 +87,27 @@ export class ToolBayClient {
       method: 'PATCH',
       body: JSON.stringify(patch),
     });
+  }
+
+  setLifecycle(slug, payload) {
+    return this.request(`/api/toolbay/tools/${encodeURIComponent(slug)}/lifecycle`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  remix(sourceSlug, payload) {
+    return this.request(`/api/toolbay/tools/${encodeURIComponent(sourceSlug)}/remix`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  deleteTool(slug, { force = false } = {}) {
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}${force ? '?force=true' : ''}`,
+      { method: 'DELETE' }
+    );
   }
 
   analytics(slug, days = 7) {

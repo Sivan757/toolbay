@@ -31,11 +31,20 @@ toolbay login --server https://toolbay.kapukapu.cn --device
 toolbay deploy ./index.html --slug team-lunch --name "团队午餐拼单"
 toolbay deploy ./dist --slug weekly-report --visibility private --passcode 8899
 
-# List, inspect versions, rollback, and configure sharing
+# List, inspect versions, rollback, and configure sharing & remix opt-in
 toolbay ls --json
 toolbay versions team-lunch
 toolbay rollback team-lunch 1
-toolbay share team-lunch --visibility public --clear-passcode --readonly false
+toolbay share team-lunch --visibility public --clear-passcode --readonly false --allow-remix true
+
+# Graceful Sunset lifecycle, Remix & Delete
+toolbay lifecycle team-lunch --status archived --notice "已归档只读，欢迎导出备份" --allow-remix true
+toolbay lifecycle team-lunch --status sunsetting --days 7 --notice "将于 7 天后下线" --redirect "https://example.com/new"
+toolbay lifecycle team-lunch --status offline --notice "已停止服务" --redirect "https://example.com/new"
+toolbay lifecycle team-lunch --status active
+toolbay remix team-lunch --slug team-lunch-v2 --name "团队午餐 2.0" --visibility private --json
+toolbay rm team-lunch                  # triggers 409 sunset guard if active; suggests sunsetting or --force
+toolbay rm team-lunch --force          # immediate deletion
 
 # Analytics & feedback loop
 toolbay stats team-lunch --days 7
@@ -52,6 +61,9 @@ toolbay skill install --agent all
 
 ## `window.ToolBay` Key SDK Additions
 
+- `ToolBay.info()` — returns `{ slug, toolName, version, readOnly, preview, apiBase, lifecycle }`, where `lifecycle` is `{ status, sunsetAt, notice, redirectUrl, allowRemix, backupUrl }`.
+- Graceful Sunset & Backup: during `archived` / `sunsetting`, the sandbox enforces read-only mode, automatically renders a Shadow DOM top banner with notice / migration `redirectUrl` / export button, and exposes `GET /_data/{slug}/backup` (`ToolBay.info().lifecycle.backupUrl`). During `offline`, the sandbox serves a `410 Gone` notice page.
+- Custom Domains: `custom_domains` from `/api/toolbay/public/config` (configured via `TOOLBAY_CUSTOM_DOMAINS`) is automatically honored by `toolbay ls`, `deploy`, `share`, and `remix`.
 - `ToolBay.track(event)` — record 2–3 key interaction events (e.g. `submit`, `vote`, `export`) for `toolbay stats`.
 - `await ToolBay.feedback({ kind, rating, content, contact })` — submit versioned user feedback viewable via `toolbay feedback`.
 

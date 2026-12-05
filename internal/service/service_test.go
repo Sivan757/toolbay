@@ -443,3 +443,218 @@ func TestInviteCodesMaxUsesAndAttribution(t *testing.T) {
 		t.Fatalf("unexpected user profile: %+v", profiles[0])
 	}
 }
+
+func TestLifecycleSunsetGuardBackupAndOptInRemix(t *testing.T) {
+	svc := newTestService(t)
+	svc.ConfigureQuotas(2, 3, false)
+
+	owner := &auth.Actor{ID: "u_own", Email: "owner@example.com", Name: "Owner", Role: "user", IsAdmin: false}
+	remixer := &auth.Actor{ID: "u_rem", Email: "remixer@example.com", Name: "Remixer", Role: "user", IsAdmin: false}
+	admin := &auth.Actor{ID: "a_life", Email: "admin@example.com", Name: "Admin", Role: "admin", IsAdmin: true}
+
+	// 1. Zero-usage draft can be deleted directly by owner
+	if _, _, err := svc.Publish(PublishInput{
+		Slug:       "zero-draft",
+		Name:       "Zero Draft",
+		Visibility: "private",
+		HTMLBytes:  []byte(`<html><body>draft</body></html>`),
+		Activate:   true,
+	}, owner); err != nil {
+		t.Fatalf("publish zero-draft: %v", err)
+	}
+	if err := svc.DeleteTool("zero-draft", owner); err != nil {
+		t.Fatalf("expected zero-usage draft delete to succeed, got %v", err)
+	}
+
+	// 2. Publish active tool with data + >2 UV
+	toolDTO, _, err := svc.Publish(PublishInput{
+		Slug:       "life-app",
+		Name:       "Lifecycle App",
+		Visibility: "public",
+		HTMLBytes:  []byte(`<html><body><h1>Life</h1></body></html>`),
+		Activate:   true,
+	}, owner)
+	if err != nil {
+		t.Fatalf("publish life-app: %v", err)
+	}
+	if toolDTO.LifecycleStatus != LifecycleActive || toolDTO.AllowRemix {
+		t.Fatalf("expected default lifecycle_status=active and allow_remix=false, got status=%q allow_remix=%v", toolDTO.LifecycleStatus, toolDTO.AllowRemix)
+	}
+	if _, err := svc.SetKV("life-app", "theme", "light", "owner"); err != nil {
+		t.Fatalf("set kv: %v", err)
+	}
+	if _, err := svc.AddRow("life-app", "notes", map[string]any{"msg": "hello"}, "owner"); err != nil {
+		t.Fatalf("add row: %v", err)
+	}
+
+	// Verify ExportFullBackupJSON contains KV & tables
+	backupRaw, err := svc.ExportFullBackupJSON("life-app")
+	if err != nil {
+		t.Fatalf("export backup: %v", err)
+	}
+	backupStr := string(backupRaw)
+	if !containsAll(backupStr, `"slug": "life-app"`, `"theme"`, `"notes"`, `"hello"`, `"lifecycle_status": "active"`) {
+		t.Fatalf("unexpected backup JSON: %s", backupStr)
+	}
+
+	// 3. Direct delete or immediate offline by owner must return ErrSunsetRequired
+	if err := svc.DeleteTool("life-app", owner); !errors.Is(err, ErrSunsetRequired) {
+		t.Fatalf("expected ErrSunsetRequired on direct delete, got %v", err)
+	}
+	if _, err := svc.SetLifecycle("life-app", SetLifecycleInput{Status: LifecycleOffline}, owner); !errors.Is(err, ErrSunsetRequired) {
+		t.Fatalf("expected ErrSunsetRequired on immediate offline, got %v", err)
+	}
+
+	// 4. Archive & return to active
+	archivedDTO, err := svc.SetLifecycle("life-app", SetLifecycleInput{Status: LifecycleArchived}, owner)
+	if err != nil || archivedDTO.LifecycleStatus != LifecycleArchived || archivedDTO.SunsetAt != "" {
+		t.Fatalf("unexpected archived DTO: %+v err=%v", archivedDTO, err)
+	}
+
+	// Invalid redirect URL & invalid grace_days must fail
+	badURL := "javascript:alert(1)"
+	if _, err := svc.SetLifecycle("life-app", SetLifecycleInput{Status: LifecycleSunsetting, RedirectURL: &badURL}, owner); err == nil {
+		t.Fatal("expected invalid redirect_url scheme to fail")
+	}
+	if _, err := svc.SetLifecycle("life-app", SetLifecycleInput{Status: LifecycleSunsetting, GraceDays: 31}, owner); err == nil {
+		t.Fatal("expected grace_days=31 to fail")
+	}
+
+	// 5. Start sunsetting (default 7 days), then cancel back to active
+	notice := "即将迁移到新工具"
+	goodURL := "https://example.com/new-app"
+	allowTrue := true
+	sunDTO, err := svc.SetLifecycle("life-app", SetLifecycleInput{
+		Status:       LifecycleSunsetting,
+		SunsetNotice: &notice,
+		RedirectURL:  &goodURL,
+		AllowRemix:   &allowTrue,
+	}, owner)
+	if err != nil {
+		t.Fatalf("set sunsetting: %v", err)
+	}
+	if sunDTO.LifecycleStatus != LifecycleSunsetting || sunDTO.SunsetAt == "" || sunDTO.SunsetNotice != notice || sunDTO.RedirectURL != goodURL || !sunDTO.AllowRemix {
+		t.Fatalf("unexpected sunsetting DTO: %+v", sunDTO)
+	}
+	sunsetTime, err := time.Parse(time.RFC3339, sunDTO.SunsetAt)
+	if err != nil || time.Until(sunsetTime) < 6*24*time.Hour {
+		t.Fatalf("expected sunset_at ~7 days in future, got %q (err=%v)", sunDTO.SunsetAt, err)
+	}
+
+	activeDTO, err := svc.SetLifecycle("life-app", SetLifecycleInput{Status: LifecycleActive}, owner)
+	if err != nil || activeDTO.LifecycleStatus != LifecycleActive || activeDTO.SunsetAt != "" {
+		t.Fatalf("expected cancel to active to clear sunset_at, got %+v err=%v", activeDTO, err)
+	}
+
+	// 6. Opt-in remix checks
+	allowFalse := false
+	if _, err := svc.UpdateTool("life-app", UpdateToolInput{AllowRemix: &allowFalse}, owner); err != nil {
+		t.Fatalf("disable allow_remix: %v", err)
+	}
+	if _, _, err := svc.RemixTool("life-app", RemixInput{NewSlug: "remixed-denied"}, remixer); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected ErrForbidden when allow_remix=false, got %v", err)
+	}
+
+	// Enable allow_remix, verify passcode blocks remix, then clear passcode
+	if _, err := svc.UpdateTool("life-app", UpdateToolInput{AllowRemix: &allowTrue}, owner); err != nil {
+		t.Fatalf("enable allow_remix: %v", err)
+	}
+	pass := "pass1234"
+	if _, err := svc.UpdateTool("life-app", UpdateToolInput{Passcode: &pass}, owner); err != nil {
+		t.Fatalf("set passcode: %v", err)
+	}
+	if _, _, err := svc.RemixTool("life-app", RemixInput{NewSlug: "remixed-pass"}, remixer); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected ErrForbidden when passcode-protected, got %v", err)
+	}
+	emptyPass := ""
+	if _, err := svc.UpdateTool("life-app", UpdateToolInput{Passcode: &emptyPass}, owner); err != nil {
+		t.Fatalf("clear passcode: %v", err)
+	}
+
+	// Successful remix creates independent copy with empty data
+	remixedTool, remixedVer, err := svc.RemixTool("life-app", RemixInput{NewSlug: "remixed-ok"}, remixer)
+	if err != nil {
+		t.Fatalf("remix tool: %v", err)
+	}
+	if remixedTool.OwnerID != remixer.ID || remixedTool.Visibility != "private" || remixedTool.AllowRemix || remixedTool.LifecycleStatus != LifecycleActive {
+		t.Fatalf("unexpected remixed tool metadata: %+v", remixedTool)
+	}
+	if remixedTool.KVCount != 0 || remixedTool.RowCount != 0 {
+		t.Fatalf("expected remixed tool to have empty data, got kv=%d rows=%d", remixedTool.KVCount, remixedTool.RowCount)
+	}
+	if remixedVer.SourceType != "remix" || remixedVer.Version != 1 {
+		t.Fatalf("unexpected remixed version: %+v", remixedVer)
+	}
+
+	// Quota check on remix: remixer has max_tools=2; create 2nd tool then 3rd remix fails
+	if _, _, err := svc.Publish(PublishInput{
+		Slug:       "remixer-second",
+		Name:       "Second",
+		Visibility: "private",
+		HTMLBytes:  []byte(`<html><body>2</body></html>`),
+		Activate:   true,
+	}, remixer); err != nil {
+		t.Fatalf("publish remixer-second: %v", err)
+	}
+	if _, _, err := svc.RemixTool("life-app", RemixInput{NewSlug: "remixed-over-quota"}, remixer); !errors.Is(err, ErrQuotaExceeded) {
+		t.Fatalf("expected ErrQuotaExceeded on 3rd tool remix, got %v", err)
+	}
+
+	// 7. Lazy offline transition via expired sunset_at allows owner delete
+	if _, err := svc.SetLifecycle("life-app", SetLifecycleInput{Status: LifecycleSunsetting, GraceDays: 1}, owner); err != nil {
+		t.Fatalf("set sunsetting 1 day: %v", err)
+	}
+	rec, err := svc.FindToolRecord("life-app")
+	if err != nil {
+		t.Fatalf("find life-app: %v", err)
+	}
+	rec.Set("sunset_at", time.Now().UTC().Add(-1*time.Minute).Format(time.RFC3339))
+	if err := svc.App().Save(rec); err != nil {
+		t.Fatalf("backdate sunset_at: %v", err)
+	}
+	if eff := EffectiveLifecycle(rec); eff != LifecycleOffline {
+		t.Fatalf("expected EffectiveLifecycle=offline after sunset_at passed, got %q", eff)
+	}
+	if err := svc.DeleteTool("life-app", owner); err != nil {
+		t.Fatalf("expected delete after offline to succeed, got %v", err)
+	}
+
+	// 8. Admin can force delete tool with active usage directly
+	if _, _, err := svc.Publish(PublishInput{
+		Slug:       "admin-del-app",
+		Name:       "Admin Del",
+		Visibility: "public",
+		HTMLBytes:  []byte(`<html><body>x</body></html>`),
+		Activate:   true,
+	}, owner); err != nil {
+		t.Fatalf("publish admin-del-app: %v", err)
+	}
+	if _, err := svc.SetKV("admin-del-app", "k", "v", "owner"); err != nil {
+		t.Fatalf("set kv admin-del-app: %v", err)
+	}
+	if err := svc.DeleteToolWithOptions("admin-del-app", admin, false); err != nil {
+		t.Fatalf("expected admin delete to bypass sunset guard, got %v", err)
+	}
+}
+
+func containsAll(s string, subs ...string) bool {
+	for _, sub := range subs {
+		if !containsStr(s, sub) {
+			return false
+		}
+	}
+	return true
+}
+
+func containsStr(s, sub string) bool {
+	return len(sub) == 0 || (len(s) >= len(sub) && indexStr(s, sub) >= 0)
+}
+
+func indexStr(s, sub string) int {
+	for i := 0; i <= len(s)-len(sub); i++ {
+		if s[i:i+len(sub)] == sub {
+			return i
+		}
+	}
+	return -1
+}

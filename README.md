@@ -9,7 +9,12 @@
 - **单 HTML / 前端静态包零门槛托管**：拖拽 `.html` / `.zip`（自动剥离单层 `dist/` 并防 Zip-Slip 穿越）或直接粘贴代码即可上线。
 - **CAS 内容寻址与不可变版本回滚**：基于 SHA-256 去重存储历史版本；支持任意历史版本独立预览、一键切换/回滚线上版本，且线上业务数据不受代码回滚影响。
 - **创作者工作台（Creator Console）**：在 ToolBay Studio 一站式管理自己发布的工具、版本历史、数据表、分享权限与用户反馈。
-- **口令分享与访问控制**：支持公开（`public`）/ 仅限链接（`private`）可见性、4-32 位访问口令保护（`passcode`）以及数据只读模式（`data_readonly`）。
+- **口令分享与访问控制**：支持公开（`public`）/ 仅限链接（`private`）可见性、4-32 位访问口令保护（`passcode`）、数据只读模式（`data_readonly`）以及创作者按需开启的二创许可（`allow_remix`，默认 `false`）。
+- **优雅日落生命周期三件套（Graceful Sunset）与二创复用（Remix）**：
+  - **`archived`（只读归档）**：冻结数据写入，沙箱自动渲染隔离的 Shadow DOM 顶部提示条，并提供 `GET /_data/{slug}/backup`（`ToolBay.info().lifecycle.backupUrl`）一键全量导出 KV 与数据表备份。
+  - **`sunsetting`（日落公示期）**：支持 1–30 天公示期（默认 7 天），顶部 Shadow DOM 倒计时横幅提示迁移地址（`redirectUrl`）与备份导出；删除未完成日落公示的工具时接口返回 `409`（`requires_sunset: true`）进行安全拦截，亦支持管理员/作者显式 `force` 强制删除。
+  - **`offline`（下线公告页）**：沙箱统一返回 `410 Gone` 下线提示页，展示公告、迁移链接及受控二创入口（仅当 `allow_remix` 开启时）。
+  - **自定义域名路由**：支持通过 `TOOLBAY_CUSTOM_DOMAINS` 将指定域名绑定到目标工具，并通过 `/api/toolbay/public/config` 的 `custom_domains` 自动生效于 Studio 与 CLI。
 - **内置 PV / UV 分析与版本化反馈**：沙箱自动统计 PV、UV、交互与数据写入量，支持 `ToolBay.track(event)` 自定义埋点事件与 `ToolBay.feedback(...)` 分版本用户反馈及状态流转（`open` / `resolved`）。
 - **免后端在线数据管理（`window.ToolBay` SDK）**：沙箱自动为托管页面注入 `ToolBay.kv`（键值存储）与 `ToolBay.table(name)`（结构化数据表 CRUD），并在管理台提供可视化表格浏览、行编辑、搜索与 CSV/JSON 一键导出。
 - **企业内网基线安全**：
@@ -26,7 +31,7 @@
 | 端口 | 职责 | 主要路由 |
 | :--- | :--- | :--- |
 | **`6080`** | **控制面 + 数据后台 + MCP** | `/` (ToolBay Studio)、`/_/` (PocketBase Admin)、`/api/toolbay/*`、`/mcp` |
-| **`6081`** | **Cookieless 沙箱运行面** | `/t/{slug}/`、`/t/{slug}/v/{version}/`、`/_sdk/toolbay.js`、`/_data/{slug}/*` |
+| **`6081`** | **Cookieless 沙箱运行面** | `/t/{slug}/`、`/t/{slug}/v/{version}/`（及 `TOOLBAY_CUSTOM_DOMAINS` 自定义域名）、`/_sdk/toolbay.js`、`/_data/{slug}/*`（含 `/backup`） |
 
 所有静态版本包（`/pb_data/cas`）与 SQLite 数据库（`/pb_data/data.db`）均持久化在同一目录 `/pb_data` 下，单容器无外部数据库依赖即可运行。
 
@@ -63,6 +68,10 @@ docker build -f deploy/Dockerfile.source -t toolbay:latest .
 托管在 ToolBay 中的 HTML 无需手动引入脚本或配置后端，沙箱网关会自动注入 `window.ToolBay`：
 
 ```js
+// 0. 运行时上下文与生命周期信息（archived/sunsetting 会自动注入 Shadow DOM 顶部提示条）
+const info = ToolBay.info();
+// info.lifecycle => { status, sunsetAt, notice, redirectUrl, allowRemix, backupUrl }
+
 // 1. 键值存储 (KV)
 await ToolBay.kv.set('notice', { text: '11:45 截单' });
 const notice = await ToolBay.kv.get('notice');
@@ -74,8 +83,9 @@ const list = await orders.list();
 await orders.update(list[0].id, { status: '已付款' });
 await orders.remove(list[0].id);
 
-// 3. 一键导出 CSV / JSON
+// 3. 一键导出 CSV / JSON 与全量备份（KV + 所有表）
 window.open(orders.exportUrl('csv'), '_blank');
+// info.lifecycle?.backupUrl => GET /_data/{slug}/backup
 
 // 4. 自定义统计事件 & 版本化用户反馈
 ToolBay.track('submit');
@@ -101,11 +111,17 @@ toolbay skill install --agent all
 # 4. 发布单页 HTML 或整个静态文件夹（支持设置访问口令）
 toolbay deploy ./dist --slug weekly-report --name "周报汇总" --passcode 8899
 
-# 5. 查看统计、管理分享口令与处理用户反馈闭环
+# 5. 查看统计、管理分享/二创权限、处理用户反馈闭环
 toolbay stats weekly-report --days 7
-toolbay share weekly-report --visibility private --passcode 8899
+toolbay share weekly-report --visibility private --passcode 8899 --allow-remix true
 toolbay feedback weekly-report --status open --json
 toolbay feedback resolve weekly-report <feedback-id>
+
+# 6. 优雅日落生命周期、二创复用（Remix）与安全删除
+toolbay lifecycle weekly-report --status sunsetting --days 7 --notice "请导出备份并迁移至新版" --redirect "https://example.com/v2"
+toolbay remix weekly-report --slug weekly-report-v2 --name "周报汇总 2.0" --visibility private --json
+toolbay rm weekly-report              # 触发 409 日落保护提示
+toolbay rm weekly-report --force      # 强制立即删除
 ```
 
 ---

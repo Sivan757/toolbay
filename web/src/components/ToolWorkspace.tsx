@@ -2,7 +2,9 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertTriangle,
+  Archive,
   ArrowLeft,
+  Clock,
   Lock,
   Monitor,
   Plus,
@@ -12,7 +14,7 @@ import {
   Smartphone,
   Trash2,
 } from 'lucide-react';
-import { api, buildPreviewURL, buildToolURL } from '../api';
+import { ApiError, api, buildPreviewURL, buildToolURL } from '../api';
 import type { WorkspaceTab } from '../feedbackHelpers';
 import { ConfirmDialog } from './ConfirmDialog';
 import { DataWorkspace } from './DataWorkspace';
@@ -21,7 +23,7 @@ import { SharePopover } from './SharePopover';
 import { useToast } from './Toast';
 import { ToolAnalyticsPanel } from './ToolAnalyticsPanel';
 import { ToolFeedbackPanel } from './ToolFeedbackPanel';
-import type { PublicConfig, ToolItem, VersionItem } from '../types';
+import type { PublicConfig, ToolItem, ToolLifecycleStatus, VersionItem } from '../types';
 
 export type { WorkspaceTab };
 
@@ -67,11 +69,19 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
   const [editStrict, setEditStrict] = useState(true);
   const [editCDN, setEditCDN] = useState(false);
   const [editReadOnly, setEditReadOnly] = useState(false);
+  const [editAllowRemix, setEditAllowRemix] = useState(false);
   const [editPinned, setEditPinned] = useState(false);
   const [editPasscode, setEditPasscode] = useState('');
   const [clearPasscode, setClearPasscode] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [lifecycleSaving, setLifecycleSaving] = useState(false);
+  const [sunsetPanelOpen, setSunsetPanelOpen] = useState(false);
+  const [graceDays, setGraceDays] = useState(7);
+  const [sunsetNotice, setSunsetNotice] = useState('');
+  const [redirectUrl, setRedirectUrl] = useState('');
+  const [sunsetAllowRemix, setSunsetAllowRemix] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deleteForce, setDeleteForce] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   const loadTool = async (resetSelection = false) => {
@@ -94,7 +104,11 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
         setEditStrict(res.tool.strict_csp);
         setEditCDN(res.tool.allow_external_cdn);
         setEditReadOnly(res.tool.data_readonly);
+        setEditAllowRemix(Boolean(res.tool.allow_remix));
         setEditPinned(Boolean(res.tool.pinned));
+        setSunsetNotice(res.tool.sunset_notice || '');
+        setRedirectUrl(res.tool.redirect_url || '');
+        setSunsetAllowRemix(Boolean(res.tool.allow_remix));
         setEditPasscode('');
         setClearPasscode(false);
       } else {
@@ -173,6 +187,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
         visibility: editVis,
         allow_external_cdn: editCDN,
         data_readonly: editReadOnly,
+        allow_remix: editAllowRemix,
       };
       if (isAdmin) {
         patch.strict_csp = editStrict;
@@ -197,15 +212,73 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
     }
   };
 
+  const syncToolLifecycleFields = (nextTool: ToolItem) => {
+    setTool(nextTool);
+    setEditReadOnly(nextTool.data_readonly);
+    setEditAllowRemix(Boolean(nextTool.allow_remix));
+    setSunsetNotice(nextTool.sunset_notice || '');
+    setRedirectUrl(nextTool.redirect_url || '');
+    setSunsetAllowRemix(Boolean(nextTool.allow_remix));
+    setIframeKey((k) => k + 1);
+  };
+
+  const handleSetLifecycle = async (status: 'active' | 'archived') => {
+    setLifecycleSaving(true);
+    try {
+      const res = await api.setLifecycle(slug, { status });
+      syncToolLifecycleFields(res.tool);
+      if (status === 'archived') {
+        setSunsetPanelOpen(false);
+        notify('已转为只读归档模式，线上数据写入已锁定，仍可正常浏览与导出备份', 'success');
+      } else {
+        setSunsetPanelOpen(false);
+        notify('已恢复正常运行状态', 'success');
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '更新生命周期状态失败', 'error');
+    } finally {
+      setLifecycleSaving(false);
+    }
+  };
+
+  const handleStartSunset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clampedDays = Math.min(30, Math.max(1, Math.round(Number(graceDays) || 7)));
+    setLifecycleSaving(true);
+    try {
+      const res = await api.setLifecycle(slug, {
+        status: 'sunsetting',
+        grace_days: clampedDays,
+        sunset_notice: sunsetNotice.trim() || undefined,
+        redirect_url: redirectUrl.trim() || undefined,
+        allow_remix: sunsetAllowRemix,
+      });
+      syncToolLifecycleFields(res.tool);
+      setSunsetPanelOpen(false);
+      notify(`已开启 ${clampedDays} 天下线冷静期，访客将在访问时看到退场与导出提示`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '开启下线冷静期失败', 'error');
+    } finally {
+      setLifecycleSaving(false);
+    }
+  };
+
   const handleDelete = async () => {
     setDeleting(true);
     try {
-      await api.deleteTool(slug);
+      await api.deleteTool(slug, deleteForce);
       notify('工具已删除', 'success');
       onDeleted();
     } catch (err) {
-      notify(err instanceof Error ? err.message : '删除失败', 'error');
       setDeleting(false);
+      if (err instanceof ApiError && (err.requiresSunset || err.status === 409)) {
+        setConfirmDeleteOpen(false);
+        setDeleteForce(false);
+        setSunsetPanelOpen(true);
+        notify('该应用已有使用数据，请先开启 7 天下线冷静期通知用户迁移导出', 'info');
+      } else {
+        notify(err instanceof Error ? err.message : '删除失败', 'error');
+      }
     }
   };
 
@@ -231,6 +304,9 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
     );
   }
 
+  const lifecycleStatus: ToolLifecycleStatus = tool.lifecycle_status || 'active';
+  const sunsetDate = tool.sunset_at ? tool.sunset_at.slice(0, 10) : '';
+
   return (
     <div className="min-h-[calc(100vh-56px)] bg-[var(--bg-canvas)]">
       {/* Slim workspace bar */}
@@ -246,6 +322,24 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
               <ArrowLeft className="h-4 w-4" />
             </button>
             <h1 className="t-heading truncate">{tool.name}</h1>
+
+            {lifecycleStatus !== 'active' && (
+              <span
+                className={`t-sm shrink-0 rounded-md px-2 py-0.5 font-medium ${
+                  lifecycleStatus === 'archived'
+                    ? 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)]'
+                    : lifecycleStatus === 'sunsetting'
+                      ? 'bg-[var(--warn)]/12 text-[var(--warn)]'
+                      : 'bg-[var(--danger)]/10 text-[var(--danger)]'
+                }`}
+              >
+                {lifecycleStatus === 'archived'
+                  ? '只读归档'
+                  : lifecycleStatus === 'sunsetting'
+                    ? `计划下线${sunsetDate ? `（${sunsetDate}）` : ''}`
+                    : '已下线 410'}
+              </span>
+            )}
 
             {tool.owner_name && (
               <span className="t-sm hidden sm:inline text-[var(--ink-muted)]">
@@ -354,6 +448,29 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
                   className="t-sm font-medium text-[var(--accent)] hover:underline"
                 >
                   将 v{previewVersion} 设为线上版本
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {lifecycleStatus !== 'active' && (
+          <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-2 sm:px-6">
+            <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-2">
+              <span className="t-sm text-[var(--ink-secondary)]">
+                {lifecycleStatus === 'archived'
+                  ? '当前应用已转为只读归档模式：线上数据写入已锁定，仍可正常浏览与导出备份。'
+                  : lifecycleStatus === 'sunsetting'
+                    ? `当前应用处于下线冷静期${sunsetDate ? `（预计 ${sunsetDate} 下线）` : ''}：访客可在页面查看迁移通知并导出数据。`
+                    : '当前应用已下线（410 Gone）：访客将无法正常访问此应用。'}
+              </span>
+              {canManage && tab !== 'settings' && (
+                <button
+                  type="button"
+                  onClick={() => setTab('settings')}
+                  className="t-sm font-medium text-[var(--accent)] hover:underline"
+                >
+                  前往生命周期设置
                 </button>
               )}
             </div>
@@ -694,6 +811,14 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
                   onChange={(e) => setEditReadOnly(e.target.checked)}
                 />
               </label>
+              <label className="t-body flex items-center justify-between gap-4">
+                <span>允许其他用户复刻此应用源码（默认关闭，仅公开或退场阶段可复刻）</span>
+                <input
+                  type="checkbox"
+                  checked={editAllowRemix}
+                  onChange={(e) => setEditAllowRemix(e.target.checked)}
+                />
+              </label>
               {isAdmin && (
                 <label className="t-body flex items-center justify-between gap-4">
                   <span>置顶到微应用广场首位（管理员）</span>
@@ -768,17 +893,180 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
             </div>
 
             <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="t-heading">生命周期与优雅退场</h3>
+                <span
+                  className={`t-sm rounded-md px-2 py-0.5 font-medium ${
+                    lifecycleStatus === 'active'
+                      ? 'bg-[var(--ok)]/10 text-[var(--ok)]'
+                      : lifecycleStatus === 'archived'
+                        ? 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)]'
+                        : lifecycleStatus === 'sunsetting'
+                          ? 'bg-[var(--warn)]/12 text-[var(--warn)]'
+                          : 'bg-[var(--danger)]/10 text-[var(--danger)]'
+                  }`}
+                >
+                  {lifecycleStatus === 'active'
+                    ? '正常运行'
+                    : lifecycleStatus === 'archived'
+                      ? '只读归档'
+                      : lifecycleStatus === 'sunsetting'
+                        ? `计划下线中${sunsetDate ? `（${sunsetDate}）` : ''}`
+                        : '已下线 410'}
+                </span>
+              </div>
+
+              <p className="t-sm mt-1.5 text-[var(--ink-secondary)]">
+                当应用不再维护时，可转为只读归档或开启下线冷静期，保障用户导出备份与平滑迁移。
+              </p>
+
+              <div className="mt-4 flex flex-wrap items-center gap-2">
+                {lifecycleStatus === 'active' ? (
+                  <button
+                    type="button"
+                    disabled={lifecycleSaving}
+                    onClick={() => void handleSetLifecycle('archived')}
+                    className="t-sm inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] disabled:opacity-50"
+                  >
+                    <Archive className="h-4 w-4 text-[var(--ink-secondary)]" />
+                    转为只读归档
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={lifecycleSaving}
+                    onClick={() => void handleSetLifecycle('active')}
+                    className="t-sm inline-flex items-center gap-1.5 rounded-lg bg-[var(--ink-primary)] px-3.5 py-2 font-medium text-white transition-opacity ease-studio hover:opacity-90 disabled:opacity-50"
+                  >
+                    <RotateCcw className="h-4 w-4" />
+                    恢复正常运行
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  disabled={lifecycleSaving}
+                  onClick={() => setSunsetPanelOpen((v) => !v)}
+                  className={`t-sm inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 font-medium transition-colors ease-studio disabled:opacity-50 ${
+                    sunsetPanelOpen
+                      ? 'border-[var(--warn)]/40 bg-[var(--warn)]/10 text-[var(--warn)]'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  <Clock className="h-4 w-4" />
+                  {sunsetPanelOpen ? '收起下线向导' : '7 天冷静期下线向导'}
+                </button>
+              </div>
+
+              {sunsetPanelOpen && (
+                <form
+                  onSubmit={handleStartSunset}
+                  className="mt-4 space-y-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-4"
+                >
+                  <div className="t-sm font-semibold text-[var(--ink-primary)]">
+                    7 天冷静期下线向导
+                  </div>
+
+                  <div>
+                    <label className="t-sm mb-1 block font-medium text-[var(--ink-secondary)]">
+                      冷静期天数（1-30 天）
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={30}
+                      required
+                      value={graceDays}
+                      onChange={(e) => setGraceDays(Number(e.target.value))}
+                      className="t-body t-num w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 focus:border-[var(--accent)] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="t-sm mb-1 block font-medium text-[var(--ink-secondary)]">
+                      下线公告（展示给访客）
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={sunsetNotice}
+                      onChange={(e) => setSunsetNotice(e.target.value)}
+                      placeholder="例如：已迁移至新版本，请各位用户于下线前导出数据备份"
+                      className="t-body w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 focus:border-[var(--accent)] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="t-sm mb-1 block font-medium text-[var(--ink-secondary)]">
+                      迁移跳转链接（可选）
+                    </label>
+                    <input
+                      type="url"
+                      value={redirectUrl}
+                      onChange={(e) => setRedirectUrl(e.target.value)}
+                      placeholder="https://..."
+                      className="t-body t-mono w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 focus:border-[var(--accent)] focus:outline-none"
+                    />
+                  </div>
+
+                  <label className="t-sm flex cursor-pointer items-center gap-2 font-medium text-[var(--ink-primary)]">
+                    <input
+                      type="checkbox"
+                      checked={sunsetAllowRemix}
+                      onChange={(e) => setSunsetAllowRemix(e.target.checked)}
+                    />
+                    <span>允许访客在下线前一键复刻（默认关闭）</span>
+                  </label>
+
+                  <div className="flex items-center justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={lifecycleSaving}
+                      onClick={() => setSunsetPanelOpen(false)}
+                      className="t-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]"
+                    >
+                      取消
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={lifecycleSaving}
+                      className="t-sm rounded-lg bg-[var(--warn)] px-3.5 py-1.5 font-medium text-white transition-opacity ease-studio hover:opacity-90 disabled:opacity-50"
+                    >
+                      {lifecycleSaving ? '提交中...' : '开启下线冷静期'}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+
+            <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
               <h3 className="t-heading text-[var(--danger)]">删除工具</h3>
               <p className="t-sm mt-1.5 text-[var(--ink-secondary)]">
                 将永久删除此工具的全部历史版本、KV 配置以及在线表格数据。
               </p>
-              <button
-                type="button"
-                onClick={() => setConfirmDeleteOpen(true)}
-                className="t-sm mt-4 inline-flex items-center gap-1.5 rounded-lg border border-[var(--danger)]/40 px-3.5 py-2 font-medium text-[var(--danger)] transition-colors ease-studio hover:bg-[var(--danger)]/5"
-              >
-                <Trash2 className="h-4 w-4" /> 永久删除工具
-              </button>
+              <div className="mt-4 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleteForce(false);
+                    setConfirmDeleteOpen(true);
+                  }}
+                  className="t-sm inline-flex items-center gap-1.5 rounded-lg border border-[var(--danger)]/40 px-3.5 py-2 font-medium text-[var(--danger)] transition-colors ease-studio hover:bg-[var(--danger)]/5"
+                >
+                  <Trash2 className="h-4 w-4" /> 永久删除工具
+                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDeleteForce(true);
+                      setConfirmDeleteOpen(true);
+                    }}
+                    className="t-sm inline-flex items-center gap-1.5 rounded-lg bg-[var(--danger)]/10 px-3 py-2 font-medium text-[var(--danger)] transition-colors ease-studio hover:bg-[var(--danger)]/15"
+                  >
+                    强制立即删除（管理员）
+                  </button>
+                )}
+              </div>
             </div>
           </div>
           </motion.div>
@@ -787,12 +1075,19 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
 
       <ConfirmDialog
         open={confirmDeleteOpen}
-        title={`删除「${tool.name}」`}
-        description="删除后无法恢复，包括全部历史版本与线上数据记录。确定继续吗？"
-        confirmLabel="确认删除"
+        title={deleteForce ? `强制删除「${tool.name}」` : `删除「${tool.name}」`}
+        description={
+          deleteForce
+            ? '管理员强制删除将跳过下线冷静期并立即永久删除全部历史版本与线上数据记录。确定继续吗？'
+            : '删除后无法恢复，包括全部历史版本与线上数据记录。确定继续吗？'
+        }
+        confirmLabel={deleteForce ? '确认强制删除' : '确认删除'}
         danger
         loading={deleting}
-        onCancel={() => setConfirmDeleteOpen(false)}
+        onCancel={() => {
+          setConfirmDeleteOpen(false);
+          setDeleteForce(false);
+        }}
         onConfirm={() => void handleDelete()}
       />
     </div>

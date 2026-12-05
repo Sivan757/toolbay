@@ -14,6 +14,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/url"
 	"path"
 	"regexp"
 	"strconv"
@@ -44,14 +45,23 @@ var (
 )
 
 // NewSandboxServer builds the isolated HTTP server for running tools and tool-scoped data APIs.
-func NewSandboxServer(addr string, svc *service.Service, signer *token.Signer, wildcardDomain, studioURL string) *http.Server {
+func NewSandboxServer(addr string, svc *service.Service, signer *token.Signer, wildcardDomain, studioURL string, customDomains map[string]string) *http.Server {
 	mux := http.NewServeMux()
+	normalizedDomains := make(map[string]string, len(customDomains))
+	for rawHost, rawSlug := range customDomains {
+		host := stripHostPort(strings.TrimRight(strings.TrimSpace(rawHost), "/"))
+		slug := strings.ToLower(strings.TrimSpace(rawSlug))
+		if host != "" && slug != "" {
+			normalizedDomains[host] = slug
+		}
+	}
 	h := &sandboxHandler{
-		svc:          svc,
-		signer:       signer,
-		wildcardHost: normalizeWildcardHost(wildcardDomain),
-		studioURL:    strings.TrimRight(strings.TrimSpace(studioURL), "/"),
-		limiter:      newRateLimiter(),
+		svc:           svc,
+		signer:        signer,
+		wildcardHost:  normalizeWildcardHost(wildcardDomain),
+		studioURL:     strings.TrimRight(strings.TrimSpace(studioURL), "/"),
+		customDomains: normalizedDomains,
+		limiter:       newRateLimiter(),
 	}
 
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
@@ -107,11 +117,12 @@ func NewSandboxServer(addr string, svc *service.Service, signer *token.Signer, w
 }
 
 type sandboxHandler struct {
-	svc          *service.Service
-	signer       *token.Signer
-	wildcardHost string
-	studioURL    string
-	limiter      *rateLimiter
+	svc           *service.Service
+	signer        *token.Signer
+	wildcardHost  string
+	studioURL     string
+	customDomains map[string]string
+	limiter       *rateLimiter
 }
 
 func normalizeWildcardHost(raw string) string {
@@ -134,10 +145,15 @@ func stripHostPort(host string) string {
 }
 
 func (h *sandboxHandler) extractWildcardSlug(reqHost string) (string, bool) {
+	hostOnly := stripHostPort(reqHost)
+	if hostOnly != "" {
+		if mappedSlug, ok := h.customDomains[hostOnly]; ok && mappedSlug != "" {
+			return mappedSlug, true
+		}
+	}
 	if h.wildcardHost == "" {
 		return "", false
 	}
-	hostOnly := stripHostPort(reqHost)
 	suffix := "." + h.wildcardHost
 	if !strings.HasSuffix(hostOnly, suffix) {
 		return "", false
@@ -346,6 +362,30 @@ func (h *sandboxHandler) serveTool(w http.ResponseWriter, r *http.Request, slug,
 	}
 	isPreview := hasPreviewToken || r.URL.Query().Get("_tb_preview") == "1"
 
+	effLifecycle := service.EffectiveLifecycle(toolRec)
+	if effLifecycle == service.LifecycleOffline && !hasPreviewToken {
+		if isHTML {
+			w.Header().Set("Content-Security-Policy", scanner.BuildCSPForOrigin(true, false, selfOrigin))
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusGone)
+			if r.Method == http.MethodHead {
+				return
+			}
+			_, _ = w.Write(renderOfflinePageHTML(
+				toolRec.GetString("name"),
+				normSlug,
+				toolRec.GetString("sunset_notice"),
+				toolRec.GetString("redirect_url"),
+				toolRec.GetBool("allow_remix"),
+				h.studioURL,
+			))
+			return
+		}
+		http.Error(w, "Tool is offline", http.StatusGone)
+		return
+	}
+
 	storedHash := toolRec.GetString("access_code_hash")
 	if storedHash != "" {
 		unlocked := hasPreviewToken
@@ -450,15 +490,24 @@ func injectSDKContext(html []byte, selfOrigin, studioURL string, toolRec *core.R
 		)
 	}
 
+	effLifecycle := service.EffectiveLifecycle(toolRec)
 	ctxPayload := map[string]any{
 		"slug":      slug,
 		"toolName":  toolName,
 		"version":   version,
-		"readOnly":  toolRec.GetBool("data_readonly"),
+		"readOnly":  toolRec.GetBool("data_readonly") || effLifecycle == service.LifecycleArchived,
 		"preview":   isPreview,
 		"studioUrl": studioURL,
 		"apiBase":   selfOrigin + "/_data/" + slug,
 		"token":     tok,
+		"lifecycle": map[string]any{
+			"status":      effLifecycle,
+			"sunsetAt":    toolRec.GetString("sunset_at"),
+			"notice":      toolRec.GetString("sunset_notice"),
+			"redirectUrl": sanitizeHTTPURL(toolRec.GetString("redirect_url")),
+			"allowRemix":  toolRec.GetBool("allow_remix"),
+			"backupUrl":   selfOrigin + "/_data/" + slug + "/backup?token=" + url.QueryEscape(tok),
+		},
 	}
 	ctxJSON, _ := json.Marshal(ctxPayload)
 	snippet := fmt.Sprintf(
@@ -532,6 +581,11 @@ func (h *sandboxHandler) handleData(w http.ResponseWriter, r *http.Request) {
 	}
 	normSlug := toolRec.GetString("slug")
 	activeVer := toolRec.GetInt("active_version")
+	effLifecycle := service.EffectiveLifecycle(toolRec)
+	if effLifecycle == service.LifecycleOffline {
+		writeJSONError(w, http.StatusGone, "此应用已下线")
+		return
+	}
 
 	switch resource {
 	case "track":
@@ -546,8 +600,8 @@ func (h *sandboxHandler) handleData(w http.ResponseWriter, r *http.Request) {
 				writeJSONError(w, http.StatusTooManyRequests, "写入过于频繁，请稍后再试")
 				return
 			}
-			if toolRec.GetBool("data_readonly") {
-				writeJSONError(w, http.StatusForbidden, "tool data is currently set to read-only")
+			if toolRec.GetBool("data_readonly") || effLifecycle == service.LifecycleArchived {
+				writeJSONError(w, http.StatusForbidden, "此应用已归档或设为只读模式，当前不可写入数据")
 				return
 			}
 		}
@@ -562,6 +616,23 @@ func (h *sandboxHandler) handleData(w http.ResponseWriter, r *http.Request) {
 		}
 	case "export":
 		h.handleDataExport(w, r, normSlug, parts[2:])
+	case "backup":
+		if r.Method != http.MethodGet {
+			writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		if !h.limiter.allow("backup", ClientIP(r), 10, 3) {
+			writeJSONError(w, http.StatusTooManyRequests, "导出过于频繁，请稍后再试")
+			return
+		}
+		payload, err := h.svc.ExportFullBackupJSON(normSlug)
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s-backup.json"`, normSlug))
+		_, _ = w.Write(payload)
 	default:
 		writeJSONError(w, http.StatusNotFound, "unknown data resource")
 	}
@@ -835,6 +906,96 @@ func dailyVisitorHash(slug string, r *http.Request) string {
 	raw := slug + "|" + service.TodayShanghai() + "|" + ClientIP(r) + "|" + r.UserAgent()
 	sum := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(sum[:16])
+}
+
+func sanitizeHTTPURL(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return ""
+	}
+	if !strings.EqualFold(u.Scheme, "http") && !strings.EqualFold(u.Scheme, "https") {
+		return ""
+	}
+	if strings.TrimSpace(u.Host) == "" {
+		return ""
+	}
+	return u.String()
+}
+
+func renderOfflinePageHTML(toolName, slug, notice, redirectURL string, allowRemix bool, studioURL string) []byte {
+	displayName := strings.TrimSpace(toolName)
+	if displayName == "" {
+		displayName = slug
+	}
+	if displayName == "" {
+		displayName = "此微应用"
+	}
+	safeName := stdhtml.EscapeString(displayName)
+
+	var noticeBlock string
+	if trimmedNotice := strings.TrimSpace(notice); trimmedNotice != "" {
+		noticeBlock = fmt.Sprintf(`<div class="notice">%s</div>`, stdhtml.EscapeString(trimmedNotice))
+	}
+
+	var actions []string
+	if validRedirect := sanitizeHTTPURL(redirectURL); validRedirect != "" {
+		actions = append(actions, fmt.Sprintf(`<a class="btn btn-primary" href="%s" rel="noopener noreferrer">前往作者提供的新地址 →</a>`, stdhtml.EscapeString(validRedirect)))
+	}
+	cleanStudio := strings.TrimRight(strings.TrimSpace(studioURL), "/")
+	if allowRemix && cleanStudio != "" {
+		remixHref := cleanStudio + "/?remix=" + url.QueryEscape(slug)
+		actions = append(actions, fmt.Sprintf(`<a class="btn btn-secondary" href="%s" rel="noopener noreferrer">复刻副本到我的 ToolBay</a>`, stdhtml.EscapeString(remixHref)))
+	}
+	actionsBlock := ""
+	if len(actions) > 0 {
+		actionsBlock = `<div class="actions">` + strings.Join(actions, "") + `</div>`
+	}
+
+	footerBlock := ""
+	if cleanStudio != "" {
+		footerBlock = fmt.Sprintf(`<div class="footer"><a class="home-link" href="%s">返回 ToolBay 广场</a></div>`, stdhtml.EscapeString(cleanStudio))
+	}
+
+	page := fmt.Sprintf(`<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>「%s」已停止服务</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:#F8F8F7;color:#141413;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;font-size:14px;line-height:1.6}
+.card{width:100%%;max-width:440px;background:#FFFFFF;border:1px solid #E5E5E2;border-radius:16px;padding:28px 24px;box-shadow:0 10px 30px rgba(20,20,19,.06)}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:#F3F4F6;color:#4B5563;font-size:13px;font-weight:600;margin-bottom:14px}
+h1{margin:0 0 10px;font-size:20px;font-weight:650;color:#141413;line-height:1.4;word-break:break-word}
+.desc{margin:0 0 16px;font-size:14px;color:#57534E}
+.notice{margin:0 0 18px;padding:12px 14px;border-radius:10px;background:#F8F8F7;border:1px solid #E7E5E4;color:#292524;font-size:14px;white-space:pre-wrap;word-break:break-word}
+.actions{display:flex;flex-direction:column;gap:10px;margin-top:6px}
+.btn{display:flex;align-items:center;justify-content:center;width:100%%;min-height:42px;padding:10px 16px;border-radius:10px;font-size:14px;font-weight:600;text-decoration:none;text-align:center;transition:opacity .15s ease}
+.btn:hover{opacity:.92}
+.btn-primary{background:#2347E5;color:#FFFFFF}
+.btn-secondary{background:#F3F4F6;color:#141413;border:1px solid #E5E7EB}
+.footer{margin-top:18px;padding-top:14px;border-top:1px solid #F1F1EE;text-align:center;font-size:13px}
+.home-link{color:#57534E;text-decoration:none;font-weight:500}
+.home-link:hover{color:#141413;text-decoration:underline}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="badge">服务已下线</div>
+  <h1>「%s」已停止服务</h1>
+  <p class="desc">该微应用已由作者下线，当前无法继续访问其运行内容与在线数据。</p>
+  %s
+  %s
+  %s
+</div>
+</body>
+</html>`, safeName, safeName, noticeBlock, actionsBlock, footerBlock)
+	return []byte(page)
 }
 
 func renderPasscodePromptHTML(toolName, unlockPath string) []byte {

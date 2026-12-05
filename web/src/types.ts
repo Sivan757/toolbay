@@ -12,6 +12,7 @@ export interface PublicConfig {
   sandbox_base_url: string;
   sandbox_wildcard_domain?: string;
   sandbox_wildcard_scheme?: string;
+  custom_domains?: Record<string, string>;
   version: string;
   auth_mode: 'remote_pb' | 'local_pb';
   registration_enabled: boolean;
@@ -76,6 +77,8 @@ export interface AdminUserProfile {
   created: string;
 }
 
+export type ToolLifecycleStatus = 'active' | 'archived' | 'sunsetting' | 'offline';
+
 export interface SecurityWarning {
   code: string;
   severity: 'high' | 'medium';
@@ -101,6 +104,11 @@ export interface ToolItem {
   data_readonly: boolean;
   has_passcode: boolean;
   pinned?: boolean;
+  lifecycle_status?: ToolLifecycleStatus;
+  sunset_at?: string;
+  sunset_notice?: string;
+  redirect_url?: string;
+  allow_remix?: boolean;
   external_urls?: string[];
   external_url_count: number;
   security_warnings?: SecurityWarning[];

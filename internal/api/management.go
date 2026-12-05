@@ -154,11 +154,16 @@ func RegisterManagementRoutes(
 
 	r.GET("/api/toolbay/public/config", func(e *core.RequestEvent) error {
 		settings := svc.GetRuntimeSettings()
+		customDomains := cfg.CustomDomains
+		if customDomains == nil {
+			customDomains = map[string]string{}
+		}
 		return e.JSON(http.StatusOK, map[string]any{
 			"sandbox_port":            cfg.SandboxPort,
 			"sandbox_base_url":        cfg.SandboxBaseURL,
 			"sandbox_wildcard_domain": cfg.SandboxWildcardDomain,
 			"sandbox_wildcard_scheme": cfg.SandboxWildcardScheme,
+			"custom_domains":          customDomains,
 			"version":                 config.AppVersion,
 			"auth_mode":               authProvider.Mode(),
 			"registration_enabled":    true,
@@ -537,10 +542,67 @@ func RegisterManagementRoutes(
 	authGroup.DELETE("/tools/{slug}", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
 		slug := e.Request.PathValue("slug")
-		if err := svc.DeleteTool(slug, actor); err != nil {
+		force := parseOptBool(e.Request.URL.Query().Get("force"), false) && actor != nil && actor.IsAdmin
+		if err := svc.DeleteToolWithOptions(slug, actor, force); err != nil {
+			if errors.Is(err, service.ErrSunsetRequired) {
+				return e.JSON(http.StatusConflict, map[string]any{
+					"error":           err.Error(),
+					"message":         err.Error(),
+					"code":            "sunset_required",
+					"requires_sunset": true,
+				})
+			}
 			return handleServiceError(e, err, "tool not found")
 		}
 		return e.JSON(http.StatusOK, map[string]bool{"deleted": true})
+	})
+
+	authGroup.POST("/tools/{slug}/lifecycle", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		slug := e.Request.PathValue("slug")
+		var in service.SetLifecycleInput
+		if err := json.NewDecoder(io.LimitReader(e.Request.Body, 64*1024)).Decode(&in); err != nil {
+			return e.BadRequestError("invalid JSON payload", err)
+		}
+		tool, err := svc.SetLifecycle(slug, in, actor)
+		if err != nil {
+			if errors.Is(err, service.ErrSunsetRequired) {
+				return e.JSON(http.StatusConflict, map[string]any{
+					"error":           err.Error(),
+					"message":         err.Error(),
+					"code":            "sunset_required",
+					"requires_sunset": true,
+				})
+			}
+			return handleServiceError(e, err, "tool not found")
+		}
+		return e.JSON(http.StatusOK, map[string]any{"tool": tool})
+	})
+
+	authGroup.POST("/tools/{slug}/remix", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if !actor.IsAdmin {
+			actorKey := actor.ID
+			if actorKey == "" {
+				actorKey = ClientIP(e.Request)
+			}
+			if !limiter.allowPerHour("publish_actor", actorKey, 20, 10) {
+				return e.TooManyRequestsError("发布请求过于频繁，请稍后再试", nil)
+			}
+		}
+		slug := e.Request.PathValue("slug")
+		var in service.RemixInput
+		if err := json.NewDecoder(io.LimitReader(e.Request.Body, 32*1024)).Decode(&in); err != nil {
+			return e.BadRequestError("invalid JSON payload", err)
+		}
+		tool, ver, err := svc.RemixTool(slug, in, actor)
+		if err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		return e.JSON(http.StatusCreated, map[string]any{
+			"tool":    tool,
+			"version": ver,
+		})
 	})
 
 	authGroup.GET("/tools/{slug}/versions", func(e *core.RequestEvent) error {

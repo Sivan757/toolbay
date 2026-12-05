@@ -132,6 +132,26 @@ func ensureToolsCollection(app core.App) (*core.Collection, error) {
 			existing.Fields.Add(&core.BoolField{Name: "pinned"})
 			changed = true
 		}
+		if existing.Fields.GetByName("lifecycle_status") == nil {
+			existing.Fields.Add(&core.SelectField{Name: "lifecycle_status", Values: []string{"active", "archived", "sunsetting", "offline"}, MaxSelect: 1})
+			changed = true
+		}
+		if existing.Fields.GetByName("sunset_at") == nil {
+			existing.Fields.Add(&core.TextField{Name: "sunset_at", Max: 64})
+			changed = true
+		}
+		if existing.Fields.GetByName("sunset_notice") == nil {
+			existing.Fields.Add(&core.TextField{Name: "sunset_notice", Max: 500})
+			changed = true
+		}
+		if existing.Fields.GetByName("redirect_url") == nil {
+			existing.Fields.Add(&core.TextField{Name: "redirect_url", Max: 500})
+			changed = true
+		}
+		if existing.Fields.GetByName("allow_remix") == nil {
+			existing.Fields.Add(&core.BoolField{Name: "allow_remix"})
+			changed = true
+		}
 		if ownerAdded {
 			existing.AddIndex("idx_tb_tools_owner", false, "owner_id", "")
 		}
@@ -160,6 +180,11 @@ func ensureToolsCollection(app core.App) (*core.Collection, error) {
 		&core.BoolField{Name: "allow_external_cdn"},
 		&core.BoolField{Name: "data_readonly"},
 		&core.BoolField{Name: "pinned"},
+		&core.SelectField{Name: "lifecycle_status", Values: []string{"active", "archived", "sunsetting", "offline"}, MaxSelect: 1},
+		&core.TextField{Name: "sunset_at", Max: 64},
+		&core.TextField{Name: "sunset_notice", Max: 500},
+		&core.TextField{Name: "redirect_url", Max: 500},
+		&core.BoolField{Name: "allow_remix"},
 		&core.AutodateField{Name: "created", OnCreate: true},
 		&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
 	)
@@ -174,8 +199,25 @@ func ensureToolsCollection(app core.App) (*core.Collection, error) {
 
 func ensureVersionsCollection(app core.App, toolsCollectionID string) error {
 	if existing, err := app.FindCollectionByNameOrId(ColVersions); err == nil {
+		changed := false
 		if existing.Fields.GetByName("security_warnings") == nil {
 			existing.Fields.Add(&core.JSONField{Name: "security_warnings", MaxSize: 256 * 1024})
+			changed = true
+		}
+		if sf, ok := existing.Fields.GetByName("source_type").(*core.SelectField); ok && sf != nil {
+			hasRemix := false
+			for _, v := range sf.Values {
+				if v == "remix" {
+					hasRemix = true
+					break
+				}
+			}
+			if !hasRemix {
+				sf.Values = append(sf.Values, "remix")
+				changed = true
+			}
+		}
+		if changed {
 			return app.Save(existing)
 		}
 		return nil
@@ -194,7 +236,7 @@ func ensureVersionsCollection(app core.App, toolsCollectionID string) error {
 		&core.NumberField{Name: "version", OnlyInt: true, Required: true},
 		&core.TextField{Name: "entry_file", Required: true, Max: 255},
 		&core.TextField{Name: "changelog", Max: 1000},
-		&core.SelectField{Name: "source_type", Values: []string{"html", "zip", "mcp", "seed"}, MaxSelect: 1, Required: true},
+		&core.SelectField{Name: "source_type", Values: []string{"html", "zip", "mcp", "seed", "remix"}, MaxSelect: 1, Required: true},
 		&core.TextField{Name: "bundle_hash", Required: true, Max: 128},
 		&core.NumberField{Name: "file_count", OnlyInt: true},
 		&core.NumberField{Name: "total_bytes", OnlyInt: true},

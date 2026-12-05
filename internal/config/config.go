@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -31,6 +32,7 @@ type Config struct {
 	RequireInviteCode     bool
 	TurnstileSiteKey      string
 	TurnstileSecretKey    string
+	CustomDomains         map[string]string
 }
 
 // Load reads configuration from environment variables and ensures persistent secret setup.
@@ -81,6 +83,7 @@ func Load() (*Config, error) {
 		RequireInviteCode:     envBool("TOOLBAY_REQUIRE_INVITE", false),
 		TurnstileSiteKey:      strings.TrimSpace(os.Getenv("TOOLBAY_TURNSTILE_SITE_KEY")),
 		TurnstileSecretKey:    strings.TrimSpace(os.Getenv("TOOLBAY_TURNSTILE_SECRET_KEY")),
+		CustomDomains:         ParseCustomDomains(os.Getenv("TOOLBAY_CUSTOM_DOMAINS")),
 	}, nil
 }
 
@@ -112,6 +115,42 @@ func ParseWildcardDomain(raw string) (scheme, domain string) {
 		return "", ""
 	}
 	return scheme, v
+}
+
+// ParseCustomDomains parses TOOLBAY_CUSTOM_DOMAINS (comma-separated host=slug) into a normalized host->slug map.
+func ParseCustomDomains(raw string) map[string]string {
+	out := make(map[string]string)
+	for _, entry := range strings.Split(raw, ",") {
+		trimmed := strings.TrimSpace(entry)
+		if trimmed == "" {
+			continue
+		}
+		parts := strings.SplitN(trimmed, "=", 2)
+		if len(parts) != 2 {
+			continue
+		}
+		host := strings.TrimSpace(parts[0])
+		slug := strings.ToLower(strings.TrimSpace(parts[1]))
+		lowerHost := strings.ToLower(host)
+		if strings.HasPrefix(lowerHost, "http://") {
+			host = host[7:]
+		} else if strings.HasPrefix(lowerHost, "https://") {
+			host = host[8:]
+		}
+		host = strings.TrimRight(strings.ToLower(strings.TrimSpace(host)), "/")
+		if parsed, _, err := net.SplitHostPort(host); err == nil {
+			host = strings.Trim(parsed, "[]")
+		} else if idx := strings.LastIndexByte(host, ':'); idx > 0 && !strings.Contains(host[idx+1:], "]") {
+			host = strings.Trim(host[:idx], "[]")
+		} else {
+			host = strings.Trim(host, "[]")
+		}
+		if host == "" || slug == "" || strings.ContainsAny(host, " \t/\\") || strings.ContainsAny(slug, " \t/\\") {
+			continue
+		}
+		out[host] = slug
+	}
+	return out
 }
 
 func envOrDefault(key, fallback string) string {

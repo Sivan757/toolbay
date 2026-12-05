@@ -309,6 +309,26 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = ({
                                 <Lock className="h-3.5 w-3.5" /> 口令
                               </span>
                             )}
+                            {tool.lifecycle_status === 'archived' && (
+                              <span className="t-sm rounded-md bg-[var(--bg-subtle)] px-2 py-0.5 font-medium text-[var(--ink-secondary)]">
+                                只读归档
+                              </span>
+                            )}
+                            {tool.lifecycle_status === 'sunsetting' && (
+                              <span className="t-sm rounded-md bg-[var(--warn)]/12 px-2 py-0.5 font-medium text-[var(--warn)]">
+                                下线冷静期
+                              </span>
+                            )}
+                            {tool.lifecycle_status === 'offline' && (
+                              <span className="t-sm rounded-md bg-[var(--danger)]/10 px-2 py-0.5 font-medium text-[var(--danger)]">
+                                已下线
+                              </span>
+                            )}
+                            {tool.allow_remix && (
+                              <span className="t-sm rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-0.5 font-medium text-[var(--ink-secondary)]">
+                                可复刻
+                              </span>
+                            )}
                             {warningCount > 0 && (
                               <button
                                 type="button"

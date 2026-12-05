@@ -43,6 +43,11 @@ type ToolDTO struct {
 	StrictCSP            bool                      `json:"strict_csp"`
 	AllowExternalCDN     bool                      `json:"allow_external_cdn"`
 	DataReadOnly         bool                      `json:"data_readonly"`
+	LifecycleStatus      string                    `json:"lifecycle_status"`
+	SunsetAt             string                    `json:"sunset_at,omitempty"`
+	SunsetNotice         string                    `json:"sunset_notice,omitempty"`
+	RedirectURL          string                    `json:"redirect_url,omitempty"`
+	AllowRemix           bool                      `json:"allow_remix"`
 	ExternalURLs         []string                  `json:"external_urls,omitempty"`
 	ExternalURLCount     int                       `json:"external_url_count"`
 	SecurityWarnings     []scanner.SecurityWarning `json:"security_warnings,omitempty"`
@@ -108,6 +113,7 @@ type UpdateToolInput struct {
 	StrictCSP        *bool   `json:"strict_csp"`
 	AllowExternalCDN *bool   `json:"allow_external_cdn"`
 	DataReadOnly     *bool   `json:"data_readonly"`
+	AllowRemix       *bool   `json:"allow_remix"`
 }
 
 // Service coordinates ToolBay tools, immutable versions, data tables, and tokens.
@@ -359,6 +365,8 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 		}
 		toolRec.Set("allow_external_cdn", allowCDN)
 		toolRec.Set("data_readonly", false)
+		toolRec.Set("lifecycle_status", LifecycleActive)
+		toolRec.Set("allow_remix", false)
 		pinned := false
 		if in.Pinned != nil && (actor == nil || actor.IsAdmin) {
 			pinned = *in.Pinned
@@ -552,6 +560,9 @@ func (s *Service) UpdateTool(slug string, in UpdateToolInput, actor *auth.Actor)
 	if in.DataReadOnly != nil {
 		toolRec.Set("data_readonly", *in.DataReadOnly)
 	}
+	if in.AllowRemix != nil {
+		toolRec.Set("allow_remix", *in.AllowRemix)
+	}
 	if in.Pinned != nil {
 		if actor == nil || !actor.IsAdmin {
 			return nil, fmt.Errorf("%w: 只有管理员可以置顶应用", ErrForbidden)
@@ -587,22 +598,7 @@ func applyPasscode(toolRec *core.Record, slug string, passcodePtr *string) error
 
 // DeleteTool deletes a tool, its versions (via cascade), KV/table data, analytics, and feedback.
 func (s *Service) DeleteTool(slug string, actor *auth.Actor) error {
-	toolRec, err := s.RequireManage(slug, actor)
-	if err != nil {
-		return err
-	}
-	normSlug := toolRec.GetString("slug")
-
-	for _, col := range []string{
-		schema.ColKV,
-		schema.ColRows,
-		schema.ColAnalyticsDaily,
-		schema.ColAnalyticsVisitors,
-		schema.ColFeedback,
-	} {
-		s.deleteRecordsByToolSlug(col, normSlug)
-	}
-	return s.app.Delete(toolRec)
+	return s.DeleteToolWithOptions(slug, actor, false)
 }
 
 func (s *Service) deleteRecordsByToolSlug(collectionName, normSlug string) {
@@ -637,6 +633,11 @@ func (s *Service) recordToToolDTO(rec *core.Record, canManage bool, includeOwner
 		StrictCSP:        rec.GetBool("strict_csp"),
 		AllowExternalCDN: rec.GetBool("allow_external_cdn"),
 		DataReadOnly:     rec.GetBool("data_readonly"),
+		LifecycleStatus:  EffectiveLifecycle(rec),
+		SunsetAt:         rec.GetString("sunset_at"),
+		SunsetNotice:     rec.GetString("sunset_notice"),
+		RedirectURL:      rec.GetString("redirect_url"),
+		AllowRemix:       rec.GetBool("allow_remix"),
 		Created:          rec.GetDateTime("created").String(),
 		Updated:          rec.GetDateTime("updated").String(),
 	}

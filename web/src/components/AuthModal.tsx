@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { ShieldCheck, X } from 'lucide-react';
-import { api } from '../api';
+import { api, buildToolURL } from '../api';
 import { SpringTabs } from './motion';
 import { useToast } from './Toast';
 import type { PublicConfig, UserActor } from '../types';
@@ -177,6 +177,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const turnstileWidgetIdRef = useRef<string | null>(null);
 
   const turnstileSiteKey = config?.turnstile_site_key?.trim() || '';
+  const termsUrl = config ? buildToolURL(config, 'terms') : '/terms';
+  const privacyUrl = config ? buildToolURL(config, 'privacy') : '/privacy';
 
   useEffect(() => {
     const nextCode = (initialInviteCode || '').trim().toUpperCase();
@@ -524,7 +526,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             >
               <p>
                 <strong className="font-medium text-[var(--ink-primary)]">1. 数据安全与隐私承诺：</strong>
-                ToolBay 为个人独立开发与维护的项目，你发布的源码与在线数据会留存于平台服务器。我们不主动窥视或向第三方出售用户数据，基础信息仅用于注册鉴权；请切勿存放账号密码、隐私证件、商业机密或支付信息等敏感内容。
+                ToolBay 为个人独立开发与维护的项目，你发布的源码与在线数据会留存于平台服务器。我们尊重你的数据隐私，不会查阅或向第三方出售、共享用户未公开的数据，基础账号信息仅用于注册与登录鉴权；请切勿存放账号密码、隐私证件、商业机密或支付信息等敏感内容。
               </p>
               <p>
                 <strong className="font-medium text-[var(--ink-primary)]">2. 平台定位与环境维护：</strong>
@@ -554,7 +556,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               <span>
                 我已阅读并同意{' '}
                 <a
-                  href="/terms"
+                  href={termsUrl}
                   target="_blank"
                   rel="noreferrer"
                   onClick={(e) => e.stopPropagation()}
@@ -564,7 +566,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </a>{' '}
                 与{' '}
                 <a
-                  href="/privacy"
+                  href={privacyUrl}
                   target="_blank"
                   rel="noreferrer"
                   onClick={(e) => e.stopPropagation()}

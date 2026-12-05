@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ToolBay 用户服务协议</title>
+  <style>
+    :root {
+      --bg-canvas: #F8F8F7;
+      --bg-card: #FFFFFF;
+      --bg-subtle: #F1F1EE;
+      --border-hairline: #E5E7EB;
+      --border-strong: #D1D5DB;
+      --ink-primary: #141413;
+      --ink-secondary: #4B4B47;
+      --ink-muted: #6B6B65;
+      --accent: #2347E5;
+      --accent-soft: #EEF2FF;
+      --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      font-size: 16px;
+      -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: var(--bg-canvas);
+      color: var(--ink-primary);
+      font-family: var(--sans);
+      font-size: 15px;
+      line-height: 1.72;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: clip;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .page-shell {
+      width: 100%;
+      max-width: 780px;
+      margin: 0 auto;
+      padding: 28px 20px 64px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .back-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 36px;
+      padding: 0 13px;
+      border-radius: 10px;
+      border: 1px solid var(--border-hairline);
+      background-color: var(--bg-card);
+      color: var(--ink-secondary);
+      font-size: 14px;
+      font-weight: 500;
+      white-space: nowrap;
+      transition: border-color 0.16s ease, color 0.16s ease, background-color 0.16s ease;
+    }
+
+    .back-link:hover {
+      border-color: var(--border-strong);
+      color: var(--ink-primary);
+      background-color: #FCFCFA;
+    }
+
+    .back-link svg {
+      width: 15px;
+      height: 15px;
+      flex-shrink: 0;
+    }
+
+    .doc-switcher {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px;
+      border-radius: 11px;
+      background-color: var(--bg-subtle);
+      border: 1px solid var(--border-hairline);
+      gap: 3px;
+      max-width: 100%;
+    }
+
+    .switch-tab {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 30px;
+      padding: 0 13px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      white-space: nowrap;
+      transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+    }
+
+    .switch-tab:hover {
+      color: var(--ink-primary);
+    }
+
+    .switch-tab.is-active {
+      background-color: var(--bg-card);
+      color: var(--ink-primary);
+      font-weight: 600;
+      box-shadow: 0 1px 2px rgba(20, 20, 19, 0.06);
+    }
+
+    .doc-card {
+      background-color: var(--bg-card);
+      border: 1px solid var(--border-hairline);
+      border-radius: 16px;
+      padding: 36px 40px 42px;
+      box-shadow: 0 1px 2px rgba(20, 20, 19, 0.03);
+      min-width: 0;
+    }
+
+    .doc-header {
+      padding-bottom: 24px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .doc-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background-color: var(--accent-soft);
+      color: var(--accent);
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .doc-badge svg {
+      width: 15px;
+      height: 15px;
+      flex-shrink: 0;
+    }
+
+    .doc-header h1 {
+      margin: 14px 0 0;
+      font-size: clamp(1.5rem, 3.2vw, 1.875rem);
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      line-height: 1.25;
+      color: var(--ink-primary);
+      overflow-wrap: anywhere;
+    }
+
+    .doc-meta {
+      margin: 10px 0 0;
+      font-size: 14px;
+      color: var(--ink-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .doc-body {
+      margin-top: 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 26px;
+      color: var(--ink-secondary);
+      overflow-wrap: anywhere;
+    }
+
+    .doc-section h2 {
+      margin: 0 0 10px;
+      font-size: 17px;
+      font-weight: 650;
+      letter-spacing: -0.015em;
+      line-height: 1.4;
+      color: var(--ink-primary);
+    }
+
+    .doc-section p {
+      margin: 0 0 10px;
+      font-size: 15px;
+      line-height: 1.75;
+    }
+
+    .doc-section p:last-child {
+      margin-bottom: 0;
+    }
+
+    .doc-section ul {
+      margin: 8px 0 0;
+      padding-left: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .doc-section li {
+      font-size: 15px;
+      line-height: 1.72;
+    }
+
+    .doc-section strong {
+      color: var(--ink-primary);
+      font-weight: 600;
+    }
+
+    .inline-code {
+      font-family: var(--mono);
+      font-size: 14px;
+      padding: 1px 6px;
+      border-radius: 5px;
+      background-color: var(--bg-subtle);
+      color: var(--ink-primary);
+    }
+
+    .doc-footer {
+      margin-top: 32px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border-hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-size: 14px;
+      color: var(--ink-muted);
+    }
+
+    .doc-footer-link {
+      color: var(--accent);
+      font-weight: 500;
+    }
+
+    .doc-footer-link:hover {
+      text-decoration: underline;
+    }
+
+    @media (max-width: 640px) {
+      .page-shell {
+        padding: 18px 14px 44px;
+      }
+      .doc-card {
+        padding: 24px 18px 28px;
+        border-radius: 14px;
+      }
+      .switch-tab {
+        padding: 0 11px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="page-shell">
+    <div class="topbar">
+      <a id="back-studio-link" class="back-link" href="/">
+        <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M10 3.5L5.5 8L10 12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span>返回 ToolBay 广场</span>
+      </a>
+
+      <nav class="doc-switcher" aria-label="法律文档切换">
+        <a id="tab-terms" class="switch-tab is-active" href="#top" aria-current="page">用户服务协议</a>
+        <a id="tab-privacy" class="switch-tab" href="/t/privacy/">隐私保护政策</a>
+      </nav>
+    </div>
+
+    <article class="doc-card" id="top">
+      <header class="doc-header">
+        <div class="doc-badge">
+          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M8 1.5L13.5 3.8V7.6C13.5 11.1 11.1 13.9 8 14.8C4.9 13.9 2.5 11.1 2.5 7.6V3.8L8 1.5Z" stroke="currentColor" stroke-width="1.5"/>
+            <path d="M5.7 8.1L7.3 9.7L10.6 6.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span>平台规范与条款</span>
+        </div>
+        <h1>ToolBay 用户服务协议</h1>
+        <p class="doc-meta">版本：2026-12-05.3 · 更新日期：2026 年 12 月 5 日</p>
+      </header>
+
+      <div class="doc-body">
+        <section class="doc-section">
+          <h2>一、总则与平台定位</h2>
+          <p>
+            欢迎使用 ToolBay（以下简称“本平台”）。ToolBay 是一个由个人开发者独立开发与维护的轻量化微应用托管平台，主要面向个人学习交流、创意 / Idea 快速验证、轻量效率工具分享以及 AI 工作流（CLI / Skills）体验场景。
+          </p>
+          <p>
+            当你在注册页面勾选同意本协议或实际使用本平台服务时，即视为你已充分阅读、理解并同意接受本协议及《ToolBay 隐私保护政策》的全部条款。本平台定位为非商业化、非企业级 SLA 保障的个人独立维护项目，不建议将核心生产业务或高可靠性依赖场景托付于本平台运行。
+          </p>
+        </section>
+
+        <section class="doc-section">
+          <h2>二、账号注册、授权与资源配额</h2>
+          <ul>
+            <li>
+              <strong>邮箱注册与凭据安全：</strong>
+              你需使用本人可正常接收信息的电子邮箱注册账号，并妥善保管登录密码以及通过 CLI / OAuth2 设备授权流程签发的访问令牌。因账号或设备令牌保管不当产生的操作风险由你自行承担；如发现异常授权，可随时在控制台「AI 接入」页面吊销对应设备令牌。
+            </li>
+            <li>
+              <strong>人机验证与准入机制：</strong>
+              为防范自动化脚本批量注册与接口滥用，本平台在注册、登录及公开交互环节会启用人机安全验证（如 Cloudflare Turnstile）、请求频率限制及必要时的邀请码准入机制。
+            </li>
+            <li>
+              <strong>默认资源配额与滚动版本策略：</strong>
+              默认情况下，每位普通注册用户最多可创建 <strong>5 个微应用</strong>；单个微应用最多保留<strong>最近 3 个滚动版本</strong>（发布新版本时自动淘汰最旧的非活跃版本，当前线上活跃版本始终受到保护）；同时单个微应用的云端表格与 KV 存储均设有合理容量与写入频率上限。管理员可根据服务器承载状况适时调整配额策略。
+            </li>
+          </ul>
+        </section>
+
+        <section class="doc-section">
+          <h2>三、用户行为规范与内容合规</h2>
+          <p>你在使用本平台创建、发布微应用或写入数据时，必须严格遵守适用法律法规，严禁利用本平台从事以下行为：</p>
+          <ul>
+            <li>发布或传播违反法律法规、危害国家安全、涉黄涉赌涉毒、暴力恐怖、诈骗勒索或侵害他人合法权益的内容；</li>
+            <li>制作或传播钓鱼页面、仿冒官方或第三方登录入口、恶意脚本、木马病毒，或诱导访客输入账号密码、身份证件号、银行卡、验证码及支付凭据；</li>
+            <li>尝试绕过泛域名沙箱隔离、内容安全策略（CSP）、接口速率限制，或对平台基础设施及其他用户应用实施扫描、爆破与拒绝服务攻击；</li>
+            <li>在微应用源码、KV 配置或云端表格中存放高敏感个人隐私、商业机密、私密密钥或违法违规资料。</li>
+          </ul>
+        </section>
+
+        <section class="doc-section">
+          <h2>四、平台技术防护、违规下架与优雅退场机制</h2>
+          <ul>
+            <li>
+              <strong>中立技术防护措施：</strong>
+              为降低安全风险，本平台对托管微应用采用独立泛域名同源隔离、严格内容安全策略（CSP）、静态高危模式告警、API 频率限制、可选访问口令及数据只读锁定等技术手段。本平台仅提供中立技术托管，不对用户发布内容的真实性、合法性及安全性作审查背书。
+            </li>
+            <li>
+              <strong>违规处置与举报渠道：</strong>
+              如平台收到举报或发现涉嫌违法违规、钓鱼仿冒或严重滥用资源的微应用及账号，管理者有权在不事先通知的情况下立即执行下架、清空数据或封禁账号，并依法保留必要记录。任何访客均可通过微应用右下角「反馈」入口向管理员举报违规内容。
+            </li>
+            <li>
+              <strong>优雅退场与数据迁移机制：</strong>
+              对于非恶意违规的闲置清理、配额调整或创作者主动退出场景，平台提供优雅退场保障：支持将应用先置为<strong>只读归档</strong>状态以冻结新写入并保留访问；在计划清理下线前提供不少于 <strong>7 天的下线冷静期通知</strong>，确保创作者及协作者有充裕时间完成云端数据（CSV / JSON）与源码导出；同时支持<strong>可选的创作者自主复刻开关</strong>，由创作者自行决定是否允许他人基于公开模板进行复刻迁移，兼顾原创控制权与生态延续性。
+            </li>
+          </ul>
+        </section>
+
+        <section class="doc-section">
+          <h2>五、知识产权归属</h2>
+          <p>
+            你上传并托管于本平台的合法微应用源码与数据内容，其知识产权仍归你或原合法权利人所有。你授予本平台在提供页面托管、版本快照管理与数据持久化服务所需范围内的免费、非独占存储及分发许可。ToolBay 平台自身的程序源码、界面设计与品牌标识归开发者及对应开源协议权利人所有。
+          </p>
+        </section>
+
+        <section class="doc-section">
+          <h2>六、服务变更、数据导出与免责声明</h2>
+          <p>
+            <strong>独立责任与免责：</strong>
+            本平台仅作为中立的技术托管载体。用户对其发布的微应用代码、收集或展示的数据以及在应用内产生的一切互动结果独立承担全部法律与赔偿责任；本平台及开发者不承担任何直接、间接或连带责任。
+          </p>
+          <p>
+            <strong>定期备份提醒：</strong>
+            鉴于个人服务器维护、版本滚动清理、配置升级或不可抗力等因素，平台无法承诺数据永久零损耗留存。请创作者定期通过工作台或 CLI 的 <span class="inline-code">CSV / JSON</span> 导出能力自行备份重要数据。
+          </p>
+        </section>
+
+        <section class="doc-section">
+          <h2>七、协议更新与联系渠道</h2>
+          <p>
+            开发者可根据平台功能演进适时修订本协议，并在本页面更新版本号与更新日期。若你不同意修订后的条款，请停止使用本平台并及时导出及删除个人数据；继续使用即视为接受更新后的协议。如有任何疑问、合规申诉或账号清理需求，可通过平台内微应用右下角「反馈」渠道联系管理员。
+          </p>
+        </section>
+      </div>
+
+      <footer class="doc-footer">
+        <span>ToolBay 官方条款托管页</span>
+        <a id="footer-privacy-link" class="doc-footer-link" href="/t/privacy/">查看《ToolBay 隐私保护政策》 →</a>
+      </footer>
+    </article>
+  </main>
+
+  <script>
+    (function () {
+      var ctx = window.__TOOLBAY_CTX__ || {};
+      var fallbackHost = (window.location.host || '').replace(/^www\./, '').replace(/^[^.]+\.app\./, '');
+      var studioUrl = (ctx && ctx.studioUrl) || (fallbackHost ? (window.location.protocol + '//' + fallbackHost) : '/');
+
+      function buildSiblingUrl(targetSlug) {
+        var path = window.location.pathname || '/';
+        if (/^\/t\/[^/]+/.test(path)) {
+          return '/t/' + targetSlug + '/';
+        }
+        var host = window.location.host || '';
+        var appMatch = host.match(/^[^.]+\.app\.(.+)$/);
+        if (appMatch && appMatch[1]) {
+          return window.location.protocol + '//' + targetSlug + '.app.' + appMatch[1];
+        }
+        return '/t/' + targetSlug + '/';
+      }
+
+      var backLink = document.getElementById('back-studio-link');
+      if (backLink) {
+        backLink.setAttribute('href', studioUrl);
+      }
+
+      var privacyUrl = buildSiblingUrl('privacy');
+      var tabPrivacy = document.getElementById('tab-privacy');
+      if (tabPrivacy) {
+        tabPrivacy.setAttribute('href', privacyUrl);
+      }
+      var footerPrivacy = document.getElementById('footer-privacy-link');
+      if (footerPrivacy) {
+        footerPrivacy.setAttribute('href', privacyUrl);
+      }
+    })();
+  </script>
+</body>
+</html>

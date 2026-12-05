@@ -96,7 +96,7 @@ func main() {
 		})
 
 		sandboxAddr := fmt.Sprintf("0.0.0.0:%d", cfg.SandboxPort)
-		sandboxSrv = api.NewSandboxServer(sandboxAddr, svc, signer, cfg.SandboxWildcardDomain, cfg.StudioURL)
+		sandboxSrv = api.NewSandboxServer(sandboxAddr, svc, signer, cfg.SandboxWildcardDomain, cfg.StudioURL, cfg.CustomDomains)
 		go func() {
 			log.Printf("ToolBay Sandbox listening on http://%s", sandboxAddr)
 			if err := sandboxSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {

@@ -13,9 +13,24 @@ import type {
   RowItem,
   ToolAnalytics,
   ToolItem,
+  ToolLifecycleStatus,
   UserActor,
   VersionItem,
 } from './types';
+
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+  requiresSunset?: boolean;
+
+  constructor(message: string, status: number, code?: string, requiresSunset?: boolean) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+    this.requiresSunset = requiresSunset;
+  }
+}
 
 const TOKEN_STORAGE_KEY = 'toolbay_auth_jwt';
 const LEGACY_TOKEN_KEY = 'toolbay_superuser_jwt';
@@ -50,13 +65,22 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(path, { ...init, headers });
   if (!res.ok) {
     let msg = res.statusText;
+    let err: Record<string, unknown> | undefined;
     try {
-      const err = await res.json();
-      msg = err.message || err.error || msg;
+      err = (await res.json()) as Record<string, unknown>;
+      msg =
+        (typeof err?.message === 'string' && err.message) ||
+        (typeof err?.error === 'string' && err.error) ||
+        msg;
     } catch {
       // ignore parse failure
     }
-    throw new Error(msg);
+    throw new ApiError(
+      msg,
+      res.status,
+      typeof err?.code === 'string' ? err.code : undefined,
+      Boolean(err?.requires_sunset)
+    );
   }
   return res.json() as Promise<T>;
 }
@@ -150,6 +174,7 @@ export const api = {
         | 'allow_external_cdn'
         | 'data_readonly'
         | 'pinned'
+        | 'allow_remix'
       >
     > & { passcode?: string }
   ) =>
@@ -190,10 +215,40 @@ export const api = {
       { method: 'DELETE' }
     ),
 
-  deleteTool: (slug: string) =>
-    req<{ deleted: boolean }>(`/api/toolbay/tools/${encodeURIComponent(slug)}`, {
-      method: 'DELETE',
+  deleteTool: (slug: string, force = false) =>
+    req<{ deleted: boolean }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}${force ? '?force=true' : ''}`,
+      {
+        method: 'DELETE',
+      }
+    ),
+
+  setLifecycle: (
+    slug: string,
+    payload: {
+      status: ToolLifecycleStatus;
+      grace_days?: number;
+      sunset_notice?: string;
+      redirect_url?: string;
+      allow_remix?: boolean;
+    }
+  ) =>
+    req<{ tool: ToolItem }>(`/api/toolbay/tools/${encodeURIComponent(slug)}/lifecycle`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
+
+  remixTool: (
+    sourceSlug: string,
+    payload: { new_slug: string; name?: string; visibility?: 'public' | 'private' }
+  ) =>
+    req<{ tool: ToolItem; version: VersionItem }>(
+      `/api/toolbay/tools/${encodeURIComponent(sourceSlug)}/remix`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
 
   activateVersion: (slug: string, version: number) =>
     req<{ tool: ToolItem }>(
@@ -359,6 +414,18 @@ export function resolveSandboxBase(cfg: PublicConfig | null): string {
 }
 
 export function buildToolURL(cfg: PublicConfig | null, slug: string, version?: number): string {
+  if (cfg?.custom_domains) {
+    const targetSlug = slug.toLowerCase();
+    const matched = Object.entries(cfg.custom_domains).find(
+      ([, mappedSlug]) => mappedSlug.toLowerCase() === targetSlug
+    );
+    if (matched) {
+      const [host] = matched;
+      const scheme =
+        cfg.sandbox_wildcard_scheme || window.location.protocol.replace(':', '') || 'https';
+      return version && version > 0 ? `${scheme}://${host}/v/${version}/` : `${scheme}://${host}/`;
+    }
+  }
   if (cfg?.sandbox_wildcard_domain) {
     const scheme =
       cfg.sandbox_wildcard_scheme || window.location.protocol.replace(':', '') || 'https';

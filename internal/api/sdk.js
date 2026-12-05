@@ -35,7 +35,8 @@
         version: ctx.version || 0,
         readOnly: Boolean(ctx.readOnly),
         preview: Boolean(ctx.preview),
-        apiBase: apiBase
+        apiBase: apiBase,
+        lifecycle: ctx.lifecycle || { status: 'active' }
       };
     },
 
@@ -418,5 +419,147 @@
     }
   }
 
+  function formatSunsetLabel(sunsetAt) {
+    if (!sunsetAt) {
+      return '作者已开启下线冷静期（即将下线）';
+    }
+    var d = new Date(sunsetAt);
+    if (isNaN(d.getTime())) {
+      return '作者已开启下线冷静期（即将下线）';
+    }
+    var yyyy = d.getFullYear();
+    var mm = String(d.getMonth() + 1).padStart(2, '0');
+    var dd = String(d.getDate()).padStart(2, '0');
+    var dateStr = yyyy + '-' + mm + '-' + dd;
+    var diffMs = d.getTime() - Date.now();
+    if (diffMs > 0) {
+      var days = Math.max(1, Math.ceil(diffMs / 86400000));
+      return '作者计划于 ' + dateStr + ' 下线此应用（剩余 ' + days + ' 天）';
+    }
+    return '作者计划于 ' + dateStr + ' 下线此应用（即将下线）';
+  }
+
+  function mountLifecycleBanner() {
+    if (!slug || ctx.preview || global.self !== global.top) {
+      return;
+    }
+    var lc = ctx.lifecycle;
+    if (!lc || (lc.status !== 'archived' && lc.status !== 'sunsetting')) {
+      return;
+    }
+    var dismissKey = 'tb_lifecycle_dismissed:' + slug + ':' + lc.status;
+    try {
+      if (global.sessionStorage && global.sessionStorage.getItem(dismissKey) === '1') {
+        return;
+      }
+    } catch (_) {}
+
+    function initBanner() {
+      if (!global.document || !global.document.body) return;
+      if (global.document.getElementById('toolbay-lifecycle-root')) return;
+
+      var isSunsetting = lc.status === 'sunsetting';
+      var host = global.document.createElement('div');
+      host.id = 'toolbay-lifecycle-root';
+      var shadow = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
+
+      var style = global.document.createElement('style');
+      style.textContent = [
+        ':host{all:initial;position:fixed;top:0;left:0;right:0;z-index:2147483646;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif}',
+        '.bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;padding:8px 14px;font-size:12.5px;line-height:1.45;box-shadow:0 4px 14px rgba(15,23,42,.06);border-bottom:1px solid ' + (isSunsetting ? '#fde68a' : '#e2e8f0') + ';background:' + (isSunsetting ? '#fffbeb' : '#f1f5f9') + ';color:' + (isSunsetting ? '#92400e' : '#334155') + '}',
+        '.msg{display:flex;flex-wrap:wrap;align-items:center;gap:6px;flex:1 1 260px;min-width:0}',
+        '.text{font-weight:550}',
+        '.note{opacity:.9;word-break:break-word}',
+        '.acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px}',
+        '.btn{display:inline-flex;align-items:center;padding:3px 9px;border-radius:6px;font-size:12px;font-weight:600;text-decoration:none;border:1px solid ' + (isSunsetting ? '#fcd34d' : '#cbd5e1') + ';background:#ffffff;color:' + (isSunsetting ? '#92400e' : '#1e293b') + ';cursor:pointer}',
+        '.btn:hover{filter:brightness(.97)}',
+        '.close{border:none;background:none;padding:2px 6px;margin:0;cursor:pointer;font-size:15px;line-height:1;color:' + (isSunsetting ? '#b45309' : '#64748b') + '}',
+        '.close:hover{opacity:.75}'
+      ].join('');
+      shadow.appendChild(style);
+
+      var bar = global.document.createElement('div');
+      bar.className = 'bar';
+
+      var msgWrap = global.document.createElement('div');
+      msgWrap.className = 'msg';
+      var textEl = global.document.createElement('span');
+      textEl.className = 'text';
+      textEl.textContent = isSunsetting
+        ? formatSunsetLabel(lc.sunsetAt)
+        : '此应用已由作者归档为只读模式，内容与历史数据仍可查看与导出';
+      msgWrap.appendChild(textEl);
+
+      if (isSunsetting && lc.notice && String(lc.notice).trim()) {
+        var noteEl = global.document.createElement('span');
+        noteEl.className = 'note';
+        noteEl.textContent = '· ' + String(lc.notice).trim();
+        msgWrap.appendChild(noteEl);
+      }
+
+      var acts = global.document.createElement('div');
+      acts.className = 'acts';
+
+      if (isSunsetting && lc.redirectUrl && /^https?:\/\//i.test(String(lc.redirectUrl))) {
+        var redirectLink = global.document.createElement('a');
+        redirectLink.className = 'btn';
+        redirectLink.href = String(lc.redirectUrl);
+        redirectLink.target = '_blank';
+        redirectLink.rel = 'noopener noreferrer';
+        redirectLink.textContent = '前往迁移地址';
+        acts.appendChild(redirectLink);
+      }
+
+      if (lc.backupUrl) {
+        var backupLink = global.document.createElement('a');
+        backupLink.className = 'btn';
+        backupLink.href = String(lc.backupUrl);
+        backupLink.download = slug + '-backup.json';
+        backupLink.textContent = isSunsetting ? '导出数据 (JSON)' : '导出快照';
+        acts.appendChild(backupLink);
+      }
+
+      if (lc.allowRemix && ctx.studioUrl) {
+        var remixLink = global.document.createElement('a');
+        remixLink.className = 'btn';
+        remixLink.href = String(ctx.studioUrl).replace(/\/+$/, '') + '/?remix=' + encodeURIComponent(slug);
+        remixLink.target = '_blank';
+        remixLink.rel = 'noopener noreferrer';
+        remixLink.textContent = isSunsetting ? '复刻到我的 ToolBay' : '复刻源码';
+        acts.appendChild(remixLink);
+      }
+
+      var closeBtn = global.document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'close';
+      closeBtn.textContent = '×';
+      closeBtn.title = '关闭提示';
+      closeBtn.setAttribute('aria-label', '关闭生命周期提示');
+      closeBtn.addEventListener('click', function () {
+        try {
+          if (global.sessionStorage) {
+            global.sessionStorage.setItem(dismissKey, '1');
+          }
+        } catch (_) {}
+        if (host.parentNode) {
+          host.parentNode.removeChild(host);
+        }
+      });
+      acts.appendChild(closeBtn);
+
+      bar.appendChild(msgWrap);
+      bar.appendChild(acts);
+      shadow.appendChild(bar);
+      global.document.body.appendChild(host);
+    }
+
+    if (global.document && global.document.readyState === 'loading') {
+      global.document.addEventListener('DOMContentLoaded', initBanner);
+    } else {
+      initBanner();
+    }
+  }
+
+  mountLifecycleBanner();
   mountToolBayWidget();
 })(window);

@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
-import { ArrowUpRight, ChevronDown, Lock, Plus, Search, Upload } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, Lock, Plus, Search, Upload, X } from 'lucide-react';
 import { api, buildToolURL, getStoredJWT, setStoredJWT } from './api';
 import { AuthModal } from './components/AuthModal';
 import { CommandPalette } from './components/CommandPalette';
 import { CreatorConsoleView } from './components/CreatorConsoleView';
-import { LegalDocView } from './components/LegalDocView';
 import { MCPView } from './components/MCPView';
 import { OAuthAuthorizeView } from './components/OAuthAuthorizeView';
 import {
@@ -50,6 +49,16 @@ function StudioShell() {
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register' | null>(null);
   const [initialInviteCode, setInitialInviteCode] = useState('');
   const pendingInviteRef = useRef<string>('');
+  const pendingRemixRef = useRef<string>('');
+  const remixAuthPromptedRef = useRef(false);
+
+  const [remixSourceSlug, setRemixSourceSlug] = useState('');
+  const [remixNewSlug, setRemixNewSlug] = useState('');
+  const [remixName, setRemixName] = useState('');
+  const [remixVisibility, setRemixVisibility] = useState<'public' | 'private'>('private');
+  const [remixSubmitting, setRemixSubmitting] = useState(false);
+  const [remixError, setRemixError] = useState('');
+
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
 
@@ -59,6 +68,16 @@ function StudioShell() {
 
   const isLoggedIn = Boolean(user);
   const isAdmin = Boolean(user?.is_admin);
+
+  const openRemixModal = (sourceSlug: string) => {
+    const normalized = sourceSlug.trim().toLowerCase();
+    if (!normalized) return;
+    setRemixSourceSlug(normalized);
+    setRemixNewSlug(`${normalized}-copy`);
+    setRemixName('');
+    setRemixVisibility('private');
+    setRemixError('');
+  };
 
   const bootstrap = async (nextScope: 'all' | 'mine' = scope) => {
     setLoading(true);
@@ -73,6 +92,12 @@ function StudioShell() {
           pendingInviteRef.current = '';
           const res = await api.listTools(nextScope);
           setTools(res.items);
+          if (pendingRemixRef.current) {
+            const targetRemix = pendingRemixRef.current;
+            pendingRemixRef.current = '';
+            remixAuthPromptedRef.current = false;
+            openRemixModal(targetRemix);
+          }
           setLoading(false);
           return;
         } catch {
@@ -86,6 +111,10 @@ function StudioShell() {
         setInitialInviteCode(pendingInviteRef.current);
         setAuthModalMode('register');
         pendingInviteRef.current = '';
+      } else if (pendingRemixRef.current && !remixAuthPromptedRef.current) {
+        remixAuthPromptedRef.current = true;
+        setAuthModalMode('login');
+        notify('请先登录或注册账号以复刻此微应用', 'info');
       }
       const res = await api.listPublicTools();
       setTools(res.items);
@@ -134,9 +163,19 @@ function StudioShell() {
   useEffect(() => {
     const url = new URL(window.location.href);
     const inviteParam = (url.searchParams.get('invite') || '').trim().toUpperCase();
+    const remixParam = (url.searchParams.get('remix') || '').trim().toLowerCase();
+    let changedUrl = false;
     if (inviteParam) {
       pendingInviteRef.current = inviteParam;
       url.searchParams.delete('invite');
+      changedUrl = true;
+    }
+    if (remixParam) {
+      pendingRemixRef.current = remixParam;
+      url.searchParams.delete('remix');
+      changedUrl = true;
+    }
+    if (changedUrl) {
       const nextSearch = url.searchParams.toString();
       const nextUrl = `${url.pathname}${nextSearch ? `?${nextSearch}` : ''}${url.hash}`;
       window.history.replaceState({}, '', nextUrl);
@@ -163,6 +202,12 @@ function StudioShell() {
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
+
+  useEffect(() => {
+    if ((view === 'terms' || view === 'privacy') && config) {
+      window.location.replace(buildToolURL(config, view));
+    }
+  }, [view, config]);
 
   useEffect(() => {
     if (!userMenuOpen) return;
@@ -278,6 +323,34 @@ function StudioShell() {
     navigateToView('gallery');
     notify('已退出登录', 'info');
     await bootstrap('all');
+  };
+
+  const handleRemixSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!remixSourceSlug) return;
+    const normalizedSlug = remixNewSlug.trim().toLowerCase();
+    if (!/^[a-z0-9][a-z0-9-]{1,79}$/.test(normalizedSlug)) {
+      setRemixError('新应用标识需以小写字母或数字开头，长度 2-80 位，仅支持小写字母、数字和连字符 -');
+      return;
+    }
+
+    setRemixSubmitting(true);
+    setRemixError('');
+    try {
+      const res = await api.remixTool(remixSourceSlug, {
+        new_slug: normalizedSlug,
+        ...(remixName.trim() ? { name: remixName.trim() } : {}),
+        visibility: remixVisibility,
+      });
+      setRemixSourceSlug('');
+      notify(`已成功复刻「${res.tool.name}」`, 'success');
+      openToolDetail(res.tool.slug, 'preview', 'gallery');
+      void bootstrap(scope);
+    } catch (err) {
+      setRemixError(err instanceof Error ? err.message : '复刻微应用失败');
+    } finally {
+      setRemixSubmitting(false);
+    }
   };
 
   const activeNavTab: 'gallery' | 'console' | 'mcp' =
@@ -592,8 +665,17 @@ function StudioShell() {
               <div className="grid grid-cols-1 gap-6 pt-8 md:grid-cols-2 lg:grid-cols-3">
                 {filteredTools.map((tool, index) => {
                   const liveURL = buildToolURL(config, tool.slug);
+                  const lifecycleLabel =
+                    tool.lifecycle_status === 'archived'
+                      ? '已归档'
+                      : tool.lifecycle_status === 'sunsetting'
+                        ? '计划下线'
+                        : tool.lifecycle_status === 'offline'
+                          ? '已下线'
+                          : null;
                   const metaParts = [
                     tool.pinned ? '置顶' : null,
+                    lifecycleLabel,
                     tool.category || '效率工具',
                     `v${tool.active_version}`,
                     tool.owner_name || null,
@@ -677,21 +759,17 @@ function StudioShell() {
               </p>
               <div className="t-sm flex items-center gap-4 text-[var(--ink-secondary)]">
                 <a
-                  href="/terms"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navigateToView('terms');
-                  }}
+                  href={config ? buildToolURL(config, 'terms') : '/terms'}
+                  target="_blank"
+                  rel="noreferrer"
                   className="hover:text-[var(--ink-primary)] hover:underline"
                 >
                   用户服务协议
                 </a>
                 <a
-                  href="/privacy"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navigateToView('privacy');
-                  }}
+                  href={config ? buildToolURL(config, 'privacy') : '/privacy'}
+                  target="_blank"
+                  rel="noreferrer"
                   className="hover:text-[var(--ink-primary)] hover:underline"
                 >
                   隐私保护政策
@@ -744,13 +822,35 @@ function StudioShell() {
         <MCPView isLoggedIn={isLoggedIn} onNeedLogin={() => setAuthModalMode('login')} />
       )}
 
-      {(view === 'terms' || view === 'privacy') && (
-        <LegalDocView
-          doc={view === 'privacy' ? 'privacy' : 'terms'}
-          onSwitchDoc={(d) => navigateToView(d)}
-          onBack={() => navigateToView('gallery')}
-        />
-      )}
+      {(view === 'terms' || view === 'privacy') && (() => {
+        const target = config ? buildToolURL(config, view) : `/${view}`;
+        const docLabel = view === 'privacy' ? '隐私保护政策' : '用户服务协议';
+        return (
+          <main className="mx-auto max-w-md px-4 py-20 text-center">
+            <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8">
+              <p className="t-heading">正在前往{docLabel}…</p>
+              <p className="t-body mt-2 text-[var(--ink-secondary)]">
+                平台条款已托管为独立微应用页面，若浏览器未自动跳转，请点击下方按钮打开。
+              </p>
+              <div className="mt-6 flex items-center justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => navigateToView('gallery')}
+                  className="t-sm rounded-lg border border-[var(--border-hairline)] px-4 py-2 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
+                >
+                  返回广场
+                </button>
+                <a
+                  href={target}
+                  className="t-sm rounded-lg bg-[var(--ink-primary)] px-4 py-2 font-medium text-white transition-opacity ease-studio hover:opacity-90"
+                >
+                  立即前往
+                </a>
+              </div>
+            </div>
+          </main>
+        );
+      })()}
 
       {view === 'detail' && selectedSlug && (
         <ToolWorkspace
@@ -825,6 +925,8 @@ function StudioShell() {
             onClose={() => {
               setAuthModalMode(null);
               setInitialInviteCode('');
+              pendingRemixRef.current = '';
+              remixAuthPromptedRef.current = false;
             }}
             onSuccess={() => {
               setAuthModalMode(null);
@@ -857,6 +959,115 @@ function StudioShell() {
               void bootstrap(scope);
             }}
           />
+        )}
+      </AnimatePresence>
+
+      {/* Remix Modal */}
+      <AnimatePresence>
+        {remixSourceSlug && (
+          <motion.div
+            onClick={() => !remixSubmitting && setRemixSourceSlug('')}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            className="fixed inset-0 z-[85] flex items-center justify-center bg-black/30 p-4 backdrop-blur-[2px]"
+          >
+            <motion.form
+              onClick={(e) => e.stopPropagation()}
+              onSubmit={handleRemixSubmit}
+              initial={{ opacity: 0, y: 10, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 6, scale: 0.97 }}
+              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+              className="w-full max-w-md space-y-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 shadow-2xl"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="t-heading">复刻微应用源码</h2>
+                  <p className="t-sm mt-1 text-[var(--ink-secondary)]">
+                    基于 <span className="t-mono font-medium text-[var(--ink-primary)]">{remixSourceSlug}</span> 创建属于你的独立副本（不包含原作者线上数据）。
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={remixSubmitting}
+                  onClick={() => setRemixSourceSlug('')}
+                  aria-label="关闭复刻窗口"
+                  className="rounded-md p-1 text-[var(--ink-muted)] hover:text-[var(--ink-primary)] disabled:opacity-50"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div>
+                <label className="t-sm mb-1.5 block font-medium text-[var(--ink-secondary)]">
+                  新应用标识（Slug）
+                </label>
+                <input
+                  required
+                  value={remixNewSlug}
+                  onChange={(e) => {
+                    setRemixNewSlug(e.target.value.toLowerCase());
+                    if (remixError) setRemixError('');
+                  }}
+                  placeholder={`${remixSourceSlug}-copy`}
+                  spellCheck={false}
+                  autoCapitalize="none"
+                  className="t-body t-mono w-full rounded-lg border border-[var(--border-hairline)] px-3 py-2 focus:border-[var(--accent)] focus:outline-none"
+                />
+                <p className="t-sm mt-1 text-[var(--ink-muted)]">
+                  仅限小写字母、数字和连字符 -，长度 2-80 位。
+                </p>
+              </div>
+
+              <div>
+                <label className="t-sm mb-1.5 block font-medium text-[var(--ink-secondary)]">
+                  应用名称（可选）
+                </label>
+                <input
+                  value={remixName}
+                  onChange={(e) => setRemixName(e.target.value)}
+                  placeholder="留空则保留原作者名称 + (复刻)"
+                  className="t-body w-full rounded-lg border border-[var(--border-hairline)] px-3 py-2 focus:border-[var(--accent)] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="t-sm mb-1.5 block font-medium text-[var(--ink-secondary)]">
+                  可见范围
+                </label>
+                <select
+                  value={remixVisibility}
+                  onChange={(e) => setRemixVisibility(e.target.value as 'public' | 'private')}
+                  className="t-body w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 focus:border-[var(--accent)] focus:outline-none"
+                >
+                  <option value="private">私密（仅直链可访问）</option>
+                  <option value="public">公开（展示在广场）</option>
+                </select>
+              </div>
+
+              {remixError && <p className="t-sm text-[var(--danger)]">{remixError}</p>}
+
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  disabled={remixSubmitting}
+                  onClick={() => setRemixSourceSlug('')}
+                  className="t-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2 font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] disabled:opacity-50"
+                >
+                  取消
+                </button>
+                <button
+                  type="submit"
+                  disabled={remixSubmitting}
+                  className="t-sm rounded-lg bg-[var(--ink-primary)] px-4 py-2 font-medium text-white transition-opacity ease-studio hover:opacity-90 disabled:opacity-50"
+                >
+                  {remixSubmitting ? '创建中...' : '创建我的副本'}
+                </button>
+              </div>
+            </motion.form>
+          </motion.div>
         )}
       </AnimatePresence>
     </div>

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/pocketbase/pocketbase"
+	"github.com/pocketbase/pocketbase/apis"
 	"github.com/Sivan757/toolbay/internal/auth"
 	"github.com/Sivan757/toolbay/internal/cas"
 	"github.com/Sivan757/toolbay/internal/config"
@@ -71,7 +72,7 @@ func TestExtractWildcardSlug(t *testing.T) {
 }
 
 func TestSandboxSDKCacheAndWildcardDataGuard(t *testing.T) {
-	srv := NewSandboxServer(":0", nil, token.NewSigner("0123456789abcdef0123456789abcdef"), "app.toolbay.kapukapu.cn", "https://toolbay.kapukapu.cn")
+	srv := NewSandboxServer(":0", nil, token.NewSigner("0123456789abcdef0123456789abcdef"), "app.toolbay.kapukapu.cn", "https://toolbay.kapukapu.cn", nil)
 
 	// Immutable cache when v matches sdkHash
 	req := httptest.NewRequest(http.MethodGet, "https://team-lunch.app.toolbay.kapukapu.cn/_sdk/toolbay.js?v="+sdkHash, nil)
@@ -158,7 +159,7 @@ func newTestSandboxEnv(t *testing.T) (*service.Service, *token.Signer, *http.Ser
 	}
 	svc := service.New(app, casStore)
 	signer := token.NewSigner(cfg.Secret)
-	srv := NewSandboxServer(":0", svc, signer, "app.toolbay.kapukapu.cn", "https://toolbay.kapukapu.cn")
+	srv := NewSandboxServer(":0", svc, signer, "app.toolbay.kapukapu.cn", "https://toolbay.kapukapu.cn", nil)
 	return svc, signer, srv
 }
 
@@ -351,5 +352,364 @@ func TestSandboxHeadersTrackFeedbackAndPasscode(t *testing.T) {
 	}
 	if err := json.Unmarshal(recFB.Body.Bytes(), &fbResp); err != nil || fbResp.Item.ID == "" || fbResp.Item.Status != "open" {
 		t.Fatalf("unexpected feedback response: %s (%v)", recFB.Body.String(), err)
+	}
+}
+
+func TestParseCustomDomains(t *testing.T) {
+	if got := config.ParseCustomDomains(""); got == nil || len(got) != 0 {
+		t.Fatalf("expected non-nil empty map for empty input, got %#v", got)
+	}
+	raw := " HTTPS://WWW.ToolBay.KapuKapu.CN:8443/ = Home , http://solo.local/=solo-app, malformed, =noslug, nohost=, bad/host=ok, ok=bad/slug "
+	got := config.ParseCustomDomains(raw)
+	if len(got) != 2 {
+		t.Fatalf("expected 2 valid custom domain mappings, got %#v", got)
+	}
+	if got["www.toolbay.kapukapu.cn"] != "home" {
+		t.Fatalf("expected www.toolbay.kapukapu.cn -> home, got %#v", got)
+	}
+	if got["solo.local"] != "solo-app" {
+		t.Fatalf("expected solo.local -> solo-app, got %#v", got)
+	}
+}
+
+func TestCustomDomainRoutingAndDataIsolation(t *testing.T) {
+	dir := t.TempDir()
+	app := pocketbase.NewWithConfig(pocketbase.Config{DefaultDataDir: dir})
+	if err := app.Bootstrap(); err != nil {
+		t.Fatalf("bootstrap app: %v", err)
+	}
+	t.Cleanup(func() { _ = app.ResetBootstrapState() })
+
+	cfg := &config.Config{
+		DataDir:       dir,
+		AdminEmail:    "admin@toolbay.local",
+		AdminPassword: "test-password-123",
+		Secret:        "0123456789abcdef0123456789abcdef",
+		CustomDomains: map[string]string{"www.custom.example": "home-app"},
+	}
+	if err := schema.EnsureSchema(app, cfg); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+	casStore, err := cas.New(filepath.Join(dir, "cas"))
+	if err != nil {
+		t.Fatalf("cas new: %v", err)
+	}
+	svc := service.New(app, casStore)
+	signer := token.NewSigner(cfg.Secret)
+	srv := NewSandboxServer(":0", svc, signer, "app.toolbay.kapukapu.cn", "https://toolbay.kapukapu.cn", cfg.CustomDomains)
+
+	actor := &auth.Actor{ID: "u1", Email: "u1@example.com", Name: "U1"}
+	if _, _, err := svc.Publish(service.PublishInput{
+		Slug:       "home-app",
+		Name:       "Home App",
+		Visibility: "public",
+		HTMLBytes:  []byte(`<html><body><h1>Custom Home</h1></body></html>`),
+		Activate:   true,
+	}, actor); err != nil {
+		t.Fatalf("publish home-app: %v", err)
+	}
+	if _, err := svc.SetKV("home-app", "k1", "v1", "u1"); err != nil {
+		t.Fatalf("set kv: %v", err)
+	}
+
+	// Custom domain serves home-app at /
+	req := httptest.NewRequest(http.MethodGet, "https://www.custom.example/", nil)
+	rec := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<h1>Custom Home</h1>") {
+		t.Fatalf("expected 200 Custom Home on custom domain, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// /_data/{mappedSlug}/kv succeeds on custom domain host
+	tokHome, _ := signer.IssueSandboxToken("home-app", time.Hour)
+	reqKV := httptest.NewRequest(http.MethodGet, "https://www.custom.example/_data/home-app/kv", nil)
+	reqKV.Header.Set("X-ToolBay-Token", tokHome)
+	recKV := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(recKV, reqKV)
+	if recKV.Code != http.StatusOK {
+		t.Fatalf("expected 200 for /_data/home-app/kv on custom domain, got %d: %s", recKV.Code, recKV.Body.String())
+	}
+
+	// /_data/{otherSlug}/kv is rejected with 403 on custom domain host
+	tokOther, _ := signer.IssueSandboxToken("other-app", time.Hour)
+	reqCross := httptest.NewRequest(http.MethodGet, "https://www.custom.example/_data/other-app/kv", nil)
+	reqCross.Header.Set("X-ToolBay-Token", tokOther)
+	recCross := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(recCross, reqCross)
+	if recCross.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for cross-slug /_data on custom domain, got %d: %s", recCross.Code, recCross.Body.String())
+	}
+}
+
+func TestSandboxLifecycleArchivedSunsettingOfflineAndBackup(t *testing.T) {
+	svc, signer, srv := newTestSandboxEnv(t)
+	actor := &auth.Actor{ID: "u_life", Email: "life@example.com", Name: "LifeUser"}
+	admin := &auth.Actor{ID: "a_life", Email: "admin@example.com", Name: "Admin", IsAdmin: true}
+
+	if _, _, err := svc.Publish(service.PublishInput{
+		Slug:       "lc-app",
+		Name:       "LC <Tool>",
+		Visibility: "public",
+		HTMLBytes:  []byte(`<html><body><h1>Running</h1></body></html>`),
+		Activate:   true,
+	}, actor); err != nil {
+		t.Fatalf("publish lc-app: %v", err)
+	}
+	if _, err := svc.SetKV("lc-app", "config", map[string]any{"mode": "pro"}, "u_life"); err != nil {
+		t.Fatalf("set kv: %v", err)
+	}
+	if _, err := svc.AddRow("lc-app", "items", map[string]any{"title": "task1"}, "u_life"); err != nil {
+		t.Fatalf("add row: %v", err)
+	}
+
+	// 1. Archived blocks mutations with 403, sets readOnly=true in SDK context, allows backup JSON
+	if _, err := svc.SetLifecycle("lc-app", service.SetLifecycleInput{Status: service.LifecycleArchived}, actor); err != nil {
+		t.Fatalf("set archived: %v", err)
+	}
+	reqHTML := httptest.NewRequest(http.MethodGet, "https://lc-app.app.toolbay.kapukapu.cn/", nil)
+	recHTML := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(recHTML, reqHTML)
+	if recHTML.Code != http.StatusOK || !strings.Contains(recHTML.Body.String(), `"readOnly":true`) || !strings.Contains(recHTML.Body.String(), `"status":"archived"`) {
+		t.Fatalf("expected archived context in HTML, got %d: %s", recHTML.Code, recHTML.Body.String())
+	}
+
+	tok, _ := signer.IssueSandboxToken("lc-app", time.Hour)
+	reqWriteKV := httptest.NewRequest(http.MethodPut, "/_data/lc-app/kv/config", strings.NewReader(`{"value":"x"}`))
+	reqWriteKV.Header.Set("X-ToolBay-Token", tok)
+	recWriteKV := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(recWriteKV, reqWriteKV)
+	if recWriteKV.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for KV write on archived tool, got %d (%s)", recWriteKV.Code, recWriteKV.Body.String())
+	}
+
+	reqWriteRow := httptest.NewRequest(http.MethodPost, "/_data/lc-app/tables/items", strings.NewReader(`{"data":{"title":"t2"}}`))
+	reqWriteRow.Header.Set("X-ToolBay-Token", tok)
+	recWriteRow := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(recWriteRow, reqWriteRow)
+	if recWriteRow.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for table write on archived tool, got %d (%s)", recWriteRow.Code, recWriteRow.Body.String())
+	}
+
+	reqBackupPost := httptest.NewRequest(http.MethodPost, "/_data/lc-app/backup?token="+tok, nil)
+	recBackupPost := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(recBackupPost, reqBackupPost)
+	if recBackupPost.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405 for POST /backup, got %d", recBackupPost.Code)
+	}
+
+	reqBackup := httptest.NewRequest(http.MethodGet, "/_data/lc-app/backup?token="+tok, nil)
+	recBackup := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(recBackup, reqBackup)
+	if recBackup.Code != http.StatusOK {
+		t.Fatalf("expected 200 for GET /backup, got %d (%s)", recBackup.Code, recBackup.Body.String())
+	}
+	if cd := recBackup.Header().Get("Content-Disposition"); !strings.Contains(cd, `filename="lc-app-backup.json"`) {
+		t.Fatalf("unexpected Content-Disposition: %q", cd)
+	}
+	var backupObj map[string]any
+	if err := json.Unmarshal(recBackup.Body.Bytes(), &backupObj); err != nil {
+		t.Fatalf("unmarshal backup JSON: %v", err)
+	}
+	if backupObj["slug"] != "lc-app" || backupObj["lifecycle_status"] != "archived" || backupObj["kv"] == nil || backupObj["tables"] == nil {
+		t.Fatalf("unexpected backup JSON fields: %+v", backupObj)
+	}
+
+	// 2. Offline returns 410 HTML notice page (and 410 on /_data), bypassed by tb_preview_token
+	notice := "迁移到新版 <V2>"
+	redir := "https://new.example.com/v2"
+	allowRemix := true
+	if _, err := svc.SetLifecycle("lc-app", service.SetLifecycleInput{
+		Status:       service.LifecycleOffline,
+		SunsetNotice: &notice,
+		RedirectURL:  &redir,
+		AllowRemix:   &allowRemix,
+	}, admin); err != nil {
+		t.Fatalf("admin set offline: %v", err)
+	}
+
+	reqOffline := httptest.NewRequest(http.MethodGet, "https://lc-app.app.toolbay.kapukapu.cn/", nil)
+	recOffline := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(recOffline, reqOffline)
+	if recOffline.Code != http.StatusGone {
+		t.Fatalf("expected 410 Gone for offline HTML, got %d", recOffline.Code)
+	}
+	bodyOffline := recOffline.Body.String()
+	for _, want := range []string{
+		"「LC &lt;Tool&gt;」已停止服务",
+		"迁移到新版 &lt;V2&gt;",
+		"https://new.example.com/v2",
+		"https://toolbay.kapukapu.cn/?remix=lc-app",
+		"返回 ToolBay 广场",
+	} {
+		if !strings.Contains(bodyOffline, want) {
+			t.Fatalf("expected offline page to contain %q, got: %s", want, bodyOffline)
+		}
+	}
+
+	// Offline data API returns 410
+	reqOfflineData := httptest.NewRequest(http.MethodGet, "/_data/lc-app/kv", nil)
+	reqOfflineData.Header.Set("X-ToolBay-Token", tok)
+	recOfflineData := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(recOfflineData, reqOfflineData)
+	if recOfflineData.Code != http.StatusGone {
+		t.Fatalf("expected 410 for /_data on offline tool, got %d", recOfflineData.Code)
+	}
+
+	// Preview token bypasses offline gate
+	pt, _ := signer.IssuePreviewToken("lc-app", time.Hour)
+	reqPreview := httptest.NewRequest(http.MethodGet, "https://lc-app.app.toolbay.kapukapu.cn/?tb_preview_token="+pt, nil)
+	recPreview := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(recPreview, reqPreview)
+	if recPreview.Code != http.StatusOK || !strings.Contains(recPreview.Body.String(), "<h1>Running</h1>") {
+		t.Fatalf("expected preview token to bypass offline 410, got %d: %s", recPreview.Code, recPreview.Body.String())
+	}
+}
+
+func TestManagementLifecycleRemixAndDeleteGuardRoutes(t *testing.T) {
+	dir := t.TempDir()
+	app := pocketbase.NewWithConfig(pocketbase.Config{DefaultDataDir: dir})
+	if err := app.Bootstrap(); err != nil {
+		t.Fatalf("bootstrap app: %v", err)
+	}
+	t.Cleanup(func() { _ = app.ResetBootstrapState() })
+
+	cfg := &config.Config{
+		DataDir:            dir,
+		AdminEmail:         "admin@toolbay.local",
+		AdminPassword:      "test-password-123",
+		Secret:             "0123456789abcdef0123456789abcdef",
+		MaxToolsPerUser:    5,
+		MaxVersionsPerTool: 3,
+		CustomDomains:      map[string]string{"www.toolbay.kapukapu.cn": "home"},
+	}
+	if err := schema.EnsureSchema(app, cfg); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+	casStore, err := cas.New(filepath.Join(dir, "cas"))
+	if err != nil {
+		t.Fatalf("cas new: %v", err)
+	}
+	svc := service.New(app, casStore)
+	svc.ConfigureQuotas(cfg.MaxToolsPerUser, cfg.MaxVersionsPerTool, cfg.RequireInviteCode)
+	authProvider := auth.NewProvider(app, "")
+	signer := token.NewSigner(cfg.Secret)
+
+	router, err := apis.NewRouter(app)
+	if err != nil {
+		t.Fatalf("new router: %v", err)
+	}
+	RegisterManagementRoutes(router, svc, authProvider, signer, cfg)
+	mux, err := router.BuildMux()
+	if err != nil {
+		t.Fatalf("build mux: %v", err)
+	}
+
+	regOwner, err := authProvider.Register(t.Context(), auth.RegisterInput{
+		Email:           "own@example.com",
+		Password:        "password123",
+		PasswordConfirm: "password123",
+		Name:            "Owner",
+	})
+	if err != nil {
+		t.Fatalf("register owner: %v", err)
+	}
+	regOther, err := authProvider.Register(t.Context(), auth.RegisterInput{
+		Email:           "other@example.com",
+		Password:        "password123",
+		PasswordConfirm: "password123",
+		Name:            "Other",
+	})
+	if err != nil {
+		t.Fatalf("register other: %v", err)
+	}
+	adminLogin, err := authProvider.Login(t.Context(), cfg.AdminEmail, cfg.AdminPassword)
+	if err != nil {
+		t.Fatalf("admin login: %v", err)
+	}
+
+	doReq := func(method, path, bearer string, body any) *httptest.ResponseRecorder {
+		var rdr *bytes.Reader
+		if body != nil {
+			raw, _ := json.Marshal(body)
+			rdr = bytes.NewReader(raw)
+		} else {
+			rdr = bytes.NewReader(nil)
+		}
+		req := httptest.NewRequest(method, path, rdr)
+		req.Header.Set("Content-Type", "application/json")
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 1. public/config includes custom_domains
+	recCfg := doReq(http.MethodGet, "/api/toolbay/public/config", "", nil)
+	if recCfg.Code != http.StatusOK || !strings.Contains(recCfg.Body.String(), `"www.toolbay.kapukapu.cn":"home"`) {
+		t.Fatalf("unexpected public/config response %d: %s", recCfg.Code, recCfg.Body.String())
+	}
+
+	// 2. Publish source tool with KV usage
+	ownerActor := &auth.Actor{ID: regOwner.User.ID, Email: regOwner.User.Email, Name: regOwner.User.Name}
+	if _, _, err := svc.Publish(service.PublishInput{
+		Slug:       "src-tool",
+		Name:       "Source Tool",
+		Visibility: "public",
+		HTMLBytes:  []byte(`<html><body>source</body></html>`),
+		Activate:   true,
+	}, ownerActor); err != nil {
+		t.Fatalf("publish src-tool: %v", err)
+	}
+	if _, err := svc.SetKV("src-tool", "k", "v", "own"); err != nil {
+		t.Fatalf("set kv: %v", err)
+	}
+
+	// 3. Delete guard returns 409 with requires_sunset=true (even if non-admin passes ?force=true)
+	recDel409 := doReq(http.MethodDelete, "/api/toolbay/tools/src-tool?force=true", regOwner.Token, nil)
+	if recDel409.Code != http.StatusConflict {
+		t.Fatalf("expected 409 Conflict on delete with usage, got %d: %s", recDel409.Code, recDel409.Body.String())
+	}
+	var conflictBody map[string]any
+	_ = json.Unmarshal(recDel409.Body.Bytes(), &conflictBody)
+	if conflictBody["code"] != "sunset_required" || conflictBody["requires_sunset"] != true {
+		t.Fatalf("unexpected 409 payload: %+v", conflictBody)
+	}
+
+	// Lifecycle immediate offline also returns 409
+	recOff409 := doReq(http.MethodPost, "/api/toolbay/tools/src-tool/lifecycle", regOwner.Token, map[string]any{"status": "offline"})
+	if recOff409.Code != http.StatusConflict {
+		t.Fatalf("expected 409 Conflict on immediate offline, got %d: %s", recOff409.Code, recOff409.Body.String())
+	}
+
+	// 4. Remix blocked (403) when allow_remix=false, succeeds (201) after enabling allow_remix via lifecycle endpoint
+	recRemixBlocked := doReq(http.MethodPost, "/api/toolbay/tools/src-tool/remix", regOther.Token, map[string]any{"new_slug": "my-copy"})
+	if recRemixBlocked.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for remix when allow_remix=false, got %d: %s", recRemixBlocked.Code, recRemixBlocked.Body.String())
+	}
+
+	recSunset := doReq(http.MethodPost, "/api/toolbay/tools/src-tool/lifecycle", regOwner.Token, map[string]any{
+		"status":      "sunsetting",
+		"grace_days":  7,
+		"allow_remix": true,
+	})
+	if recSunset.Code != http.StatusOK {
+		t.Fatalf("expected 200 on sunsetting lifecycle, got %d: %s", recSunset.Code, recSunset.Body.String())
+	}
+
+	recRemixOK := doReq(http.MethodPost, "/api/toolbay/tools/src-tool/remix", regOther.Token, map[string]any{
+		"new_slug":   "my-copy",
+		"name":       "My Fork",
+		"visibility": "public",
+	})
+	if recRemixOK.Code != http.StatusCreated {
+		t.Fatalf("expected 201 on remix, got %d: %s", recRemixOK.Code, recRemixOK.Body.String())
+	}
+
+	// 5. Admin force delete succeeds
+	recAdminDel := doReq(http.MethodDelete, "/api/toolbay/tools/src-tool?force=true", adminLogin.Token, nil)
+	if recAdminDel.Code != http.StatusOK {
+		t.Fatalf("expected 200 on admin delete, got %d: %s", recAdminDel.Code, recAdminDel.Body.String())
 	}
 }

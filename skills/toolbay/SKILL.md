@@ -46,8 +46,12 @@ Rules for generated micro-apps:
 4. Use `window.ToolBay` for all persistence:
 
 ```js
-// Inspect runtime context
-const info = ToolBay.info(); // { slug, toolName, version, readOnly, preview, apiBase }
+// Inspect runtime context (includes lifecycle metadata)
+const info = ToolBay.info();
+// {
+//   slug, toolName, version, readOnly, preview, apiBase,
+//   lifecycle: { status, sunsetAt, notice, redirectUrl, allowRemix, backupUrl }
+// }
 
 // Key-value storage (namespaced to this tool)
 await ToolBay.kv.set('settings', { cutoff: '11:45', note: 'Extra cilantro?' });
@@ -62,8 +66,9 @@ const rows = await orders.list(100); // -> [{ id, table_name, data, created, upd
 await orders.update(created.id, { paid: true });
 await orders.remove(created.id);
 
-// Direct CSV / JSON download URL
+// Direct CSV / JSON download URL & full backup export (KV + all tables)
 const csvUrl = orders.exportUrl('csv'); // or 'json'
+const backupUrl = info.lifecycle?.backupUrl; // GET /_data/{slug}/backup
 
 // Custom analytics events (wire 2-3 key user actions such as 'submit', 'vote', 'export')
 ToolBay.track('submit');
@@ -78,11 +83,18 @@ await ToolBay.feedback({
 });
 ```
 
-### Runtime Quotas & Limits
+### Runtime Quotas, Lifecycle & Custom Domains
 
 - **Account & Version Quotas**: By default each member may create up to **5** micro-apps, and each micro-app keeps up to the latest **3** immutable versions (older non-active versions are pruned automatically while the live `active_version` is always protected). Inspect your active quota anytime via `toolbay whoami --json` (admins have unlimited quotas).
 - **Per-Tool Data Quotas**: Up to **2,000** rows across tables and **200** KV keys per tool (max 2 MiB JSON per entry/row); upload bundles support up to **10 MiB** HTML or **20 MiB** / **200 files** ZIP.
 - **Rate Limits**: Sandbox writes `60/min`, custom `track` events `120/min`, `feedback` `10/min`, passcode `/_unlock` `10/min`.
+- **Graceful Sunset Lifecycle (`ToolBay.info().lifecycle`)**:
+  - `active`: normal operation.
+  - `archived`: read-only mode (`readOnly: true`, data writes blocked). Sandbox automatically injects an isolated Shadow DOM top banner showing the creator's `notice`, optional `redirectUrl`, and a `backupUrl` (`GET /_data/{slug}/backup`) export link.
+  - `sunsetting`: read-only grace period (default `7` days, configurable `1..30` days). Sandbox renders the Shadow DOM top banner with the `sunsetAt` countdown/deadline, migration `redirectUrl`, and `GET /_data/{slug}/backup` export. Deleting an active/un-sunsetted tool via `DELETE /api/toolbay/tools/{slug}` returns `409` (`requires_sunset: true`) unless sunsetting is complete or `?force=true` is used.
+  - `offline`: sandbox serves a `410 Gone` notice page with optional `notice`, `redirectUrl`, and remix action (if `allow_remix` is `true`).
+- **Opt-In Remix (`allow_remix`)**: `allow_remix` defaults to `false`. Creators can opt in via `toolbay share <slug> --allow-remix true` or `toolbay lifecycle <slug> --allow-remix true`, enabling others to fork the bundle into a new tool via `toolbay remix`.
+- **Custom Domains**: Instances configured with `TOOLBAY_CUSTOM_DOMAINS` expose `custom_domains` in `GET /api/toolbay/public/config` (`{ "<host>": "<slug>" }`). `toolbay` CLI (`deploy`, `ls`, `share`, `remix`) resolves custom domain URLs automatically.
 
 > Tip for Agents: When generating interactive tools, wire `ToolBay.track('<action>')` on 2–3 key user actions (e.g. `submit`, `vote`, `export`) so creators can inspect usage funnels via `toolbay stats <slug>`.
 
@@ -93,13 +105,22 @@ await ToolBay.feedback({
 toolbay deploy ./index.html --slug team-lunch --name "团队午餐拼单" --category "团队协作" --json
 toolbay deploy ./dist --slug weekly-report --changelog "v2 polish" --visibility public --passcode 8899 --json
 
-# List tools, immutable versions & sharing settings
+# List tools, immutable versions, sharing & remix permissions
 toolbay ls --json
 toolbay ls --mine --json
 toolbay versions team-lunch --json
 toolbay rollback team-lunch 1 --json
 toolbay share team-lunch --visibility private --passcode 8899 --json
-toolbay share team-lunch --visibility public --clear-passcode --readonly false --json
+toolbay share team-lunch --visibility public --clear-passcode --readonly false --allow-remix true --json
+
+# Graceful Sunset lifecycle (active | archived | sunsetting | offline), remix & delete
+toolbay lifecycle team-lunch --status archived --notice "已归档为只读演示，可导出数据备份" --allow-remix true --json
+toolbay lifecycle team-lunch --status sunsetting --days 7 --notice "将于 7 天后下线，请尽快导出数据或迁移" --redirect "https://example.com/new" --json
+toolbay lifecycle team-lunch --status offline --notice "已下线" --redirect "https://example.com/new" --json
+toolbay lifecycle team-lunch --status active --json
+toolbay remix team-lunch --slug team-lunch-v2 --name "团队午餐 2.0" --visibility private --json
+toolbay rm team-lunch --json              # returns 409 with sunset hint if delete guard triggers
+toolbay rm team-lunch --force --json      # force immediate deletion
 
 # Analytics & user feedback management
 toolbay stats team-lunch --days 7 --json
@@ -135,3 +156,13 @@ When iterating on an existing tool based on user feedback:
 2. Fix the issue or implement the requested improvement in the local HTML/static bundle.
 3. Publish the updated version: `toolbay deploy <path> --slug <slug> --changelog "<fix summary>" --json`.
 4. Mark addressed feedback items as resolved: `toolbay feedback resolve <slug> <id> --json`.
+
+## 6. Graceful Sunset & Remix Workflow
+
+- **Archive / Sunset before removing shared tools**:
+  1. Freeze writes and surface a Shadow DOM backup banner: `toolbay lifecycle <slug> --status archived --notice "..." --allow-remix true --json` (or `--status sunsetting --days 7 --redirect "https://..."`).
+  2. Users can inspect `ToolBay.info().lifecycle` and export full JSON backups from `GET /_data/{slug}/backup` (`ToolBay.info().lifecycle.backupUrl`).
+  3. Take offline with a `410 Gone` page (`--status offline`) or delete once sunsetting completes (`toolbay rm <slug>`; `409` delete guard protects active tools unless `--force` is passed).
+- **Remix an opt-in tool**:
+  1. Creator enables remixing: `toolbay share <source-slug> --allow-remix true`.
+  2. Fork to a new slug: `toolbay remix <source-slug> --slug <new-slug> --name "<Title>" --visibility private --json`.

@@ -21,7 +21,7 @@ function parseArgs(argv) {
       } else {
         const key = a.slice(2);
         const next = argv[i + 1];
-        if (next && !next.startsWith('-')) {
+        if (next !== undefined && !next.startsWith('-')) {
           flags[key] = next;
           i++;
         } else {
@@ -31,7 +31,7 @@ function parseArgs(argv) {
     } else if (a.startsWith('-') && a.length === 2) {
       const key = a.slice(1);
       const next = argv[i + 1];
-      if (next && !next.startsWith('-')) {
+      if (next !== undefined && !next.startsWith('-')) {
         flags[key] = next;
         i++;
       } else {
@@ -59,7 +59,12 @@ Usage:
   toolbay versions <slug> [--json]
   toolbay rollback <slug> <version> [--json]
   toolbay share <slug> [--visibility public|private] [--passcode <code>]
-                [--clear-passcode] [--readonly true|false] [--json]
+                [--clear-passcode] [--readonly true|false] [--allow-remix true|false] [--json]
+  toolbay lifecycle <slug> --status active|archived|sunsetting|offline
+                    [--days 7] [--notice "..."] [--redirect "https://..."]
+                    [--allow-remix true|false] [--json]
+  toolbay remix <source-slug> --slug <new-slug> [--name "..."] [--visibility private|public] [--json]
+  toolbay rm <slug> [--force] [--json]
 
   toolbay stats <slug> [--days 7|30] [--json]
   toolbay feedback <slug> [--version <n>] [--status open|resolved|all] [--json]
@@ -80,7 +85,9 @@ Usage:
 function printSDKGuide() {
   console.log(`window.ToolBay SDK (auto-injected into hosted HTML pages):
 
-  ToolBay.info()                                             -> { slug, toolName, version, readOnly, preview, apiBase }
+  ToolBay.info()                                             -> { slug, toolName, version, readOnly, preview, apiBase, lifecycle }
+    lifecycle: { status, sunsetAt, notice, redirectUrl, allowRemix, backupUrl }
+    Backup export (archived/sunsetting): GET /_data/{slug}/backup (also ToolBay.info().lifecycle.backupUrl)
   await ToolBay.kv.get(key)                                  -> any | null
   await ToolBay.kv.set(key, value)                           -> value
   await ToolBay.kv.del(key)                                  -> { deleted: true }
@@ -99,6 +106,12 @@ function requireToken(cfg) {
   if (!cfg.token) {
     throw new Error(`Not logged in. Run: toolbay login --server ${cfg.server}`);
   }
+}
+
+function parseBoolFlag(val, flagName) {
+  if (val === true || val === 'true') return true;
+  if (val === false || val === 'false') return false;
+  throw new Error(`${flagName} must be true or false`);
 }
 
 function outJSON(obj) {
@@ -221,7 +234,9 @@ async function main() {
       }
       for (const t of res.items || []) {
         const url = buildToolURL(pubCfg, t.slug, 0, server);
-        console.log(`${t.slug.padEnd(20)} v${String(t.active_version).padEnd(3)} ${t.name}  ->  ${url}`);
+        const statusBadge =
+          t.lifecycle_status && t.lifecycle_status !== 'active' ? ` [${t.lifecycle_status}]` : '';
+        console.log(`${t.slug.padEnd(20)} v${String(t.active_version).padEnd(3)} ${t.name}${statusBadge}  ->  ${url}`);
       }
       return;
     }
@@ -264,7 +279,7 @@ async function main() {
       const slug = positionals[1];
       if (!slug) {
         throw new Error(
-          'Usage: toolbay share <slug> [--visibility public|private] [--passcode <code>] [--clear-passcode] [--readonly true|false] [--json]'
+          'Usage: toolbay share <slug> [--visibility public|private] [--passcode <code>] [--clear-passcode] [--readonly true|false] [--allow-remix true|false] [--json]'
         );
       }
       if (flags.passcode !== undefined && flags['clear-passcode']) {
@@ -286,16 +301,15 @@ async function main() {
         patch.passcode = flags.passcode;
       }
       if (flags.readonly !== undefined) {
-        if (flags.readonly === true || flags.readonly === 'true') {
-          patch.data_readonly = true;
-        } else if (flags.readonly === 'false') {
-          patch.data_readonly = false;
-        } else {
-          throw new Error('--readonly must be true or false');
-        }
+        patch.data_readonly = parseBoolFlag(flags.readonly, '--readonly');
+      }
+      if (flags['allow-remix'] !== undefined) {
+        patch.allow_remix = parseBoolFlag(flags['allow-remix'], '--allow-remix');
       }
       if (Object.keys(patch).length === 0) {
-        throw new Error('Specify at least one option: --visibility, --passcode, --clear-passcode, or --readonly');
+        throw new Error(
+          'Specify at least one option: --visibility, --passcode, --clear-passcode, --readonly, or --allow-remix'
+        );
       }
       const client = new ToolBayClient(server, cfg.token);
       const [pubCfg, res] = await Promise.all([
@@ -317,7 +331,137 @@ async function main() {
         if (tool.visibility !== undefined) console.log(`可见性：${tool.visibility}`);
         console.log(`访问口令：${hasPasscode ? '已开启' : '未设置'}`);
         if (tool.data_readonly !== undefined) console.log(`数据只读：${tool.data_readonly ? '是' : '否'}`);
+        if (patch.allow_remix !== undefined || tool.allow_remix !== undefined) {
+          const allowRemix =
+            tool.allow_remix !== undefined ? Boolean(tool.allow_remix) : Boolean(patch.allow_remix);
+          console.log(`允许二创 (allow_remix)：${allowRemix ? '是' : '否'}`);
+        }
         console.log(`访问地址：${sandboxURL}`);
+      }
+      return;
+    }
+
+    case 'lifecycle': {
+      requireToken(cfg);
+      const slug = positionals[1];
+      if (!slug) {
+        throw new Error(
+          'Usage: toolbay lifecycle <slug> --status active|archived|sunsetting|offline [--days 7] [--notice "..."] [--redirect "https://..."] [--allow-remix true|false] [--json]'
+        );
+      }
+      const validStatuses = ['active', 'archived', 'sunsetting', 'offline'];
+      if (typeof flags.status !== 'string' || !validStatuses.includes(flags.status)) {
+        throw new Error('--status is required and must be one of: active, archived, sunsetting, offline');
+      }
+      const payload = { status: flags.status };
+      if (flags.days !== undefined) {
+        const days = Number(flags.days);
+        if (!Number.isInteger(days) || days < 1 || days > 30) {
+          throw new Error('--days must be a positive integer between 1 and 30');
+        }
+        payload.grace_days = days;
+      }
+      if (flags.notice !== undefined) {
+        if (typeof flags.notice !== 'string') {
+          throw new Error('--notice must be a string');
+        }
+        payload.sunset_notice = flags.notice;
+      }
+      if (flags.redirect !== undefined) {
+        if (typeof flags.redirect !== 'string') {
+          throw new Error('--redirect must be a URL string');
+        }
+        payload.redirect_url = flags.redirect;
+      }
+      if (flags['allow-remix'] !== undefined) {
+        payload.allow_remix = parseBoolFlag(flags['allow-remix'], '--allow-remix');
+      }
+      const client = new ToolBayClient(server, cfg.token);
+      const res = await client.setLifecycle(slug, payload);
+      if (flags.json) {
+        outJSON(res);
+      } else {
+        const tool = res?.tool || res || {};
+        const nextStatus = tool.lifecycle_status || payload.status;
+        console.log(`生命周期已更新：${tool.name || slug} (${tool.slug || slug}) -> ${nextStatus}`);
+        if (tool.sunset_at) console.log(`计划下线时间：${tool.sunset_at}`);
+        if (tool.sunset_notice || payload.sunset_notice) {
+          console.log(`公告说明：${tool.sunset_notice ?? payload.sunset_notice}`);
+        }
+        if (tool.redirect_url || payload.redirect_url) {
+          console.log(`迁移地址：${tool.redirect_url ?? payload.redirect_url}`);
+        }
+        if (tool.allow_remix !== undefined || payload.allow_remix !== undefined) {
+          const allowRemix =
+            tool.allow_remix !== undefined ? Boolean(tool.allow_remix) : Boolean(payload.allow_remix);
+          console.log(`允许二创 (allow_remix)：${allowRemix ? '是' : '否'}`);
+        }
+      }
+      return;
+    }
+
+    case 'remix': {
+      requireToken(cfg);
+      const sourceSlug = positionals[1];
+      if (!sourceSlug) {
+        throw new Error(
+          'Usage: toolbay remix <source-slug> --slug <new-slug> [--name "..."] [--visibility private|public] [--json]'
+        );
+      }
+      if (!flags.slug || typeof flags.slug !== 'string') {
+        throw new Error('--slug is required (lowercase letters, digits, hyphens)');
+      }
+      const payload = { new_slug: flags.slug };
+      if (flags.name !== undefined) {
+        if (typeof flags.name !== 'string') {
+          throw new Error('--name must be a string');
+        }
+        if (flags.name) payload.name = flags.name;
+      }
+      if (flags.visibility !== undefined) {
+        if (flags.visibility !== 'public' && flags.visibility !== 'private') {
+          throw new Error('--visibility must be public or private');
+        }
+        payload.visibility = flags.visibility;
+      }
+      const client = new ToolBayClient(server, cfg.token);
+      const [pubCfg, res] = await Promise.all([
+        client.getPublicConfig().catch(() => null),
+        client.remix(sourceSlug, payload),
+      ]);
+      const newSlug = res?.tool?.slug || flags.slug;
+      const newName = res?.tool?.name || flags.name || newSlug;
+      const sandboxURL = buildToolURL(pubCfg, newSlug, 0, server);
+      if (flags.json) {
+        outJSON({ ...res, sandbox_url: sandboxURL });
+      } else {
+        console.log(`二创成功：${newName} (${newSlug})  <-  ${sourceSlug}`);
+        console.log(`访问地址：${sandboxURL}`);
+      }
+      return;
+    }
+
+    case 'rm': {
+      requireToken(cfg);
+      const slug = positionals[1];
+      if (!slug) {
+        throw new Error('Usage: toolbay rm <slug> [--force] [--json]');
+      }
+      const client = new ToolBayClient(server, cfg.token);
+      try {
+        const res = await client.deleteTool(slug, { force: Boolean(flags.force) });
+        if (flags.json) {
+          outJSON(res);
+        } else {
+          console.log(`已删除应用：${slug}`);
+        }
+      } catch (err) {
+        if (err && (err.status === 409 || err.requiresSunset)) {
+          throw new Error(
+            `${err.message}\n提示：请先进入 7 天日落公示期：toolbay lifecycle ${slug} --status sunsetting --days 7\n或使用 --force 强制立即删除：toolbay rm ${slug} --force`
+          );
+        }
+        throw err;
       }
       return;
     }

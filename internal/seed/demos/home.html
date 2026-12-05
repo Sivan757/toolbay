@@ -1254,10 +1254,11 @@
   <script>
     (function () {
       var ctx = window.__TOOLBAY_CTX__ || {};
-      var studioUrl = (ctx && ctx.studioUrl) || (location.protocol + '//' + location.host.replace(/^[^.]+\.app\./, ''));
+      var studioHost = (window.location.host || '').replace(/^www\./, '').replace(/^[^.]+\.app\./, '');
+      var studioUrl = (ctx && ctx.studioUrl) || (window.location.protocol + '//' + studioHost);
       var hasSDK = Boolean(window.ToolBay && typeof window.ToolBay.info === 'function');
       var info = hasSDK ? window.ToolBay.info() : {
-        slug: 'toolbay-home',
+        slug: 'home',
         toolName: 'ToolBay 官方互动首页',
         version: 1,
         readOnly: false,
@@ -1639,7 +1640,7 @@
             '<text x="204" y="134" text-anchor="middle" fill="#B91C1C" font-size="13" font-weight="600">同源墙</text>' +
             '<rect x="256" y="42" width="208" height="176" rx="14" fill="#0B0D12" stroke="#2347E5" stroke-width="2"/>' +
             '<text x="360" y="78" text-anchor="middle" fill="#FFFFFF" font-size="15" font-weight="700">当前沙箱原点</text>' +
-            '<text x="360" y="104" text-anchor="middle" fill="#93C5FD" font-size="13">toolbay-home.app.*</text>' +
+            '<text x="360" y="104" text-anchor="middle" fill="#93C5FD" font-size="13">home.app.*</text>' +
             '<rect x="280" y="126" width="160" height="32" rx="8" fill="rgba(16,185,129,0.16)" stroke="#10B981"/>' +
             '<text x="360" y="147" text-anchor="middle" fill="#34D399" font-size="13" font-weight="600">严格 CSP 策略生效</text>' +
             '<rect x="280" y="170" width="160" height="30" rx="8" fill="rgba(255,255,255,0.06)"/>' +
@@ -1674,7 +1675,7 @@
           title: '不可变版本快照与秒级回滚',
           desc: '每次上传或迭代都生成独立不可变版本号，线上仅通过原子指针指向当前激活版本。发现问题时随时一键切换回任意历史版本，底层数据不受影响。',
           label: 'version-snapshot.sh',
-          code: '<span class="tok-cmt"># 每次发布生成不可变版本快照</span>\ntoolbay deploy ./dist --slug toolbay-home\n\n<span class="tok-cmt"># 随时将线上流量原子切换至稳定版本</span>\ntoolbay rollback toolbay-home --to 2\n<span class="tok-cmt"># 返回 active_version: 2 (数据表完整保留)</span>',
+          code: '<span class="tok-cmt"># 每次发布生成不可变版本快照</span>\ntoolbay deploy ./dist --slug home\n\n<span class="tok-cmt"># 随时将线上流量原子切换至稳定版本</span>\ntoolbay rollback home --to 2\n<span class="tok-cmt"># 返回 active_version: 2 (数据表完整保留)</span>',
           svg: '<svg viewBox="0 0 480 260" role="img" aria-label="版本快照与回滚示意图">' +
             '<line x1="60" y1="92" x2="420" y2="92" stroke="#CECEC7" stroke-width="2"/>' +
             '<rect x="44" y="54" width="96" height="76" rx="10" fill="#FFFFFF" stroke="#CECEC7" stroke-width="1.5"/>' +

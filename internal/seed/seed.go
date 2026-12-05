@@ -8,11 +8,17 @@ import (
 	"github.com/Sivan757/toolbay/internal/service"
 )
 
-//go:embed demos/toolbay-home.html
-var toolbayHomeHTML []byte
+//go:embed demos/home.html
+var homeHTML []byte
 
 //go:embed demos/task-board.html
 var taskBoardHTML []byte
+
+//go:embed demos/terms.html
+var termsHTML []byte
+
+//go:embed demos/privacy.html
+var privacyHTML []byte
 
 // OfficialDemoSpecs returns the initial KV/table fixtures for reference or testing.
 type DemoSeedData struct {
@@ -46,7 +52,7 @@ func DefaultDemoData() DemoSeedData {
 	}
 }
 
-// EnsureDemos seeds two self-contained Chinese official showcase micro-apps on first boot when tb_tools is empty.
+// EnsureDemos seeds official showcase and legal micro-apps on first boot when tb_tools is empty.
 func EnsureDemos(svc *service.Service) error {
 	count, err := svc.App().CountRecords(schema.ColTools)
 	if err != nil || count > 0 {
@@ -66,9 +72,9 @@ func EnsureDemos(svc *service.Service) error {
 	pinnedHome := true
 	fixtures := DefaultDemoData()
 
-	// 1. toolbay-home (official interactive homepage hosted on ToolBay itself)
+	// 1. home (official interactive homepage hosted on ToolBay itself)
 	if _, _, err := svc.Publish(service.PublishInput{
-		Slug:             "toolbay-home",
+		Slug:             "home",
 		Name:             "ToolBay 官方互动首页",
 		Description:      "本官方首页本身即托管于 ToolBay 独立沙箱，展示交互式架构演练、AI 接入命令与实时访客创意墙。",
 		Category:         "官方展示",
@@ -78,18 +84,18 @@ func EnsureDemos(svc *service.Service) error {
 		StrictCSP:        &strict,
 		AllowExternalCDN: &allowCDN,
 		SourceType:       "seed",
-		HTMLBytes:        toolbayHomeHTML,
+		HTMLBytes:        homeHTML,
 		Activate:         true,
 	}, official); err != nil {
 		return err
 	}
 
-	_, _ = svc.SetKV("toolbay-home", "showcase_stats", map[string]any{
+	_, _ = svc.SetKV("home", "showcase_stats", map[string]any{
 		"stars": fixtures.HomeStars,
 	}, "seed")
 
 	for _, row := range fixtures.Guestbook {
-		_, _ = svc.AddRow("toolbay-home", "guestbook", row, "seed")
+		_, _ = svc.AddRow("home", "guestbook", row, "seed")
 	}
 
 	// 2. task-board (everyday checklist & storage showcase)
@@ -113,6 +119,40 @@ func EnsureDemos(svc *service.Service) error {
 
 	for _, row := range fixtures.Tasks {
 		_, _ = svc.AddRow("task-board", "tasks", row, "seed")
+	}
+
+	// 3. terms (official unlisted user terms page)
+	if _, _, err := svc.Publish(service.PublishInput{
+		Slug:             "terms",
+		Name:             "ToolBay 用户服务协议",
+		Description:      "ToolBay 平台用户服务协议与使用规范（管理员官方托管页面）",
+		Category:         "平台条款",
+		Changelog:        "v1：ToolBay 用户服务协议（2026-12-05.3）",
+		Visibility:       "private",
+		StrictCSP:        &strict,
+		AllowExternalCDN: &allowCDN,
+		SourceType:       "seed",
+		HTMLBytes:        termsHTML,
+		Activate:         true,
+	}, official); err != nil {
+		return err
+	}
+
+	// 4. privacy (official unlisted privacy policy page)
+	if _, _, err := svc.Publish(service.PublishInput{
+		Slug:             "privacy",
+		Name:             "ToolBay 隐私保护政策",
+		Description:      "ToolBay 平台隐私保护与数据合规说明（管理员官方托管页面）",
+		Category:         "平台条款",
+		Changelog:        "v1：ToolBay 隐私保护政策（2026-12-05.3）",
+		Visibility:       "private",
+		StrictCSP:        &strict,
+		AllowExternalCDN: &allowCDN,
+		SourceType:       "seed",
+		HTMLBytes:        privacyHTML,
+		Activate:         true,
+	}, official); err != nil {
+		return err
 	}
 
 	return nil
