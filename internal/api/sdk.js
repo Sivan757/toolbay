@@ -131,10 +131,15 @@
     if (!slug || ctx.preview || global.self !== global.top) {
       return;
     }
-    var dismissKey = 'tb_widget_dismissed:' + slug;
+    var minimizeKey = 'tb_widget_minimized:' + slug;
+    var oldDismissKey = 'tb_widget_dismissed:' + slug;
+    var isMinimized = false;
     try {
-      if (global.sessionStorage && global.sessionStorage.getItem(dismissKey) === '1') {
-        return;
+      if (global.sessionStorage) {
+        if (global.sessionStorage.getItem(oldDismissKey) !== null) {
+          global.sessionStorage.removeItem(oldDismissKey);
+        }
+        isMinimized = global.sessionStorage.getItem(minimizeKey) === '1';
       }
     } catch (_) {}
 
@@ -150,6 +155,9 @@
       style.textContent = [
         ':host{all:initial;position:fixed;right:14px;bottom:14px;z-index:2147483647;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;color:#111827}',
         '.pill{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.94);backdrop-filter:blur(8px);border:1px solid #e2e8f0;border-radius:999px;padding:6px 10px 6px 12px;box-shadow:0 6px 20px rgba(15,23,42,.08);font-size:12px;color:#334155}',
+        '.pill.hidden,.mini-handle.hidden{display:none}',
+        '.mini-handle{width:30px;height:30px;border-radius:999px;border:1px solid #e2e8f0;background:rgba(255,255,255,.88);backdrop-filter:blur(8px);box-shadow:0 4px 14px rgba(15,23,42,.08);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;opacity:.55;transition:opacity .15s ease,transform .15s ease}',
+        '.mini-handle:hover{opacity:1;transform:scale(1.06)}',
         '.pill-btn{border:none;background:none;padding:0;margin:0;cursor:pointer;display:inline-flex;align-items:center;gap:6px;color:#0f172a;font-size:12px;font-weight:600;font-family:inherit}',
         '.dot{width:7px;height:7px;border-radius:50%;background:#10b981;display:inline-block}',
         '.sep{color:#cbd5e1}',
@@ -315,12 +323,42 @@
       dismissBtn.type = 'button';
       dismissBtn.className = 'close';
       dismissBtn.textContent = '×';
-      dismissBtn.title = '本次会话隐藏';
+      dismissBtn.title = '收起至角落';
+      dismissBtn.setAttribute('aria-label', '收起反馈入口至角落');
 
       pill.appendChild(toggleBtn);
       pill.appendChild(sep);
       pill.appendChild(fbBtn);
       pill.appendChild(dismissBtn);
+
+      var miniHandle = global.document.createElement('button');
+      miniHandle.type = 'button';
+      miniHandle.className = 'mini-handle';
+      miniHandle.title = '打开 ToolBay 反馈与安全提示';
+      miniHandle.setAttribute('aria-label', '打开 ToolBay 反馈');
+      var miniDot = global.document.createElement('span');
+      miniDot.className = 'dot';
+      miniHandle.appendChild(miniDot);
+
+      function applyMinimized(next) {
+        isMinimized = Boolean(next);
+        try {
+          if (global.sessionStorage) {
+            if (isMinimized) {
+              global.sessionStorage.setItem(minimizeKey, '1');
+            } else {
+              global.sessionStorage.removeItem(minimizeKey);
+            }
+          }
+        } catch (_) {}
+        pill.className = isMinimized ? 'pill hidden' : 'pill';
+        miniHandle.className = isMinimized ? 'mini-handle' : 'mini-handle hidden';
+        if (isMinimized) {
+          panel.classList.remove('open');
+        }
+      }
+
+      applyMinimized(isMinimized);
 
       function togglePanel() {
         panel.classList.toggle('open');
@@ -331,10 +369,16 @@
         panel.classList.remove('open');
       });
       dismissBtn.addEventListener('click', function () {
-        try {
-          if (global.sessionStorage) global.sessionStorage.setItem(dismissKey, '1');
-        } catch (_) {}
-        if (host.parentNode) host.parentNode.removeChild(host);
+        applyMinimized(true);
+      });
+      miniHandle.addEventListener('click', function () {
+        applyMinimized(false);
+        panel.classList.add('open');
+      });
+      global.document.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape' && panel.classList.contains('open')) {
+          panel.classList.remove('open');
+        }
       });
 
       form.addEventListener('submit', async function (e) {
@@ -363,6 +407,7 @@
 
       shadow.appendChild(panel);
       shadow.appendChild(pill);
+      shadow.appendChild(miniHandle);
       global.document.body.appendChild(host);
     }
 
