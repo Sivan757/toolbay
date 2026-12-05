@@ -15,7 +15,10 @@ import (
 	"github.com/Sivan757/toolbay/internal/schema"
 )
 
-const runtimeSettingsKey = "runtime"
+const (
+	runtimeSettingsKey  = "runtime"
+	CurrentTermsVersion = "2026-12-05"
+)
 
 var (
 	ErrQuotaExceeded = errors.New("quota exceeded")
@@ -247,6 +250,21 @@ func (s *Service) EnsureUserProfile(actor *auth.Actor, invitedByCode string) (*c
 		return nil, saveErr
 	}
 	return rec, nil
+}
+
+// RecordTermsAcceptance records the timestamp and version when a user accepts the platform disclaimer.
+func (s *Service) RecordTermsAcceptance(actor *auth.Actor, version string) error {
+	rec, err := s.EnsureUserProfile(actor, "")
+	if err != nil || rec == nil {
+		return err
+	}
+	v := strings.TrimSpace(version)
+	if v == "" {
+		v = CurrentTermsVersion
+	}
+	rec.Set("terms_accepted_at", time.Now().UTC().Format(time.RFC3339))
+	rec.Set("terms_version", v)
+	return s.app.Save(rec)
 }
 
 // ResolveUserQuota computes effective tool/version caps and current tool count for actor.

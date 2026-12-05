@@ -164,6 +164,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [password, setPassword] = useState('');
   const [passwordConfirm, setPasswordConfirm] = useState('');
   const [website, setWebsite] = useState('');
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [termsExpanded, setTermsExpanded] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submittingPhase, setSubmittingPhase] = useState<'idle' | 'pow' | 'submit'>('idle');
   const [error, setError] = useState('');
@@ -280,6 +282,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         setError('两次输入的密码不一致');
         return;
       }
+      if (!acceptedTerms) {
+        setError('请先阅读并勾选同意《使用须知与免责声明》');
+        return;
+      }
       if (turnstileSiteKey && !turnstileToken) {
         setError('请先完成人机安全验证后再提交注册');
         return;
@@ -324,6 +330,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           ...(turnstileSiteKey ? { turnstile_token: turnstileToken } : {}),
           ...(powChallenge ? { pow_challenge: powChallenge, pow_nonce: powNonce } : {}),
           website,
+          accepted_terms: true,
         });
         notify(`注册成功，欢迎加入 ${res.user.name || res.user.email}`, 'success');
         onSuccess(res.user);
@@ -365,7 +372,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 6, scale: 0.97 }}
         transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-        className="max-h-[90vh] w-full max-w-sm space-y-4 overflow-y-auto rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 shadow-2xl"
+        className={`max-h-[90vh] w-full ${mode === 'register' ? 'max-w-md' : 'max-w-sm'} space-y-4 overflow-y-auto rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 shadow-2xl`}
       >
         <div className="flex items-center justify-between">
           <SpringTabs
@@ -496,11 +503,64 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </div>
         )}
 
+        {mode === 'register' && (
+          <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <span className="t-sm font-semibold text-[var(--ink-primary)]">
+                使用须知与免责声明
+              </span>
+              <button
+                type="button"
+                onClick={() => setTermsExpanded((v) => !v)}
+                className="t-sm shrink-0 font-medium text-[var(--accent)] hover:underline"
+              >
+                {termsExpanded ? '收起条款' : '展开全部'}
+              </button>
+            </div>
+            <div
+              className={`${
+                termsExpanded ? 'max-h-72' : 'max-h-28'
+              } space-y-1.5 overflow-y-auto pr-1 text-[13px] leading-relaxed text-[var(--ink-secondary)]`}
+            >
+              <p>
+                <strong className="font-medium text-[var(--ink-primary)]">1. 数据安全提示：</strong>
+                ToolBay 为个人独立开发与维护的项目，你发布的源码与在线数据会留存于平台服务器。开发者不会主动查看用户数据，但仍请切勿在平台存放账号密码、隐私证件、商业机密或支付信息等敏感内容。
+              </p>
+              <p>
+                <strong className="font-medium text-[var(--ink-primary)]">2. 平台定位与环境维护：</strong>
+                本平台仅用于学习交流与轻量化创意 / Idea 验证。请共同维护健康合规的使用环境，严禁发布或传播任何违反法律法规、侵权、钓鱼诈骗、恶意攻击或危害网络安全的行为。
+              </p>
+              <p>
+                <strong className="font-medium text-[var(--ink-primary)]">3. 违规处理与反馈举报：</strong>
+                平台严格遵守法律法规，不对任何违法违规行为作任何背书。一经发现违规内容，将立即下架并封禁相关账号；如在使用中发现违规内容，请随时通过应用右下角「反馈」渠道向管理员举报。
+              </p>
+              <p>
+                <strong className="font-medium text-[var(--ink-primary)]">4. 免责声明：</strong>
+                平台仅提供中立的技术托管工具服务，使用者对其发布及应用内产生的一切内容独立承担全部责任，平台及开发者不承担任何连带责任。
+              </p>
+            </div>
+            <label className="mt-2.5 flex cursor-pointer items-start gap-2 border-t border-[var(--border-hairline)] pt-2.5 text-[13px] font-medium text-[var(--ink-primary)]">
+              <input
+                type="checkbox"
+                checked={acceptedTerms}
+                onChange={(e) => {
+                  setAcceptedTerms(e.target.checked);
+                  if (e.target.checked && error.includes('免责声明')) {
+                    setError('');
+                  }
+                }}
+                className="mt-0.5 h-4 w-4 shrink-0 rounded border-[var(--border-strong)] accent-[var(--ink-primary)]"
+              />
+              <span>我已阅读并同意上述《使用须知与免责声明》</span>
+            </label>
+          </div>
+        )}
+
         {error && <p className="t-sm text-[var(--danger)]">{error}</p>}
 
         <button
           type="submit"
-          disabled={submitting}
+          disabled={submitting || (mode === 'register' && !acceptedTerms)}
           className="t-body w-full rounded-lg bg-[var(--ink-primary)] py-2.5 font-medium text-white transition-opacity ease-studio hover:opacity-90 disabled:opacity-50"
         >
           {submitLabel}

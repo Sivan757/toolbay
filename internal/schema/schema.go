@@ -336,7 +336,19 @@ func ensureFeedbackCollection(app core.App) error {
 }
 
 func ensureUserProfilesCollection(app core.App) error {
-	if _, err := app.FindCollectionByNameOrId(ColUserProfiles); err == nil {
+	if existing, err := app.FindCollectionByNameOrId(ColUserProfiles); err == nil {
+		changed := false
+		if existing.Fields.GetByName("terms_accepted_at") == nil {
+			existing.Fields.Add(&core.TextField{Name: "terms_accepted_at", Max: 64})
+			changed = true
+		}
+		if existing.Fields.GetByName("terms_version") == nil {
+			existing.Fields.Add(&core.TextField{Name: "terms_version", Max: 32})
+			changed = true
+		}
+		if changed {
+			return app.Save(existing)
+		}
 		return nil
 	}
 
@@ -346,6 +358,8 @@ func ensureUserProfilesCollection(app core.App) error {
 		&core.TextField{Name: "email", Max: 160},
 		&core.TextField{Name: "name", Max: 120},
 		&core.TextField{Name: "invited_by_code", Max: 64},
+		&core.TextField{Name: "terms_accepted_at", Max: 64},
+		&core.TextField{Name: "terms_version", Max: 32},
 		&core.NumberField{Name: "max_tools", OnlyInt: true},
 		&core.NumberField{Name: "max_versions", OnlyInt: true},
 		&core.BoolField{Name: "can_invite"},

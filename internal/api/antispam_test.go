@@ -277,7 +277,19 @@ func TestManagementAntiSpamInviteQuotaAndAdminRoutes(t *testing.T) {
 		t.Fatalf("expected 400 on honeypot trigger, got %d", rec.Code)
 	}
 
-	// 4. Valid PoW registration succeeds (201)
+	// 3b. Missing terms acceptance rejects with 400 without consuming PoW
+	rec = doReq(http.MethodPost, "/api/toolbay/auth/register", "", "1.1.1.21", map[string]any{
+		"email":          "no-terms@example.com",
+		"password":       "password123",
+		"pow_challenge":  chResp.Challenge,
+		"pow_nonce":      solvePoWForTest(chResp.Challenge, chResp.Difficulty),
+		"accepted_terms": false,
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when terms not accepted, got %d (%s)", rec.Code, rec.Body.String())
+	}
+
+	// 4. Valid PoW registration with accepted_terms=true succeeds (201) and stamps terms fields
 	nonce := solvePoWForTest(chResp.Challenge, chResp.Difficulty)
 	rec = doReq(http.MethodPost, "/api/toolbay/auth/register", "", "1.1.1.3", map[string]any{
 		"email":            "alice@example.com",
@@ -286,6 +298,7 @@ func TestManagementAntiSpamInviteQuotaAndAdminRoutes(t *testing.T) {
 		"name":             "Alice",
 		"pow_challenge":    chResp.Challenge,
 		"pow_nonce":        nonce,
+		"accepted_terms":   true,
 	})
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("expected 201 on valid register, got %d (%s)", rec.Code, rec.Body.String())
@@ -293,6 +306,10 @@ func TestManagementAntiSpamInviteQuotaAndAdminRoutes(t *testing.T) {
 	var regAuth auth.AuthResult
 	if err := json.Unmarshal(rec.Body.Bytes(), &regAuth); err != nil {
 		t.Fatalf("unmarshal register auth: %v", err)
+	}
+	profileRec, err := app.FindFirstRecordByFilter(schema.ColUserProfiles, "user_id = {:uid}", map[string]any{"uid": regAuth.User.ID})
+	if err != nil || profileRec.GetString("terms_version") != service.CurrentTermsVersion || profileRec.GetString("terms_accepted_at") == "" {
+		t.Fatalf("expected terms acceptance recorded on tb_user_profiles, err=%v rec=%v", err, profileRec)
 	}
 
 	// 5. /me for regular user returns quota and omits auth_pb_host
@@ -361,10 +378,11 @@ func TestManagementAntiSpamInviteQuotaAndAdminRoutes(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &chResp)
 	nonce = solvePoWForTest(chResp.Challenge, chResp.Difficulty)
 	rec = doReq(http.MethodPost, "/api/toolbay/auth/register", "", "1.1.1.5", map[string]any{
-		"email":         "bob@example.com",
-		"password":      "password123",
-		"pow_challenge": chResp.Challenge,
-		"pow_nonce":     nonce,
+		"email":          "bob@example.com",
+		"password":       "password123",
+		"pow_challenge":  chResp.Challenge,
+		"pow_nonce":      nonce,
+		"accepted_terms": true,
 	})
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 when invite required but missing, got %d", rec.Code)
@@ -375,11 +393,12 @@ func TestManagementAntiSpamInviteQuotaAndAdminRoutes(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &chResp)
 	nonce = solvePoWForTest(chResp.Challenge, chResp.Difficulty)
 	rec = doReq(http.MethodPost, "/api/toolbay/auth/register", "", "1.1.1.5", map[string]any{
-		"email":         "bob@example.com",
-		"password":      "password123",
-		"invite_code":   invResp.Item.Code,
-		"pow_challenge": chResp.Challenge,
-		"pow_nonce":     nonce,
+		"email":          "bob@example.com",
+		"password":       "password123",
+		"invite_code":    invResp.Item.Code,
+		"pow_challenge":  chResp.Challenge,
+		"pow_nonce":      nonce,
+		"accepted_terms": true,
 	})
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("expected 201 with valid invite, got %d (%s)", rec.Code, rec.Body.String())

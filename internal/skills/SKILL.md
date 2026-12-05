@@ -42,7 +42,8 @@ Every HTML page served by ToolBay's isolated sandbox automatically injects `wind
 Rules for generated micro-apps:
 1. Prefer a single self-contained `index.html` (inline CSS + vanilla JS) or a pre-built static folder (`dist/`) with `index.html`.
 2. Avoid external CDN dependencies unless explicitly requested (`--allow-cdn`), so tools work reliably in enterprise intranets.
-3. Use `window.ToolBay` for all persistence:
+3. Never store sensitive credentials, personal IDs, or payment secrets in hosted micro-apps (ToolBay is an indie platform for learning & idea prototyping; violations are taken down immediately).
+4. Use `window.ToolBay` for all persistence:
 
 ```js
 // Inspect runtime context

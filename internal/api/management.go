@@ -216,12 +216,16 @@ func RegisterManagementRoutes(
 			PoWChallenge    string `json:"pow_challenge"`
 			PoWNonce        string `json:"pow_nonce"`
 			Website         string `json:"website"`
+			AcceptedTerms   bool   `json:"accepted_terms"`
 		}
 		if err := json.NewDecoder(io.LimitReader(e.Request.Body, 64*1024)).Decode(&body); err != nil {
 			return e.BadRequestError("invalid JSON payload", err)
 		}
 		if strings.TrimSpace(body.Website) != "" {
 			return e.BadRequestError("invalid registration request", nil)
+		}
+		if !body.AcceptedTerms {
+			return e.BadRequestError("请先阅读并同意《使用须知与免责声明》", nil)
 		}
 
 		if antiSpam.TurnstileEnabled() {
@@ -258,6 +262,7 @@ func RegisterManagementRoutes(
 			_ = svc.ConsumeInviteCode(normInviteCode)
 		}
 		_, _ = svc.EnsureUserProfile(&res.User, normInviteCode)
+		_ = svc.RecordTermsAcceptance(&res.User, service.CurrentTermsVersion)
 		return e.JSON(http.StatusCreated, res)
 	})
 

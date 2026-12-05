@@ -87,6 +87,7 @@ export const api = {
     pow_challenge?: string;
     pow_nonce?: string;
     website?: string;
+    accepted_terms: boolean;
   }) => {
     const data = await req<{ token: string; user: UserActor }>('/api/toolbay/auth/register', {
       method: 'POST',
