@@ -5,6 +5,7 @@ import { api, buildToolURL, getStoredJWT, setStoredJWT } from './api';
 import { AuthModal } from './components/AuthModal';
 import { CommandPalette } from './components/CommandPalette';
 import { CreatorConsoleView } from './components/CreatorConsoleView';
+import { LegalDocView } from './components/LegalDocView';
 import { MCPView } from './components/MCPView';
 import { OAuthAuthorizeView } from './components/OAuthAuthorizeView';
 import {
@@ -21,7 +22,7 @@ import { ToolThumbnail } from './components/ToolThumbnail';
 import { ToolWorkspace, type WorkspaceTab } from './components/ToolWorkspace';
 import type { PublicConfig, QuotaSummary, ToolItem, UserActor } from './types';
 
-type AppView = 'gallery' | 'console' | 'mcp' | 'detail';
+type AppView = 'gallery' | 'console' | 'mcp' | 'detail' | 'terms' | 'privacy';
 
 function StudioShell() {
   const { notify } = useToast();
@@ -29,9 +30,13 @@ function StudioShell() {
   const [user, setUser] = useState<UserActor | null>(null);
   const [quota, setQuota] = useState<QuotaSummary | null>(null);
   const [routePath, setRoutePath] = useState(() => window.location.pathname);
-  const [view, setView] = useState<AppView>(() =>
-    window.location.pathname === '/console' ? 'console' : 'gallery'
-  );
+  const [view, setView] = useState<AppView>(() => {
+    const p = window.location.pathname;
+    if (p === '/console') return 'console';
+    if (p === '/terms') return 'terms';
+    if (p === '/privacy') return 'privacy';
+    return 'gallery';
+  });
   const [selectedSlug, setSelectedSlug] = useState('');
   const [detailInitialTab, setDetailInitialTab] = useState<WorkspaceTab>('preview');
   const [detailReturnView, setDetailReturnView] = useState<'gallery' | 'console'>('gallery');
@@ -91,15 +96,28 @@ function StudioShell() {
 
   const navigateToView = (nextView: AppView) => {
     setView(nextView);
-    if (nextView === 'console') {
-      if (window.location.pathname !== '/console') {
-        window.history.pushState({}, '', '/console');
-        setRoutePath('/console');
+    const targetPath =
+      nextView === 'console'
+        ? '/console'
+        : nextView === 'terms'
+          ? '/terms'
+          : nextView === 'privacy'
+            ? '/privacy'
+            : null;
+    if (targetPath) {
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({}, '', targetPath);
+        setRoutePath(targetPath);
       }
-    } else if (window.location.pathname === '/console') {
+    } else if (
+      window.location.pathname === '/console' ||
+      window.location.pathname === '/terms' ||
+      window.location.pathname === '/privacy'
+    ) {
       window.history.pushState({}, '', '/');
       setRoutePath('/');
     }
+    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const openToolDetail = (
@@ -130,8 +148,16 @@ function StudioShell() {
       setRoutePath(p);
       if (p === '/console') {
         setView('console');
+      } else if (p === '/terms') {
+        setView('terms');
+      } else if (p === '/privacy') {
+        setView('privacy');
       } else if (p === '/') {
-        setView((cur) => (cur === 'console' || cur === 'detail' ? 'gallery' : cur));
+        setView((cur) =>
+          cur === 'console' || cur === 'detail' || cur === 'terms' || cur === 'privacy'
+            ? 'gallery'
+            : cur
+        );
       }
     };
     window.addEventListener('popstate', onPopState);
@@ -629,6 +655,36 @@ function StudioShell() {
               </div>
             )}
           </div>
+
+          <footer className="border-t border-[var(--border-hairline)]">
+            <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-3 px-4 py-6 sm:px-6">
+              <p className="t-sm text-[var(--ink-muted)]">
+                ToolBay · 轻量化微应用托管与 AI 创意验证平台
+              </p>
+              <div className="t-sm flex items-center gap-4 text-[var(--ink-secondary)]">
+                <a
+                  href="/terms"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigateToView('terms');
+                  }}
+                  className="hover:text-[var(--ink-primary)] hover:underline"
+                >
+                  用户服务协议
+                </a>
+                <a
+                  href="/privacy"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigateToView('privacy');
+                  }}
+                  className="hover:text-[var(--ink-primary)] hover:underline"
+                >
+                  隐私保护政策
+                </a>
+              </div>
+            </div>
+          </footer>
         </main>
       )}
 
@@ -672,6 +728,14 @@ function StudioShell() {
 
       {view === 'mcp' && (
         <MCPView isLoggedIn={isLoggedIn} onNeedLogin={() => setAuthModalMode('login')} />
+      )}
+
+      {(view === 'terms' || view === 'privacy') && (
+        <LegalDocView
+          doc={view === 'privacy' ? 'privacy' : 'terms'}
+          onSwitchDoc={(d) => navigateToView(d)}
+          onBack={() => navigateToView('gallery')}
+        />
       )}
 
       {view === 'detail' && selectedSlug && (

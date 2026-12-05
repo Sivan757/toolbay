@@ -17,7 +17,7 @@ import (
 
 const (
 	runtimeSettingsKey  = "runtime"
-	CurrentTermsVersion = "2026-12-05"
+	CurrentTermsVersion = "2026-12-05.2"
 )
 
 var (

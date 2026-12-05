@@ -225,7 +225,7 @@ func RegisterManagementRoutes(
 			return e.BadRequestError("invalid registration request", nil)
 		}
 		if !body.AcceptedTerms {
-			return e.BadRequestError("请先阅读并同意《使用须知与免责声明》", nil)
+			return e.BadRequestError("请先阅读并同意《用户服务协议》与《隐私保护政策》", nil)
 		}
 
 		if antiSpam.TurnstileEnabled() {

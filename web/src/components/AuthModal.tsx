@@ -283,7 +283,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         return;
       }
       if (!acceptedTerms) {
-        setError('请先阅读并勾选同意《使用须知与免责声明》');
+        setError('请先阅读并勾选同意《用户服务协议》与《隐私保护政策》');
         return;
       }
       if (turnstileSiteKey && !turnstileToken) {
@@ -523,8 +523,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               } space-y-1.5 overflow-y-auto pr-1 text-[13px] leading-relaxed text-[var(--ink-secondary)]`}
             >
               <p>
-                <strong className="font-medium text-[var(--ink-primary)]">1. 数据安全提示：</strong>
-                ToolBay 为个人独立开发与维护的项目，你发布的源码与在线数据会留存于平台服务器。开发者不会主动查看用户数据，但仍请切勿在平台存放账号密码、隐私证件、商业机密或支付信息等敏感内容。
+                <strong className="font-medium text-[var(--ink-primary)]">1. 数据安全与隐私承诺：</strong>
+                ToolBay 为个人独立开发与维护的项目，你发布的源码与在线数据会留存于平台服务器。我们不主动窥视或向第三方出售用户数据，基础信息仅用于注册鉴权；请切勿存放账号密码、隐私证件、商业机密或支付信息等敏感内容。
               </p>
               <p>
                 <strong className="font-medium text-[var(--ink-primary)]">2. 平台定位与环境维护：</strong>
@@ -545,13 +545,34 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 checked={acceptedTerms}
                 onChange={(e) => {
                   setAcceptedTerms(e.target.checked);
-                  if (e.target.checked && error.includes('免责声明')) {
+                  if (e.target.checked && (error.includes('免责声明') || error.includes('用户服务协议'))) {
                     setError('');
                   }
                 }}
                 className="mt-0.5 h-4 w-4 shrink-0 rounded border-[var(--border-strong)] accent-[var(--ink-primary)]"
               />
-              <span>我已阅读并同意上述《使用须知与免责声明》</span>
+              <span>
+                我已阅读并同意{' '}
+                <a
+                  href="/terms"
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                  className="text-[var(--accent)] hover:underline"
+                >
+                  《用户服务协议》
+                </a>{' '}
+                与{' '}
+                <a
+                  href="/privacy"
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                  className="text-[var(--accent)] hover:underline"
+                >
+                  《隐私保护政策》
+                </a>
+              </span>
             </label>
           </div>
         )}
