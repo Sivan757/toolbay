@@ -1,6 +1,6 @@
-# ToolBay
+# 兔贝 ToolBay
 
-> 开源、单容器、面向企业内网的 **AI 微应用 / 单 HTML 工具托管、不可变版本管理、在线数据中心与 MCP 发布平台**（基于 [PocketBase](https://pocketbase.io/) MIT 底座构建）。
+> 开源、单容器、面向轻量创意与企业内网的 **AI 微应用 / 单 HTML 工具托管、不可变版本管理、在线数据中心与 MCP 发布平台**（基于 [PocketBase](https://pocketbase.io/) MIT 底座构建）。
 
 ---
 
@@ -8,13 +8,14 @@
 
 - **单 HTML / 前端静态包零门槛托管**：拖拽 `.html` / `.zip`（自动剥离单层 `dist/` 并防 Zip-Slip 穿越）或直接粘贴代码即可上线。
 - **CAS 内容寻址与不可变版本回滚**：基于 SHA-256 去重存储历史版本；支持任意历史版本独立预览、一键切换/回滚线上版本，且线上业务数据不受代码回滚影响。
-- **创作者工作台（Creator Console）**：在 ToolBay Studio 一站式管理自己发布的工具、版本历史、数据表、分享权限与用户反馈。
+- **创作者工作台（Creator Console）**：在 兔贝 ToolBay Studio 一站式管理自己发布的工具、版本历史、数据表、分享权限与用户反馈。
 - **口令分享与访问控制**：支持公开（`public`）/ 仅限链接（`private`）可见性、4-32 位访问口令保护（`passcode`）、数据只读模式（`data_readonly`）以及创作者按需开启的二创许可（`allow_remix`，默认 `false`）。
 - **优雅日落生命周期三件套（Graceful Sunset）与二创复用（Remix）**：
   - **`archived`（只读归档）**：冻结数据写入，沙箱自动渲染隔离的 Shadow DOM 顶部提示条，并提供 `GET /_data/{slug}/backup`（`ToolBay.info().lifecycle.backupUrl`）一键全量导出 KV 与数据表备份。
   - **`sunsetting`（日落公示期）**：支持 1–30 天公示期（默认 7 天），顶部 Shadow DOM 倒计时横幅提示迁移地址（`redirectUrl`）与备份导出；删除未完成日落公示的工具时接口返回 `409`（`requires_sunset: true`）进行安全拦截，亦支持管理员/作者显式 `force` 强制删除。
   - **`offline`（下线公告页）**：沙箱统一返回 `410 Gone` 下线提示页，展示公告、迁移链接及受控二创入口（仅当 `allow_remix` 开启时）。
-  - **自定义域名路由**：支持通过 `TOOLBAY_CUSTOM_DOMAINS` 将指定域名绑定到目标工具，并通过 `/api/toolbay/public/config` 的 `custom_domains` 自动生效于 Studio 与 CLI。
+  - **自定义域名路由与官方单字微应用**：支持通过 `TOOLBAY_CUSTOM_DOMAINS` 将指定域名绑定到目标工具，并通过 `/api/toolbay/public/config` 的 `custom_domains` 自动生效于 Studio 与 CLI。官方内置单字微应用包括：`home`（纯展示官方首页，自定义域名 `www.toolbay.kapukapu.cn`）、`lab`（全能力交互式体验实验室 `lab.app.<domain>`）、`terms`（用户服务协议）与 `privacy`（隐私保护政策）。
+- **沙箱自动注入（SDK + 默认 Favicon）**：托管在 兔贝 ToolBay 中的 HTML 无需手动引入脚本或图标，沙箱自动注入 `window.ToolBay` SDK 与默认品牌图标（`/_sdk/favicon.png` 及 `/favicon.ico` 兜底，同步开放 `/_sdk/logo.png`，若页面自定义了图标则以页面自身为准）。
 - **内置 PV / UV 分析与版本化反馈**：沙箱自动统计 PV、UV、交互与数据写入量，支持 `ToolBay.track(event)` 自定义埋点事件与 `ToolBay.feedback(...)` 分版本用户反馈及状态流转（`open` / `resolved`）。
 - **免后端在线数据管理（`window.ToolBay` SDK）**：沙箱自动为托管页面注入 `ToolBay.kv`（键值存储）与 `ToolBay.table(name)`（结构化数据表 CRUD），并在管理台提供可视化表格浏览、行编辑、搜索与 CSV/JSON 一键导出。
 - **企业内网基线安全**：
@@ -30,8 +31,8 @@
 
 | 端口 | 职责 | 主要路由 |
 | :--- | :--- | :--- |
-| **`6080`** | **控制面 + 数据后台 + MCP** | `/` (ToolBay Studio)、`/_/` (PocketBase Admin)、`/api/toolbay/*`、`/mcp` |
-| **`6081`** | **Cookieless 沙箱运行面** | `/t/{slug}/`、`/t/{slug}/v/{version}/`（及 `TOOLBAY_CUSTOM_DOMAINS` 自定义域名）、`/_sdk/toolbay.js`、`/_data/{slug}/*`（含 `/backup`） |
+| **`6080`** | **控制面 + 数据后台 + MCP** | `/` (兔贝 ToolBay Studio)、`/_/` (PocketBase Admin)、`/api/toolbay/*`、`/mcp` |
+| **`6081`** | **Cookieless 沙箱运行面** | `/t/{slug}/`、`/t/{slug}/v/{version}/`（及 `TOOLBAY_CUSTOM_DOMAINS` 自定义域名）、`/_sdk/toolbay.js`、`/_sdk/favicon.png`、`/_sdk/logo.png`、`/favicon.ico`、`/_data/{slug}/*`（含 `/backup`） |
 
 所有静态版本包（`/pb_data/cas`）与 SQLite 数据库（`/pb_data/data.db`）均持久化在同一目录 `/pb_data` 下，单容器无外部数据库依赖即可运行。
 
@@ -57,15 +58,19 @@ docker build -f deploy/Dockerfile.source -t toolbay:latest .
 ```
 
 启动后访问：
-- **ToolBay Studio**: `http://<server-ip>:6080`
+- **兔贝 ToolBay Studio**: `http://<server-ip>:6080`
 - **PocketBase 原生管理后台**: `http://<server-ip>:6080/_/`
-- **示例工具（团队午餐拼单助手）**: `http://<server-ip>:6081/t/team-lunch/`
+- **官方单字微应用**:
+  - `home`（纯展示官方首页 / `www.toolbay.kapukapu.cn`）: `http://<server-ip>:6081/t/home/`
+  - `lab`（全能力交互体验实验室 / `lab.app.<domain>`）: `http://<server-ip>:6081/t/lab/`
+  - `terms`（用户服务协议）: `http://<server-ip>:6081/t/terms/`
+  - `privacy`（隐私保护政策）: `http://<server-ip>:6081/t/privacy/`
 
 ---
 
 ## `window.ToolBay` 前端 SDK 速查
 
-托管在 ToolBay 中的 HTML 无需手动引入脚本或配置后端，沙箱网关会自动注入 `window.ToolBay`：
+托管在 兔贝 ToolBay 中的 HTML 无需手动引入脚本或配置后端，沙箱网关会自动注入 `window.ToolBay`（以及默认 `/_sdk/favicon.png` / `/favicon.ico` 图标兜底）：
 
 ```js
 // 0. 运行时上下文与生命周期信息（archived/sunsetting 会自动注入 Shadow DOM 顶部提示条）
@@ -99,7 +104,7 @@ await ToolBay.feedback({ kind: 'feature', rating: 5, content: '希望能按日�
 无需手动配置 MCP JSON 或复制长 Token，直接安装同仓维护的 CLI（[cli/](cli/)）与官方 Skill（[skills/toolbay/SKILL.md](skills/toolbay/SKILL.md)）：
 
 ```bash
-# 1. 从 ToolBay 实例直接安装 CLI（或后续通过 npm install -g toolbay-cli）
+# 1. 从 兔贝 ToolBay 实例直接安装 CLI（或后续通过 npm install -g toolbay-cli）
 npm install -g https://<your-host>/downloads/toolbay-cli.tgz
 
 # 2. 浏览器 OAuth2（PKCE）一键授权登录（无浏览器环境可用 --device）

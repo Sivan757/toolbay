@@ -539,7 +539,11 @@ func TestSandboxLifecycleArchivedSunsettingOfflineAndBackup(t *testing.T) {
 		"迁移到新版 &lt;V2&gt;",
 		"https://new.example.com/v2",
 		"https://toolbay.kapukapu.cn/?remix=lc-app",
-		"返回 ToolBay 广场",
+		"服务已下线 · 兔贝 ToolBay",
+		"复刻副本到我的 兔贝 ToolBay",
+		"返回 兔贝 ToolBay 广场",
+		`<link rel="icon" type="image/png" href="/_sdk/favicon.png">`,
+		`<img src="/_sdk/logo.png" alt="兔贝 ToolBay" width="44" height="44" style="display:block;border-radius:11px;margin-bottom:14px">`,
 	} {
 		if !strings.Contains(bodyOffline, want) {
 			t.Fatalf("expected offline page to contain %q, got: %s", want, bodyOffline)
@@ -711,5 +715,139 @@ func TestManagementLifecycleRemixAndDeleteGuardRoutes(t *testing.T) {
 	recAdminDel := doReq(http.MethodDelete, "/api/toolbay/tools/src-tool?force=true", adminLogin.Token, nil)
 	if recAdminDel.Code != http.StatusOK {
 		t.Fatalf("expected 200 on admin delete, got %d: %s", recAdminDel.Code, recAdminDel.Body.String())
+	}
+}
+
+func TestSandboxFaviconEndpointsAndAutoInjection(t *testing.T) {
+	svc, _, srv := newTestSandboxEnv(t)
+	actor := &auth.Actor{ID: "u_fav", Email: "fav@example.com", Name: "FavUser"}
+
+	// 1. GET /_sdk/favicon.png returns 200 image/png matching embedded faviconPNG with ETag, immutable cache when ?v=faviconHash, and 304 on If-None-Match
+	reqPNG := httptest.NewRequest(http.MethodGet, "https://app.toolbay.kapukapu.cn/_sdk/favicon.png?v="+faviconHash, nil)
+	recPNG := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(recPNG, reqPNG)
+	if recPNG.Code != http.StatusOK {
+		t.Fatalf("expected 200 for /_sdk/favicon.png, got %d", recPNG.Code)
+	}
+	if ct := recPNG.Header().Get("Content-Type"); ct != "image/png" {
+		t.Fatalf("unexpected Content-Type for /_sdk/favicon.png: %q", ct)
+	}
+	if cc := recPNG.Header().Get("Cache-Control"); cc != "public, max-age=31536000, immutable" {
+		t.Fatalf("unexpected Cache-Control for /_sdk/favicon.png: %q", cc)
+	}
+	if !bytes.Equal(recPNG.Body.Bytes(), faviconPNG) {
+		t.Fatalf("expected /_sdk/favicon.png body to match embedded faviconPNG (got %d bytes, want %d)", recPNG.Body.Len(), len(faviconPNG))
+	}
+	etag := recPNG.Header().Get("ETag")
+	if etag == "" {
+		t.Fatal("expected non-empty ETag for /_sdk/favicon.png")
+	}
+
+	reqPNG304 := httptest.NewRequest(http.MethodGet, "https://app.toolbay.kapukapu.cn/_sdk/favicon.png", nil)
+	reqPNG304.Header.Set("If-None-Match", etag)
+	recPNG304 := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(recPNG304, reqPNG304)
+	if recPNG304.Code != http.StatusNotModified {
+		t.Fatalf("expected 304 Not Modified for /_sdk/favicon.png, got %d", recPNG304.Code)
+	}
+
+	// GET /_sdk/logo.png returns 200 image/png matching embedded brandLogoPNG
+	reqLogo := httptest.NewRequest(http.MethodGet, "https://app.toolbay.kapukapu.cn/_sdk/logo.png?v="+logoHash, nil)
+	recLogo := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(recLogo, reqLogo)
+	if recLogo.Code != http.StatusOK {
+		t.Fatalf("expected 200 for /_sdk/logo.png, got %d", recLogo.Code)
+	}
+	if ct := recLogo.Header().Get("Content-Type"); ct != "image/png" {
+		t.Fatalf("unexpected Content-Type for /_sdk/logo.png: %q", ct)
+	}
+	if !bytes.Equal(recLogo.Body.Bytes(), brandLogoPNG) {
+		t.Fatalf("expected /_sdk/logo.png body to match embedded brandLogoPNG (got %d bytes, want %d)", recLogo.Body.Len(), len(brandLogoPNG))
+	}
+
+	// Root /favicon.ico fallback
+	reqRootIco := httptest.NewRequest(http.MethodGet, "https://app.toolbay.kapukapu.cn/favicon.ico", nil)
+	recRootIco := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(recRootIco, reqRootIco)
+	if recRootIco.Code != http.StatusOK || recRootIco.Header().Get("Content-Type") != "image/x-icon" {
+		t.Fatalf("expected 200 image/x-icon for root /favicon.ico, got %d (%q)", recRootIco.Code, recRootIco.Header().Get("Content-Type"))
+	}
+
+	// 2. Hosted tool WITHOUT favicon.ico and WITHOUT <link rel="icon">
+	if _, _, err := svc.Publish(service.PublishInput{
+		Slug:       "no-icon-app",
+		Name:       "No Icon App",
+		Visibility: "public",
+		HTMLBytes:  []byte(`<!doctype html><html><head><title>Plain</title></head><body><h1>Plain</h1></body></html>`),
+		Activate:   true,
+	}, actor); err != nil {
+		t.Fatalf("publish no-icon-app: %v", err)
+	}
+
+	reqNoIco := httptest.NewRequest(http.MethodGet, "https://no-icon-app.app.toolbay.kapukapu.cn/favicon.ico", nil)
+	recNoIco := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(recNoIco, reqNoIco)
+	if recNoIco.Code != http.StatusOK {
+		t.Fatalf("expected 200 fallback for /favicon.ico on hosted tool, got %d", recNoIco.Code)
+	}
+	if ct := recNoIco.Header().Get("Content-Type"); ct != "image/x-icon" {
+		t.Fatalf("expected image/x-icon for /favicon.ico fallback, got %q", ct)
+	}
+	if cc := recNoIco.Header().Get("Cache-Control"); cc != "public, max-age=86400" {
+		t.Fatalf("unexpected Cache-Control for /favicon.ico fallback: %q", cc)
+	}
+	if !bytes.Equal(recNoIco.Body.Bytes(), faviconICO) {
+		t.Fatalf("expected /favicon.ico fallback body to match embedded faviconICO")
+	}
+
+	reqHeadIco := httptest.NewRequest(http.MethodHead, "https://no-icon-app.app.toolbay.kapukapu.cn/favicon.ico", nil)
+	recHeadIco := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(recHeadIco, reqHeadIco)
+	if recHeadIco.Code != http.StatusOK || recHeadIco.Body.Len() != 0 {
+		t.Fatalf("expected 200 empty body for HEAD /favicon.ico, got %d len=%d", recHeadIco.Code, recHeadIco.Body.Len())
+	}
+
+	// Served HTML gets auto-injected <link rel="icon" ...>
+	reqHTMLNoIco := httptest.NewRequest(http.MethodGet, "https://no-icon-app.app.toolbay.kapukapu.cn/", nil)
+	recHTMLNoIco := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(recHTMLNoIco, reqHTMLNoIco)
+	if recHTMLNoIco.Code != http.StatusOK {
+		t.Fatalf("expected 200 HTML for no-icon-app, got %d", recHTMLNoIco.Code)
+	}
+	wantLink := `<link rel="icon" type="image/png" sizes="64x64" href="https://no-icon-app.app.toolbay.kapukapu.cn/_sdk/favicon.png?v=` + faviconHash + `">`
+	if !strings.Contains(recHTMLNoIco.Body.String(), wantLink) {
+		t.Fatalf("expected injected favicon link %q in HTML, got: %s", wantLink, recHTMLNoIco.Body.String())
+	}
+
+	// 3. Hosted tool WITH custom <link rel="icon"> and custom favicon.ico does NOT get duplicate injection or fallback override
+	customZIP := makeTestZip(t, map[string]string{
+		"index.html":  `<!doctype html><html><head><link rel="icon" href="/custom.ico"><title>Custom</title></head><body><h1>Custom</h1></body></html>`,
+		"favicon.ico": "CUSTOM_ICO_BYTES",
+	})
+	if _, _, err := svc.Publish(service.PublishInput{
+		Slug:       "custom-icon-app",
+		Name:       "Custom Icon App",
+		Visibility: "public",
+		ZIPBytes:   customZIP,
+		Activate:   true,
+	}, actor); err != nil {
+		t.Fatalf("publish custom-icon-app: %v", err)
+	}
+
+	reqHTMLCustom := httptest.NewRequest(http.MethodGet, "https://custom-icon-app.app.toolbay.kapukapu.cn/", nil)
+	recHTMLCustom := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(recHTMLCustom, reqHTMLCustom)
+	if recHTMLCustom.Code != http.StatusOK {
+		t.Fatalf("expected 200 HTML for custom-icon-app, got %d", recHTMLCustom.Code)
+	}
+	if strings.Contains(recHTMLCustom.Body.String(), "/_sdk/favicon.png") {
+		t.Fatalf("did not expect auto-injected /_sdk/favicon.png when HTML already declares icon link: %s", recHTMLCustom.Body.String())
+	}
+
+	reqCustomIco := httptest.NewRequest(http.MethodGet, "https://custom-icon-app.app.toolbay.kapukapu.cn/favicon.ico", nil)
+	recCustomIco := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(recCustomIco, reqCustomIco)
+	if recCustomIco.Code != http.StatusOK || recCustomIco.Body.String() != "CUSTOM_ICO_BYTES" {
+		t.Fatalf("expected custom favicon.ico bytes, got %d: %q", recCustomIco.Code, recCustomIco.Body.String())
 	}
 }

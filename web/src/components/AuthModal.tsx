@@ -526,7 +526,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             >
               <p>
                 <strong className="font-medium text-[var(--ink-primary)]">1. 数据安全与隐私承诺：</strong>
-                ToolBay 为个人独立开发与维护的项目，你发布的源码与在线数据会留存于平台服务器。我们尊重你的数据隐私，不会查阅或向第三方出售、共享用户未公开的数据，基础账号信息仅用于注册与登录鉴权；请切勿存放账号密码、隐私证件、商业机密或支付信息等敏感内容。
+                兔贝（ToolBay）为个人独立开发与维护的项目，你发布的源码与在线数据会留存于平台服务器。我们尊重你的数据隐私，不会查阅或向第三方出售、共享用户未公开的数据，基础账号信息仅用于注册与登录鉴权；请切勿存放账号密码、隐私证件、商业机密或支付信息等敏感内容。
               </p>
               <p>
                 <strong className="font-medium text-[var(--ink-primary)]">2. 平台定位与环境维护：</strong>

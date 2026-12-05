@@ -614,7 +614,7 @@ func (s *Service) recordToToolDTO(rec *core.Record, canManage bool, includeOwner
 	activeVer := rec.GetInt("active_version")
 	ownerName := rec.GetString("owner_name")
 	if ownerName == "" {
-		ownerName = "ToolBay 官方"
+		ownerName = "兔贝官方"
 	}
 	dto := ToolDTO{
 		ID:               rec.Id,

@@ -52,7 +52,7 @@ func TestEnsureDemosSeedsCleanOfficialMicroApps(t *testing.T) {
 		visibility string
 	}{
 		{slug: "home", visibility: "public"},
-		{slug: "task-board", visibility: "public"},
+		{slug: "lab", visibility: "public"},
 		{slug: "terms", visibility: "private"},
 		{slug: "privacy", visibility: "private"},
 	}
@@ -76,20 +76,30 @@ func TestEnsureDemosSeedsCleanOfficialMicroApps(t *testing.T) {
 		}
 	}
 
-	if _, err := svc.GetKV("home", "showcase_stats"); err != nil {
-		t.Fatalf("expected showcase_stats KV on home: %v", err)
+	// home must be pinned & pure showcase (0 KV entries and 0 tables)
+	homeDTO, err := svc.GetTool("home", admin)
+	if err != nil {
+		t.Fatalf("GetTool(home): %v", err)
 	}
-	guestRows, err := svc.ListRows("home", "guestbook", 20)
-	if err != nil || len(guestRows) != 4 {
-		t.Fatalf("expected 4 guestbook rows on home, got len=%d err=%v", len(guestRows), err)
+	if !homeDTO.Pinned {
+		t.Fatalf("expected home to be pinned")
+	}
+	homeKV, err := svc.ListKV("home")
+	if err != nil || len(homeKV) != 0 {
+		t.Fatalf("expected 0 KV entries on pure showcase home, got len=%d err=%v", len(homeKV), err)
+	}
+	homeTables, err := svc.ListTables("home")
+	if err != nil || len(homeTables) != 0 {
+		t.Fatalf("expected 0 tables on pure showcase home, got len=%d err=%v", len(homeTables), err)
 	}
 
-	if _, err := svc.GetKV("task-board", "board_meta"); err != nil {
-		t.Fatalf("expected board_meta KV on task-board: %v", err)
+	// lab must have lab_config KV and 5 starter rows in tasks table
+	if _, err := svc.GetKV("lab", "lab_config"); err != nil {
+		t.Fatalf("expected lab_config KV on lab: %v", err)
 	}
-	taskRows, err := svc.ListRows("task-board", "tasks", 20)
+	taskRows, err := svc.ListRows("lab", "tasks", 20)
 	if err != nil || len(taskRows) != 5 {
-		t.Fatalf("expected 5 task rows on task-board, got len=%d err=%v", len(taskRows), err)
+		t.Fatalf("expected 5 task rows on lab, got len=%d err=%v", len(taskRows), err)
 	}
 
 	listed, err := svc.ListTools(nil, "all")
@@ -99,8 +109,8 @@ func TestEnsureDemosSeedsCleanOfficialMicroApps(t *testing.T) {
 	if listed[0].Slug != "home" || !listed[0].Pinned {
 		t.Fatalf("expected pinned home first in gallery, got %+v", listed[0])
 	}
-	if listed[1].Slug != "task-board" {
-		t.Fatalf("expected task-board second in gallery, got %+v", listed[1])
+	if listed[1].Slug != "lab" {
+		t.Fatalf("expected lab second in gallery, got %+v", listed[1])
 	}
 
 	forbiddenWord := []byte("窥视")
@@ -109,6 +119,7 @@ func TestEnsureDemosSeedsCleanOfficialMicroApps(t *testing.T) {
 		raw  []byte
 	}{
 		{name: "home.html", raw: homeHTML},
+		{name: "lab.html", raw: labHTML},
 		{name: "terms.html", raw: termsHTML},
 		{name: "privacy.html", raw: privacyHTML},
 	} {

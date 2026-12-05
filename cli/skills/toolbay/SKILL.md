@@ -1,15 +1,15 @@
 ---
 name: toolbay
-description: Build, publish, version, and manage single-HTML or static micro-apps and their online KV/table data on ToolBay using the toolbay CLI with OAuth2 login.
+description: Build, publish, version, and manage single-HTML or static micro-apps and their online KV/table data on 兔贝 ToolBay using the toolbay CLI with OAuth2 login.
 ---
 
-# ToolBay Skill
+# 兔贝 ToolBay Skill
 
-Build self-contained HTML or static frontend micro-apps, deploy them to ToolBay, and persist online KV / structured table data with zero custom backend code.
+Build self-contained HTML or static frontend micro-apps, deploy them to **兔贝 ToolBay**, and persist online KV / structured table data with zero custom backend code.
 
 ## 1. Install CLI & Authenticate (OAuth2)
 
-Install the CLI directly from this ToolBay instance (no manual token copy-pasting):
+Install the CLI directly from this 兔贝 ToolBay instance (no manual token copy-pasting):
 
 ```bash
 npm install -g https://toolbay.kapukapu.cn/downloads/toolbay-cli.tgz
@@ -35,14 +35,14 @@ Install this skill file into local AI agent directories if needed:
 toolbay skill install --agent all
 ```
 
-## 2. Building Micro-Apps (`window.ToolBay` SDK)
+## 2. Building Micro-Apps (`window.ToolBay` SDK & Sandbox Auto-Favicon)
 
-Every HTML page served by ToolBay's isolated sandbox automatically injects `window.ToolBay` and strict CSP headers. Do **not** add `<script src="/_sdk/toolbay.js">` manually and do **not** invent backend APIs.
+Every HTML page served by 兔贝 ToolBay's isolated sandbox automatically injects `window.ToolBay` and strict CSP headers, as well as a default **auto-favicon** (`/_sdk/favicon.png` + `/favicon.ico` fallback, with `/_sdk/logo.png` also available for brand badges) when the HTML does not declare its own icon. Do **not** add `<script src="/_sdk/toolbay.js">` manually and do **not** invent backend APIs.
 
 Rules for generated micro-apps:
 1. Prefer a single self-contained `index.html` (inline CSS + vanilla JS) or a pre-built static folder (`dist/`) with `index.html`.
 2. Avoid external CDN dependencies unless explicitly requested (`--allow-cdn`), so tools work reliably in enterprise intranets.
-3. Never store sensitive credentials, personal IDs, or payment secrets in hosted micro-apps (ToolBay is an indie platform for learning & idea prototyping; violations are taken down immediately).
+3. Never store sensitive credentials, personal IDs, or payment secrets in hosted micro-apps (兔贝 ToolBay is an indie platform for learning & idea prototyping; violations are taken down immediately).
 4. Use `window.ToolBay` for all persistence:
 
 ```js
@@ -94,7 +94,10 @@ await ToolBay.feedback({
   - `sunsetting`: read-only grace period (default `7` days, configurable `1..30` days). Sandbox renders the Shadow DOM top banner with the `sunsetAt` countdown/deadline, migration `redirectUrl`, and `GET /_data/{slug}/backup` export. Deleting an active/un-sunsetted tool via `DELETE /api/toolbay/tools/{slug}` returns `409` (`requires_sunset: true`) unless sunsetting is complete or `?force=true` is used.
   - `offline`: sandbox serves a `410 Gone` notice page with optional `notice`, `redirectUrl`, and remix action (if `allow_remix` is `true`).
 - **Opt-In Remix (`allow_remix`)**: `allow_remix` defaults to `false`. Creators can opt in via `toolbay share <slug> --allow-remix true` or `toolbay lifecycle <slug> --allow-remix true`, enabling others to fork the bundle into a new tool via `toolbay remix`.
-- **Custom Domains**: Instances configured with `TOOLBAY_CUSTOM_DOMAINS` expose `custom_domains` in `GET /api/toolbay/public/config` (`{ "<host>": "<slug>" }`). `toolbay` CLI (`deploy`, `ls`, `share`, `remix`) resolves custom domain URLs automatically.
+- **Custom Domains & Official Built-In Micro-Apps**: Instances configured with `TOOLBAY_CUSTOM_DOMAINS` expose `custom_domains` in `GET /api/toolbay/public/config` (`{ "<host>": "<slug>" }`). `toolbay` CLI (`deploy`, `ls`, `share`, `remix`) resolves custom domain URLs automatically. Official single-word micro-apps include:
+  - `home`: pure-showcase official homepage (bound to `www.toolbay.kapukapu.cn` when custom domains are configured).
+  - `lab`: all-in-one interactive capability showcase (`lab.app.<domain>`).
+  - `terms` & `privacy`: hosted legal/terms and privacy policy micro-apps.
 
 > Tip for Agents: When generating interactive tools, wire `ToolBay.track('<action>')` on 2–3 key user actions (e.g. `submit`, `vote`, `export`) so creators can inspect usage funnels via `toolbay stats <slug>`.
 

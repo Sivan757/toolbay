@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, ShieldCheck, Terminal, XCircle } from 'lucide-react';
+import { CheckCircle2, ShieldCheck, XCircle } from 'lucide-react';
 import { api } from '../api';
+import { BrandMark } from './BrandMark';
 import { useToast } from './Toast';
 import type { UserActor } from '../types';
 
@@ -100,12 +101,10 @@ export const OAuthAuthorizeView: React.FC<OAuthAuthorizeViewProps> = ({
     <div className="flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] px-4 py-12">
       <div className="w-full max-w-md rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-7 shadow-sm">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--ink-primary)] text-white">
-            <Terminal className="h-5 w-5" />
-          </div>
+          <BrandMark size={28} />
           <div>
             <h1 className="t-heading">
-              {mode === 'pkce' ? '授权 ToolBay CLI 访问' : '设备码授权确认'}
+              {mode === 'pkce' ? '授权接入 兔贝 ToolBay' : '设备码授权确认 · 兔贝 ToolBay'}
             </h1>
             <p className="t-sm text-[var(--ink-muted)]">OAuth 2.0 安全登录授权</p>
           </div>
@@ -133,13 +132,13 @@ export const OAuthAuthorizeView: React.FC<OAuthAuthorizeViewProps> = ({
               onClick={onBackHome}
               className="t-sm w-full rounded-lg border border-[var(--border-hairline)] py-2.5 font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
             >
-              返回 ToolBay 首页
+              返回 兔贝 ToolBay 首页
             </button>
           </div>
         ) : !user ? (
           <div className="mt-6 space-y-4">
             <p className="t-body text-[var(--ink-secondary)]">
-              请先登录或注册你的 ToolBay 账号，以确认将名下工具与数据操作权限授予命令行设备。
+              请先登录或注册你的 兔贝 ToolBay 账号，以确认将名下工具与数据操作权限授予命令行设备。
             </p>
             <button
               type="button"

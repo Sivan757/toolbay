@@ -152,7 +152,7 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = ({
     if (error || !overview) {
       return (
         <div className="mx-auto mt-8 max-w-md rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8 text-center">
-          <p className="t-heading">无法加载创作者工作台</p>
+          <p className="t-heading">无法加载兔贝工作台</p>
           <p className="t-body mt-2 text-[var(--ink-secondary)]">{error || '请稍后重试'}</p>
           <button
             type="button"
@@ -172,7 +172,7 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = ({
         <div className="mt-6 rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-20 text-center">
           <p className="t-heading">还没有发布过微应用</p>
           <p className="t-body mt-2 text-[var(--ink-secondary)]">
-            上传单个 HTML 文件或前端构建压缩包，即可获得在线数据表、访问统计、口令保护与反馈收件箱。
+            上传单个 HTML 文件或前端构建压缩包到 兔贝 ToolBay，即可获得在线数据表、访问统计、口令保护与反馈收件箱。
           </p>
           <button
             type="button"
@@ -504,11 +504,11 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = ({
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-hairline)] pb-6">
         <div>
-          <h1 className="t-display">创作者工作台</h1>
+          <h1 className="t-display">兔贝创作者工作台</h1>
           <p className="t-body mt-1.5 text-[var(--ink-secondary)]">
             {activeTab === 'admin'
               ? '管理全站注册准入策略、邀请码分发归因与用户配额上限'
-              : `集中查看你的微应用近 ${overview?.days ?? 7} 日流量、口令与安全检查，并处理来自团队成员的反馈`}
+              : `集中查看你在 兔贝 ToolBay 发布的微应用近 ${overview?.days ?? 7} 日流量、口令与安全检查，并处理来自团队成员的反馈`}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">

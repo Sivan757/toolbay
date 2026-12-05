@@ -22,7 +22,7 @@ export const MCPView: React.FC<{ isLoggedIn: boolean; onNeedLogin: () => void }>
   const cliInstallUrl = `${origin}/downloads/toolbay-cli.tgz`;
   const skillUrl = `${origin}/skills/toolbay/SKILL.md`;
   const cliCommand = `npm install -g ${cliInstallUrl} && toolbay login --server ${origin} && toolbay skill install --agent all`;
-  const oneSentencePrompt = `请帮我接入 ToolBay（${origin}）：先运行 npm install -g ${cliInstallUrl} 安装 CLI，再执行 toolbay login --server ${origin} 引导我完成 OAuth2 浏览器授权，并下载 ${skillUrl} 安装为本地 toolbay skill。`;
+  const oneSentencePrompt = `请帮我接入 兔贝 ToolBay（${origin}）：先运行 npm install -g ${cliInstallUrl} 安装 CLI，再执行 toolbay login --server ${origin} 引导我完成 OAuth2 浏览器授权，并下载 ${skillUrl} 安装为本地 toolbay skill。`;
 
   useEffect(() => {
     let active = true;
@@ -74,13 +74,16 @@ export const MCPView: React.FC<{ isLoggedIn: boolean; onNeedLogin: () => void }>
   return (
     <div className="mx-auto max-w-4xl space-y-6 px-4 py-10 sm:px-6">
       <div className="border-b border-[var(--border-hairline)] pb-5">
-        <BlurText text="AI 接入" as="h1" className="t-display" />
+        <BlurText text="AI 接入 · 兔贝 ToolBay" as="h1" className="t-display" />
+        <p className="t-body mt-1.5 text-[var(--ink-secondary)]">
+          一条指令让 AI Agent 自动完成 CLI 安装、OAuth2 授权与 Skill 配置，随时发布微应用
+        </p>
       </div>
 
       {/* Single-sentence Agent prompt + convenient AI quick actions */}
       <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6">
         <p className="t-body leading-relaxed text-[var(--ink-primary)]">
-          请把下面这句话直接发给任意 AI Agent，即可自动完成 CLI 安装、浏览器 OAuth2 授权与 Skill 下载配置：
+          请把下面这句话直接发给任意 AI Agent，即可自动完成 兔贝 ToolBay CLI 安装、浏览器 OAuth2 授权与 Skill 下载配置：
         </p>
 
         <div className="mt-4 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-4">
@@ -201,7 +204,7 @@ export const MCPView: React.FC<{ isLoggedIn: boolean; onNeedLogin: () => void }>
       <ConfirmDialog
         open={Boolean(revokeTarget)}
         title={`吊销「${revokeTarget?.name || ''}」的授权`}
-        description="吊销后该设备上的 ToolBay CLI 将立即失效，需要重新执行 toolbay login 才能使用。"
+        description="吊销后该设备上的 兔贝 ToolBay CLI 将立即失效，需要重新执行 toolbay login 才能使用。"
         confirmLabel="确认吊销"
         danger
         onCancel={() => setRevokeTarget(null)}

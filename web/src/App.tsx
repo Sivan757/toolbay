@@ -3,6 +3,7 @@ import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { ArrowUpRight, ChevronDown, Lock, Plus, Search, Upload, X } from 'lucide-react';
 import { api, buildToolURL, getStoredJWT, setStoredJWT } from './api';
 import { AuthModal } from './components/AuthModal';
+import { BrandMark } from './components/BrandMark';
 import { CommandPalette } from './components/CommandPalette';
 import { CreatorConsoleView } from './components/CreatorConsoleView';
 import { MCPView } from './components/MCPView';
@@ -22,6 +23,19 @@ import { ToolWorkspace, type WorkspaceTab } from './components/ToolWorkspace';
 import type { PublicConfig, QuotaSummary, ToolItem, UserActor } from './types';
 
 type AppView = 'gallery' | 'console' | 'mcp' | 'detail' | 'terms' | 'privacy';
+
+function getCategoryPillClass(category: string): string {
+  switch (category) {
+    case '官方展示':
+      return 'bg-[var(--coral-soft)] text-[var(--coral)]';
+    case '能力演示':
+      return 'bg-[var(--accent-soft)] text-[var(--accent)]';
+    case '效率工具':
+      return 'bg-[var(--mint-soft)] text-[var(--ok)]';
+    default:
+      return 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)]';
+  }
+}
 
 function StudioShell() {
   const { notify } = useToast();
@@ -401,30 +415,15 @@ function StudioShell() {
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
       {/* Single-line calm header */}
       <header className="sticky top-0 z-30 h-14 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 backdrop-blur-md">
-        <div className="mx-auto flex h-full max-w-[1400px] items-center justify-between gap-4 px-4 sm:px-6">
-          <div className="flex items-center gap-6">
+        <div className="mx-auto flex h-full max-w-[1400px] items-center justify-between gap-2 px-4 sm:gap-4 sm:px-6">
+          <div className="flex min-w-0 items-center gap-4 sm:gap-6">
             <Magnet strength={0.14} maxOffset={3}>
               <button
                 type="button"
                 onClick={() => navigateToView('gallery')}
-                className="flex items-center gap-2.5 text-left"
+                className="tubei-ear-hover flex items-center text-left"
               >
-                <svg
-                  width="24"
-                  height="24"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  aria-hidden="true"
-                  className="shrink-0"
-                >
-                  <rect x="2" y="2" width="20" height="20" rx="6" fill="#141413" />
-                  <rect x="6" y="7" width="12" height="2.4" rx="1.2" fill="#FFFFFF" />
-                  <rect x="6" y="11.5" width="7.5" height="5.5" rx="1.5" fill="#2347E5" />
-                  <rect x="15" y="11.5" width="3" height="5.5" rx="1.2" fill="#FFFFFF" opacity="0.85" />
-                </svg>
-                <span className="text-[18px] font-bold tracking-[-0.03em] text-[var(--ink-primary)]">
-                  ToolBay
-                </span>
+                <BrandMark size={26} showWordmark />
               </button>
             </Magnet>
 
@@ -577,7 +576,7 @@ function StudioShell() {
                 <button
                   type="button"
                   onClick={() => setAuthModalMode('login')}
-                  className="t-sm rounded-lg bg-[var(--ink-primary)] px-4 py-1.5 font-medium text-white transition-opacity ease-studio hover:opacity-90"
+                  className="t-sm shrink-0 whitespace-nowrap rounded-lg bg-[var(--ink-primary)] px-3 py-1.5 font-medium text-white transition-opacity ease-studio hover:opacity-90 sm:px-4"
                 >
                   登录 / 注册
                 </button>
@@ -595,9 +594,9 @@ function StudioShell() {
           <div className="relative mx-auto max-w-[1400px] px-4 py-8 sm:px-6 sm:py-10">
             <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-hairline)] pb-6">
               <div>
-                <BlurText text="微应用广场" as="h1" className="t-display" />
+                <BlurText text="兔贝微应用广场" as="h1" className="t-display" />
                 <p className="t-body mt-1.5 text-[var(--ink-secondary)]">
-                  拖入 HTML 或静态包即可分享给全员使用，数据自动在线保存
+                  拖入单页 HTML 或让 AI 一句话直发，1 秒拥有独立域名与云端存储
                 </p>
               </div>
 
@@ -665,6 +664,7 @@ function StudioShell() {
               <div className="grid grid-cols-1 gap-6 pt-8 md:grid-cols-2 lg:grid-cols-3">
                 {filteredTools.map((tool, index) => {
                   const liveURL = buildToolURL(config, tool.slug);
+                  const categoryLabel = tool.category || '效率工具';
                   const lifecycleLabel =
                     tool.lifecycle_status === 'archived'
                       ? '已归档'
@@ -674,14 +674,10 @@ function StudioShell() {
                           ? '已下线'
                           : null;
                   const metaParts = [
-                    tool.pinned ? '置顶' : null,
-                    lifecycleLabel,
-                    tool.category || '效率工具',
                     `v${tool.active_version}`,
                     tool.owner_name || null,
                     tool.views_7d && tool.views_7d > 0 ? `近7日 ${tool.views_7d} 浏览` : null,
                     tool.can_manage ? `${tool.row_count || 0} 条记录` : null,
-                    tool.visibility === 'private' ? '仅直链' : null,
                   ].filter(Boolean);
 
                   return (
@@ -707,9 +703,9 @@ function StudioShell() {
                             href={liveURL}
                             target="_blank"
                             rel="noreferrer"
-                            className="t-heading flex items-center gap-1.5 text-left transition-colors ease-studio group-hover:text-[var(--accent)]"
+                            className="t-heading flex min-w-0 items-center gap-1.5 text-left transition-colors ease-studio group-hover:text-[var(--accent)]"
                           >
-                            <span>{tool.name}</span>
+                            <span className="truncate">{tool.name}</span>
                             {tool.has_passcode && (
                               <Lock
                                 className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
@@ -732,8 +728,39 @@ function StudioShell() {
                           {tool.description || '独立运行在安全沙箱中的单页微应用'}
                         </p>
 
-                        <div className="t-sm t-num mt-auto flex items-center justify-between gap-2 pt-4 text-[var(--ink-muted)]">
-                          <span>{metaParts.join(' · ')}</span>
+                        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                          {tool.pinned && (
+                            <span className="inline-flex items-center rounded-md bg-[var(--amber-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--warn)]">
+                              置顶
+                            </span>
+                          )}
+                          <span
+                            className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ${getCategoryPillClass(categoryLabel)}`}
+                          >
+                            {categoryLabel}
+                          </span>
+                          {lifecycleLabel && (
+                            <span
+                              className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                                tool.lifecycle_status === 'sunsetting'
+                                  ? 'bg-[var(--amber-soft)] text-[var(--warn)]'
+                                  : tool.lifecycle_status === 'offline'
+                                    ? 'bg-[var(--danger)]/10 text-[var(--danger)]'
+                                    : 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)]'
+                              }`}
+                            >
+                              {lifecycleLabel}
+                            </span>
+                          )}
+                          {tool.visibility === 'private' && (
+                            <span className="inline-flex items-center rounded-md bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-secondary)]">
+                              仅直链
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="t-sm t-num mt-auto flex items-center justify-between gap-2 pt-3.5 text-[var(--ink-muted)]">
+                          <span className="min-w-0 truncate">{metaParts.join(' · ')}</span>
                           {tool.can_manage && (
                             <button
                               type="button"
@@ -754,10 +781,19 @@ function StudioShell() {
 
           <footer className="border-t border-[var(--border-hairline)]">
             <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-3 px-4 py-6 sm:px-6">
-              <p className="t-sm text-[var(--ink-muted)]">
-                ToolBay · 轻量化微应用托管与 AI 创意验证平台
-              </p>
-              <div className="t-sm flex items-center gap-4 text-[var(--ink-secondary)]">
+              <div className="flex items-center gap-2 text-[var(--ink-muted)]">
+                <BrandMark size={20} />
+                <p className="t-sm">兔贝 ToolBay · 轻量化微应用创意工坊</p>
+              </div>
+              <div className="t-sm flex flex-wrap items-center gap-4 text-[var(--ink-secondary)]">
+                <a
+                  href={buildToolURL(config, 'home')}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="hover:text-[var(--ink-primary)] hover:underline"
+                >
+                  官方首页
+                </a>
                 <a
                   href={config ? buildToolURL(config, 'terms') : '/terms'}
                   target="_blank"
@@ -794,7 +830,7 @@ function StudioShell() {
         ) : (
           <main className="mx-auto max-w-md px-4 py-20 text-center">
             <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8">
-              <p className="t-heading">请先登录以打开创作者工作台</p>
+              <p className="t-heading">请先登录以打开兔贝工作台</p>
               <p className="t-body mt-2 text-[var(--ink-secondary)]">
                 登录后可集中管理你的微应用、查看访问统计与处理用户反馈。
               </p>
@@ -892,7 +928,7 @@ function StudioShell() {
               className="flex flex-col items-center rounded-3xl border-2 border-dashed border-[var(--accent)] bg-[var(--bg-surface)] px-12 py-14 text-center shadow-2xl"
             >
               <Upload className="h-8 w-8 text-[var(--accent)]" />
-              <p className="t-heading mt-3">松开即可发布到 ToolBay</p>
+              <p className="t-heading mt-3">松开即可发布到 兔贝 ToolBay</p>
               <p className="t-body mt-1 text-[var(--ink-secondary)]">
                 支持单个 .html 文件或纯前端构建 .zip 压缩包
               </p>

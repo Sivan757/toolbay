@@ -3,19 +3,20 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ToolBay 用户服务协议</title>
+  <title>兔贝（ToolBay）用户服务协议</title>
   <style>
     :root {
-      --bg-canvas: #F8F8F7;
+      --bg-canvas: #FAF8F5;
       --bg-card: #FFFFFF;
-      --bg-subtle: #F1F1EE;
-      --border-hairline: #E5E7EB;
-      --border-strong: #D1D5DB;
-      --ink-primary: #141413;
-      --ink-secondary: #4B4B47;
-      --ink-muted: #6B6B65;
+      --bg-subtle: #F3EFE8;
+      --border-hairline: #E8E4DC;
+      --border-strong: #D6D0C4;
+      --ink-primary: #171615;
+      --ink-secondary: #54514B;
+      --ink-muted: #7A766E;
       --accent: #2347E5;
-      --accent-soft: #EEF2FF;
+      --accent-soft: rgba(35, 71, 229, 0.10);
+      --accent-border: rgba(35, 71, 229, 0.24);
       --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
       --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
@@ -33,6 +34,8 @@
       margin: 0;
       padding: 0;
       background-color: var(--bg-canvas);
+      background-image: radial-gradient(rgba(23, 22, 21, 0.08) 1px, transparent 1px);
+      background-size: 20px 20px;
       color: var(--ink-primary);
       font-family: var(--sans);
       font-size: 15px;
@@ -53,7 +56,7 @@
 
     .page-shell {
       width: 100%;
-      max-width: 780px;
+      max-width: 800px;
       margin: 0 auto;
       padding: 28px 20px 64px;
     }
@@ -72,21 +75,21 @@
       align-items: center;
       gap: 6px;
       height: 36px;
-      padding: 0 13px;
-      border-radius: 10px;
-      border: 1px solid var(--border-hairline);
+      padding: 0 14px;
+      border-radius: 999px;
+      border: 1.5px solid var(--border-hairline);
       background-color: var(--bg-card);
       color: var(--ink-secondary);
-      font-size: 14px;
-      font-weight: 500;
+      font-size: 13.5px;
+      font-weight: 600;
       white-space: nowrap;
-      transition: border-color 0.16s ease, color 0.16s ease, background-color 0.16s ease;
+      transition: border-color 0.16s ease, color 0.16s ease, transform 0.16s ease;
     }
 
     .back-link:hover {
       border-color: var(--border-strong);
       color: var(--ink-primary);
-      background-color: #FCFCFA;
+      transform: translateY(-1px);
     }
 
     .back-link svg {
@@ -99,9 +102,9 @@
       display: inline-flex;
       align-items: center;
       padding: 3px;
-      border-radius: 11px;
+      border-radius: 999px;
       background-color: var(--bg-subtle);
-      border: 1px solid var(--border-hairline);
+      border: 1.5px solid var(--border-hairline);
       gap: 3px;
       max-width: 100%;
     }
@@ -111,10 +114,10 @@
       align-items: center;
       justify-content: center;
       height: 30px;
-      padding: 0 13px;
-      border-radius: 8px;
-      font-size: 14px;
-      font-weight: 500;
+      padding: 0 14px;
+      border-radius: 999px;
+      font-size: 13.5px;
+      font-weight: 600;
       color: var(--ink-secondary);
       white-space: nowrap;
       transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
@@ -127,46 +130,56 @@
     .switch-tab.is-active {
       background-color: var(--bg-card);
       color: var(--ink-primary);
-      font-weight: 600;
-      box-shadow: 0 1px 2px rgba(20, 20, 19, 0.06);
+      box-shadow: 0 1px 3px rgba(23, 22, 21, 0.08);
     }
 
     .doc-card {
       background-color: var(--bg-card);
-      border: 1px solid var(--border-hairline);
-      border-radius: 16px;
+      border: 1.5px solid var(--border-hairline);
+      border-radius: 18px;
       padding: 36px 40px 42px;
-      box-shadow: 0 1px 2px rgba(20, 20, 19, 0.03);
+      box-shadow: 0 2px 14px rgba(23, 22, 21, 0.03);
       min-width: 0;
     }
 
     .doc-header {
       padding-bottom: 24px;
-      border-bottom: 1px solid var(--border-hairline);
+      border-bottom: 1.5px solid var(--border-hairline);
+    }
+
+    .brand-header-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .brand-logo-img {
+      width: 28px;
+      height: 28px;
+      display: block;
+      flex-shrink: 0;
+      border-radius: 7px;
+      object-fit: contain;
     }
 
     .doc-badge {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 4px 10px;
+      padding: 4px 11px;
       border-radius: 999px;
       background-color: var(--accent-soft);
+      border: 1px solid var(--accent-border);
       color: var(--accent);
-      font-size: 14px;
-      font-weight: 600;
-    }
-
-    .doc-badge svg {
-      width: 15px;
-      height: 15px;
-      flex-shrink: 0;
+      font-size: 13px;
+      font-weight: 650;
     }
 
     .doc-header h1 {
       margin: 14px 0 0;
       font-size: clamp(1.5rem, 3.2vw, 1.875rem);
-      font-weight: 700;
+      font-weight: 750;
       letter-spacing: -0.025em;
       line-height: 1.25;
       color: var(--ink-primary);
@@ -175,7 +188,7 @@
 
     .doc-meta {
       margin: 10px 0 0;
-      font-size: 14px;
+      font-size: 13.5px;
       color: var(--ink-muted);
       font-variant-numeric: tabular-nums;
     }
@@ -192,7 +205,7 @@
     .doc-section h2 {
       margin: 0 0 10px;
       font-size: 17px;
-      font-weight: 650;
+      font-weight: 700;
       letter-spacing: -0.015em;
       line-height: 1.4;
       color: var(--ink-primary);
@@ -223,14 +236,14 @@
 
     .doc-section strong {
       color: var(--ink-primary);
-      font-weight: 600;
+      font-weight: 650;
     }
 
     .inline-code {
       font-family: var(--mono);
-      font-size: 14px;
+      font-size: 13.5px;
       padding: 1px 6px;
-      border-radius: 5px;
+      border-radius: 6px;
       background-color: var(--bg-subtle);
       color: var(--ink-primary);
     }
@@ -238,19 +251,19 @@
     .doc-footer {
       margin-top: 32px;
       padding-top: 20px;
-      border-top: 1px solid var(--border-hairline);
+      border-top: 1.5px solid var(--border-hairline);
       display: flex;
       align-items: center;
       justify-content: space-between;
       flex-wrap: wrap;
       gap: 12px;
-      font-size: 14px;
+      font-size: 13.5px;
       color: var(--ink-muted);
     }
 
     .doc-footer-link {
       color: var(--accent);
-      font-weight: 500;
+      font-weight: 600;
     }
 
     .doc-footer-link:hover {
@@ -263,7 +276,7 @@
       }
       .doc-card {
         padding: 24px 18px 28px;
-        border-radius: 14px;
+        border-radius: 16px;
       }
       .switch-tab {
         padding: 0 11px;
@@ -278,7 +291,7 @@
         <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
           <path d="M10 3.5L5.5 8L10 12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
-        <span>返回 ToolBay 广场</span>
+        <span>← 返回兔贝广场</span>
       </a>
 
       <nav class="doc-switcher" aria-label="法律文档切换">
@@ -289,25 +302,22 @@
 
     <article class="doc-card" id="top">
       <header class="doc-header">
-        <div class="doc-badge">
-          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path d="M8 1.5L13.5 3.8V7.6C13.5 11.1 11.1 13.9 8 14.8C4.9 13.9 2.5 11.1 2.5 7.6V3.8L8 1.5Z" stroke="currentColor" stroke-width="1.5"/>
-            <path d="M5.7 8.1L7.3 9.7L10.6 6.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-          <span>平台规范与条款</span>
+        <div class="brand-header-row">
+          <img src="/_sdk/logo.png" alt="兔贝 ToolBay" width="28" height="28" class="brand-logo-img" />
+          <span class="doc-badge">兔贝 ToolBay 官方托管页面</span>
         </div>
-        <h1>ToolBay 用户服务协议</h1>
-        <p class="doc-meta">版本：2026-12-05.3 · 更新日期：2026 年 12 月 5 日</p>
+        <h1>兔贝（ToolBay）用户服务协议</h1>
+        <p class="doc-meta">版本：2026-12-05.4 · 更新日期：2026 年 12 月 5 日</p>
       </header>
 
       <div class="doc-body">
         <section class="doc-section">
           <h2>一、总则与平台定位</h2>
           <p>
-            欢迎使用 ToolBay（以下简称“本平台”）。ToolBay 是一个由个人开发者独立开发与维护的轻量化微应用托管平台，主要面向个人学习交流、创意 / Idea 快速验证、轻量效率工具分享以及 AI 工作流（CLI / Skills）体验场景。
+            欢迎使用兔贝（ToolBay）（以下简称“本平台”）。兔贝（ToolBay）是一个由个人开发者独立开发与维护的轻量化微应用托管平台，主要面向个人学习交流、创意 / Idea 快速验证、轻量效率工具分享以及 AI 工作流（CLI / Skills）体验场景。
           </p>
           <p>
-            当你在注册页面勾选同意本协议或实际使用本平台服务时，即视为你已充分阅读、理解并同意接受本协议及《ToolBay 隐私保护政策》的全部条款。本平台定位为非商业化、非企业级 SLA 保障的个人独立维护项目，不建议将核心生产业务或高可靠性依赖场景托付于本平台运行。
+            当你在注册页面勾选同意本协议或实际使用本平台服务时，即视为你已充分阅读、理解并同意接受本协议及《兔贝（ToolBay）隐私保护政策》的全部条款。本平台定位为非商业化、非企业级 SLA 保障的个人独立维护项目，不建议将核心生产业务或高可靠性依赖场景托付于本平台运行。
           </p>
         </section>
 
@@ -361,7 +371,7 @@
         <section class="doc-section">
           <h2>五、知识产权归属</h2>
           <p>
-            你上传并托管于本平台的合法微应用源码与数据内容，其知识产权仍归你或原合法权利人所有。你授予本平台在提供页面托管、版本快照管理与数据持久化服务所需范围内的免费、非独占存储及分发许可。ToolBay 平台自身的程序源码、界面设计与品牌标识归开发者及对应开源协议权利人所有。
+            你上传并托管于本平台的合法微应用源码与数据内容，其知识产权仍归你或原合法权利人所有。你授予本平台在提供页面托管、版本快照管理与数据持久化服务所需范围内的免费、非独占存储及分发许可。兔贝（ToolBay）平台自身的程序源码、界面设计与品牌标识归开发者及对应开源协议权利人所有。
           </p>
         </section>
 
@@ -386,8 +396,8 @@
       </div>
 
       <footer class="doc-footer">
-        <span>ToolBay 官方条款托管页</span>
-        <a id="footer-privacy-link" class="doc-footer-link" href="/t/privacy/">查看《ToolBay 隐私保护政策》 →</a>
+        <span>兔贝（ToolBay）官方条款托管页</span>
+        <a id="footer-privacy-link" class="doc-footer-link" href="/t/privacy/">查看《兔贝（ToolBay）隐私保护政策》 →</a>
       </footer>
     </article>
   </main>

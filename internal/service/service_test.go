@@ -637,6 +637,23 @@ func TestLifecycleSunsetGuardBackupAndOptInRemix(t *testing.T) {
 	}
 }
 
+func TestDefaultOfficialOwnerNameFallback(t *testing.T) {
+	svc := newTestService(t)
+	tool, _, err := svc.Publish(PublishInput{
+		Slug:       "official-demo",
+		Name:       "Official Demo",
+		Visibility: "public",
+		HTMLBytes:  []byte(`<html><body>ok</body></html>`),
+		Activate:   true,
+	}, nil)
+	if err != nil {
+		t.Fatalf("publish official demo: %v", err)
+	}
+	if tool.OwnerName != "兔贝官方" {
+		t.Fatalf("expected default official owner_name to be %q, got %q", "兔贝官方", tool.OwnerName)
+	}
+}
+
 func containsAll(s string, subs ...string) bool {
 	for _, sub := range subs {
 		if !containsStr(s, sub) {

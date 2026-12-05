@@ -210,7 +210,7 @@
 
       var warn = global.document.createElement('div');
       warn.className = 'warn';
-      warn.textContent = '此微应用由创作者托管于 ToolBay，请勿输入账号密码或支付信息。';
+      warn.textContent = '此微应用由创作者托管于兔贝 ToolBay，请勿输入账号密码或支付信息。';
       panel.appendChild(warn);
 
       var selectedKind = 'idea';
@@ -294,7 +294,7 @@
         ctaLink.href = ctx.studioUrl;
         ctaLink.target = '_blank';
         ctaLink.rel = 'noopener noreferrer';
-        ctaLink.textContent = '由 ToolBay 托管 · 用 AI 免费做一个 →';
+        ctaLink.textContent = '由兔贝 ToolBay 托管 · 用 AI 免费做一个 →';
         cta.appendChild(ctaLink);
         panel.appendChild(cta);
       }
@@ -307,7 +307,7 @@
       var dot = global.document.createElement('span');
       dot.className = 'dot';
       var brandText = global.document.createElement('span');
-      brandText.textContent = 'ToolBay';
+      brandText.textContent = '兔贝';
       toggleBtn.appendChild(dot);
       toggleBtn.appendChild(brandText);
 
@@ -335,8 +335,8 @@
       var miniHandle = global.document.createElement('button');
       miniHandle.type = 'button';
       miniHandle.className = 'mini-handle';
-      miniHandle.title = '打开 ToolBay 反馈与安全提示';
-      miniHandle.setAttribute('aria-label', '打开 ToolBay 反馈');
+      miniHandle.title = '打开 兔贝 ToolBay 反馈与安全提示';
+      miniHandle.setAttribute('aria-label', '打开 兔贝 ToolBay 反馈');
       var miniDot = global.document.createElement('span');
       miniDot.className = 'dot';
       miniHandle.appendChild(miniDot);
@@ -525,7 +525,7 @@
         remixLink.href = String(ctx.studioUrl).replace(/\/+$/, '') + '/?remix=' + encodeURIComponent(slug);
         remixLink.target = '_blank';
         remixLink.rel = 'noopener noreferrer';
-        remixLink.textContent = isSunsetting ? '复刻到我的 ToolBay' : '复刻源码';
+        remixLink.textContent = isSunsetting ? '复刻到我的 兔贝' : '复刻源码';
         acts.appendChild(remixLink);
       }
 

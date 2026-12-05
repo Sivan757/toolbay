@@ -31,7 +31,20 @@ import (
 //go:embed sdk.js
 var sdkJS []byte
 
-var sdkHash = computeSDKHash(sdkJS)
+//go:embed favicon.png
+var faviconPNG []byte
+
+//go:embed favicon.ico
+var faviconICO []byte
+
+//go:embed brand-logo.png
+var brandLogoPNG []byte
+
+var (
+	sdkHash     = computeSDKHash(sdkJS)
+	faviconHash = computeSDKHash(faviconPNG)
+	logoHash    = computeSDKHash(brandLogoPNG)
+)
 
 func computeSDKHash(raw []byte) string {
 	sum := sha256.Sum256(raw)
@@ -42,6 +55,7 @@ var (
 	headCloseRe = regexp.MustCompile(`(?i)</head>`)
 	bodyCloseRe = regexp.MustCompile(`(?i)</body>`)
 	ogTitleRe   = regexp.MustCompile(`(?i)property\s*=\s*["']og:title["']`)
+	iconLinkRe  = regexp.MustCompile(`(?i)<link[^>]+rel\s*=\s*["'][^"']*icon[^"']*["']`)
 )
 
 // NewSandboxServer builds the isolated HTTP server for running tools and tool-scoped data APIs.
@@ -69,21 +83,15 @@ func NewSandboxServer(addr string, svc *service.Service, signer *token.Signer, w
 	})
 
 	mux.HandleFunc("GET /_sdk/toolbay.js", func(w http.ResponseWriter, r *http.Request) {
-		setSandboxCORS(w)
-		etag := `"` + sdkHash + `"`
-		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-		w.Header().Set("ETag", etag)
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		if r.URL.Query().Get("v") == sdkHash {
-			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-		} else {
-			w.Header().Set("Cache-Control", "public, max-age=300")
-		}
-		if r.Header.Get("If-None-Match") == etag {
-			w.WriteHeader(http.StatusNotModified)
-			return
-		}
-		_, _ = w.Write(sdkJS)
+		serveEmbeddedAsset(w, r, "application/javascript; charset=utf-8", sdkHash, sdkJS)
+	})
+
+	mux.HandleFunc("GET /_sdk/favicon.png", func(w http.ResponseWriter, r *http.Request) {
+		serveEmbeddedAsset(w, r, "image/png", faviconHash, faviconPNG)
+	})
+
+	mux.HandleFunc("GET /_sdk/logo.png", func(w http.ResponseWriter, r *http.Request) {
+		serveEmbeddedAsset(w, r, "image/png", logoHash, brandLogoPNG)
 	})
 
 	mux.HandleFunc("/_unlock", func(w http.ResponseWriter, r *http.Request) {
@@ -95,6 +103,10 @@ func NewSandboxServer(addr string, svc *service.Service, signer *token.Signer, w
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if slug, ok := h.extractWildcardSlug(r.Host); ok {
 			h.serveTool(w, r, slug, strings.TrimPrefix(r.URL.Path, "/"), true)
+			return
+		}
+		if r.URL.Path == "/favicon.ico" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+			serveFaviconFallback(w, r)
 			return
 		}
 		if r.URL.Path == "/" {
@@ -341,6 +353,10 @@ func (h *sandboxHandler) serveTool(w http.ResponseWriter, r *http.Request, slug,
 
 	fileEntry, ok := manifest[targetFile]
 	if !ok {
+		if targetFile == "favicon.ico" {
+			serveFaviconFallback(w, r)
+			return
+		}
 		http.NotFound(w, r)
 		return
 	}
@@ -481,6 +497,11 @@ func injectSDKContext(html []byte, selfOrigin, studioURL string, toolRec *core.R
 	toolName := toolRec.GetString("name")
 	toolDesc := toolRec.GetString("description")
 
+	iconSnippet := ""
+	if !iconLinkRe.Match(html) {
+		iconSnippet = fmt.Sprintf(`<link rel="icon" type="image/png" sizes="64x64" href="%s/_sdk/favicon.png?v=%s">`, selfOrigin, faviconHash)
+	}
+
 	ogSnippet := ""
 	if !ogTitleRe.Match(html) {
 		ogSnippet = fmt.Sprintf(
@@ -511,7 +532,8 @@ func injectSDKContext(html []byte, selfOrigin, studioURL string, toolRec *core.R
 	}
 	ctxJSON, _ := json.Marshal(ctxPayload)
 	snippet := fmt.Sprintf(
-		`%s<script>window.__TOOLBAY_CTX__=%s;</script><script src="%s/_sdk/toolbay.js?v=%s"></script>`,
+		`%s%s<script>window.__TOOLBAY_CTX__=%s;</script><script src="%s/_sdk/toolbay.js?v=%s"></script>`,
+		iconSnippet,
 		ogSnippet,
 		string(ctxJSON),
 		selfOrigin,
@@ -948,7 +970,7 @@ func renderOfflinePageHTML(toolName, slug, notice, redirectURL string, allowRemi
 	cleanStudio := strings.TrimRight(strings.TrimSpace(studioURL), "/")
 	if allowRemix && cleanStudio != "" {
 		remixHref := cleanStudio + "/?remix=" + url.QueryEscape(slug)
-		actions = append(actions, fmt.Sprintf(`<a class="btn btn-secondary" href="%s" rel="noopener noreferrer">复刻副本到我的 ToolBay</a>`, stdhtml.EscapeString(remixHref)))
+		actions = append(actions, fmt.Sprintf(`<a class="btn btn-secondary" href="%s" rel="noopener noreferrer">复刻副本到我的 兔贝 ToolBay</a>`, stdhtml.EscapeString(remixHref)))
 	}
 	actionsBlock := ""
 	if len(actions) > 0 {
@@ -957,7 +979,7 @@ func renderOfflinePageHTML(toolName, slug, notice, redirectURL string, allowRemi
 
 	footerBlock := ""
 	if cleanStudio != "" {
-		footerBlock = fmt.Sprintf(`<div class="footer"><a class="home-link" href="%s">返回 ToolBay 广场</a></div>`, stdhtml.EscapeString(cleanStudio))
+		footerBlock = fmt.Sprintf(`<div class="footer"><a class="home-link" href="%s">返回 兔贝 ToolBay 广场</a></div>`, stdhtml.EscapeString(cleanStudio))
 	}
 
 	page := fmt.Sprintf(`<!doctype html>
@@ -965,28 +987,30 @@ func renderOfflinePageHTML(toolName, slug, notice, redirectURL string, allowRemi
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/png" href="/_sdk/favicon.png">
 <title>「%s」已停止服务</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:#F8F8F7;color:#141413;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;font-size:14px;line-height:1.6}
-.card{width:100%%;max-width:440px;background:#FFFFFF;border:1px solid #E5E5E2;border-radius:16px;padding:28px 24px;box-shadow:0 10px 30px rgba(20,20,19,.06)}
-.badge{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:#F3F4F6;color:#4B5563;font-size:13px;font-weight:600;margin-bottom:14px}
-h1{margin:0 0 10px;font-size:20px;font-weight:650;color:#141413;line-height:1.4;word-break:break-word}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:#FAF8F5;color:#171615;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;font-size:14px;line-height:1.6}
+.card{width:100%%;max-width:440px;background:#FFFFFF;border:1px solid #E5E5E2;border-radius:16px;padding:28px 24px;box-shadow:0 10px 30px rgba(23,22,21,.06)}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:#FAF8F5;color:#4B5563;font-size:13px;font-weight:600;margin-bottom:14px}
+h1{margin:0 0 10px;font-size:20px;font-weight:650;color:#171615;line-height:1.4;word-break:break-word}
 .desc{margin:0 0 16px;font-size:14px;color:#57534E}
-.notice{margin:0 0 18px;padding:12px 14px;border-radius:10px;background:#F8F8F7;border:1px solid #E7E5E4;color:#292524;font-size:14px;white-space:pre-wrap;word-break:break-word}
+.notice{margin:0 0 18px;padding:12px 14px;border-radius:10px;background:#FAF8F5;border:1px solid #E7E5E4;color:#292524;font-size:14px;white-space:pre-wrap;word-break:break-word}
 .actions{display:flex;flex-direction:column;gap:10px;margin-top:6px}
 .btn{display:flex;align-items:center;justify-content:center;width:100%%;min-height:42px;padding:10px 16px;border-radius:10px;font-size:14px;font-weight:600;text-decoration:none;text-align:center;transition:opacity .15s ease}
 .btn:hover{opacity:.92}
 .btn-primary{background:#2347E5;color:#FFFFFF}
-.btn-secondary{background:#F3F4F6;color:#141413;border:1px solid #E5E7EB}
+.btn-secondary{background:#F3F4F6;color:#171615;border:1px solid #E5E7EB}
 .footer{margin-top:18px;padding-top:14px;border-top:1px solid #F1F1EE;text-align:center;font-size:13px}
 .home-link{color:#57534E;text-decoration:none;font-weight:500}
-.home-link:hover{color:#141413;text-decoration:underline}
+.home-link:hover{color:#171615;text-decoration:underline}
 </style>
 </head>
 <body>
 <div class="card">
-  <div class="badge">服务已下线</div>
+  <img src="/_sdk/logo.png" alt="兔贝 ToolBay" width="44" height="44" style="display:block;border-radius:11px;margin-bottom:14px">
+  <div class="badge">服务已下线 · 兔贝 ToolBay</div>
   <h1>「%s」已停止服务</h1>
   <p class="desc">该微应用已由作者下线，当前无法继续访问其运行内容与在线数据。</p>
   %s
@@ -1009,24 +1033,26 @@ func renderPasscodePromptHTML(toolName, unlockPath string) []byte {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/png" href="/_sdk/favicon.png">
 <title>%s · 访问验证</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#f8f9fa;color:#111827;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif}
-.card{width:100%%;max-width:380px;background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;padding:28px 24px;box-shadow:0 10px 30px rgba(15,23,42,.06)}
-.badge{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:#f1f5f9;color:#475569;font-size:12px;font-weight:600;margin-bottom:14px}
-h1{margin:0 0 8px;font-size:19px;font-weight:650;color:#0f172a}
-p{margin:0 0 18px;font-size:13px;line-height:1.5;color:#64748b}
-input{width:100%%;height:42px;padding:0 12px;border:1px solid #d1d5db;border-radius:10px;font-size:14px;outline:none;background:#f9fafb;color:#111827}
-input:focus{border-color:#0f172a;background:#ffffff}
-button{margin-top:12px;width:100%%;height:42px;border:none;border-radius:10px;background:#0f172a;color:#ffffff;font-size:14px;font-weight:600;cursor:pointer}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#FAF8F5;color:#171615;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif}
+.card{width:100%%;max-width:380px;background:#ffffff;border:1px solid #e5e5e2;border-radius:16px;padding:28px 24px;box-shadow:0 10px 30px rgba(23,22,21,.06)}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:#FAF8F5;color:#57534E;font-size:12px;font-weight:600;margin-bottom:14px}
+h1{margin:0 0 8px;font-size:19px;font-weight:650;color:#171615}
+p{margin:0 0 18px;font-size:13px;line-height:1.5;color:#57534E}
+input{width:100%%;height:42px;padding:0 12px;border:1px solid #d1d5db;border-radius:10px;font-size:14px;outline:none;background:#FAF8F5;color:#171615}
+input:focus{border-color:#171615;background:#ffffff}
+button{margin-top:12px;width:100%%;height:42px;border:none;border-radius:10px;background:#171615;color:#ffffff;font-size:14px;font-weight:600;cursor:pointer}
 button:disabled{opacity:.6;cursor:not-allowed}
 .err{margin-top:10px;font-size:12px;color:#dc2626;min-height:18px}
 </style>
 </head>
 <body>
 <div class="card">
-  <div class="badge">ToolBay 访问保护</div>
+  <img src="/_sdk/logo.png" alt="兔贝 ToolBay" width="44" height="44" style="display:block;border-radius:11px;margin-bottom:14px">
+  <div class="badge">兔贝 ToolBay 访问保护</div>
   <h1>%s</h1>
   <p>此微应用已设置访问密码，请输入密码后继续使用。</p>
   <form id="unlockForm">
@@ -1071,6 +1097,37 @@ button:disabled{opacity:.6;cursor:not-allowed}
 </body>
 </html>`, safeName, safeName, string(unlockJSON))
 	return []byte(page)
+}
+
+func serveEmbeddedAsset(w http.ResponseWriter, r *http.Request, contentType, hash string, payload []byte) {
+	setSandboxCORS(w)
+	etag := `"` + hash + `"`
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("ETag", etag)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if r.URL.Query().Get("v") == hash {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	} else {
+		w.Header().Set("Cache-Control", "public, max-age=300")
+	}
+	if r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	if r.Method == http.MethodHead {
+		return
+	}
+	_, _ = w.Write(payload)
+}
+
+func serveFaviconFallback(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "image/x-icon")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	if r.Method == http.MethodHead {
+		return
+	}
+	_, _ = w.Write(faviconICO)
 }
 
 func setSandboxCORS(w http.ResponseWriter) {
