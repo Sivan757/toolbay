@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/router"
@@ -19,6 +20,7 @@ import (
 	"github.com/Sivan757/toolbay/internal/oauth"
 	"github.com/Sivan757/toolbay/internal/service"
 	"github.com/Sivan757/toolbay/internal/skills"
+	"github.com/Sivan757/toolbay/internal/token"
 )
 
 const actorContextKey = "toolbay_actor"
@@ -28,6 +30,7 @@ func RegisterManagementRoutes(
 	r *router.Router[*core.RequestEvent],
 	svc *service.Service,
 	authProvider *auth.Provider,
+	signer *token.Signer,
 	cfg *config.Config,
 ) {
 	oauthStore := oauth.NewStore()
@@ -283,6 +286,16 @@ func RegisterManagementRoutes(
 		})
 	})
 
+	authGroup.GET("/console/overview", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		days, _ := strconv.Atoi(e.Request.URL.Query().Get("days"))
+		overview, err := svc.GetConsoleOverview(actor, days)
+		if err != nil {
+			return handleServiceError(e, err, "failed to load console overview")
+		}
+		return e.JSON(http.StatusOK, overview)
+	})
+
 	authGroup.GET("/tools", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
 		scope := e.Request.URL.Query().Get("scope")
@@ -309,10 +322,81 @@ func RegisterManagementRoutes(
 		} else {
 			versions = []service.VersionDTO{}
 		}
-		return e.JSON(http.StatusOK, map[string]any{
+		resp := map[string]any{
 			"tool":     tool,
 			"versions": versions,
+		}
+		if tool.CanManage && signer != nil {
+			if pt, ptErr := signer.IssuePreviewToken(tool.Slug, 2*time.Hour); ptErr == nil {
+				resp["preview_token"] = pt
+			}
+		}
+		return e.JSON(http.StatusOK, resp)
+	})
+
+	authGroup.GET("/tools/{slug}/analytics", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		slug := e.Request.PathValue("slug")
+		if _, err := svc.RequireManage(slug, actor); err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		days, _ := strconv.Atoi(e.Request.URL.Query().Get("days"))
+		res, err := svc.GetToolAnalytics(slug, days)
+		if err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		return e.JSON(http.StatusOK, res)
+	})
+
+	authGroup.GET("/tools/{slug}/feedback", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		slug := e.Request.PathValue("slug")
+		if _, err := svc.RequireManage(slug, actor); err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		version, _ := strconv.Atoi(e.Request.URL.Query().Get("version"))
+		status := e.Request.URL.Query().Get("status")
+		items, counts, err := svc.ListFeedback(slug, version, status)
+		if err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		return e.JSON(http.StatusOK, map[string]any{
+			"items":  items,
+			"counts": counts,
 		})
+	})
+
+	authGroup.PATCH("/tools/{slug}/feedback/{id}", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		slug := e.Request.PathValue("slug")
+		if _, err := svc.RequireManage(slug, actor); err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		id := e.Request.PathValue("id")
+		var body struct {
+			Status string `json:"status"`
+		}
+		if err := json.NewDecoder(io.LimitReader(e.Request.Body, 16*1024)).Decode(&body); err != nil {
+			return e.BadRequestError("invalid JSON payload", err)
+		}
+		item, err := svc.UpdateFeedbackStatus(slug, id, body.Status)
+		if err != nil {
+			return handleServiceError(e, err, "feedback not found")
+		}
+		return e.JSON(http.StatusOK, map[string]any{"item": item})
+	})
+
+	authGroup.DELETE("/tools/{slug}/feedback/{id}", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		slug := e.Request.PathValue("slug")
+		if _, err := svc.RequireManage(slug, actor); err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		id := e.Request.PathValue("id")
+		if err := svc.DeleteFeedback(slug, id); err != nil {
+			return handleServiceError(e, err, "feedback not found")
+		}
+		return e.JSON(http.StatusOK, map[string]bool{"deleted": true})
 	})
 
 	authGroup.POST("/tools/publish", func(e *core.RequestEvent) error {
@@ -666,6 +750,12 @@ func parsePublishRequest(r *http.Request) (*service.PublishInput, error) {
 			b := parseOptBool(v, false)
 			in.AllowExternalCDN = &b
 		}
+		if r.MultipartForm != nil {
+			if vals, ok := r.MultipartForm.Value["passcode"]; ok && len(vals) > 0 {
+				p := vals[0]
+				in.Passcode = &p
+			}
+		}
 
 		file, header, err := r.FormFile("file")
 		if err == nil {
@@ -694,16 +784,17 @@ func parsePublishRequest(r *http.Request) (*service.PublishInput, error) {
 	}
 
 	var body struct {
-		Slug             string `json:"slug"`
-		Name             string `json:"name"`
-		Description      string `json:"description"`
-		Category         string `json:"category"`
-		Changelog        string `json:"changelog"`
-		Visibility       string `json:"visibility"`
-		StrictCSP        *bool  `json:"strict_csp"`
-		AllowExternalCDN *bool  `json:"allow_external_cdn"`
-		HTML             string `json:"html"`
-		Activate         *bool  `json:"activate"`
+		Slug             string  `json:"slug"`
+		Name             string  `json:"name"`
+		Description      string  `json:"description"`
+		Category         string  `json:"category"`
+		Changelog        string  `json:"changelog"`
+		Visibility       string  `json:"visibility"`
+		Passcode         *string `json:"passcode"`
+		StrictCSP        *bool   `json:"strict_csp"`
+		AllowExternalCDN *bool   `json:"allow_external_cdn"`
+		HTML             string  `json:"html"`
+		Activate         *bool   `json:"activate"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, cas.MaxHTMLBytes+1024*1024)).Decode(&body); err != nil {
 		return nil, errors.New("invalid JSON publish body")
@@ -719,6 +810,7 @@ func parsePublishRequest(r *http.Request) (*service.PublishInput, error) {
 		Category:         body.Category,
 		Changelog:        body.Changelog,
 		Visibility:       body.Visibility,
+		Passcode:         body.Passcode,
 		StrictCSP:        body.StrictCSP,
 		AllowExternalCDN: body.AllowExternalCDN,
 		SourceType:       "html",

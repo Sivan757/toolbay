@@ -9,6 +9,7 @@ tmp/
 # Frontend dependencies & build artifacts
 web/node_modules/
 web/.vite/
+*.tsbuildinfo
 internal/webui/dist/*
 !internal/webui/dist/.gitkeep
 

@@ -8,11 +8,14 @@
 
 - **单 HTML / 前端静态包零门槛托管**：拖拽 `.html` / `.zip`（自动剥离单层 `dist/` 并防 Zip-Slip 穿越）或直接粘贴代码即可上线。
 - **CAS 内容寻址与不可变版本回滚**：基于 SHA-256 去重存储历史版本；支持任意历史版本独立预览、一键切换/回滚线上版本，且线上业务数据不受代码回滚影响。
+- **创作者工作台（Creator Console）**：在 ToolBay Studio 一站式管理自己发布的工具、版本历史、数据表、分享权限与用户反馈。
+- **口令分享与访问控制**：支持公开（`public`）/ 仅限链接（`private`）可见性、4-32 位访问口令保护（`passcode`）以及数据只读模式（`data_readonly`）。
+- **内置 PV / UV 分析与版本化反馈**：沙箱自动统计 PV、UV、交互与数据写入量，支持 `ToolBay.track(event)` 自定义埋点事件与 `ToolBay.feedback(...)` 分版本用户反馈及状态流转（`open` / `resolved`）。
 - **免后端在线数据管理（`window.ToolBay` SDK）**：沙箱自动为托管页面注入 `ToolBay.kv`（键值存储）与 `ToolBay.table(name)`（结构化数据表 CRUD），并在管理台提供可视化表格浏览、行编辑、搜索与 CSV/JSON 一键导出。
-- **企业内网安全优先**：
-  - **双端口 Origin 隔离**：管理端（默认 `:6080`）与沙箱运行端（默认 `:6081`）天然分离，无需配置泛域名 DNS 或公网证书即可防止 XSS 窃取后台登录态。
-  - **防数据外泄 CSP + 外链扫描**：上传时自动扫描外部 CDN/HTTP URL；沙箱默认下发严格 CSP（`connect-src 'self'`），阻止恶意或 AI 夹带脚本将内网数据外传。
-  - **Tool-Scoped HMAC Token**：每个工具仅能读写自身命名空间的 `/_data/{slug}/...` 数据接口，跨工具越权直接拒绝。
+- **企业内网基线安全**：
+  - **双端口 Origin 隔离**：管理端（默认 `:6080`）与沙箱运行端（默认 `:6081`）天然分离（亦支持泛域名沙箱），防止 XSS 窃取后台登录态。
+  - **严格 CSP + 静态安全扫描**：上传时自动扫描外部 CDN/HTTP URL 与危险脚本模式；沙箱默认下发严格 CSP（`connect-src 'self'`），阻止恶意或 AI 夹带脚本将内网数据外传。
+  - **限流与配额保护 + Tool-Scoped HMAC Token**：内置接口限流与存储/单文件配额；每个工具仅能读写自身命名空间的 `/_data/{slug}/...` 数据接口，跨工具越权直接拒绝。
 - **多用户自助注册与权限隔离**：支持直接注册登录，并可通过 `TOOLBAY_AUTH_PB_URL` 对接线上共享 PocketBase 的 `users` 统一账号体系（未配置时自动降级为内置本地 PocketBase 用户表）；每个工具、线上数据表与个人 MCP Token 严格按归属权隔离。
 - **AI 原生 MCP Server（`/mcp`）**：内置 Streamable HTTP JSON-RPC 2.0 MCP 服务，Cursor / Claude Code 等 AI 工具可直接读取 SDK 规范并一键发布新版本。
 
@@ -31,10 +34,21 @@
 
 ## 快速自托管（Docker Compose）
 
+`deploy/Dockerfile` 采用轻量化预编译二进制镜像，需先构建前端、同步 CLI 包并编译 Linux amd64 二进制；如需在容器内直接从源码完整构建，请改用 `deploy/Dockerfile.source`：
+
 ```bash
 cp deploy/.env.example .env
 # 修改 .env 中的 TOOLBAY_ADMIN_PASSWORD
+
+# 方式 A：本地预构建二进制后启动（推荐，镜像最小）
+./scripts/sync-cli.sh
+(cd web && npm install && npm run build)
+mkdir -p build
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o build/toolbay-linux-amd64 ./cmd/toolbay
 docker compose -f deploy/docker-compose.yml up -d --build
+
+# 方式 B：使用 deploy/Dockerfile.source 直接从源码构建镜像
+docker build -f deploy/Dockerfile.source -t toolbay:latest .
 ```
 
 启动后访问：
@@ -62,6 +76,10 @@ await orders.remove(list[0].id);
 
 // 3. 一键导出 CSV / JSON
 window.open(orders.exportUrl('csv'), '_blank');
+
+// 4. 自定义统计事件 & 版本化用户反馈
+ToolBay.track('submit');
+await ToolBay.feedback({ kind: 'feature', rating: 5, content: '希望能按日期筛选' });
 ```
 
 ---
@@ -80,8 +98,14 @@ toolbay login --server https://<your-host>
 # 3. 安装本地 Agent Skill（支持 Claude Code / Cursor / Codex / Antigravity）
 toolbay skill install --agent all
 
-# 4. 发布单页 HTML 或整个静态文件夹
-toolbay deploy ./dist --slug weekly-report --name "周报汇总"
+# 4. 发布单页 HTML 或整个静态文件夹（支持设置访问口令）
+toolbay deploy ./dist --slug weekly-report --name "周报汇总" --passcode 8899
+
+# 5. 查看统计、管理分享口令与处理用户反馈闭环
+toolbay stats weekly-report --days 7
+toolbay share weekly-report --visibility private --passcode 8899
+toolbay feedback weekly-report --status open --json
+toolbay feedback resolve weekly-report <feedback-id>
 ```
 
 ---

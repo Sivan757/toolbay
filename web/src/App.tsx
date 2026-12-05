@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
-import { ArrowUpRight, ChevronDown, Plus, Search, Upload } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, Lock, Plus, Search, Upload } from 'lucide-react';
 import { api, buildToolURL, getStoredJWT, setStoredJWT } from './api';
 import { AuthModal } from './components/AuthModal';
 import { CommandPalette } from './components/CommandPalette';
+import { CreatorConsoleView } from './components/CreatorConsoleView';
 import { MCPView } from './components/MCPView';
 import { OAuthAuthorizeView } from './components/OAuthAuthorizeView';
 import {
@@ -17,16 +18,22 @@ import {
 import { PublishSheet } from './components/PublishSheet';
 import { ToastProvider, useToast } from './components/Toast';
 import { ToolThumbnail } from './components/ToolThumbnail';
-import { ToolWorkspace } from './components/ToolWorkspace';
+import { ToolWorkspace, type WorkspaceTab } from './components/ToolWorkspace';
 import type { PublicConfig, ToolItem, UserActor } from './types';
+
+type AppView = 'gallery' | 'console' | 'mcp' | 'detail';
 
 function StudioShell() {
   const { notify } = useToast();
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [user, setUser] = useState<UserActor | null>(null);
   const [routePath, setRoutePath] = useState(() => window.location.pathname);
-  const [view, setView] = useState<'gallery' | 'mcp' | 'detail'>('gallery');
+  const [view, setView] = useState<AppView>(() =>
+    window.location.pathname === '/console' ? 'console' : 'gallery'
+  );
   const [selectedSlug, setSelectedSlug] = useState('');
+  const [detailInitialTab, setDetailInitialTab] = useState<WorkspaceTab>('preview');
+  const [detailReturnView, setDetailReturnView] = useState<'gallery' | 'console'>('gallery');
   const [tools, setTools] = useState<ToolItem[]>([]);
   const [scope, setScope] = useState<'all' | 'mine'>('all');
   const [categoryFilter, setCategoryFilter] = useState('全部');
@@ -71,9 +78,41 @@ function StudioShell() {
     }
   };
 
+  const navigateToView = (nextView: AppView) => {
+    setView(nextView);
+    if (nextView === 'console') {
+      if (window.location.pathname !== '/console') {
+        window.history.pushState({}, '', '/console');
+        setRoutePath('/console');
+      }
+    } else if (window.location.pathname === '/console') {
+      window.history.pushState({}, '', '/');
+      setRoutePath('/');
+    }
+  };
+
+  const openToolDetail = (
+    slug: string,
+    tab: WorkspaceTab = 'preview',
+    returnTo: 'gallery' | 'console' = 'gallery'
+  ) => {
+    setSelectedSlug(slug);
+    setDetailInitialTab(tab);
+    setDetailReturnView(returnTo);
+    navigateToView('detail');
+  };
+
   useEffect(() => {
     void bootstrap('all');
-    const onPopState = () => setRoutePath(window.location.pathname);
+    const onPopState = () => {
+      const p = window.location.pathname;
+      setRoutePath(p);
+      if (p === '/console') {
+        setView('console');
+      } else if (p === '/') {
+        setView((cur) => (cur === 'console' || cur === 'detail' ? 'gallery' : cur));
+      }
+    };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
@@ -188,12 +227,18 @@ function StudioShell() {
     setUser(null);
     setUserMenuOpen(false);
     setScope('all');
-    setView('gallery');
+    navigateToView('gallery');
     notify('已退出登录', 'info');
     await bootstrap('all');
   };
 
-  const activeNavTab: 'gallery' | 'mcp' = view === 'mcp' ? 'mcp' : 'gallery';
+  const activeNavTab: 'gallery' | 'console' | 'mcp' =
+    view === 'console' ? 'console' : view === 'mcp' ? 'mcp' : 'gallery';
+  const navOptions: { value: 'gallery' | 'console' | 'mcp'; label: string }[] = [
+    { value: 'gallery', label: '工具' },
+    ...(isLoggedIn ? [{ value: 'console' as const, label: '工作台' }] : []),
+    { value: 'mcp', label: 'AI 接入' },
+  ];
   const avatarInitial = (user?.name || user?.email || 'U').slice(0, 1).toUpperCase();
   const isOAuthRoute = routePath === '/oauth/authorize' || routePath === '/device';
 
@@ -235,7 +280,7 @@ function StudioShell() {
             <Magnet strength={0.14} maxOffset={3}>
               <button
                 type="button"
-                onClick={() => setView('gallery')}
+                onClick={() => navigateToView('gallery')}
                 className="flex items-center gap-2.5 text-left"
               >
                 <svg
@@ -262,11 +307,8 @@ function StudioShell() {
                 layoutId="nav-tab"
                 size="sm"
                 value={activeNavTab}
-                onChange={(v) => setView(v)}
-                options={[
-                  { value: 'gallery', label: '工具' },
-                  { value: 'mcp', label: 'AI 接入' },
-                ]}
+                onChange={(v) => navigateToView(v)}
+                options={navOptions}
               />
               {isAdmin && (
                 <a
@@ -282,9 +324,18 @@ function StudioShell() {
           </div>
 
           <div className="flex items-center gap-2.5">
+            {isLoggedIn && (
+              <button
+                type="button"
+                onClick={() => navigateToView(view === 'console' ? 'gallery' : 'console')}
+                className="t-sm md:hidden rounded-lg px-2 py-1 font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+              >
+                {view === 'console' ? '广场' : '工作台'}
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => setView(view === 'mcp' ? 'gallery' : 'mcp')}
+              onClick={() => navigateToView(view === 'mcp' ? 'gallery' : 'mcp')}
               className="t-sm md:hidden rounded-lg px-2 py-1 font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
             >
               {view === 'mcp' ? '广场' : 'AI 接入'}
@@ -353,7 +404,17 @@ function StudioShell() {
                             type="button"
                             onClick={() => {
                               setUserMenuOpen(false);
-                              setView('gallery');
+                              navigateToView('console');
+                            }}
+                            className="t-sm flex w-full items-center rounded-lg px-3 py-2 text-left font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
+                          >
+                            我的工作台
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setUserMenuOpen(false);
+                              navigateToView('gallery');
                               void handleScopeChange('mine');
                             }}
                             className="t-sm flex w-full items-center rounded-lg px-3 py-2 text-left text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
@@ -364,7 +425,7 @@ function StudioShell() {
                             type="button"
                             onClick={() => {
                               setUserMenuOpen(false);
-                              setView('mcp');
+                              navigateToView('mcp');
                             }}
                             className="t-sm flex w-full items-center rounded-lg px-3 py-2 text-left text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
                           >
@@ -480,6 +541,7 @@ function StudioShell() {
                     tool.category || '效率工具',
                     `v${tool.active_version}`,
                     tool.owner_name || null,
+                    tool.views_7d && tool.views_7d > 0 ? `近7日 ${tool.views_7d} 浏览` : null,
                     tool.can_manage ? `${tool.row_count || 0} 条记录` : null,
                     tool.visibility === 'private' ? '仅直链' : null,
                   ].filter(Boolean);
@@ -488,26 +550,30 @@ function StudioShell() {
                     <SpotlightCard key={tool.id} index={index}>
                       <button
                         type="button"
-                        onClick={() => {
-                          setSelectedSlug(tool.slug);
-                          setView('detail');
-                        }}
+                        onClick={() => openToolDetail(tool.slug, 'preview', 'gallery')}
                         className="block w-full text-left focus:outline-none"
                       >
-                        <ToolThumbnail src={liveURL} title={tool.name} />
+                        <ToolThumbnail
+                          src={liveURL}
+                          title={tool.name}
+                          hasPasscode={tool.has_passcode}
+                        />
                       </button>
 
                       <div className="flex flex-1 flex-col p-5">
                         <div className="flex items-start justify-between gap-3">
                           <button
                             type="button"
-                            onClick={() => {
-                              setSelectedSlug(tool.slug);
-                              setView('detail');
-                            }}
-                            className="t-heading text-left transition-colors ease-studio group-hover:text-[var(--accent)]"
+                            onClick={() => openToolDetail(tool.slug, 'preview', 'gallery')}
+                            className="t-heading flex items-center gap-1.5 text-left transition-colors ease-studio group-hover:text-[var(--accent)]"
                           >
-                            {tool.name}
+                            <span>{tool.name}</span>
+                            {tool.has_passcode && (
+                              <Lock
+                                className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
+                                aria-label="口令保护"
+                              />
+                            )}
                           </button>
                           <a
                             href={liveURL}
@@ -537,6 +603,43 @@ function StudioShell() {
         </main>
       )}
 
+      {view === 'console' &&
+        (isLoggedIn ? (
+          <CreatorConsoleView
+            config={config}
+            onOpenTool={(slug, tab) => openToolDetail(slug, tab || 'preview', 'console')}
+            onOpenPublish={() => {
+              setDroppedFile(null);
+              setPublishTarget(null);
+            }}
+          />
+        ) : (
+          <main className="mx-auto max-w-md px-4 py-20 text-center">
+            <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8">
+              <p className="t-heading">请先登录以打开创作者工作台</p>
+              <p className="t-body mt-2 text-[var(--ink-secondary)]">
+                登录后可集中管理你的微应用、查看访问统计与处理用户反馈。
+              </p>
+              <div className="mt-6 flex items-center justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => navigateToView('gallery')}
+                  className="t-sm rounded-lg border border-[var(--border-hairline)] px-4 py-2 font-medium text-[var(--ink-secondary)]"
+                >
+                  返回广场
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAuthModalMode('login')}
+                  className="t-sm rounded-lg bg-[var(--ink-primary)] px-4 py-2 font-medium text-white"
+                >
+                  立即登录
+                </button>
+              </div>
+            </div>
+          </main>
+        ))}
+
       {view === 'mcp' && (
         <MCPView isLoggedIn={isLoggedIn} onNeedLogin={() => setAuthModalMode('login')} />
       )}
@@ -546,8 +649,10 @@ function StudioShell() {
           slug={selectedSlug}
           config={config}
           isLoggedIn={isLoggedIn}
+          isAdmin={isAdmin}
+          initialTab={detailInitialTab}
           onBack={() => {
-            setView('gallery');
+            navigateToView(detailReturnView);
             void bootstrap(scope);
           }}
           onOpenPublishModal={(t) => {
@@ -555,7 +660,7 @@ function StudioShell() {
             setPublishTarget(t);
           }}
           onDeleted={() => {
-            setView('gallery');
+            navigateToView(detailReturnView);
             void bootstrap(scope);
           }}
         />
@@ -594,15 +699,12 @@ function StudioShell() {
         tools={tools}
         isAdmin={isLoggedIn}
         onClose={() => setCmdOpen(false)}
-        onSelectTool={(slug) => {
-          setSelectedSlug(slug);
-          setView('detail');
-        }}
+        onSelectTool={(slug) => openToolDetail(slug, 'preview', 'gallery')}
         onOpenPublish={() => {
           setDroppedFile(null);
           setPublishTarget(null);
         }}
-        onOpenMCP={() => setView('mcp')}
+        onOpenMCP={() => navigateToView('mcp')}
       />
 
       {/* Login & Registration Modal */}
@@ -629,6 +731,7 @@ function StudioShell() {
           <PublishSheet
             existingTool={publishTarget}
             initialFile={droppedFile}
+            isAdmin={isAdmin}
             onClose={() => {
               setPublishTarget(undefined);
               setDroppedFile(null);
@@ -636,8 +739,7 @@ function StudioShell() {
             onPublished={(tool) => {
               setPublishTarget(undefined);
               setDroppedFile(null);
-              setSelectedSlug(tool.slug);
-              setView('detail');
+              openToolDetail(tool.slug, 'preview', view === 'console' ? 'console' : 'gallery');
               void bootstrap(scope);
             }}
           />

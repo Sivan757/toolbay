@@ -3,6 +3,7 @@ package config
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -18,6 +19,7 @@ type Config struct {
 	SandboxBaseURL        string
 	SandboxWildcardDomain string
 	SandboxWildcardScheme string
+	StudioURL             string
 	AuthPBURL             string
 	DataDir               string
 	AdminEmail            string
@@ -51,6 +53,10 @@ func Load() (*Config, error) {
 	}
 
 	wildcardScheme, wildcardDomain := ParseWildcardDomain(os.Getenv("TOOLBAY_SANDBOX_WILDCARD_DOMAIN"))
+	studioURL := strings.TrimRight(strings.TrimSpace(os.Getenv("TOOLBAY_STUDIO_URL")), "/")
+	if studioURL == "" && strings.HasPrefix(wildcardDomain, "app.") {
+		studioURL = fmt.Sprintf("%s://%s", wildcardScheme, strings.TrimPrefix(wildcardDomain, "app."))
+	}
 
 	return &Config{
 		Port:                  envInt("TOOLBAY_PORT", 6080),
@@ -58,6 +64,7 @@ func Load() (*Config, error) {
 		SandboxBaseURL:        strings.TrimRight(strings.TrimSpace(os.Getenv("TOOLBAY_SANDBOX_BASE_URL")), "/"),
 		SandboxWildcardDomain: wildcardDomain,
 		SandboxWildcardScheme: wildcardScheme,
+		StudioURL:             studioURL,
 		AuthPBURL:             strings.TrimRight(strings.TrimSpace(os.Getenv("TOOLBAY_AUTH_PB_URL")), "/"),
 		DataDir:               dataDir,
 		AdminEmail:            envOrDefault("TOOLBAY_ADMIN_EMAIL", "admin@toolbay.local"),

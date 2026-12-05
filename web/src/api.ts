@@ -1,8 +1,12 @@
 import type {
   APITokenItem,
+  ConsoleOverview,
   DataSummary,
+  FeedbackItem,
+  FeedbackListResponse,
   PublicConfig,
   RowItem,
+  ToolAnalytics,
   ToolItem,
   UserActor,
   VersionItem,
@@ -92,7 +96,7 @@ export const api = {
     req<{ items: ToolItem[] }>(`/api/toolbay/tools?scope=${scope}`),
 
   getTool: (slug: string) =>
-    req<{ tool: ToolItem; versions: VersionItem[] }>(
+    req<{ tool: ToolItem; versions: VersionItem[]; preview_token?: string }>(
       `/api/toolbay/tools/${encodeURIComponent(slug)}`
     ),
 
@@ -111,6 +115,7 @@ export const api = {
     visibility?: 'public' | 'private';
     strict_csp?: boolean;
     allow_external_cdn?: boolean;
+    passcode?: string;
     html: string;
   }) =>
     req<{ tool: ToolItem; version: VersionItem }>('/api/toolbay/tools/publish', {
@@ -131,12 +136,44 @@ export const api = {
         | 'allow_external_cdn'
         | 'data_readonly'
       >
-    >
+    > & { passcode?: string }
   ) =>
     req<{ tool: ToolItem }>(`/api/toolbay/tools/${encodeURIComponent(slug)}`, {
       method: 'PATCH',
       body: JSON.stringify(patch),
     }),
+
+  getConsoleOverview: (days = 7) =>
+    req<ConsoleOverview>(`/api/toolbay/console/overview?days=${days}`),
+
+  getToolAnalytics: (slug: string, days: 7 | 30 = 7) =>
+    req<ToolAnalytics>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/analytics?days=${days}`
+    ),
+
+  listFeedback: (
+    slug: string,
+    opts: { version?: number; status?: 'all' | 'open' | 'resolved' } = {}
+  ) => {
+    const params = new URLSearchParams();
+    params.set('version', String(opts.version ?? 0));
+    params.set('status', opts.status ?? 'all');
+    return req<FeedbackListResponse>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/feedback?${params.toString()}`
+    );
+  },
+
+  updateFeedbackStatus: (slug: string, id: string, status: 'open' | 'resolved') =>
+    req<{ item: FeedbackItem }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/feedback/${encodeURIComponent(id)}`,
+      { method: 'PATCH', body: JSON.stringify({ status }) }
+    ),
+
+  deleteFeedback: (slug: string, id: string) =>
+    req<{ deleted: boolean }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/feedback/${encodeURIComponent(id)}`,
+      { method: 'DELETE' }
+    ),
 
   deleteTool: (slug: string) =>
     req<{ deleted: boolean }>(`/api/toolbay/tools/${encodeURIComponent(slug)}`, {
@@ -271,4 +308,20 @@ export function buildToolURL(cfg: PublicConfig | null, slug: string, version?: n
     return `${base}/t/${encodeURIComponent(slug)}/v/${version}/`;
   }
   return `${base}/t/${encodeURIComponent(slug)}/`;
+}
+
+export function buildPreviewURL(
+  cfg: PublicConfig | null,
+  slug: string,
+  version?: number,
+  previewToken?: string
+): string {
+  const base = buildToolURL(cfg, slug, version);
+  const params = new URLSearchParams();
+  params.set('_tb_preview', '1');
+  if (previewToken) {
+    params.set('tb_preview_token', previewToken);
+  }
+  const sep = base.includes('?') ? '&' : '?';
+  return `${base}${sep}${params.toString()}`;
 }

@@ -18,6 +18,13 @@ export interface PublicConfig {
   registration_enabled: boolean;
 }
 
+export interface SecurityWarning {
+  code: string;
+  severity: 'high' | 'medium';
+  message: string;
+  file?: string;
+}
+
 export interface ToolItem {
   id: string;
   slug: string;
@@ -34,12 +41,19 @@ export interface ToolItem {
   strict_csp: boolean;
   allow_external_cdn: boolean;
   data_readonly: boolean;
+  has_passcode: boolean;
   external_urls?: string[];
   external_url_count: number;
+  security_warnings?: SecurityWarning[];
+  security_warning_count: number;
   version_count?: number;
   table_count?: number;
   row_count?: number;
   kv_count?: number;
+  views_7d?: number;
+  uv_7d?: number;
+  interactions_7d?: number;
+  open_feedback_count?: number;
   created: string;
   updated: string;
 }
@@ -55,8 +69,81 @@ export interface VersionItem {
   file_count: number;
   total_bytes: number;
   external_urls: string[];
+  security_warnings: SecurityWarning[];
+  views_total?: number;
+  open_feedback_count?: number;
   is_active: boolean;
   created: string;
+}
+
+export interface FeedbackItem {
+  id: string;
+  tool_slug: string;
+  tool_name?: string;
+  version: number;
+  kind: 'bug' | 'idea' | 'praise' | 'other';
+  rating: number;
+  content: string;
+  contact: string;
+  status: 'open' | 'resolved';
+  created: string;
+}
+
+export interface FeedbackCounts {
+  total: number;
+  open: number;
+  resolved: number;
+}
+
+export interface FeedbackListResponse {
+  items: FeedbackItem[];
+  counts: FeedbackCounts;
+}
+
+export interface ToolAnalytics {
+  slug: string;
+  days: number;
+  totals: {
+    views: number;
+    uv: number;
+    interactions: number;
+    data_writes: number;
+    custom_events: number;
+  };
+  daily: {
+    day: string;
+    views: number;
+    uv: number;
+    interactions: number;
+  }[];
+  versions: {
+    version: number;
+    views: number;
+    uv: number;
+    interactions: number;
+    feedback_count: number;
+    open_feedback_count: number;
+  }[];
+  events: {
+    event_name: string;
+    count: number;
+  }[];
+}
+
+export interface ConsoleOverview {
+  days: number;
+  totals: {
+    tool_count: number;
+    public_count: number;
+    private_count: number;
+    passcode_count: number;
+    views: number;
+    uv: number;
+    interactions: number;
+    open_feedback: number;
+  };
+  tools: ToolItem[];
+  recent_feedback: FeedbackItem[];
 }
 
 export interface TableSummary {

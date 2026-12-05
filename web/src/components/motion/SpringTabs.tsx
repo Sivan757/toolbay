@@ -42,7 +42,7 @@ export function SpringTabs<T extends string>({
             aria-selected={active}
             aria-label={opt.ariaLabel || opt.label}
             onClick={() => onChange(opt.value)}
-            className={`t-sm t-num relative inline-flex items-center gap-1.5 rounded-lg font-medium transition-colors ease-studio ${
+            className={`t-sm t-num relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg font-medium transition-colors ease-studio ${
               size === 'sm' ? 'px-2.5 py-1' : 'px-3 py-1.5'
             } ${
               active

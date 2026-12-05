@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
@@ -14,6 +16,7 @@ import (
 	"github.com/Sivan757/toolbay/internal/cas"
 	"github.com/Sivan757/toolbay/internal/scanner"
 	"github.com/Sivan757/toolbay/internal/schema"
+	"github.com/Sivan757/toolbay/internal/token"
 )
 
 var (
@@ -23,46 +26,56 @@ var (
 
 // ToolDTO represents tool metadata returned by ToolBay APIs.
 type ToolDTO struct {
-	ID               string   `json:"id"`
-	Slug             string   `json:"slug"`
-	Name             string   `json:"name"`
-	Description      string   `json:"description"`
-	Category         string   `json:"category"`
-	OwnerID          string   `json:"owner_id,omitempty"`
-	OwnerName        string   `json:"owner_name,omitempty"`
-	OwnerEmail       string   `json:"owner_email,omitempty"`
-	CanManage        bool     `json:"can_manage"`
-	ActiveVersion    int      `json:"active_version"`
-	LatestVersion    int      `json:"latest_version"`
-	Visibility       string   `json:"visibility"`
-	StrictCSP        bool     `json:"strict_csp"`
-	AllowExternalCDN bool     `json:"allow_external_cdn"`
-	DataReadOnly     bool     `json:"data_readonly"`
-	ExternalURLs     []string `json:"external_urls,omitempty"`
-	ExternalURLCount int      `json:"external_url_count"`
-	VersionCount     int      `json:"version_count,omitempty"`
-	TableCount       int      `json:"table_count,omitempty"`
-	RowCount         int      `json:"row_count,omitempty"`
-	KVCount          int      `json:"kv_count,omitempty"`
-	Created          string   `json:"created"`
-	Updated          string   `json:"updated"`
+	ID                   string                    `json:"id"`
+	Slug                 string                    `json:"slug"`
+	Name                 string                    `json:"name"`
+	Description          string                    `json:"description"`
+	Category             string                    `json:"category"`
+	OwnerID              string                    `json:"owner_id,omitempty"`
+	OwnerName            string                    `json:"owner_name,omitempty"`
+	OwnerEmail           string                    `json:"owner_email,omitempty"`
+	CanManage            bool                      `json:"can_manage"`
+	ActiveVersion        int                       `json:"active_version"`
+	LatestVersion        int                       `json:"latest_version"`
+	Visibility           string                    `json:"visibility"`
+	HasPasscode          bool                      `json:"has_passcode"`
+	StrictCSP            bool                      `json:"strict_csp"`
+	AllowExternalCDN     bool                      `json:"allow_external_cdn"`
+	DataReadOnly         bool                      `json:"data_readonly"`
+	ExternalURLs         []string                  `json:"external_urls,omitempty"`
+	ExternalURLCount     int                       `json:"external_url_count"`
+	SecurityWarnings     []scanner.SecurityWarning `json:"security_warnings,omitempty"`
+	SecurityWarningCount int                       `json:"security_warning_count"`
+	VersionCount         int                       `json:"version_count,omitempty"`
+	TableCount           int                       `json:"table_count,omitempty"`
+	RowCount             int                       `json:"row_count,omitempty"`
+	KVCount              int                       `json:"kv_count,omitempty"`
+	Views7d              int                       `json:"views_7d,omitempty"`
+	UV7d                 int                       `json:"uv_7d,omitempty"`
+	Interactions7d       int                       `json:"interactions_7d,omitempty"`
+	OpenFeedbackCount    int                       `json:"open_feedback_count,omitempty"`
+	Created              string                    `json:"created"`
+	Updated              string                    `json:"updated"`
 }
 
 // VersionDTO represents an immutable published bundle version.
 type VersionDTO struct {
-	ID           string                   `json:"id"`
-	ToolSlug     string                   `json:"tool_slug"`
-	Version      int                      `json:"version"`
-	EntryFile    string                   `json:"entry_file"`
-	Changelog    string                   `json:"changelog"`
-	SourceType   string                   `json:"source_type"`
-	BundleHash   string                   `json:"bundle_hash"`
-	FileCount    int                      `json:"file_count"`
-	TotalBytes   int64                    `json:"total_bytes"`
-	Manifest     map[string]cas.FileEntry `json:"manifest,omitempty"`
-	ExternalURLs []string                 `json:"external_urls"`
-	IsActive     bool                     `json:"is_active"`
-	Created      string                   `json:"created"`
+	ID                string                    `json:"id"`
+	ToolSlug          string                    `json:"tool_slug"`
+	Version           int                       `json:"version"`
+	EntryFile         string                    `json:"entry_file"`
+	Changelog         string                    `json:"changelog"`
+	SourceType        string                    `json:"source_type"`
+	BundleHash        string                    `json:"bundle_hash"`
+	FileCount         int                       `json:"file_count"`
+	TotalBytes        int64                     `json:"total_bytes"`
+	Manifest          map[string]cas.FileEntry  `json:"manifest,omitempty"`
+	ExternalURLs      []string                  `json:"external_urls"`
+	SecurityWarnings  []scanner.SecurityWarning `json:"security_warnings"`
+	ViewsTotal        int                       `json:"views_total,omitempty"`
+	OpenFeedbackCount int                       `json:"open_feedback_count,omitempty"`
+	IsActive          bool                      `json:"is_active"`
+	Created           string                    `json:"created"`
 }
 
 // PublishInput captures HTML or ZIP publish parameters.
@@ -73,6 +86,7 @@ type PublishInput struct {
 	Category         string
 	Changelog        string
 	Visibility       string
+	Passcode         *string
 	StrictCSP        *bool
 	AllowExternalCDN *bool
 	SourceType       string
@@ -87,6 +101,7 @@ type UpdateToolInput struct {
 	Description      *string `json:"description"`
 	Category         *string `json:"category"`
 	Visibility       *string `json:"visibility"`
+	Passcode         *string `json:"passcode"`
 	StrictCSP        *bool   `json:"strict_csp"`
 	AllowExternalCDN *bool   `json:"allow_external_cdn"`
 	DataReadOnly     *bool   `json:"data_readonly"`
@@ -94,13 +109,19 @@ type UpdateToolInput struct {
 
 // Service coordinates ToolBay tools, immutable versions, data tables, and tokens.
 type Service struct {
-	app core.App
-	cas *cas.Store
+	app          core.App
+	cas          *cas.Store
+	analyticsMu  sync.Mutex
+	analyticsSem chan struct{}
 }
 
 // New creates a ToolBay Service.
 func New(app core.App, casStore *cas.Store) *Service {
-	return &Service{app: app, cas: casStore}
+	return &Service{
+		app:          app,
+		cas:          casStore,
+		analyticsSem: make(chan struct{}, 64),
+	}
 }
 
 // App exposes the underlying PocketBase app instance.
@@ -244,6 +265,7 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 	}
 
 	externalURLs := scanner.ScanExternalURLs(ingest.TextBlobs)
+	securityWarnings := scanner.ScanSecurityWarnings(ingest.TextBlobs)
 	toolsCol, err := s.app.FindCollectionByNameOrId(schema.ColTools)
 	if err != nil {
 		return nil, nil, err
@@ -291,6 +313,9 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 		if in.StrictCSP != nil {
 			strict = *in.StrictCSP
 		}
+		if actor != nil && !actor.IsAdmin {
+			strict = true
+		}
 		toolRec.Set("strict_csp", strict)
 		allowCDN := false
 		if in.AllowExternalCDN != nil {
@@ -300,6 +325,9 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 		toolRec.Set("data_readonly", false)
 		toolRec.Set("active_version", 0)
 		toolRec.Set("latest_version", 0)
+		if err := applyPasscode(toolRec, slug, in.Passcode); err != nil {
+			return nil, nil, err
+		}
 		if err := s.app.Save(toolRec); err != nil {
 			return nil, nil, err
 		}
@@ -324,10 +352,17 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 			toolRec.Set("visibility", in.Visibility)
 		}
 		if in.StrictCSP != nil {
-			toolRec.Set("strict_csp", *in.StrictCSP)
+			if actor != nil && !actor.IsAdmin {
+				toolRec.Set("strict_csp", true)
+			} else {
+				toolRec.Set("strict_csp", *in.StrictCSP)
+			}
 		}
 		if in.AllowExternalCDN != nil {
 			toolRec.Set("allow_external_cdn", *in.AllowExternalCDN)
+		}
+		if err := applyPasscode(toolRec, slug, in.Passcode); err != nil {
+			return nil, nil, err
 		}
 	}
 
@@ -347,6 +382,7 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 	verRec.Set("total_bytes", ingest.TotalBytes)
 	verRec.Set("manifest", ingest.Manifest)
 	verRec.Set("external_urls", externalURLs)
+	verRec.Set("security_warnings", securityWarnings)
 	if err := s.app.Save(verRec); err != nil {
 		return nil, nil, err
 	}
@@ -371,6 +407,7 @@ func (s *Service) ListVersions(slug string, actor *auth.Actor) ([]VersionDTO, er
 	if err != nil {
 		return nil, err
 	}
+	normSlug := toolRec.GetString("slug")
 	activeVer := toolRec.GetInt("active_version")
 	records, err := s.app.FindRecordsByFilter(
 		schema.ColVersions,
@@ -378,14 +415,18 @@ func (s *Service) ListVersions(slug string, actor *auth.Actor) ([]VersionDTO, er
 		"-version",
 		200,
 		0,
-		dbx.Params{"slug": toolRec.GetString("slug")},
+		dbx.Params{"slug": normSlug},
 	)
 	if err != nil {
 		return nil, err
 	}
+	viewsByVer, openFBByVer := s.versionStatsMap(normSlug)
 	out := make([]VersionDTO, 0, len(records))
 	for _, r := range records {
-		out = append(out, recordToVersionDTO(r, activeVer, false))
+		dto := recordToVersionDTO(r, activeVer, false)
+		dto.ViewsTotal = viewsByVer[dto.Version]
+		dto.OpenFeedbackCount = openFBByVer[dto.Version]
+		out = append(out, dto)
 	}
 	return out, nil
 }
@@ -450,6 +491,9 @@ func (s *Service) UpdateTool(slug string, in UpdateToolInput, actor *auth.Actor)
 		toolRec.Set("visibility", *in.Visibility)
 	}
 	if in.StrictCSP != nil {
+		if !*in.StrictCSP && (actor == nil || !actor.IsAdmin) {
+			return nil, fmt.Errorf("%w: 只有管理员可以关闭严格 CSP 防护", ErrForbidden)
+		}
 		toolRec.Set("strict_csp", *in.StrictCSP)
 	}
 	if in.AllowExternalCDN != nil {
@@ -458,6 +502,9 @@ func (s *Service) UpdateTool(slug string, in UpdateToolInput, actor *auth.Actor)
 	if in.DataReadOnly != nil {
 		toolRec.Set("data_readonly", *in.DataReadOnly)
 	}
+	if err := applyPasscode(toolRec, toolRec.GetString("slug"), in.Passcode); err != nil {
+		return nil, err
+	}
 	if err := s.app.Save(toolRec); err != nil {
 		return nil, err
 	}
@@ -465,7 +512,24 @@ func (s *Service) UpdateTool(slug string, in UpdateToolInput, actor *auth.Actor)
 	return &dto, nil
 }
 
-// DeleteTool deletes a tool, its versions (via cascade), and its KV/table data.
+func applyPasscode(toolRec *core.Record, slug string, passcodePtr *string) error {
+	if passcodePtr == nil {
+		return nil
+	}
+	p := strings.TrimSpace(*passcodePtr)
+	if p == "" {
+		toolRec.Set("access_code_hash", "")
+		return nil
+	}
+	n := utf8.RuneCountInString(p)
+	if n < 4 || n > 32 {
+		return errors.New("访问密码长度需在 4 到 32 个字符之间")
+	}
+	toolRec.Set("access_code_hash", token.HashPasscode(slug, p))
+	return nil
+}
+
+// DeleteTool deletes a tool, its versions (via cascade), KV/table data, analytics, and feedback.
 func (s *Service) DeleteTool(slug string, actor *auth.Actor) error {
 	toolRec, err := s.RequireManage(slug, actor)
 	if err != nil {
@@ -473,17 +537,24 @@ func (s *Service) DeleteTool(slug string, actor *auth.Actor) error {
 	}
 	normSlug := toolRec.GetString("slug")
 
-	if kvRows, err := s.app.FindRecordsByFilter(schema.ColKV, "tool_slug = {:slug}", "", 10000, 0, dbx.Params{"slug": normSlug}); err == nil {
-		for _, r := range kvRows {
-			_ = s.app.Delete(r)
-		}
-	}
-	if dataRows, err := s.app.FindRecordsByFilter(schema.ColRows, "tool_slug = {:slug}", "", 10000, 0, dbx.Params{"slug": normSlug}); err == nil {
-		for _, r := range dataRows {
-			_ = s.app.Delete(r)
-		}
+	for _, col := range []string{
+		schema.ColKV,
+		schema.ColRows,
+		schema.ColAnalyticsDaily,
+		schema.ColAnalyticsVisitors,
+		schema.ColFeedback,
+	} {
+		s.deleteRecordsByToolSlug(col, normSlug)
 	}
 	return s.app.Delete(toolRec)
+}
+
+func (s *Service) deleteRecordsByToolSlug(collectionName, normSlug string) {
+	if rows, err := s.app.FindRecordsByFilter(collectionName, "tool_slug = {:slug}", "", 10000, 0, dbx.Params{"slug": normSlug}); err == nil {
+		for _, r := range rows {
+			_ = s.app.Delete(r)
+		}
+	}
 }
 
 func (s *Service) recordToToolDTO(rec *core.Record, canManage bool, includeOwnerEmail bool) ToolDTO {
@@ -505,6 +576,7 @@ func (s *Service) recordToToolDTO(rec *core.Record, canManage bool, includeOwner
 		ActiveVersion:    activeVer,
 		LatestVersion:    rec.GetInt("latest_version"),
 		Visibility:       rec.GetString("visibility"),
+		HasPasscode:      rec.GetString("access_code_hash") != "",
 		StrictCSP:        rec.GetBool("strict_csp"),
 		AllowExternalCDN: rec.GetBool("allow_external_cdn"),
 		DataReadOnly:     rec.GetBool("data_readonly"),
@@ -520,8 +592,16 @@ func (s *Service) recordToToolDTO(rec *core.Record, canManage bool, includeOwner
 			var urls []string
 			_ = verRec.UnmarshalJSONField("external_urls", &urls)
 			dto.ExternalURLCount = len(urls)
+
+			var warnings []scanner.SecurityWarning
+			_ = verRec.UnmarshalJSONField("security_warnings", &warnings)
+			dto.SecurityWarningCount = len(warnings)
+
 			if canManage {
 				dto.ExternalURLs = urls
+				if len(warnings) > 0 {
+					dto.SecurityWarnings = warnings
+				}
 			}
 		}
 	}
@@ -539,6 +619,11 @@ func (s *Service) recordToToolDTO(rec *core.Record, canManage bool, includeOwner
 		if kvs, err := s.ListKV(slug); err == nil {
 			dto.KVCount = len(kvs)
 		}
+		summary := s.toolSummary(slug, 7)
+		dto.Views7d = summary.views
+		dto.UV7d = summary.uv
+		dto.Interactions7d = summary.interactions
+		dto.OpenFeedbackCount = summary.openFeedback
 	}
 	return dto
 }
@@ -549,19 +634,25 @@ func recordToVersionDTO(rec *core.Record, activeVersion int, includeManifest boo
 	if urls == nil {
 		urls = []string{}
 	}
+	var warnings []scanner.SecurityWarning
+	_ = rec.UnmarshalJSONField("security_warnings", &warnings)
+	if warnings == nil {
+		warnings = []scanner.SecurityWarning{}
+	}
 	dto := VersionDTO{
-		ID:           rec.Id,
-		ToolSlug:     rec.GetString("tool_slug"),
-		Version:      rec.GetInt("version"),
-		EntryFile:    rec.GetString("entry_file"),
-		Changelog:    rec.GetString("changelog"),
-		SourceType:   rec.GetString("source_type"),
-		BundleHash:   rec.GetString("bundle_hash"),
-		FileCount:    rec.GetInt("file_count"),
-		TotalBytes:   int64(rec.GetInt("total_bytes")),
-		ExternalURLs: urls,
-		IsActive:     rec.GetInt("version") == activeVersion,
-		Created:      rec.GetDateTime("created").String(),
+		ID:               rec.Id,
+		ToolSlug:         rec.GetString("tool_slug"),
+		Version:          rec.GetInt("version"),
+		EntryFile:        rec.GetString("entry_file"),
+		Changelog:        rec.GetString("changelog"),
+		SourceType:       rec.GetString("source_type"),
+		BundleHash:       rec.GetString("bundle_hash"),
+		FileCount:        rec.GetInt("file_count"),
+		TotalBytes:       int64(rec.GetInt("total_bytes")),
+		ExternalURLs:     urls,
+		SecurityWarnings: warnings,
+		IsActive:         rec.GetInt("version") == activeVersion,
+		Created:          rec.GetDateTime("created").String(),
 	}
 	if includeManifest {
 		var manifest map[string]cas.FileEntry

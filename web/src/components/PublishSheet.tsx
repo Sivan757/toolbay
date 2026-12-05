@@ -9,6 +9,7 @@ import type { ToolItem, VersionItem } from '../types';
 interface PublishSheetProps {
   existingTool?: ToolItem | null;
   initialFile?: File | null;
+  isAdmin?: boolean;
   onClose: () => void;
   onPublished: (tool: ToolItem, version: VersionItem) => void;
 }
@@ -65,6 +66,7 @@ function slugifyFilename(filename: string): string {
 export const PublishSheet: React.FC<PublishSheetProps> = ({
   existingTool,
   initialFile,
+  isAdmin = false,
   onClose,
   onPublished,
 }) => {
@@ -82,6 +84,7 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
   const [allowExternalCDN, setAllowExternalCDN] = useState(
     existingTool?.allow_external_cdn ?? false
   );
+  const [passcode, setPasscode] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [html, setHtml] = useState(STARTER_HTML);
   const [dragging, setDragging] = useState(false);
@@ -129,6 +132,10 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
         (file ? slugifyFilename(file.name) : 'tool-' + Math.random().toString(36).slice(2, 7));
       const effectiveName = name.trim() || effectiveSlug;
 
+      if (passcode && (passcode.length < 4 || passcode.length > 32)) {
+        throw new Error('访问口令长度需为 4-32 位');
+      }
+
       let res: { tool: ToolItem; version: VersionItem };
       if (mode === 'file') {
         if (!file) throw new Error('请拖入或选择一个 .html / .zip 文件');
@@ -141,6 +148,9 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
         form.append('visibility', visibility);
         form.append('strict_csp', String(strictCSP));
         form.append('allow_external_cdn', String(allowExternalCDN));
+        if (passcode) {
+          form.append('passcode', passcode);
+        }
         form.append('file', file);
         res = await api.publishForm(form);
       } else {
@@ -154,6 +164,7 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
           visibility,
           strict_csp: strictCSP,
           allow_external_cdn: allowExternalCDN,
+          ...(passcode ? { passcode } : {}),
           html,
         });
       }
@@ -345,26 +356,53 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
                   </div>
                 </div>
 
-                <div>
-                  <label className="t-sm mb-1 block text-[var(--ink-secondary)]">可见范围</label>
-                  <select
-                    value={visibility}
-                    onChange={(e) => setVisibility(e.target.value as 'public' | 'private')}
-                    className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5"
-                  >
-                    <option value="public">公开（展示在工具广场）</option>
-                    <option value="private">仅链接访问（不在广场列出）</option>
-                  </select>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="t-sm mb-1 block text-[var(--ink-secondary)]">可见范围</label>
+                    <select
+                      value={visibility}
+                      onChange={(e) => setVisibility(e.target.value as 'public' | 'private')}
+                      className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5"
+                    >
+                      <option value="public">公开（展示在工具广场）</option>
+                      <option value="private">仅链接访问（不在广场列出）</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="t-sm mb-1 block text-[var(--ink-secondary)]">
+                      访问口令（4-32 位，可选）
+                    </label>
+                    <input
+                      type="text"
+                      value={passcode}
+                      onChange={(e) => setPasscode(e.target.value)}
+                      maxLength={32}
+                      placeholder={
+                        existingTool?.has_passcode
+                          ? '已设置口令，留空保持不变'
+                          : '留空则无需口令'
+                      }
+                      className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5"
+                    />
+                  </div>
                 </div>
 
                 <div className="space-y-2 pt-1">
-                  <label className="t-sm flex items-center gap-2 text-[var(--ink-primary)]">
+                  <label
+                    className={`t-sm flex items-center gap-2 ${
+                      isAdmin ? 'text-[var(--ink-primary)]' : 'text-[var(--ink-muted)]'
+                    }`}
+                  >
                     <input
                       type="checkbox"
                       checked={strictCSP}
+                      disabled={!isAdmin}
                       onChange={(e) => setStrictCSP(e.target.checked)}
                     />
-                    启用严格内网 CSP（禁止脚本向外部域名发送数据）
+                    <span>
+                      启用严格内网 CSP（禁止脚本向外部域名发送数据）
+                      {!isAdmin && ' · 仅管理员可调整'}
+                    </span>
                   </label>
                   <label className="t-sm flex items-center gap-2 text-[var(--ink-primary)]">
                     <input

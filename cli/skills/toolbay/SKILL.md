@@ -63,20 +63,43 @@ await orders.remove(created.id);
 
 // Direct CSV / JSON download URL
 const csvUrl = orders.exportUrl('csv'); // or 'json'
+
+// Custom analytics events (wire 2-3 key user actions such as 'submit', 'vote', 'export')
+ToolBay.track('submit');
+ToolBay.track('export');
+
+// Built-in user feedback submission (optional in-app trigger; sandbox also provides feedback widget)
+await ToolBay.feedback({
+  kind: 'bug',       // e.g. 'bug' | 'feature' | 'praise'
+  rating: 5,         // 1-5 (optional)
+  content: '导出 CSV 按钮很顺手，希望能支持筛选日期',
+  contact: 'alice@example.com', // optional
+});
 ```
+
+> Tip for Agents: When generating interactive tools, wire `ToolBay.track('<action>')` on 2–3 key user actions (e.g. `submit`, `vote`, `export`) so creators can inspect usage funnels via `toolbay stats <slug>`.
 
 ## 3. CLI Command Reference
 
 ```bash
 # Deploy a single HTML file or static directory (directories are zipped automatically)
 toolbay deploy ./index.html --slug team-lunch --name "团队午餐拼单" --category "团队协作" --json
-toolbay deploy ./dist --slug weekly-report --changelog "v2 polish" --visibility public --json
+toolbay deploy ./dist --slug weekly-report --changelog "v2 polish" --visibility public --passcode 8899 --json
 
-# List tools & immutable versions
+# List tools, immutable versions & sharing settings
 toolbay ls --json
 toolbay ls --mine --json
 toolbay versions team-lunch --json
 toolbay rollback team-lunch 1 --json
+toolbay share team-lunch --visibility private --passcode 8899 --json
+toolbay share team-lunch --visibility public --clear-passcode --readonly false --json
+
+# Analytics & user feedback management
+toolbay stats team-lunch --days 7 --json
+toolbay feedback team-lunch --status open --json
+toolbay feedback team-lunch --version 2 --status all --json
+toolbay feedback resolve team-lunch <id> --json
+toolbay feedback reopen team-lunch <id> --json
 
 # Inspect & export online tool data
 toolbay data summary team-lunch --json
@@ -93,6 +116,15 @@ toolbay skill install --agent claude   # all | claude | cursor | codex | antigra
 ## 4. Recommended Agent Workflow
 
 1. Run `toolbay whoami --json`. If unauthenticated, run `toolbay login --server https://toolbay.kapukapu.cn` and instruct the user to approve the browser prompt (or pass `--device` if headless).
-2. Create a clean self-contained HTML app (or static `dist/` bundle) using `window.ToolBay` for persistence.
-3. Deploy with `toolbay deploy <path> --slug <kebab-case-slug> --name "<Title>" --json`.
+2. Create a clean self-contained HTML app (or static `dist/` bundle) using `window.ToolBay` for persistence, and wire `ToolBay.track(...)` on 2–3 key user actions (`submit`, `vote`, `export`, etc.).
+3. Deploy with `toolbay deploy <path> --slug <kebab-case-slug> --name "<Title>" --json` (optionally add `--passcode <code>` or `--visibility private`).
 4. Return the deployed `sandbox_url` directly to the user so they can open and share it immediately.
+
+## 5. Agent 反馈闭环迭代流
+
+When iterating on an existing tool based on user feedback:
+
+1. Fetch unresolved feedback: `toolbay feedback <slug> --status open --json` (optionally `--version <n>`), and check usage with `toolbay stats <slug> --days 7 --json`.
+2. Fix the issue or implement the requested improvement in the local HTML/static bundle.
+3. Publish the updated version: `toolbay deploy <path> --slug <slug> --changelog "<fix summary>" --json`.
+4. Mark addressed feedback items as resolved: `toolbay feedback resolve <slug> <id> --json`.

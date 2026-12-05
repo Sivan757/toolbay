@@ -15,6 +15,8 @@ import (
 // SandboxClaims binds a signed runtime token to a single tool slug.
 type SandboxClaims struct {
 	Slug string `json:"slug"`
+	Kind string `json:"kind,omitempty"`
+	Ver  string `json:"ver,omitempty"`
 	Exp  int64  `json:"exp"`
 }
 
@@ -30,10 +32,78 @@ func NewSigner(secret string) *Signer {
 
 // IssueSandboxToken produces a compact HMAC token valid for ttl scoped strictly to slug.
 func (s *Signer) IssueSandboxToken(slug string, ttl time.Duration) (string, error) {
-	claims := SandboxClaims{
+	return s.issueClaims(SandboxClaims{
 		Slug: slug,
+		Kind: "data",
 		Exp:  time.Now().Add(ttl).Unix(),
+	})
+}
+
+// VerifySandboxToken validates signature, expiration, token kind, and exact slug match.
+func (s *Signer) VerifySandboxToken(tok, expectedSlug string) (*SandboxClaims, error) {
+	claims, err := s.verifyTokenRaw(tok, expectedSlug)
+	if err != nil {
+		return nil, err
 	}
+	if claims.Kind != "" && claims.Kind != "data" {
+		return nil, errors.New("invalid token kind")
+	}
+	return claims, nil
+}
+
+// IssuePasscodeCookie produces a signed passcode-unlock cookie token scoped to slug and passcode hash prefix.
+func (s *Signer) IssuePasscodeCookie(slug, codeHashPrefix string, ttl time.Duration) (string, error) {
+	return s.issueClaims(SandboxClaims{
+		Slug: slug,
+		Kind: "pass",
+		Ver:  codeHashPrefix,
+		Exp:  time.Now().Add(ttl).Unix(),
+	})
+}
+
+// VerifyPasscodeCookie validates a passcode cookie token against slug and current passcode hash prefix.
+func (s *Signer) VerifyPasscodeCookie(tok, slug, codeHashPrefix string) (*SandboxClaims, error) {
+	claims, err := s.verifyTokenRaw(tok, slug)
+	if err != nil {
+		return nil, err
+	}
+	if claims.Kind != "pass" {
+		return nil, errors.New("invalid token kind")
+	}
+	if codeHashPrefix == "" || !hmac.Equal([]byte(claims.Ver), []byte(codeHashPrefix)) {
+		return nil, errors.New("passcode has changed")
+	}
+	return claims, nil
+}
+
+// IssuePreviewToken produces a short-lived preview token allowing owner preview without passcode prompt.
+func (s *Signer) IssuePreviewToken(slug string, ttl time.Duration) (string, error) {
+	return s.issueClaims(SandboxClaims{
+		Slug: slug,
+		Kind: "preview",
+		Exp:  time.Now().Add(ttl).Unix(),
+	})
+}
+
+// VerifyPreviewToken validates a preview token against exact slug.
+func (s *Signer) VerifyPreviewToken(tok, slug string) (*SandboxClaims, error) {
+	claims, err := s.verifyTokenRaw(tok, slug)
+	if err != nil {
+		return nil, err
+	}
+	if claims.Kind != "preview" {
+		return nil, errors.New("invalid token kind")
+	}
+	return claims, nil
+}
+
+// HashPasscode computes the deterministic SHA-256 hex digest for a tool's access passcode.
+func HashPasscode(slug, passcode string) string {
+	sum := sha256.Sum256([]byte("tb-pass:" + slug + ":" + passcode))
+	return hex.EncodeToString(sum[:])
+}
+
+func (s *Signer) issueClaims(claims SandboxClaims) (string, error) {
 	payload, err := json.Marshal(claims)
 	if err != nil {
 		return "", err
@@ -43,8 +113,7 @@ func (s *Signer) IssueSandboxToken(slug string, ttl time.Duration) (string, erro
 	return encodedPayload + "." + sig, nil
 }
 
-// VerifySandboxToken validates signature, expiration, and exact slug match.
-func (s *Signer) VerifySandboxToken(tok, expectedSlug string) (*SandboxClaims, error) {
+func (s *Signer) verifyTokenRaw(tok, expectedSlug string) (*SandboxClaims, error) {
 	parts := strings.Split(tok, ".")
 	if len(parts) != 2 {
 		return nil, errors.New("malformed sandbox token")

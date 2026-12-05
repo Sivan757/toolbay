@@ -64,6 +64,35 @@ export class ToolBayClient {
     return this.request(`/api/toolbay/tools/${encodeURIComponent(slug)}`);
   }
 
+  updateTool(slug, patch) {
+    return this.request(`/api/toolbay/tools/${encodeURIComponent(slug)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  }
+
+  analytics(slug, days = 7) {
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/analytics?days=${encodeURIComponent(days)}`
+    );
+  }
+
+  feedbackList(slug, { version = 0, status = 'all' } = {}) {
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/feedback?version=${encodeURIComponent(version)}&status=${encodeURIComponent(status)}`
+    );
+  }
+
+  feedbackSetStatus(slug, id, status) {
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/feedback/${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      }
+    );
+  }
+
   activateVersion(slug, version) {
     return this.request(`/api/toolbay/tools/${encodeURIComponent(slug)}/versions/${version}/activate`, {
       method: 'POST',
@@ -118,6 +147,7 @@ export class ToolBayClient {
     if (opts.category) form.set('category', opts.category);
     if (opts.changelog) form.set('changelog', opts.changelog);
     if (opts.visibility) form.set('visibility', opts.visibility);
+    if (opts.passcode !== undefined) form.set('passcode', String(opts.passcode));
     if (opts.allowCdn) form.set('allow_external_cdn', 'true');
     if (opts.strictCsp === false) form.set('strict_csp', 'false');
 

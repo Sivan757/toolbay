@@ -3,12 +3,14 @@ package api
 import (
 	"bytes"
 	"crypto/sha256"
+	"crypto/subtle"
 	"database/sql"
 	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	stdhtml "html"
 	"mime"
 	"net"
 	"net/http"
@@ -38,15 +40,18 @@ func computeSDKHash(raw []byte) string {
 var (
 	headCloseRe = regexp.MustCompile(`(?i)</head>`)
 	bodyCloseRe = regexp.MustCompile(`(?i)</body>`)
+	ogTitleRe   = regexp.MustCompile(`(?i)property\s*=\s*["']og:title["']`)
 )
 
 // NewSandboxServer builds the isolated HTTP server for running tools and tool-scoped data APIs.
-func NewSandboxServer(addr string, svc *service.Service, signer *token.Signer, wildcardDomain string) *http.Server {
+func NewSandboxServer(addr string, svc *service.Service, signer *token.Signer, wildcardDomain, studioURL string) *http.Server {
 	mux := http.NewServeMux()
 	h := &sandboxHandler{
 		svc:          svc,
 		signer:       signer,
 		wildcardHost: normalizeWildcardHost(wildcardDomain),
+		studioURL:    strings.TrimRight(strings.TrimSpace(studioURL), "/"),
+		limiter:      newRateLimiter(),
 	}
 
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
@@ -71,6 +76,10 @@ func NewSandboxServer(addr string, svc *service.Service, signer *token.Signer, w
 		_, _ = w.Write(sdkJS)
 	})
 
+	mux.HandleFunc("/_unlock", func(w http.ResponseWriter, r *http.Request) {
+		slug, _ := h.extractWildcardSlug(r.Host)
+		h.handleUnlock(w, r, slug)
+	})
 	mux.HandleFunc("/_data/", h.handleData)
 	mux.HandleFunc("/t/", h.handleTool)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -101,6 +110,8 @@ type sandboxHandler struct {
 	svc          *service.Service
 	signer       *token.Signer
 	wildcardHost string
+	studioURL    string
+	limiter      *rateLimiter
 }
 
 func normalizeWildcardHost(raw string) string {
@@ -154,6 +165,11 @@ func (h *sandboxHandler) handleTool(w http.ResponseWriter, r *http.Request) {
 		hasTrailing = true
 	}
 
+	if rest == "_unlock" {
+		h.handleUnlock(w, r, slug)
+		return
+	}
+
 	if !hasTrailing {
 		target := "/t/" + slug + "/"
 		if r.URL.RawQuery != "" {
@@ -164,6 +180,88 @@ func (h *sandboxHandler) handleTool(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.serveTool(w, r, slug, rest, false)
+}
+
+func (h *sandboxHandler) handleUnlock(w http.ResponseWriter, r *http.Request, routeSlug string) {
+	if r.Method == http.MethodOptions {
+		setSandboxCORS(w)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if !h.limiter.allow("unlock", ClientIP(r), 10, 5) {
+		writeJSONError(w, http.StatusTooManyRequests, "尝试次数过多，请稍后再试")
+		return
+	}
+
+	var reqSlug, passcode string
+	ct := strings.ToLower(r.Header.Get("Content-Type"))
+	if strings.Contains(ct, "application/json") {
+		var body struct {
+			Slug     string `json:"slug"`
+			Passcode string `json:"passcode"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16*1024)).Decode(&body); err != nil {
+			writeJSONError(w, http.StatusBadRequest, "invalid JSON payload")
+			return
+		}
+		reqSlug = strings.TrimSpace(body.Slug)
+		passcode = strings.TrimSpace(body.Passcode)
+	} else {
+		if err := r.ParseForm(); err != nil {
+			writeJSONError(w, http.StatusBadRequest, "invalid form payload")
+			return
+		}
+		reqSlug = strings.TrimSpace(r.FormValue("slug"))
+		passcode = strings.TrimSpace(r.FormValue("passcode"))
+	}
+
+	targetSlug := strings.TrimSpace(routeSlug)
+	if targetSlug == "" {
+		targetSlug = reqSlug
+	}
+	if targetSlug == "" {
+		writeJSONError(w, http.StatusBadRequest, "missing tool slug")
+		return
+	}
+	if h.svc == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "service unavailable")
+		return
+	}
+
+	toolRec, err := h.svc.FindToolRecord(targetSlug)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			writeJSONError(w, http.StatusNotFound, "tool not found")
+			return
+		}
+		writeJSONError(w, http.StatusInternalServerError, "failed to look up tool")
+		return
+	}
+
+	normSlug := toolRec.GetString("slug")
+	storedHash := toolRec.GetString("access_code_hash")
+	if storedHash == "" {
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		return
+	}
+
+	candidateHash := token.HashPasscode(normSlug, passcode)
+	if subtle.ConstantTimeCompare([]byte(candidateHash), []byte(storedHash)) != 1 {
+		writeJSONError(w, http.StatusUnauthorized, "访问密码不正确")
+		return
+	}
+
+	cookieTok, err := h.signer.IssuePasscodeCookie(normSlug, passcodeCookiePrefix(storedHash), 7*24*time.Hour)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "failed to issue unlock cookie")
+		return
+	}
+	setPasscodeCookie(w, r, normSlug, cookieTok)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (h *sandboxHandler) serveTool(w http.ResponseWriter, r *http.Request, slug, rest string, wildcardMode bool) {
@@ -231,30 +329,81 @@ func (h *sandboxHandler) serveTool(w http.ResponseWriter, r *http.Request, slug,
 		return
 	}
 
+	selfOrigin := requestOrigin(r)
+	w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+
+	normSlug := toolRec.GetString("slug")
+	ext := strings.ToLower(path.Ext(targetFile))
+	isHTML := ext == ".html" || ext == ".htm"
+
+	isPreview := false
+	if previewTok := strings.TrimSpace(r.URL.Query().Get("tb_preview_token")); previewTok != "" {
+		if _, err := h.signer.VerifyPreviewToken(previewTok, normSlug); err == nil {
+			isPreview = true
+		}
+	}
+
+	storedHash := toolRec.GetString("access_code_hash")
+	if storedHash != "" {
+		unlocked := isPreview
+		if !unlocked {
+			if c, err := r.Cookie(passcodeCookieName(normSlug)); err == nil {
+				if _, err := h.signer.VerifyPasscodeCookie(c.Value, normSlug, passcodeCookiePrefix(storedHash)); err == nil {
+					unlocked = true
+				}
+			}
+		}
+		if !unlocked {
+			if isHTML {
+				w.Header().Set("Content-Security-Policy", scanner.BuildCSPForOrigin(true, false, selfOrigin))
+				w.Header().Set("Cache-Control", "no-store")
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				if r.Method == http.MethodHead {
+					return
+				}
+				unlockPath := "/t/" + normSlug + "/_unlock"
+				if wildcardMode {
+					unlockPath = "/_unlock"
+				}
+				_, _ = w.Write(renderPasscodePromptHTML(toolRec.GetString("name"), unlockPath))
+				return
+			}
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if isPreview && isHTML {
+			if cookieTok, err := h.signer.IssuePasscodeCookie(normSlug, passcodeCookiePrefix(storedHash), 7*24*time.Hour); err == nil {
+				setPasscodeCookie(w, r, normSlug, cookieTok)
+			}
+		}
+	}
+
 	rawBytes, err := h.svc.CAS().GetBytes(fileEntry.Hash)
 	if err != nil {
 		http.Error(w, "Missing CAS blob", http.StatusInternalServerError)
 		return
 	}
 
-	selfOrigin := requestOrigin(r)
 	w.Header().Set("Content-Security-Policy", scanner.BuildCSPForOrigin(
 		toolRec.GetBool("strict_csp"),
 		toolRec.GetBool("allow_external_cdn"),
 		selfOrigin,
 	))
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Referrer-Policy", "no-referrer")
 
-	ext := strings.ToLower(path.Ext(targetFile))
-	if ext == ".html" || ext == ".htm" {
+	if isHTML {
 		w.Header().Set("Cache-Control", "no-store")
-		tok, err := h.signer.IssueSandboxToken(toolRec.GetString("slug"), 24*time.Hour)
+		tok, err := h.signer.IssueSandboxToken(normSlug, 24*time.Hour)
 		if err != nil {
 			http.Error(w, "Failed to sign runtime token", http.StatusInternalServerError)
 			return
 		}
-		rendered := injectSDKContext(rawBytes, selfOrigin, toolRec, verRec.GetInt("version"), tok)
+		verNum := verRec.GetInt("version")
+		if !isPreview && r.Method == http.MethodGet {
+			h.svc.RecordPageViewAsync(normSlug, verNum, dailyVisitorHash(normSlug, r))
+		}
+		rendered := injectSDKContext(rawBytes, selfOrigin, h.studioURL, toolRec, verNum, tok, isPreview)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if r.Method == http.MethodHead {
 			return
@@ -286,18 +435,34 @@ func (h *sandboxHandler) serveTool(w http.ResponseWriter, r *http.Request, slug,
 	_, _ = w.Write(rawBytes)
 }
 
-func injectSDKContext(html []byte, selfOrigin string, toolRec *core.Record, version int, tok string) []byte {
+func injectSDKContext(html []byte, selfOrigin, studioURL string, toolRec *core.Record, version int, tok string, isPreview bool) []byte {
 	slug := toolRec.GetString("slug")
+	toolName := toolRec.GetString("name")
+	toolDesc := toolRec.GetString("description")
+
+	ogSnippet := ""
+	if !ogTitleRe.Match(html) {
+		ogSnippet = fmt.Sprintf(
+			`<meta property="og:title" content="%s"><meta property="og:description" content="%s">`,
+			stdhtml.EscapeString(toolName),
+			stdhtml.EscapeString(toolDesc),
+		)
+	}
+
 	ctxPayload := map[string]any{
-		"slug":     slug,
-		"version":  version,
-		"readOnly": toolRec.GetBool("data_readonly"),
-		"apiBase":  selfOrigin + "/_data/" + slug,
-		"token":    tok,
+		"slug":      slug,
+		"toolName":  toolName,
+		"version":   version,
+		"readOnly":  toolRec.GetBool("data_readonly"),
+		"preview":   isPreview,
+		"studioUrl": studioURL,
+		"apiBase":   selfOrigin + "/_data/" + slug,
+		"token":     tok,
 	}
 	ctxJSON, _ := json.Marshal(ctxPayload)
 	snippet := fmt.Sprintf(
-		`<script>window.__TOOLBAY_CTX__=%s;</script><script src="%s/_sdk/toolbay.js?v=%s"></script>`,
+		`%s<script>window.__TOOLBAY_CTX__=%s;</script><script src="%s/_sdk/toolbay.js?v=%s"></script>`,
+		ogSnippet,
 		string(ctxJSON),
 		selfOrigin,
 		sdkHash,
@@ -354,41 +519,120 @@ func (h *sandboxHandler) handleData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if h.svc == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "service unavailable")
+		return
+	}
+
 	toolRec, err := h.svc.FindToolRecord(slug)
 	if err != nil {
 		writeJSONError(w, http.StatusNotFound, "tool not found")
 		return
 	}
-	if toolRec.GetBool("data_readonly") && isMutatingMethod(r.Method) {
-		writeJSONError(w, http.StatusForbidden, "tool data is currently set to read-only")
-		return
-	}
+	normSlug := toolRec.GetString("slug")
+	activeVer := toolRec.GetInt("active_version")
 
 	switch resource {
-	case "kv":
-		h.handleDataKV(w, r, slug, parts[2:])
-	case "tables":
-		h.handleDataTables(w, r, slug, parts[2:])
+	case "track":
+		h.handleDataTrack(w, r, normSlug, activeVer)
+		return
+	case "feedback":
+		h.handleDataFeedback(w, r, normSlug, activeVer)
+		return
+	case "kv", "tables":
+		if isMutatingMethod(r.Method) {
+			if !h.limiter.allow("data_write", ClientIP(r), 60, 20) {
+				writeJSONError(w, http.StatusTooManyRequests, "写入过于频繁，请稍后再试")
+				return
+			}
+			if toolRec.GetBool("data_readonly") {
+				writeJSONError(w, http.StatusForbidden, "tool data is currently set to read-only")
+				return
+			}
+		}
+		var mutated bool
+		if resource == "kv" {
+			mutated = h.handleDataKV(w, r, normSlug, parts[2:])
+		} else {
+			mutated = h.handleDataTables(w, r, normSlug, parts[2:])
+		}
+		if mutated {
+			h.svc.RecordEventAsync(normSlug, activeVer, "data_write")
+		}
 	case "export":
-		h.handleDataExport(w, r, slug, parts[2:])
+		h.handleDataExport(w, r, normSlug, parts[2:])
 	default:
 		writeJSONError(w, http.StatusNotFound, "unknown data resource")
 	}
 }
 
-func (h *sandboxHandler) handleDataKV(w http.ResponseWriter, r *http.Request, slug string, tail []string) {
+func (h *sandboxHandler) handleDataTrack(w http.ResponseWriter, r *http.Request, slug string, activeVer int) {
+	if !h.limiter.allow("track", ClientIP(r), 120, 30) {
+		writeJSONError(w, http.StatusTooManyRequests, "请求过于频繁，请稍后再试")
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	var body struct {
+		Event   string `json:"event"`
+		Version int    `json:"version"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16*1024)).Decode(&body); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if err := service.ValidateEventName(body.Event); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ver := body.Version
+	if ver <= 0 {
+		ver = activeVer
+	}
+	h.svc.RecordEventAsync(slug, ver, body.Event)
+	writeJSON(w, http.StatusAccepted, map[string]bool{"ok": true})
+}
+
+func (h *sandboxHandler) handleDataFeedback(w http.ResponseWriter, r *http.Request, slug string, activeVer int) {
+	if !h.limiter.allow("feedback", ClientIP(r), 10, 5) {
+		writeJSONError(w, http.StatusTooManyRequests, "反馈提交过于频繁，请稍后再试")
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	var body service.CreateFeedbackInput
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32*1024)).Decode(&body); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if body.Version <= 0 {
+		body.Version = activeVer
+	}
+	item, err := h.svc.CreateFeedback(slug, body)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"item": item})
+}
+
+func (h *sandboxHandler) handleDataKV(w http.ResponseWriter, r *http.Request, slug string, tail []string) bool {
 	if len(tail) == 0 {
 		if r.Method != http.MethodGet {
 			writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
-			return
+			return false
 		}
 		items, err := h.svc.ListKV(slug)
 		if err != nil {
 			writeJSONError(w, http.StatusInternalServerError, err.Error())
-			return
+			return false
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"items": items})
-		return
+		return false
 	}
 
 	key := tail[0]
@@ -398,54 +642,58 @@ func (h *sandboxHandler) handleDataKV(w http.ResponseWriter, r *http.Request, sl
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				writeJSONError(w, http.StatusNotFound, "key not found")
-				return
+				return false
 			}
 			writeJSONError(w, http.StatusBadRequest, err.Error())
-			return
+			return false
 		}
 		writeJSON(w, http.StatusOK, entry)
+		return false
 	case http.MethodPut, http.MethodPost:
 		var body struct {
 			Value any `json:"value"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2*1024*1024)).Decode(&body); err != nil {
 			writeJSONError(w, http.StatusBadRequest, "invalid JSON payload")
-			return
+			return false
 		}
 		entry, err := h.svc.SetKV(slug, key, body.Value, "tool:"+slug)
 		if err != nil {
 			writeJSONError(w, http.StatusBadRequest, err.Error())
-			return
+			return false
 		}
 		writeJSON(w, http.StatusOK, entry)
+		return true
 	case http.MethodDelete:
 		if err := h.svc.DeleteKV(slug, key); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				writeJSONError(w, http.StatusNotFound, "key not found")
-				return
+				return false
 			}
 			writeJSONError(w, http.StatusBadRequest, err.Error())
-			return
+			return false
 		}
 		writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
+		return true
 	default:
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return false
 	}
 }
 
-func (h *sandboxHandler) handleDataTables(w http.ResponseWriter, r *http.Request, slug string, tail []string) {
+func (h *sandboxHandler) handleDataTables(w http.ResponseWriter, r *http.Request, slug string, tail []string) bool {
 	if len(tail) == 0 {
 		if r.Method != http.MethodGet {
 			writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
-			return
+			return false
 		}
 		tables, err := h.svc.ListTables(slug)
 		if err != nil {
 			writeJSONError(w, http.StatusInternalServerError, err.Error())
-			return
+			return false
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"items": tables})
-		return
+		return false
 	}
 
 	tableName := tail[0]
@@ -456,34 +704,37 @@ func (h *sandboxHandler) handleDataTables(w http.ResponseWriter, r *http.Request
 			rows, err := h.svc.ListRows(slug, tableName, limit)
 			if err != nil {
 				writeJSONError(w, http.StatusBadRequest, err.Error())
-				return
+				return false
 			}
 			writeJSON(w, http.StatusOK, map[string]any{"items": rows})
+			return false
 		case http.MethodPost:
 			var body struct {
 				Data map[string]any `json:"data"`
 			}
 			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2*1024*1024)).Decode(&body); err != nil {
 				writeJSONError(w, http.StatusBadRequest, "invalid JSON payload")
-				return
+				return false
 			}
 			row, err := h.svc.AddRow(slug, tableName, body.Data, "tool:"+slug)
 			if err != nil {
 				writeJSONError(w, http.StatusBadRequest, err.Error())
-				return
+				return false
 			}
 			writeJSON(w, http.StatusCreated, row)
+			return true
 		case http.MethodDelete:
 			deleted, err := h.svc.ClearTable(slug, tableName)
 			if err != nil {
 				writeJSONError(w, http.StatusBadRequest, err.Error())
-				return
+				return false
 			}
 			writeJSON(w, http.StatusOK, map[string]int{"deleted": deleted})
+			return true
 		default:
 			writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return false
 		}
-		return
 	}
 
 	rowID := tail[1]
@@ -494,30 +745,33 @@ func (h *sandboxHandler) handleDataTables(w http.ResponseWriter, r *http.Request
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2*1024*1024)).Decode(&body); err != nil {
 			writeJSONError(w, http.StatusBadRequest, "invalid JSON payload")
-			return
+			return false
 		}
 		row, err := h.svc.UpdateRow(slug, tableName, rowID, body.Data, r.Method == http.MethodPut)
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				writeJSONError(w, http.StatusNotFound, "row not found")
-				return
+				return false
 			}
 			writeJSONError(w, http.StatusBadRequest, err.Error())
-			return
+			return false
 		}
 		writeJSON(w, http.StatusOK, row)
+		return true
 	case http.MethodDelete:
 		if err := h.svc.DeleteRow(slug, tableName, rowID); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				writeJSONError(w, http.StatusNotFound, "row not found")
-				return
+				return false
 			}
 			writeJSONError(w, http.StatusBadRequest, err.Error())
-			return
+			return false
 		}
 		writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
+		return true
 	default:
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return false
 	}
 }
 
@@ -549,6 +803,114 @@ func (h *sandboxHandler) handleDataExport(w http.ResponseWriter, r *http.Request
 	_, _ = w.Write(payload)
 }
 
+func passcodeCookieName(slug string) string {
+	return "tb_pass_" + slug
+}
+
+func passcodeCookiePrefix(hash string) string {
+	if len(hash) > 16 {
+		return hash[:16]
+	}
+	return hash
+}
+
+func setPasscodeCookie(w http.ResponseWriter, r *http.Request, slug, val string) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     passcodeCookieName(slug),
+		Value:    val,
+		Path:     "/",
+		MaxAge:   604800,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   isHTTPSRequest(r),
+	})
+}
+
+func isHTTPSRequest(r *http.Request) bool {
+	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+}
+
+func dailyVisitorHash(slug string, r *http.Request) string {
+	raw := slug + "|" + service.TodayShanghai() + "|" + ClientIP(r) + "|" + r.UserAgent()
+	sum := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(sum[:16])
+}
+
+func renderPasscodePromptHTML(toolName, unlockPath string) []byte {
+	safeName := stdhtml.EscapeString(toolName)
+	if safeName == "" {
+		safeName = "受保护的微应用"
+	}
+	unlockJSON, _ := json.Marshal(unlockPath)
+	page := fmt.Sprintf(`<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>%s · 访问验证</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#f8f9fa;color:#111827;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif}
+.card{width:100%%;max-width:380px;background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;padding:28px 24px;box-shadow:0 10px 30px rgba(15,23,42,.06)}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:#f1f5f9;color:#475569;font-size:12px;font-weight:600;margin-bottom:14px}
+h1{margin:0 0 8px;font-size:19px;font-weight:650;color:#0f172a}
+p{margin:0 0 18px;font-size:13px;line-height:1.5;color:#64748b}
+input{width:100%%;height:42px;padding:0 12px;border:1px solid #d1d5db;border-radius:10px;font-size:14px;outline:none;background:#f9fafb;color:#111827}
+input:focus{border-color:#0f172a;background:#ffffff}
+button{margin-top:12px;width:100%%;height:42px;border:none;border-radius:10px;background:#0f172a;color:#ffffff;font-size:14px;font-weight:600;cursor:pointer}
+button:disabled{opacity:.6;cursor:not-allowed}
+.err{margin-top:10px;font-size:12px;color:#dc2626;min-height:18px}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="badge">ToolBay 访问保护</div>
+  <h1>%s</h1>
+  <p>此微应用已设置访问密码，请输入密码后继续使用。</p>
+  <form id="unlockForm">
+    <input id="passInput" type="password" placeholder="请输入访问密码" autocomplete="current-password" required autofocus>
+    <button id="submitBtn" type="submit">验证并打开</button>
+    <div id="errMsg" class="err"></div>
+  </form>
+</div>
+<script>
+(function(){
+  var form = document.getElementById('unlockForm');
+  var input = document.getElementById('passInput');
+  var btn = document.getElementById('submitBtn');
+  var errEl = document.getElementById('errMsg');
+  var endpoint = %s;
+  form.addEventListener('submit', async function(e){
+    e.preventDefault();
+    errEl.textContent = '';
+    btn.disabled = true;
+    try {
+      var res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ passcode: input.value })
+      });
+      if (!res.ok) {
+        var data = {};
+        try { data = await res.json(); } catch(_) {}
+        errEl.textContent = data.error || '访问密码不正确';
+        btn.disabled = false;
+        input.focus();
+        return;
+      }
+      window.location.reload();
+    } catch (_) {
+      errEl.textContent = '网络请求失败，请重试';
+      btn.disabled = false;
+    }
+  });
+})();
+</script>
+</body>
+</html>`, safeName, safeName, string(unlockJSON))
+	return []byte(page)
+}
+
 func setSandboxCORS(w http.ResponseWriter) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
@@ -557,7 +919,7 @@ func setSandboxCORS(w http.ResponseWriter) {
 
 func requestOrigin(r *http.Request) string {
 	scheme := "http"
-	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+	if isHTTPSRequest(r) {
 		scheme = "https"
 	}
 	return scheme + "://" + r.Host

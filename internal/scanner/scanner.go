@@ -1,16 +1,128 @@
 package scanner
 
 import (
+	"path"
 	"regexp"
 	"sort"
 	"strings"
 )
 
+// SecurityWarning describes a potentially risky pattern detected in an uploaded bundle.
+type SecurityWarning struct {
+	Code     string `json:"code"`
+	Severity string `json:"severity"`
+	Message  string `json:"message"`
+	File     string `json:"file,omitempty"`
+}
+
 var (
 	// Matches http(s)://... and protocol-relative //cdn... inside quotes/parens/whitespace.
 	absURLRegex = regexp.MustCompile(`https?://[^\s"'<>` + "`" + `\)]+`)
 	protoRelReg = regexp.MustCompile(`(?:src|href)\s*=\s*["'](//[^"'\s<>]+)["']`)
+
+	passwordInputRe      = regexp.MustCompile(`(?i)(?:<input\b[^>]*\btype\s*=\s*["']?password\b|(?:\.type\s*=|setAttribute\s*\(\s*["']type["']\s*,)\s*["']password["'])`)
+	externalFormActionRe = regexp.MustCompile(`(?i)<form\b[^>]*\baction\s*=\s*["']?\s*(?:https?:|//)`)
+	cookieAccessRe       = regexp.MustCompile(`\bdocument\.cookie\b`)
+	topNavigationRe      = regexp.MustCompile(`\b(?:window\.top|top\.location|parent\.location)\b`)
+	dynamicEvalRe        = regexp.MustCompile(`\b(?:eval\s*\(|new\s+Function\s*\()`)
 )
+
+// ScanSecurityWarnings scans bundle text files for risky patterns such as credential forms or top navigation.
+func ScanSecurityWarnings(files map[string][]byte) []SecurityWarning {
+	type dedupeKey struct {
+		code string
+		file string
+	}
+	seen := make(map[dedupeKey]struct{})
+	out := []SecurityWarning{}
+
+	rules := []struct {
+		code     string
+		severity string
+		message  string
+		re       *regexp.Regexp
+	}{
+		{
+			code:     "password_input",
+			severity: "high",
+			message:  "检测到密码输入框，请勿收集用户账号密码等敏感凭据",
+			re:       passwordInputRe,
+		},
+		{
+			code:     "external_form_action",
+			severity: "high",
+			message:  "检测到指向外部域名的表单提交地址（form action），运行时将被 CSP 拦截",
+			re:       externalFormActionRe,
+		},
+		{
+			code:     "cookie_access",
+			severity: "medium",
+			message:  "检测到读取或写入 document.cookie 的代码",
+			re:       cookieAccessRe,
+		},
+		{
+			code:     "top_navigation",
+			severity: "medium",
+			message:  "检测到尝试访问或跳转顶层窗口（top/parent）的代码",
+			re:       topNavigationRe,
+		},
+		{
+			code:     "dynamic_eval",
+			severity: "medium",
+			message:  "检测到动态代码执行（eval / new Function），建议改用静态逻辑",
+			re:       dynamicEvalRe,
+		},
+	}
+
+	for name, data := range files {
+		if !isScannableExt(name) {
+			continue
+		}
+		for _, rule := range rules {
+			if rule.re.Match(data) {
+				k := dedupeKey{code: rule.code, file: name}
+				if _, ok := seen[k]; ok {
+					continue
+				}
+				seen[k] = struct{}{}
+				out = append(out, SecurityWarning{
+					Code:     rule.code,
+					Severity: rule.severity,
+					Message:  rule.message,
+					File:     name,
+				})
+			}
+		}
+	}
+
+	sort.Slice(out, func(i, j int) bool {
+		ri, rj := severityRank(out[i].Severity), severityRank(out[j].Severity)
+		if ri != rj {
+			return ri < rj
+		}
+		if out[i].Code != out[j].Code {
+			return out[i].Code < out[j].Code
+		}
+		return out[i].File < out[j].File
+	})
+	return out
+}
+
+func isScannableExt(name string) bool {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".html", ".htm", ".js", ".mjs", ".css", ".svg":
+		return true
+	default:
+		return false
+	}
+}
+
+func severityRank(sev string) int {
+	if sev == "high" {
+		return 0
+	}
+	return 1
+}
 
 // ScanExternalURLs scans text assets for external HTTP(S) or protocol-relative references.
 // Standard XML namespace URIs (e.g. w3.org/2000/svg) are excluded to avoid noisy false positives.
@@ -64,12 +176,18 @@ func BuildCSPForOrigin(strictCSP, allowExternalCDN bool, selfOrigin string) stri
 			"img-src " + selfSources + " https: data: blob:; " +
 			"font-src " + selfSources + " https: data:; " +
 			"connect-src " + selfSources + "; " +
+			"form-action " + selfSources + "; " +
+			"base-uri 'none'; " +
+			"object-src 'none'; " +
 			"frame-ancestors *;"
 	}
 	return "default-src " + selfSources + " data: blob: 'unsafe-inline' 'unsafe-eval'; " +
 		"connect-src " + selfSources + "; " +
 		"img-src " + selfSources + " data: blob:; " +
 		"font-src " + selfSources + " data:; " +
+		"form-action " + selfSources + "; " +
+		"base-uri 'none'; " +
+		"object-src 'none'; " +
 		"frame-ancestors *;"
 }
 

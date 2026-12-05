@@ -54,10 +54,17 @@ Usage:
 
   toolbay deploy <file-or-dir> --slug <slug> [--name <title>] [--desc <text>]
                  [--category <cat>] [--changelog <text>] [--visibility public|private]
-                 [--allow-cdn] [--json]
+                 [--passcode <code>] [--allow-cdn] [--json]
   toolbay ls [--mine] [--json]
   toolbay versions <slug> [--json]
   toolbay rollback <slug> <version> [--json]
+  toolbay share <slug> [--visibility public|private] [--passcode <code>]
+                [--clear-passcode] [--readonly true|false] [--json]
+
+  toolbay stats <slug> [--days 7|30] [--json]
+  toolbay feedback <slug> [--version <n>] [--status open|resolved|all] [--json]
+  toolbay feedback resolve <slug> <id> [--json]
+  toolbay feedback reopen <slug> <id> [--json]
 
   toolbay data summary <slug> [--json]
   toolbay data query <slug> <table> [--limit 100] [--json]
@@ -73,16 +80,18 @@ Usage:
 function printSDKGuide() {
   console.log(`window.ToolBay SDK (auto-injected into hosted HTML pages):
 
-  ToolBay.info()                             -> { slug, version, readOnly, apiBase }
-  await ToolBay.kv.get(key)                  -> any | null
-  await ToolBay.kv.set(key, value)           -> value
-  await ToolBay.kv.del(key)                  -> { deleted: true }
-  await ToolBay.kv.list()                    -> [{ id, key, value, updated_by, updated }]
-  await ToolBay.table(name).list(limit?)     -> [{ id, table_name, data, created, updated }]
-  await ToolBay.table(name).add(rowObj)      -> { id, ... }
-  await ToolBay.table(name).update(id, patch)-> { id, ... }
-  await ToolBay.table(name).remove(id)       -> { deleted: true }
-  ToolBay.table(name).exportUrl('csv'|'json')-> URL string
+  ToolBay.info()                                        -> { slug, version, readOnly, apiBase }
+  await ToolBay.kv.get(key)                             -> any | null
+  await ToolBay.kv.set(key, value)                      -> value
+  await ToolBay.kv.del(key)                             -> { deleted: true }
+  await ToolBay.kv.list()                               -> [{ id, key, value, updated_by, updated }]
+  await ToolBay.table(name).list(limit?)                -> [{ id, table_name, data, created, updated }]
+  await ToolBay.table(name).add(rowObj)                 -> { id, ... }
+  await ToolBay.table(name).update(id, patch)           -> { id, ... }
+  await ToolBay.table(name).remove(id)                  -> { deleted: true }
+  ToolBay.table(name).exportUrl('csv'|'json')           -> URL string
+  ToolBay.track(event)                                  -> send custom analytics event
+  await ToolBay.feedback({ kind, rating, content, contact }) -> submit user feedback
 `);
 }
 
@@ -98,12 +107,12 @@ function outJSON(obj) {
 
 async function main() {
   const { positionals, flags } = parseArgs(process.argv.slice(2));
-  if (flags.version || flags.v) {
+  const cmd = positionals[0];
+  if (!cmd && (flags.version || flags.v)) {
     const pkg = JSON.parse(await fs.readFile(path.resolve(__dirname, '..', 'package.json'), 'utf8'));
     console.log(pkg.version);
     return;
   }
-  const cmd = positionals[0];
   if (!cmd || flags.help || flags.h) {
     printHelp();
     return;
@@ -155,18 +164,27 @@ async function main() {
       if (!flags.slug || typeof flags.slug !== 'string') {
         throw new Error('--slug is required (lowercase letters, digits, hyphens)');
       }
+      if (flags.passcode !== undefined) {
+        if (typeof flags.passcode !== 'string' || flags.passcode.length < 4 || flags.passcode.length > 32) {
+          throw new Error('--passcode must be 4-32 characters');
+        }
+      }
       const client = new ToolBayClient(server, cfg.token);
+      const deployOpts = {
+        slug: flags.slug,
+        name: typeof flags.name === 'string' ? flags.name : '',
+        desc: typeof flags.desc === 'string' ? flags.desc : '',
+        category: typeof flags.category === 'string' ? flags.category : '',
+        changelog: typeof flags.changelog === 'string' ? flags.changelog : '',
+        visibility: typeof flags.visibility === 'string' ? flags.visibility : '',
+        allowCdn: Boolean(flags['allow-cdn']),
+      };
+      if (typeof flags.passcode === 'string') {
+        deployOpts.passcode = flags.passcode;
+      }
       const [pubCfg, deployed] = await Promise.all([
         client.getPublicConfig().catch(() => null),
-        client.deploy(targetPath, {
-          slug: flags.slug,
-          name: typeof flags.name === 'string' ? flags.name : '',
-          desc: typeof flags.desc === 'string' ? flags.desc : '',
-          category: typeof flags.category === 'string' ? flags.category : '',
-          changelog: typeof flags.changelog === 'string' ? flags.changelog : '',
-          visibility: typeof flags.visibility === 'string' ? flags.visibility : '',
-          allowCdn: Boolean(flags['allow-cdn']),
-        }),
+        client.deploy(targetPath, deployOpts),
       ]);
       const sandboxURL = buildToolURL(pubCfg, deployed.tool.slug, 0, server);
       const pinnedURL = buildToolURL(pubCfg, deployed.tool.slug, deployed.version.version, server);
@@ -228,6 +246,175 @@ async function main() {
         outJSON(res);
       } else {
         console.log(`已将 ${slug} 线上版本切换为 v${res.tool.active_version}`);
+      }
+      return;
+    }
+
+    case 'share': {
+      requireToken(cfg);
+      const slug = positionals[1];
+      if (!slug) {
+        throw new Error(
+          'Usage: toolbay share <slug> [--visibility public|private] [--passcode <code>] [--clear-passcode] [--readonly true|false] [--json]'
+        );
+      }
+      if (flags.passcode !== undefined && flags['clear-passcode']) {
+        throw new Error('Cannot combine --passcode and --clear-passcode');
+      }
+      const patch = {};
+      if (flags.visibility !== undefined) {
+        if (flags.visibility !== 'public' && flags.visibility !== 'private') {
+          throw new Error('--visibility must be public or private');
+        }
+        patch.visibility = flags.visibility;
+      }
+      if (flags['clear-passcode']) {
+        patch.passcode = '';
+      } else if (flags.passcode !== undefined) {
+        if (typeof flags.passcode !== 'string' || flags.passcode.length < 4 || flags.passcode.length > 32) {
+          throw new Error('--passcode must be 4-32 characters');
+        }
+        patch.passcode = flags.passcode;
+      }
+      if (flags.readonly !== undefined) {
+        if (flags.readonly === true || flags.readonly === 'true') {
+          patch.data_readonly = true;
+        } else if (flags.readonly === 'false') {
+          patch.data_readonly = false;
+        } else {
+          throw new Error('--readonly must be true or false');
+        }
+      }
+      if (Object.keys(patch).length === 0) {
+        throw new Error('Specify at least one option: --visibility, --passcode, --clear-passcode, or --readonly');
+      }
+      const client = new ToolBayClient(server, cfg.token);
+      const [pubCfg, res] = await Promise.all([
+        client.getPublicConfig().catch(() => null),
+        client.updateTool(slug, patch),
+      ]);
+      const tool = res?.tool || res || {};
+      const sandboxURL = buildToolURL(pubCfg, tool.slug || slug, 0, server);
+      if (flags.json) {
+        outJSON({ ...res, sandbox_url: sandboxURL });
+      } else {
+        const hasPasscode =
+          typeof tool.has_passcode === 'boolean'
+            ? tool.has_passcode
+            : patch.passcode !== undefined
+              ? Boolean(patch.passcode)
+              : false;
+        console.log(`分享设置已更新：${tool.name || slug} (${tool.slug || slug})`);
+        if (tool.visibility !== undefined) console.log(`可见性：${tool.visibility}`);
+        console.log(`访问口令：${hasPasscode ? '已开启' : '未设置'}`);
+        if (tool.data_readonly !== undefined) console.log(`数据只读：${tool.data_readonly ? '是' : '否'}`);
+        console.log(`访问地址：${sandboxURL}`);
+      }
+      return;
+    }
+
+    case 'stats': {
+      requireToken(cfg);
+      const slug = positionals[1];
+      if (!slug) {
+        throw new Error('Usage: toolbay stats <slug> [--days 7|30] [--json]');
+      }
+      let days = 7;
+      if (flags.days !== undefined) {
+        days = Number(flags.days);
+        if (days !== 7 && days !== 30) {
+          throw new Error('--days must be 7 or 30');
+        }
+      }
+      const client = new ToolBayClient(server, cfg.token);
+      const res = await client.analytics(slug, days);
+      if (flags.json) {
+        outJSON(res);
+        return;
+      }
+      const totals = res.totals || {};
+      console.log(`统计概览：${res.slug || slug}（最近 ${res.days || days} 天）`);
+      console.log(`  PV (views):        ${totals.views ?? 0}`);
+      console.log(`  UV (uv):           ${totals.uv ?? 0}`);
+      console.log(`  交互 (interactions): ${totals.interactions ?? 0}`);
+      console.log(`  数据写入:          ${totals.data_writes ?? 0}`);
+      console.log(`  自定义事件:        ${totals.custom_events ?? 0}`);
+      if (Array.isArray(res.versions) && res.versions.length > 0) {
+        console.log('\n版本分布：');
+        for (const v of res.versions) {
+          console.log(
+            `  v${v.version}  PV ${v.views ?? 0}  UV ${v.uv ?? 0}  交互 ${v.interactions ?? 0}  反馈 ${v.feedback_count ?? 0} (待处理 ${v.open_feedback_count ?? 0})`
+          );
+        }
+      }
+      if (Array.isArray(res.events) && res.events.length > 0) {
+        console.log('\n热门自定义事件：');
+        for (const ev of res.events) {
+          console.log(`  ${String(ev.event_name).padEnd(24)} ${ev.count ?? 0}`);
+        }
+      }
+      return;
+    }
+
+    case 'feedback': {
+      requireToken(cfg);
+      const sub = positionals[1];
+      const client = new ToolBayClient(server, cfg.token);
+      if (sub === 'resolve' || sub === 'reopen') {
+        const slug = positionals[2];
+        const id = positionals[3];
+        if (!slug || !id) {
+          throw new Error(`Usage: toolbay feedback ${sub} <slug> <id> [--json]`);
+        }
+        const status = sub === 'resolve' ? 'resolved' : 'open';
+        const res = await client.feedbackSetStatus(slug, id, status);
+        if (flags.json) {
+          outJSON(res);
+        } else {
+          console.log(`已将 ${slug} 的反馈 #${id} 标记为 ${status}`);
+        }
+        return;
+      }
+
+      const slug = positionals[1];
+      if (!slug) {
+        throw new Error(
+          'Usage: toolbay feedback <slug> [--version <n>] [--status open|resolved|all] [--json]'
+        );
+      }
+      let version = 0;
+      if (flags.version !== undefined) {
+        version = Number(flags.version);
+        if (!Number.isInteger(version) || version < 0) {
+          throw new Error('--version must be a non-negative integer');
+        }
+      }
+      const status = typeof flags.status === 'string' ? flags.status : 'all';
+      if (!['all', 'open', 'resolved'].includes(status)) {
+        throw new Error('--status must be one of: all, open, resolved');
+      }
+      const res = await client.feedbackList(slug, { version, status });
+      if (flags.json) {
+        outJSON(res);
+        return;
+      }
+      const counts = res.counts || {};
+      const items = res.items || [];
+      console.log(
+        `反馈列表：${slug}（共 ${counts.total ?? items.length} 条，待处理 ${counts.open ?? 0}，已解决 ${counts.resolved ?? 0}）`
+      );
+      if (items.length === 0) {
+        console.log('  暂无匹配反馈');
+      } else {
+        for (const item of items) {
+          const rating = item.rating ? ` ★${item.rating}` : '';
+          const ver = item.version ? `v${item.version}` : 'v?';
+          const contact = item.contact ? `  联系: ${item.contact}` : '';
+          console.log(
+            `  [${item.status}] #${item.id} (${ver}, ${item.kind || 'feedback'}${rating}) ${item.created || ''}`
+          );
+          console.log(`    ${item.content || ''}${contact}`);
+        }
       }
       return;
     }

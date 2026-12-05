@@ -31,10 +31,34 @@
     info: function () {
       return {
         slug: slug,
+        toolName: ctx.toolName || slug,
         version: ctx.version || 0,
         readOnly: Boolean(ctx.readOnly),
+        preview: Boolean(ctx.preview),
         apiBase: apiBase
       };
+    },
+
+    track: async function (eventName, meta) {
+      var payload = {
+        event: String(eventName || '').trim(),
+        version: ctx.version || 0
+      };
+      if (meta && typeof meta === 'object') {
+        payload.meta = meta;
+      }
+      return request('/track', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+    },
+
+    feedback: async function (payload) {
+      var body = Object.assign({ version: ctx.version || 0 }, payload || {});
+      return request('/feedback', {
+        method: 'POST',
+        body: JSON.stringify(body)
+      });
     },
 
     kv: {
@@ -102,4 +126,252 @@
   };
 
   global.ToolBay = ToolBay;
+
+  function mountToolBayWidget() {
+    if (!slug || ctx.preview || global.self !== global.top) {
+      return;
+    }
+    var dismissKey = 'tb_widget_dismissed:' + slug;
+    try {
+      if (global.sessionStorage && global.sessionStorage.getItem(dismissKey) === '1') {
+        return;
+      }
+    } catch (_) {}
+
+    function init() {
+      if (!global.document || !global.document.body) return;
+      if (global.document.getElementById('toolbay-floating-root')) return;
+
+      var host = global.document.createElement('div');
+      host.id = 'toolbay-floating-root';
+      var shadow = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
+
+      var style = global.document.createElement('style');
+      style.textContent = [
+        ':host{all:initial;position:fixed;right:14px;bottom:14px;z-index:2147483647;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;color:#111827}',
+        '.pill{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.94);backdrop-filter:blur(8px);border:1px solid #e2e8f0;border-radius:999px;padding:6px 10px 6px 12px;box-shadow:0 6px 20px rgba(15,23,42,.08);font-size:12px;color:#334155}',
+        '.pill-btn{border:none;background:none;padding:0;margin:0;cursor:pointer;display:inline-flex;align-items:center;gap:6px;color:#0f172a;font-size:12px;font-weight:600;font-family:inherit}',
+        '.dot{width:7px;height:7px;border-radius:50%;background:#10b981;display:inline-block}',
+        '.sep{color:#cbd5e1}',
+        '.fb-trigger{border:none;background:none;padding:0;margin:0;cursor:pointer;color:#475569;font-size:12px;font-family:inherit}',
+        '.fb-trigger:hover{color:#0f172a}',
+        '.close{border:none;background:none;padding:0 2px;margin:0;cursor:pointer;color:#94a3b8;font-size:14px;line-height:1}',
+        '.close:hover{color:#334155}',
+        '.panel{position:fixed;right:14px;bottom:52px;width:312px;max-width:calc(100vw - 28px);background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;box-shadow:0 16px 40px rgba(15,23,42,.14);padding:14px;display:none}',
+        '.panel.open{display:block}',
+        '.hdr{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}',
+        '.title{font-size:13px;font-weight:650;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:230px}',
+        '.warn{background:#fffbeb;border:1px solid #fde68a;border-radius:9px;padding:8px 10px;font-size:11.5px;line-height:1.45;color:#92400e;margin-bottom:10px}',
+        '.kinds{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:8px}',
+        '.kind-btn{border:1px solid #e2e8f0;background:#f8fafc;border-radius:8px;padding:5px 0;font-size:11.5px;color:#475569;cursor:pointer;font-family:inherit}',
+        '.kind-btn.active{background:#0f172a;border-color:#0f172a;color:#ffffff;font-weight:600}',
+        '.stars{display:flex;align-items:center;gap:4px;margin-bottom:8px;font-size:12px;color:#64748b}',
+        '.star{border:none;background:none;padding:0 2px;cursor:pointer;font-size:16px;color:#cbd5e1;line-height:1}',
+        '.star.active{color:#f59e0b}',
+        'textarea,input{width:100%;box-sizing:border-box;border:1px solid #e2e8f0;border-radius:8px;padding:7px 9px;font-size:12px;font-family:inherit;color:#0f172a;background:#f8fafc;outline:none}',
+        'textarea:focus,input:focus{border-color:#0f172a;background:#ffffff}',
+        'textarea{min-height:68px;resize:vertical;margin-bottom:7px}',
+        'input{margin-bottom:9px}',
+        '.submit{width:100%;height:34px;border:none;border-radius:8px;background:#0f172a;color:#ffffff;font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit}',
+        '.submit:disabled{opacity:.6;cursor:not-allowed}',
+        '.msg{margin-top:6px;font-size:11.5px;min-height:16px;color:#059669}',
+        '.msg.err{color:#dc2626}',
+        '.cta{margin-top:10px;padding-top:9px;border-top:1px solid #f1f5f9;font-size:11.5px;text-align:center}',
+        '.cta a{color:#475569;text-decoration:none;font-weight:500}',
+        '.cta a:hover{color:#0f172a;text-decoration:underline}'
+      ].join('');
+      shadow.appendChild(style);
+
+      var panel = global.document.createElement('div');
+      panel.className = 'panel';
+
+      var hdr = global.document.createElement('div');
+      hdr.className = 'hdr';
+      var title = global.document.createElement('div');
+      title.className = 'title';
+      title.textContent = ctx.toolName || slug;
+      var closePanelBtn = global.document.createElement('button');
+      closePanelBtn.className = 'close';
+      closePanelBtn.type = 'button';
+      closePanelBtn.textContent = '×';
+      closePanelBtn.title = '收起';
+      hdr.appendChild(title);
+      hdr.appendChild(closePanelBtn);
+      panel.appendChild(hdr);
+
+      var warn = global.document.createElement('div');
+      warn.className = 'warn';
+      warn.textContent = '此微应用由创作者托管于 ToolBay，请勿输入账号密码或支付信息。';
+      panel.appendChild(warn);
+
+      var selectedKind = 'idea';
+      var selectedRating = 0;
+
+      var kindsWrap = global.document.createElement('div');
+      kindsWrap.className = 'kinds';
+      var kindDefs = [
+        { key: 'bug', label: '问题' },
+        { key: 'idea', label: '建议' },
+        { key: 'praise', label: '点赞' },
+        { key: 'other', label: '其他' }
+      ];
+      var kindBtns = [];
+      kindDefs.forEach(function (kd) {
+        var b = global.document.createElement('button');
+        b.type = 'button';
+        b.className = 'kind-btn' + (kd.key === selectedKind ? ' active' : '');
+        b.textContent = kd.label;
+        b.addEventListener('click', function () {
+          selectedKind = kd.key;
+          kindBtns.forEach(function (btn, idx) {
+            btn.className = 'kind-btn' + (kindDefs[idx].key === selectedKind ? ' active' : '');
+          });
+        });
+        kindBtns.push(b);
+        kindsWrap.appendChild(b);
+      });
+      panel.appendChild(kindsWrap);
+
+      var starsWrap = global.document.createElement('div');
+      starsWrap.className = 'stars';
+      var starLabel = global.document.createElement('span');
+      starLabel.textContent = '评分：';
+      starsWrap.appendChild(starLabel);
+      var starBtns = [];
+      for (var sIdx = 1; sIdx <= 5; sIdx++) {
+        (function (val) {
+          var sb = global.document.createElement('button');
+          sb.type = 'button';
+          sb.className = 'star';
+          sb.textContent = '★';
+          sb.addEventListener('click', function () {
+            selectedRating = selectedRating === val ? 0 : val;
+            starBtns.forEach(function (btn, i) {
+              btn.className = 'star' + (i + 1 <= selectedRating ? ' active' : '');
+            });
+          });
+          starBtns.push(sb);
+          starsWrap.appendChild(sb);
+        })(sIdx);
+      }
+      panel.appendChild(starsWrap);
+
+      var form = global.document.createElement('form');
+      var contentInput = global.document.createElement('textarea');
+      contentInput.placeholder = '向作者反馈使用体验或改进建议...';
+      contentInput.maxLength = 2000;
+      contentInput.required = true;
+      var contactInput = global.document.createElement('input');
+      contactInput.type = 'text';
+      contactInput.placeholder = '联系方式（可选）';
+      contactInput.maxLength = 160;
+      var submitBtn = global.document.createElement('button');
+      submitBtn.type = 'submit';
+      submitBtn.className = 'submit';
+      submitBtn.textContent = '提交反馈';
+      var statusMsg = global.document.createElement('div');
+      statusMsg.className = 'msg';
+
+      form.appendChild(contentInput);
+      form.appendChild(contactInput);
+      form.appendChild(submitBtn);
+      form.appendChild(statusMsg);
+      panel.appendChild(form);
+
+      if (ctx.studioUrl) {
+        var cta = global.document.createElement('div');
+        cta.className = 'cta';
+        var ctaLink = global.document.createElement('a');
+        ctaLink.href = ctx.studioUrl;
+        ctaLink.target = '_blank';
+        ctaLink.rel = 'noopener noreferrer';
+        ctaLink.textContent = '由 ToolBay 托管 · 用 AI 免费做一个 →';
+        cta.appendChild(ctaLink);
+        panel.appendChild(cta);
+      }
+
+      var pill = global.document.createElement('div');
+      pill.className = 'pill';
+      var toggleBtn = global.document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = 'pill-btn';
+      var dot = global.document.createElement('span');
+      dot.className = 'dot';
+      var brandText = global.document.createElement('span');
+      brandText.textContent = 'ToolBay';
+      toggleBtn.appendChild(dot);
+      toggleBtn.appendChild(brandText);
+
+      var sep = global.document.createElement('span');
+      sep.className = 'sep';
+      sep.textContent = '·';
+
+      var fbBtn = global.document.createElement('button');
+      fbBtn.type = 'button';
+      fbBtn.className = 'fb-trigger';
+      fbBtn.textContent = '反馈';
+
+      var dismissBtn = global.document.createElement('button');
+      dismissBtn.type = 'button';
+      dismissBtn.className = 'close';
+      dismissBtn.textContent = '×';
+      dismissBtn.title = '本次会话隐藏';
+
+      pill.appendChild(toggleBtn);
+      pill.appendChild(sep);
+      pill.appendChild(fbBtn);
+      pill.appendChild(dismissBtn);
+
+      function togglePanel() {
+        panel.classList.toggle('open');
+      }
+      toggleBtn.addEventListener('click', togglePanel);
+      fbBtn.addEventListener('click', togglePanel);
+      closePanelBtn.addEventListener('click', function () {
+        panel.classList.remove('open');
+      });
+      dismissBtn.addEventListener('click', function () {
+        try {
+          if (global.sessionStorage) global.sessionStorage.setItem(dismissKey, '1');
+        } catch (_) {}
+        if (host.parentNode) host.parentNode.removeChild(host);
+      });
+
+      form.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        statusMsg.className = 'msg';
+        statusMsg.textContent = '';
+        submitBtn.disabled = true;
+        try {
+          await ToolBay.feedback({
+            kind: selectedKind,
+            rating: selectedRating,
+            content: contentInput.value,
+            contact: contactInput.value
+          });
+          contentInput.value = '';
+          selectedRating = 0;
+          starBtns.forEach(function (btn) { btn.className = 'star'; });
+          statusMsg.textContent = '感谢反馈，已发送给作者！';
+        } catch (err) {
+          statusMsg.className = 'msg err';
+          statusMsg.textContent = (err && err.message) ? err.message : '提交失败，请重试';
+        } finally {
+          submitBtn.disabled = false;
+        }
+      });
+
+      shadow.appendChild(panel);
+      shadow.appendChild(pill);
+      global.document.body.appendChild(host);
+    }
+
+    if (global.document && global.document.readyState === 'loading') {
+      global.document.addEventListener('DOMContentLoaded', init);
+    } else {
+      init();
+    }
+  }
+
+  mountToolBayWidget();
 })(window);

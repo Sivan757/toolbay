@@ -10,11 +10,14 @@ import (
 )
 
 const (
-	ColTools     = "tb_tools"
-	ColVersions  = "tb_versions"
-	ColKV        = "tb_kv"
-	ColRows      = "tb_rows"
-	ColAPITokens = "tb_api_tokens"
+	ColTools             = "tb_tools"
+	ColVersions          = "tb_versions"
+	ColKV                = "tb_kv"
+	ColRows              = "tb_rows"
+	ColAPITokens         = "tb_api_tokens"
+	ColAnalyticsDaily    = "tb_analytics_daily"
+	ColAnalyticsVisitors = "tb_analytics_visitors"
+	ColFeedback          = "tb_feedback"
 )
 
 // EnsureSchema creates the ToolBay collections and initial superuser idempotently.
@@ -37,6 +40,15 @@ func EnsureSchema(app core.App, cfg *config.Config) error {
 		return err
 	}
 	if err := ensureAPITokensCollection(app); err != nil {
+		return err
+	}
+	if err := ensureAnalyticsDailyCollection(app); err != nil {
+		return err
+	}
+	if err := ensureAnalyticsVisitorsCollection(app); err != nil {
+		return err
+	}
+	if err := ensureFeedbackCollection(app); err != nil {
 		return err
 	}
 	if cfg.AuthPBURL == "" {
@@ -86,9 +98,11 @@ func ensureSuperuser(app core.App, email, password string) error {
 func ensureToolsCollection(app core.App) (*core.Collection, error) {
 	if existing, err := app.FindCollectionByNameOrId(ColTools); err == nil {
 		changed := false
+		ownerAdded := false
 		if existing.Fields.GetByName("owner_id") == nil {
 			existing.Fields.Add(&core.TextField{Name: "owner_id", Max: 80})
 			changed = true
+			ownerAdded = true
 		}
 		if existing.Fields.GetByName("owner_name") == nil {
 			existing.Fields.Add(&core.TextField{Name: "owner_name", Max: 120})
@@ -98,8 +112,14 @@ func ensureToolsCollection(app core.App) (*core.Collection, error) {
 			existing.Fields.Add(&core.TextField{Name: "owner_email", Max: 160})
 			changed = true
 		}
-		if changed {
+		if existing.Fields.GetByName("access_code_hash") == nil {
+			existing.Fields.Add(&core.TextField{Name: "access_code_hash", Max: 128})
+			changed = true
+		}
+		if ownerAdded {
 			existing.AddIndex("idx_tb_tools_owner", false, "owner_id", "")
+		}
+		if changed {
 			if err := app.Save(existing); err != nil {
 				return nil, err
 			}
@@ -116,6 +136,7 @@ func ensureToolsCollection(app core.App) (*core.Collection, error) {
 		&core.TextField{Name: "owner_id", Max: 80},
 		&core.TextField{Name: "owner_name", Max: 120},
 		&core.TextField{Name: "owner_email", Max: 160},
+		&core.TextField{Name: "access_code_hash", Max: 128},
 		&core.NumberField{Name: "active_version", OnlyInt: true},
 		&core.NumberField{Name: "latest_version", OnlyInt: true},
 		&core.SelectField{Name: "visibility", Values: []string{"public", "private"}, MaxSelect: 1, Required: true},
@@ -135,7 +156,11 @@ func ensureToolsCollection(app core.App) (*core.Collection, error) {
 }
 
 func ensureVersionsCollection(app core.App, toolsCollectionID string) error {
-	if _, err := app.FindCollectionByNameOrId(ColVersions); err == nil {
+	if existing, err := app.FindCollectionByNameOrId(ColVersions); err == nil {
+		if existing.Fields.GetByName("security_warnings") == nil {
+			existing.Fields.Add(&core.JSONField{Name: "security_warnings", MaxSize: 256 * 1024})
+			return app.Save(existing)
+		}
 		return nil
 	}
 
@@ -158,6 +183,7 @@ func ensureVersionsCollection(app core.App, toolsCollectionID string) error {
 		&core.NumberField{Name: "total_bytes", OnlyInt: true},
 		&core.JSONField{Name: "manifest", MaxSize: 5 * 1024 * 1024},
 		&core.JSONField{Name: "external_urls", MaxSize: 1024 * 1024},
+		&core.JSONField{Name: "security_warnings", MaxSize: 256 * 1024},
 		&core.AutodateField{Name: "created", OnCreate: true},
 	)
 	col.AddIndex("idx_tb_versions_slug_ver", true, "tool_slug, version", "")
@@ -241,5 +267,58 @@ func ensureAPITokensCollection(app core.App) error {
 	)
 	col.AddIndex("idx_tb_api_tokens_hash", true, "token_hash", "")
 	col.AddIndex("idx_tb_api_tokens_owner", false, "owner_id", "")
+	return app.Save(col)
+}
+
+func ensureAnalyticsDailyCollection(app core.App) error {
+	if _, err := app.FindCollectionByNameOrId(ColAnalyticsDaily); err == nil {
+		return nil
+	}
+
+	col := core.NewBaseCollection(ColAnalyticsDaily)
+	col.Fields.Add(
+		&core.TextField{Name: "tool_slug", Required: true, Max: 80},
+		&core.NumberField{Name: "version", OnlyInt: true},
+		&core.TextField{Name: "day", Required: true, Max: 16},
+		&core.TextField{Name: "event_name", Required: true, Max: 64},
+		&core.NumberField{Name: "count", OnlyInt: true},
+	)
+	col.AddIndex("idx_tb_analytics_daily_key", true, "tool_slug, version, day, event_name", "")
+	return app.Save(col)
+}
+
+func ensureAnalyticsVisitorsCollection(app core.App) error {
+	if _, err := app.FindCollectionByNameOrId(ColAnalyticsVisitors); err == nil {
+		return nil
+	}
+
+	col := core.NewBaseCollection(ColAnalyticsVisitors)
+	col.Fields.Add(
+		&core.TextField{Name: "tool_slug", Required: true, Max: 80},
+		&core.NumberField{Name: "version", OnlyInt: true},
+		&core.TextField{Name: "day", Required: true, Max: 16},
+		&core.TextField{Name: "visitor_hash", Required: true, Max: 64},
+	)
+	col.AddIndex("idx_tb_analytics_uv_key", true, "tool_slug, version, day, visitor_hash", "")
+	return app.Save(col)
+}
+
+func ensureFeedbackCollection(app core.App) error {
+	if _, err := app.FindCollectionByNameOrId(ColFeedback); err == nil {
+		return nil
+	}
+
+	col := core.NewBaseCollection(ColFeedback)
+	col.Fields.Add(
+		&core.TextField{Name: "tool_slug", Required: true, Max: 80},
+		&core.NumberField{Name: "version", OnlyInt: true},
+		&core.SelectField{Name: "kind", Values: []string{"bug", "idea", "praise", "other"}, MaxSelect: 1, Required: true},
+		&core.NumberField{Name: "rating", OnlyInt: true},
+		&core.TextField{Name: "content", Required: true, Max: 2000},
+		&core.TextField{Name: "contact", Max: 160},
+		&core.SelectField{Name: "status", Values: []string{"open", "resolved"}, MaxSelect: 1, Required: true},
+		&core.AutodateField{Name: "created", OnCreate: true},
+	)
+	col.AddIndex("idx_tb_feedback_slug_ver", false, "tool_slug, version, created", "")
 	return app.Save(col)
 }

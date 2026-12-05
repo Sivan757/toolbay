@@ -73,7 +73,7 @@ func main() {
 	})
 
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
-		api.RegisterManagementRoutes(se.Router, svc, authProvider, cfg)
+		api.RegisterManagementRoutes(se.Router, svc, authProvider, signer, cfg)
 		mcp.RegisterMCPRoutes(se.Router, svc, authProvider, cfg)
 
 		// Serve embedded ToolBay Studio SPA without shadowing PocketBase /_/ or API/MCP routes.
@@ -95,7 +95,7 @@ func main() {
 		})
 
 		sandboxAddr := fmt.Sprintf("0.0.0.0:%d", cfg.SandboxPort)
-		sandboxSrv = api.NewSandboxServer(sandboxAddr, svc, signer, cfg.SandboxWildcardDomain)
+		sandboxSrv = api.NewSandboxServer(sandboxAddr, svc, signer, cfg.SandboxWildcardDomain, cfg.StudioURL)
 		go func() {
 			log.Printf("ToolBay Sandbox listening on http://%s", sandboxAddr)
 			if err := sandboxSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {

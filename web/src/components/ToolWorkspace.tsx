@@ -1,46 +1,59 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  AlertTriangle,
   ArrowLeft,
+  Lock,
   Monitor,
   Plus,
   RefreshCw,
   RotateCcw,
+  ShieldCheck,
   Smartphone,
   Trash2,
 } from 'lucide-react';
-import { api, buildToolURL } from '../api';
+import { api, buildPreviewURL, buildToolURL } from '../api';
+import type { WorkspaceTab } from '../feedbackHelpers';
 import { ConfirmDialog } from './ConfirmDialog';
 import { DataWorkspace } from './DataWorkspace';
 import { SpringTabs } from './motion';
 import { SharePopover } from './SharePopover';
 import { useToast } from './Toast';
+import { ToolAnalyticsPanel } from './ToolAnalyticsPanel';
+import { ToolFeedbackPanel } from './ToolFeedbackPanel';
 import type { PublicConfig, ToolItem, VersionItem } from '../types';
+
+export type { WorkspaceTab };
 
 interface ToolWorkspaceProps {
   slug: string;
   config: PublicConfig | null;
   isLoggedIn: boolean;
+  isAdmin?: boolean;
+  initialTab?: WorkspaceTab;
   onBack: () => void;
   onOpenPublishModal: (tool: ToolItem) => void;
   onDeleted: () => void;
 }
 
-type WorkspaceTab = 'preview' | 'data' | 'versions' | 'settings';
-
 export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
   slug,
   config,
   isLoggedIn,
+  isAdmin = false,
+  initialTab = 'preview',
   onBack,
   onOpenPublishModal,
   onDeleted,
 }) => {
   const { notify } = useToast();
-  const [tab, setTab] = useState<WorkspaceTab>('preview');
+  const [tab, setTab] = useState<WorkspaceTab>(initialTab);
   const [tool, setTool] = useState<ToolItem | null>(null);
   const [versions, setVersions] = useState<VersionItem[]>([]);
+  const [previewToken, setPreviewToken] = useState('');
   const [previewVersion, setPreviewVersion] = useState<number>(0);
+  const [feedbackVersionFilter, setFeedbackVersionFilter] = useState<number>(0);
+  const [openFeedbackCount, setOpenFeedbackCount] = useState<number>(0);
   const [viewport, setViewport] = useState<'desktop' | 'mobile'>('desktop');
   const [iframeKey, setIframeKey] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -54,11 +67,13 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
   const [editStrict, setEditStrict] = useState(true);
   const [editCDN, setEditCDN] = useState(false);
   const [editReadOnly, setEditReadOnly] = useState(false);
+  const [editPasscode, setEditPasscode] = useState('');
+  const [clearPasscode, setClearPasscode] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  const loadTool = async () => {
+  const loadTool = async (resetSelection = false) => {
     setLoading(true);
     setError('');
     try {
@@ -66,7 +81,11 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
         const res = await api.getTool(slug);
         setTool(res.tool);
         setVersions(res.versions);
-        setPreviewVersion((prev) => prev || res.tool.active_version);
+        setPreviewToken(res.preview_token || '');
+        setOpenFeedbackCount(res.tool.open_feedback_count || 0);
+        setPreviewVersion((prev) =>
+          resetSelection || !prev ? res.tool.active_version : prev
+        );
         setEditName(res.tool.name);
         setEditDesc(res.tool.description);
         setEditCat(res.tool.category);
@@ -74,11 +93,16 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
         setEditStrict(res.tool.strict_csp);
         setEditCDN(res.tool.allow_external_cdn);
         setEditReadOnly(res.tool.data_readonly);
+        setEditPasscode('');
+        setClearPasscode(false);
       } else {
         const res = await api.listPublicTools();
         const found = res.items.find((t) => t.slug === slug);
         if (!found) throw new Error('工具不存在或未公开');
         setTool(found);
+        setVersions([]);
+        setPreviewToken('');
+        setOpenFeedbackCount(found.open_feedback_count || 0);
         setPreviewVersion(found.active_version);
       }
     } catch (err) {
@@ -89,7 +113,12 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
   };
 
   useEffect(() => {
-    void loadTool();
+    setTab(initialTab);
+  }, [slug, initialTab]);
+
+  useEffect(() => {
+    setFeedbackVersionFilter(0);
+    void loadTool(true);
   }, [slug, isLoggedIn]);
 
   const canManage = Boolean(tool?.can_manage);
@@ -98,12 +127,20 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
   const viewingHistorical = Boolean(
     tool && previewVersion > 0 && previewVersion !== tool.active_version
   );
+  const pinnedUrl = useMemo(() => {
+    if (!tool || !viewingHistorical) return undefined;
+    return buildToolURL(config, tool.slug, previewVersion);
+  }, [tool, viewingHistorical, config, previewVersion]);
+
   const previewUrl = useMemo(() => {
-    if (!tool) return liveUrl;
-    return viewingHistorical
-      ? buildToolURL(config, tool.slug, previewVersion)
-      : buildToolURL(config, tool.slug);
-  }, [tool, previewVersion, viewingHistorical, config, liveUrl]);
+    if (!tool) return buildPreviewURL(config, slug, undefined, previewToken);
+    return buildPreviewURL(
+      config,
+      tool.slug,
+      viewingHistorical ? previewVersion : undefined,
+      previewToken
+    );
+  }, [tool, previewVersion, viewingHistorical, config, slug, previewToken]);
 
   const handleActivate = async (v: number) => {
     try {
@@ -120,18 +157,34 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!clearPasscode && editPasscode && (editPasscode.length < 4 || editPasscode.length > 32)) {
+      notify('访问口令长度需为 4-32 位', 'error');
+      return;
+    }
+
     setSaving(true);
     try {
-      const res = await api.updateTool(slug, {
+      const patch: Parameters<typeof api.updateTool>[1] = {
         name: editName,
         description: editDesc,
         category: editCat,
         visibility: editVis,
-        strict_csp: editStrict,
         allow_external_cdn: editCDN,
         data_readonly: editReadOnly,
-      });
+      };
+      if (isAdmin) {
+        patch.strict_csp = editStrict;
+      }
+      if (clearPasscode) {
+        patch.passcode = '';
+      } else if (editPasscode) {
+        patch.passcode = editPasscode;
+      }
+
+      const res = await api.updateTool(slug, patch);
       setTool(res.tool);
+      setEditPasscode('');
+      setClearPasscode(false);
       setIframeKey((k) => k + 1);
       notify('设置已保存并生效', 'success');
     } catch (err) {
@@ -218,18 +271,25 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
           </div>
 
           {canManage && (
-            <SpringTabs
-              layoutId="workspace-tab"
-              size="sm"
-              value={tab}
-              onChange={setTab}
-              options={[
-                { value: 'preview', label: '预览' },
-                { value: 'data', label: '数据' },
-                { value: 'versions', label: `版本 (${versions.length})` },
-                { value: 'settings', label: '设置' },
-              ]}
-            />
+            <div className="max-w-full overflow-x-auto">
+              <SpringTabs
+                layoutId="workspace-tab"
+                size="sm"
+                value={tab}
+                onChange={setTab}
+                options={[
+                  { value: 'preview', label: '预览' },
+                  { value: 'analytics', label: '分析' },
+                  {
+                    value: 'feedback',
+                    label: openFeedbackCount > 0 ? `反馈 (${openFeedbackCount})` : '反馈',
+                  },
+                  { value: 'data', label: '数据' },
+                  { value: 'versions', label: `版本 (${versions.length})` },
+                  { value: 'settings', label: '设置' },
+                ]}
+              />
+            </div>
           )}
 
           <div className="flex items-center gap-2">
@@ -259,8 +319,11 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
 
             <SharePopover
               liveUrl={liveUrl}
-              pinnedUrl={viewingHistorical ? previewUrl : undefined}
+              pinnedUrl={pinnedUrl}
               pinnedVersion={viewingHistorical ? previewVersion : undefined}
+              toolName={tool.name}
+              description={tool.description}
+              hasPasscode={tool.has_passcode}
             />
 
             {canManage && (
@@ -323,6 +386,42 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
           </motion.div>
         )}
 
+        {tab === 'analytics' && canManage && (
+          <motion.div
+            key="tab-analytics"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <ToolAnalyticsPanel
+              slug={slug}
+              onSelectVersionFeedback={(ver) => {
+                setFeedbackVersionFilter(ver);
+                setTab('feedback');
+              }}
+            />
+          </motion.div>
+        )}
+
+        {tab === 'feedback' && canManage && (
+          <motion.div
+            key="tab-feedback"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <ToolFeedbackPanel
+              slug={slug}
+              toolName={tool.name}
+              versions={versions}
+              initialVersion={feedbackVersionFilter}
+              onOpenCountChange={setOpenFeedbackCount}
+            />
+          </motion.div>
+        )}
+
         {tab === 'data' && canManage && (
           <motion.div
             key="tab-data"
@@ -380,12 +479,34 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
                       )}
                       <span className="t-sm t-num text-[var(--ink-muted)]">
                         {v.file_count} 个文件 · {(v.total_bytes / 1024).toFixed(1)} KB · #{v.bundle_hash.slice(0, 8)}
+                        {v.views_total !== undefined && ` · 浏览 ${v.views_total}`}
                       </span>
+                      {(v.open_feedback_count || 0) > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFeedbackVersionFilter(v.version);
+                            setTab('feedback');
+                          }}
+                          className="t-sm t-num rounded-md bg-[var(--warn)]/12 px-2 py-0.5 font-medium text-[var(--warn)] hover:bg-[var(--warn)]/18"
+                        >
+                          {v.open_feedback_count} 条待处理反馈
+                        </button>
+                      )}
                     </div>
                     <p className="t-body text-[var(--ink-secondary)]">{v.changelog}</p>
                     {v.external_urls.length > 0 && (
                       <p className="t-sm text-[var(--warn)]">
                         检测到 {v.external_urls.length} 处外部链接：{v.external_urls.slice(0, 2).join(', ')}
+                      </p>
+                    )}
+                    {v.security_warnings && v.security_warnings.length > 0 && (
+                      <p className="t-sm inline-flex flex-wrap items-center gap-1 text-[var(--danger)]">
+                        <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                        <span>
+                          检测到 {v.security_warnings.length} 项安全提示：
+                          {v.security_warnings[0].message}
+                        </span>
                       </p>
                     )}
                     <div className="t-sm t-num text-[var(--ink-muted)]">{v.created}</div>
@@ -482,12 +603,75 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
               </select>
             </div>
 
+            <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Lock className="h-4 w-4 text-[var(--ink-secondary)]" />
+                  <span className="t-sm font-medium text-[var(--ink-primary)]">访问口令保护</span>
+                </div>
+                <span
+                  className={`t-sm font-medium ${
+                    tool.has_passcode ? 'text-[var(--accent)]' : 'text-[var(--ink-muted)]'
+                  }`}
+                >
+                  {tool.has_passcode ? '已开启口令保护' : '未设置口令'}
+                </span>
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center gap-2.5">
+                <input
+                  type="text"
+                  disabled={clearPasscode}
+                  maxLength={32}
+                  value={clearPasscode ? '' : editPasscode}
+                  onChange={(e) => setEditPasscode(e.target.value)}
+                  placeholder={
+                    clearPasscode
+                      ? '保存后将清除现有口令'
+                      : tool.has_passcode
+                        ? '输入 4-32 位新口令（留空保持不变）'
+                        : '输入 4-32 位口令（可选）'
+                  }
+                  className="t-body min-w-[220px] flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 disabled:bg-[var(--bg-subtle)]"
+                />
+                {tool.has_passcode && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setClearPasscode((v) => !v);
+                      setEditPasscode('');
+                    }}
+                    className={`t-sm rounded-lg border px-3 py-2 font-medium transition-colors ease-studio ${
+                      clearPasscode
+                        ? 'border-[var(--danger)]/40 bg-[var(--danger)]/8 text-[var(--danger)]'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]'
+                    }`}
+                  >
+                    {clearPasscode ? '已标记清除（点击撤销）' : '清除口令'}
+                  </button>
+                )}
+              </div>
+              <p className="t-sm mt-2 text-[var(--ink-muted)]">
+                设置口令后，访问者需输入正确口令才可进入；广场缩略图也会自动隐藏界面细节。
+              </p>
+            </div>
+
             <div className="space-y-3 border-t border-[var(--border-hairline)] pt-4">
-              <label className="t-body flex items-center justify-between gap-4">
-                <span>严格 CSP 防外泄（阻止脚本访问外部接口）</span>
+              <label
+                className={`t-body flex items-center justify-between gap-4 ${
+                  isAdmin ? '' : 'text-[var(--ink-muted)]'
+                }`}
+              >
+                <span>
+                  严格 CSP 防外泄（阻止脚本访问外部接口）
+                  {!isAdmin && (
+                    <span className="t-sm ml-1.5 text-[var(--ink-muted)]">· 仅管理员可修改</span>
+                  )}
+                </span>
                 <input
                   type="checkbox"
                   checked={editStrict}
+                  disabled={!isAdmin}
                   onChange={(e) => setEditStrict(e.target.checked)}
                 />
               </label>
@@ -530,6 +714,42 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
               ) : (
                 <p className="t-body mt-2 text-[var(--ok)]">
                   零外部链接依赖，完全支持内网离线运行。
+                </p>
+              )}
+            </div>
+
+            <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
+              <h3 className="t-heading">静态安全扫描</h3>
+              {tool.security_warnings && tool.security_warnings.length > 0 ? (
+                <ul className="mt-3 space-y-2.5">
+                  {tool.security_warnings.map((w, idx) => (
+                    <li
+                      key={`${w.code}-${idx}`}
+                      className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`t-sm rounded px-1.5 py-0.5 font-medium ${
+                            w.severity === 'high'
+                              ? 'bg-[var(--danger)]/10 text-[var(--danger)]'
+                              : 'bg-[var(--warn)]/12 text-[var(--warn)]'
+                          }`}
+                        >
+                          {w.severity === 'high' ? '高风险' : '中风险'}
+                        </span>
+                        <span className="t-sm t-mono text-[var(--ink-secondary)]">{w.code}</span>
+                        {w.file && (
+                          <span className="t-sm t-mono text-[var(--ink-muted)]">{w.file}</span>
+                        )}
+                      </div>
+                      <p className="t-sm mt-1.5 text-[var(--ink-primary)]">{w.message}</p>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="t-body mt-2 inline-flex items-center gap-1.5 text-[var(--ok)]">
+                  <ShieldCheck className="h-4 w-4 shrink-0" />
+                  安全扫描通过，未发现高风险脚本特征。
                 </p>
               )}
             </div>

@@ -16,6 +16,11 @@ import (
 	"github.com/Sivan757/toolbay/internal/schema"
 )
 
+const (
+	MaxRowsPerTool = 2000
+	MaxKVPerTool   = 200
+)
+
 var safeIdentifierRegex = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$`)
 
 // KVEntry represents a key-value entry scoped to a tool.
@@ -126,6 +131,13 @@ func (s *Service) SetKV(slug, key string, value any, actor string) (*KVEntry, er
 		if !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
 		}
+		kvCount, countErr := s.app.CountRecords(schema.ColKV, dbx.HashExp{"tool_slug": norm})
+		if countErr != nil {
+			return nil, countErr
+		}
+		if kvCount >= MaxKVPerTool {
+			return nil, fmt.Errorf("该工具的键值配置已达到上限（最多 %d 个）", MaxKVPerTool)
+		}
 		col, colErr := s.app.FindCollectionByNameOrId(schema.ColKV)
 		if colErr != nil {
 			return nil, colErr
@@ -224,12 +236,20 @@ func (s *Service) AddRow(slug, tableName string, data map[string]any, actor stri
 	if data == nil {
 		data = map[string]any{}
 	}
+	norm := strings.ToLower(strings.TrimSpace(slug))
+	rowCount, err := s.app.CountRecords(schema.ColRows, dbx.HashExp{"tool_slug": norm})
+	if err != nil {
+		return nil, err
+	}
+	if rowCount >= MaxRowsPerTool {
+		return nil, fmt.Errorf("该工具的数据行已达到上限（最多 %d 行）", MaxRowsPerTool)
+	}
 	col, err := s.app.FindCollectionByNameOrId(schema.ColRows)
 	if err != nil {
 		return nil, err
 	}
 	rec := core.NewRecord(col)
-	rec.Set("tool_slug", strings.ToLower(strings.TrimSpace(slug)))
+	rec.Set("tool_slug", norm)
 	rec.Set("table_name", tbl)
 	rec.Set("data", data)
 	if actor != "" {
