@@ -323,12 +323,12 @@ function StudioShell() {
             </nav>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             {isLoggedIn && (
               <button
                 type="button"
                 onClick={() => navigateToView(view === 'console' ? 'gallery' : 'console')}
-                className="t-sm md:hidden rounded-lg px-2 py-1 font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                className="t-sm md:hidden shrink-0 whitespace-nowrap rounded-lg px-2 py-1 font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
               >
                 {view === 'console' ? '广场' : '工作台'}
               </button>
@@ -336,7 +336,7 @@ function StudioShell() {
             <button
               type="button"
               onClick={() => navigateToView(view === 'mcp' ? 'gallery' : 'mcp')}
-              className="t-sm md:hidden rounded-lg px-2 py-1 font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+              className="t-sm md:hidden shrink-0 whitespace-nowrap rounded-lg px-2 py-1 font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
             >
               {view === 'mcp' ? '广场' : 'AI 接入'}
             </button>
@@ -344,7 +344,7 @@ function StudioShell() {
             <button
               type="button"
               onClick={() => setCmdOpen(true)}
-              className="t-sm hidden sm:inline-flex items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 text-[var(--ink-muted)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
+              className="t-sm hidden sm:inline-flex shrink-0 whitespace-nowrap items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 text-[var(--ink-muted)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
             >
               <Search className="h-3.5 w-3.5" />
               <span>快速跳转</span>
@@ -360,9 +360,11 @@ function StudioShell() {
                       setDroppedFile(null);
                       setPublishTarget(null);
                     }}
-                    className="t-sm inline-flex items-center gap-1.5 rounded-lg bg-[var(--ink-primary)] px-3.5 py-1.5 font-medium text-white transition-opacity ease-studio hover:opacity-90"
+                    className="t-sm inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-lg bg-[var(--ink-primary)] px-2.5 sm:px-3.5 py-1.5 font-medium text-white transition-opacity ease-studio hover:opacity-90"
                   >
-                    <Plus className="h-4 w-4" /> 发布工具
+                    <Plus className="h-4 w-4" />
+                    <span className="hidden sm:inline">发布工具</span>
+                    <span className="sm:hidden">发布</span>
                   </button>
                 </Magnet>
 
