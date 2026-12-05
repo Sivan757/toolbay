@@ -1,0 +1,332 @@
+#!/usr/bin/env node
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { buildToolURL, ToolBayClient } from '../src/api.mjs';
+import { clearConfig, loadConfig, normalizeServerURL, saveConfig } from '../src/config.mjs';
+import { loginWithDevice, loginWithPKCE } from '../src/oauth.mjs';
+import { installSkill, readSkillContent } from '../src/skill.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+function parseArgs(argv) {
+  const positionals = [];
+  const flags = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith('--')) {
+      const eq = a.indexOf('=');
+      if (eq !== -1) {
+        flags[a.slice(2, eq)] = a.slice(eq + 1);
+      } else {
+        const key = a.slice(2);
+        const next = argv[i + 1];
+        if (next && !next.startsWith('-')) {
+          flags[key] = next;
+          i++;
+        } else {
+          flags[key] = true;
+        }
+      }
+    } else if (a.startsWith('-') && a.length === 2) {
+      const key = a.slice(1);
+      const next = argv[i + 1];
+      if (next && !next.startsWith('-')) {
+        flags[key] = next;
+        i++;
+      } else {
+        flags[key] = true;
+      }
+    } else {
+      positionals.push(a);
+    }
+  }
+  return { positionals, flags };
+}
+
+function printHelp() {
+  console.log(`ToolBay CLI
+
+Usage:
+  toolbay login [--server <url>] [--device] [--no-browser]
+  toolbay logout
+  toolbay whoami [--json]
+
+  toolbay deploy <file-or-dir> --slug <slug> [--name <title>] [--desc <text>]
+                 [--category <cat>] [--changelog <text>] [--visibility public|private]
+                 [--allow-cdn] [--json]
+  toolbay ls [--mine] [--json]
+  toolbay versions <slug> [--json]
+  toolbay rollback <slug> <version> [--json]
+
+  toolbay data summary <slug> [--json]
+  toolbay data query <slug> <table> [--limit 100] [--json]
+  toolbay data export <slug> <table> [--format csv|json] [-o <file>]
+  toolbay kv get|set|del <slug> <key> [value] [--json]
+
+  toolbay sdk
+  toolbay skill install [--agent all|claude|cursor|codex|antigravity] [--target <dir>]
+  toolbay skill show
+`);
+}
+
+function printSDKGuide() {
+  console.log(`window.ToolBay SDK (auto-injected into hosted HTML pages):
+
+  ToolBay.info()                             -> { slug, version, readOnly, apiBase }
+  await ToolBay.kv.get(key)                  -> any | null
+  await ToolBay.kv.set(key, value)           -> value
+  await ToolBay.kv.del(key)                  -> { deleted: true }
+  await ToolBay.kv.list()                    -> [{ id, key, value, updated_by, updated }]
+  await ToolBay.table(name).list(limit?)     -> [{ id, table_name, data, created, updated }]
+  await ToolBay.table(name).add(rowObj)      -> { id, ... }
+  await ToolBay.table(name).update(id, patch)-> { id, ... }
+  await ToolBay.table(name).remove(id)       -> { deleted: true }
+  ToolBay.table(name).exportUrl('csv'|'json')-> URL string
+`);
+}
+
+function requireToken(cfg) {
+  if (!cfg.token) {
+    throw new Error(`Not logged in. Run: toolbay login --server ${cfg.server}`);
+  }
+}
+
+function outJSON(obj) {
+  console.log(JSON.stringify(obj, null, 2));
+}
+
+async function main() {
+  const { positionals, flags } = parseArgs(process.argv.slice(2));
+  if (flags.version || flags.v) {
+    const pkg = JSON.parse(await fs.readFile(path.resolve(__dirname, '..', 'package.json'), 'utf8'));
+    console.log(pkg.version);
+    return;
+  }
+  const cmd = positionals[0];
+  if (!cmd || flags.help || flags.h) {
+    printHelp();
+    return;
+  }
+
+  const cfg = await loadConfig();
+  const server = normalizeServerURL(flags.server || cfg.server);
+
+  switch (cmd) {
+    case 'login': {
+      const openBrowser = !flags['no-browser'];
+      const result = flags.device
+        ? await loginWithDevice({ server, openBrowser })
+        : await loginWithPKCE({ server, openBrowser });
+      const savedPath = await saveConfig({ server, token: result.token, user: result.user });
+      if (flags.json) {
+        outJSON({ server, user: result.user, configPath: savedPath });
+      } else {
+        const who = result.user ? `${result.user.name || result.user.email} (${result.user.email})` : 'authenticated';
+        console.log(`登录成功：${who}`);
+        console.log(`服务地址：${server}`);
+        console.log(`凭证已保存：${savedPath}`);
+      }
+      return;
+    }
+
+    case 'logout': {
+      const removed = await clearConfig();
+      console.log(`已退出登录并清理配置：${removed}`);
+      return;
+    }
+
+    case 'whoami': {
+      requireToken(cfg);
+      const client = new ToolBayClient(server, cfg.token);
+      const me = await client.me();
+      if (flags.json) {
+        outJSON({ server, ...me });
+      } else {
+        console.log(`${me.user.name} <${me.user.email}> [${me.user.role}] @ ${server}`);
+      }
+      return;
+    }
+
+    case 'deploy': {
+      requireToken(cfg);
+      const targetPath = positionals[1];
+      if (!targetPath) throw new Error('Usage: toolbay deploy <file-or-dir> --slug <slug>');
+      if (!flags.slug || typeof flags.slug !== 'string') {
+        throw new Error('--slug is required (lowercase letters, digits, hyphens)');
+      }
+      const client = new ToolBayClient(server, cfg.token);
+      const [pubCfg, deployed] = await Promise.all([
+        client.getPublicConfig().catch(() => null),
+        client.deploy(targetPath, {
+          slug: flags.slug,
+          name: typeof flags.name === 'string' ? flags.name : '',
+          desc: typeof flags.desc === 'string' ? flags.desc : '',
+          category: typeof flags.category === 'string' ? flags.category : '',
+          changelog: typeof flags.changelog === 'string' ? flags.changelog : '',
+          visibility: typeof flags.visibility === 'string' ? flags.visibility : '',
+          allowCdn: Boolean(flags['allow-cdn']),
+        }),
+      ]);
+      const sandboxURL = buildToolURL(pubCfg, deployed.tool.slug, 0, server);
+      const pinnedURL = buildToolURL(pubCfg, deployed.tool.slug, deployed.version.version, server);
+      if (flags.json) {
+        outJSON({ ...deployed, sandbox_url: sandboxURL, pinned_url: pinnedURL });
+      } else {
+        console.log(`发布成功：${deployed.tool.name} (${deployed.tool.slug} v${deployed.version.version})`);
+        console.log(`访问地址：${sandboxURL}`);
+        console.log(`固定版本：${pinnedURL}`);
+      }
+      return;
+    }
+
+    case 'ls': {
+      requireToken(cfg);
+      const client = new ToolBayClient(server, cfg.token);
+      const scope = flags.mine ? 'mine' : 'all';
+      const [pubCfg, res] = await Promise.all([
+        client.getPublicConfig().catch(() => null),
+        client.listTools(scope),
+      ]);
+      if (flags.json) {
+        outJSON(res);
+        return;
+      }
+      for (const t of res.items || []) {
+        const url = buildToolURL(pubCfg, t.slug, 0, server);
+        console.log(`${t.slug.padEnd(20)} v${String(t.active_version).padEnd(3)} ${t.name}  ->  ${url}`);
+      }
+      return;
+    }
+
+    case 'versions': {
+      requireToken(cfg);
+      const slug = positionals[1];
+      if (!slug) throw new Error('Usage: toolbay versions <slug>');
+      const client = new ToolBayClient(server, cfg.token);
+      const res = await client.getTool(slug);
+      if (flags.json) {
+        outJSON(res);
+        return;
+      }
+      for (const v of res.versions || []) {
+        console.log(`v${v.version}${v.is_active ? ' *' : ''}  ${v.created}  ${v.changelog || ''}`);
+      }
+      return;
+    }
+
+    case 'rollback': {
+      requireToken(cfg);
+      const slug = positionals[1];
+      const ver = Number(positionals[2]);
+      if (!slug || !Number.isInteger(ver) || ver <= 0) {
+        throw new Error('Usage: toolbay rollback <slug> <version>');
+      }
+      const client = new ToolBayClient(server, cfg.token);
+      const res = await client.activateVersion(slug, ver);
+      if (flags.json) {
+        outJSON(res);
+      } else {
+        console.log(`已将 ${slug} 线上版本切换为 v${res.tool.active_version}`);
+      }
+      return;
+    }
+
+    case 'data': {
+      requireToken(cfg);
+      const sub = positionals[1];
+      const slug = positionals[2];
+      const client = new ToolBayClient(server, cfg.token);
+      if (sub === 'summary' && slug) {
+        const res = await client.dataSummary(slug);
+        outJSON(res);
+        return;
+      }
+      if (sub === 'query' && slug && positionals[3]) {
+        const limit = Number(flags.limit) || 100;
+        const res = await client.listRows(slug, positionals[3], limit);
+        outJSON(res);
+        return;
+      }
+      if (sub === 'export' && slug && positionals[3]) {
+        const fmt = flags.format === 'json' ? 'json' : 'csv';
+        const buf = await client.exportTable(slug, positionals[3], fmt);
+        if (typeof flags.o === 'string' && flags.o) {
+          await fs.writeFile(path.resolve(flags.o), buf);
+          console.error(`Saved to ${flags.o}`);
+        } else {
+          process.stdout.write(buf);
+        }
+        return;
+      }
+      throw new Error('Usage: toolbay data <summary|query|export> <slug> [table]');
+    }
+
+    case 'kv': {
+      requireToken(cfg);
+      const sub = positionals[1];
+      const slug = positionals[2];
+      const key = positionals[3];
+      const client = new ToolBayClient(server, cfg.token);
+      if (sub === 'get' && slug && key) {
+        const sum = await client.dataSummary(slug);
+        const found = (sum.kv || []).find((x) => x.key === key);
+        outJSON(found ? found.value : null);
+        return;
+      }
+      if (sub === 'set' && slug && key && positionals[4] !== undefined) {
+        let val = positionals[4];
+        try {
+          val = JSON.parse(val);
+        } catch {
+          // keep plain string
+        }
+        const res = await client.setKV(slug, key, val);
+        outJSON(res);
+        return;
+      }
+      if (sub === 'del' && slug && key) {
+        const res = await client.delKV(slug, key);
+        outJSON(res);
+        return;
+      }
+      throw new Error('Usage: toolbay kv <get|set|del> <slug> <key> [value]');
+    }
+
+    case 'sdk': {
+      printSDKGuide();
+      return;
+    }
+
+    case 'skill': {
+      const sub = positionals[1] || 'show';
+      if (sub === 'install') {
+        const installed = await installSkill({
+          server: flags.server ? server : '',
+          agent: typeof flags.agent === 'string' ? flags.agent : 'all',
+          target: typeof flags.target === 'string' ? flags.target : '',
+        });
+        if (flags.json) {
+          outJSON({ installed });
+        } else {
+          console.log('已安装 ToolBay Skill：');
+          for (const p of installed) console.log(`  - ${p}`);
+        }
+        return;
+      }
+      if (sub === 'show') {
+        process.stdout.write(await readSkillContent(flags.server ? server : ''));
+        return;
+      }
+      throw new Error('Usage: toolbay skill <install|show>');
+    }
+
+    default:
+      throw new Error(`Unknown command "${cmd}". Run "toolbay --help" for usage.`);
+  }
+}
+
+main().catch((err) => {
+  console.error(`Error: ${err instanceof Error ? err.message : String(err)}`);
+  process.exit(1);
+});

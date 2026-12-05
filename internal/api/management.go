@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -15,7 +16,9 @@ import (
 	"github.com/Sivan757/toolbay/internal/auth"
 	"github.com/Sivan757/toolbay/internal/cas"
 	"github.com/Sivan757/toolbay/internal/config"
+	"github.com/Sivan757/toolbay/internal/oauth"
 	"github.com/Sivan757/toolbay/internal/service"
+	"github.com/Sivan757/toolbay/internal/skills"
 )
 
 const actorContextKey = "toolbay_actor"
@@ -27,6 +30,115 @@ func RegisterManagementRoutes(
 	authProvider *auth.Provider,
 	cfg *config.Config,
 ) {
+	oauthStore := oauth.NewStore()
+
+	// Public discovery, skill, and CLI distribution routes
+	r.GET("/.well-known/oauth-authorization-server", func(e *core.RequestEvent) error {
+		origin := requestOrigin(e.Request)
+		return e.JSON(http.StatusOK, map[string]any{
+			"issuer":                            origin,
+			"authorization_endpoint":            origin + "/oauth/authorize",
+			"token_endpoint":                    origin + "/api/toolbay/oauth/token",
+			"device_authorization_endpoint":     origin + "/api/toolbay/oauth/device/code",
+			"response_types_supported":          []string{"code"},
+			"grant_types_supported":             []string{"authorization_code", "urn:ietf:params:oauth:grant-type:device_code"},
+			"code_challenge_methods_supported":  []string{"S256"},
+			"token_endpoint_auth_methods_supported": []string{"none"},
+		})
+	})
+
+	serveSkill := func(e *core.RequestEvent) error {
+		origin := requestOrigin(e.Request)
+		e.Response.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+		e.Response.Header().Set("Cache-Control", "no-cache")
+		_, err := e.Response.Write(skills.RenderSkill(origin))
+		return err
+	}
+	r.GET("/skills/toolbay/SKILL.md", serveSkill)
+	r.GET("/skill/toolbay/SKILL.md", serveSkill)
+
+	r.GET("/downloads/toolbay-cli.tgz", func(e *core.RequestEvent) error {
+		e.Response.Header().Set("Content-Type", "application/gzip")
+		e.Response.Header().Set("Content-Disposition", `attachment; filename="toolbay-cli.tgz"`)
+		e.Response.Header().Set("Cache-Control", "public, max-age=300")
+		_, err := e.Response.Write(skills.CLITarball())
+		return err
+	})
+
+	// Public OAuth2 Device Flow & Token exchange routes
+	r.POST("/api/toolbay/oauth/device/code", func(e *core.RequestEvent) error {
+		var body struct {
+			ClientID   string `json:"client_id"`
+			DeviceName string `json:"device_name"`
+		}
+		if err := json.NewDecoder(io.LimitReader(e.Request.Body, 16*1024)).Decode(&body); err != nil {
+			body.ClientID = e.Request.FormValue("client_id")
+			body.DeviceName = e.Request.FormValue("device_name")
+		}
+		rec, err := oauthStore.CreateDeviceCode(body.ClientID, body.DeviceName)
+		if err != nil {
+			return e.InternalServerError("failed to create device code", err)
+		}
+		origin := requestOrigin(e.Request)
+		return e.JSON(http.StatusOK, map[string]any{
+			"device_code":               rec.DeviceCode,
+			"user_code":                 rec.UserCode,
+			"verification_uri":          origin + "/device",
+			"verification_uri_complete": origin + "/device?user_code=" + url.QueryEscape(rec.UserCode),
+			"expires_in":                600,
+			"interval":                  2,
+		})
+	})
+
+	r.POST("/api/toolbay/oauth/token", func(e *core.RequestEvent) error {
+		params, err := parseOAuthTokenParams(e.Request)
+		if err != nil {
+			return e.JSON(http.StatusBadRequest, map[string]string{"error": "invalid_request", "error_description": err.Error()})
+		}
+		switch params.GrantType {
+		case "authorization_code":
+			rec, err := oauthStore.ConsumeAuthCode(params.Code, params.ClientID, params.RedirectURI, params.CodeVerifier)
+			if err != nil {
+				return e.JSON(http.StatusBadRequest, map[string]string{"error": "invalid_grant", "error_description": err.Error()})
+			}
+			minted, err := svc.CreateAPIToken("CLI · "+rec.DeviceName, []string{"publish", "read", "data"}, &rec.Actor)
+			if err != nil {
+				return e.JSON(http.StatusInternalServerError, map[string]string{"error": "server_error", "error_description": err.Error()})
+			}
+			return e.JSON(http.StatusOK, map[string]any{
+				"access_token": minted.RawToken,
+				"token_type":   "Bearer",
+				"scope":        "publish read data",
+				"token_id":     minted.Token.ID,
+				"user":         rec.Actor,
+			})
+
+		case "urn:ietf:params:oauth:grant-type:device_code":
+			status, actor, devName, err := oauthStore.PollDeviceCode(params.DeviceCode, params.ClientID)
+			if status != "approved" || actor == nil {
+				desc := status
+				if err != nil {
+					desc = err.Error()
+				}
+				return e.JSON(http.StatusBadRequest, map[string]string{"error": status, "error_description": desc})
+			}
+			minted, err := svc.CreateAPIToken("CLI · "+devName, []string{"publish", "read", "data"}, actor)
+			if err != nil {
+				return e.JSON(http.StatusInternalServerError, map[string]string{"error": "server_error", "error_description": err.Error()})
+			}
+			return e.JSON(http.StatusOK, map[string]any{
+				"access_token": minted.RawToken,
+				"token_type":   "Bearer",
+				"scope":        "publish read data",
+				"token_id":     minted.Token.ID,
+				"user":         actor,
+			})
+
+		default:
+			return e.JSON(http.StatusBadRequest, map[string]string{"error": "unsupported_grant_type"})
+		}
+	})
+
 	// Public routes
 	r.GET("/api/toolbay/health", func(e *core.RequestEvent) error {
 		return e.JSON(http.StatusOK, map[string]any{
@@ -87,6 +199,79 @@ func RegisterManagementRoutes(
 	// Authenticated routes (PocketBase user/superuser JWT OR tb_... API Token)
 	authGroup := r.Group("/api/toolbay")
 	authGroup.BindFunc(RequireActor(authProvider, svc))
+
+	authGroup.POST("/oauth/authorize", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		var body struct {
+			ClientID            string `json:"client_id"`
+			RedirectURI         string `json:"redirect_uri"`
+			CodeChallenge       string `json:"code_challenge"`
+			CodeChallengeMethod string `json:"code_challenge_method"`
+			State               string `json:"state"`
+			DeviceName          string `json:"device_name"`
+		}
+		if err := json.NewDecoder(io.LimitReader(e.Request.Body, 32*1024)).Decode(&body); err != nil {
+			return e.BadRequestError("invalid JSON payload", err)
+		}
+		code, err := oauthStore.CreateAuthCode(
+			body.ClientID,
+			body.RedirectURI,
+			body.CodeChallenge,
+			body.CodeChallengeMethod,
+			body.DeviceName,
+			*actor,
+		)
+		if err != nil {
+			return e.BadRequestError(err.Error(), err)
+		}
+		u, err := url.Parse(strings.TrimSpace(body.RedirectURI))
+		if err != nil {
+			return e.BadRequestError("invalid redirect_uri", err)
+		}
+		q := u.Query()
+		q.Set("code", code)
+		if body.State != "" {
+			q.Set("state", body.State)
+		}
+		u.RawQuery = q.Encode()
+		return e.JSON(http.StatusOK, map[string]any{
+			"code":        code,
+			"redirect_to": u.String(),
+		})
+	})
+
+	authGroup.GET("/oauth/device/lookup", func(e *core.RequestEvent) error {
+		rec, err := oauthStore.LookupUserCode(e.Request.URL.Query().Get("user_code"))
+		if err != nil {
+			return e.BadRequestError(err.Error(), err)
+		}
+		return e.JSON(http.StatusOK, map[string]any{
+			"user_code":   rec.UserCode,
+			"device_name": rec.DeviceName,
+			"client_id":   rec.ClientID,
+			"status":      rec.Status,
+		})
+	})
+
+	authGroup.POST("/oauth/device/approve", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		var body struct {
+			UserCode string `json:"user_code"`
+			Action   string `json:"action"`
+		}
+		if err := json.NewDecoder(io.LimitReader(e.Request.Body, 16*1024)).Decode(&body); err != nil {
+			return e.BadRequestError("invalid JSON payload", err)
+		}
+		approve := !strings.EqualFold(strings.TrimSpace(body.Action), "deny")
+		rec, err := oauthStore.ApproveDevice(body.UserCode, *actor, approve)
+		if err != nil {
+			return e.BadRequestError(err.Error(), err)
+		}
+		return e.JSON(http.StatusOK, map[string]any{
+			"status":    rec.Status,
+			"user_code": rec.UserCode,
+		})
+	})
 
 	authGroup.GET("/me", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
@@ -548,4 +733,35 @@ func parseOptBool(raw string, fallback bool) bool {
 		return fallback
 	}
 	return v == "1" || v == "true" || v == "yes" || v == "on"
+}
+
+type oauthTokenParams struct {
+	GrantType    string `json:"grant_type"`
+	Code         string `json:"code"`
+	RedirectURI  string `json:"redirect_uri"`
+	ClientID     string `json:"client_id"`
+	CodeVerifier string `json:"code_verifier"`
+	DeviceCode   string `json:"device_code"`
+}
+
+func parseOAuthTokenParams(r *http.Request) (*oauthTokenParams, error) {
+	ct := strings.ToLower(r.Header.Get("Content-Type"))
+	if strings.Contains(ct, "application/json") {
+		var p oauthTokenParams
+		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&p); err != nil {
+			return nil, err
+		}
+		return &p, nil
+	}
+	if err := r.ParseForm(); err != nil {
+		return nil, err
+	}
+	return &oauthTokenParams{
+		GrantType:    r.FormValue("grant_type"),
+		Code:         r.FormValue("code"),
+		RedirectURI:  r.FormValue("redirect_uri"),
+		ClientID:     r.FormValue("client_id"),
+		CodeVerifier: r.FormValue("code_verifier"),
+		DeviceCode:   r.FormValue("device_code"),
+	}, nil
 }

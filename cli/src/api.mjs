@@ -1,0 +1,139 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { zipDirectory } from './zip.mjs';
+
+export function buildToolURL(cfg, slug, version = 0, fallbackServer = '') {
+  if (cfg?.sandbox_wildcard_domain) {
+    const scheme = cfg.sandbox_wildcard_scheme || 'https';
+    const origin = `${scheme}://${encodeURIComponent(slug)}.${cfg.sandbox_wildcard_domain}`;
+    return version > 0 ? `${origin}/v/${version}/` : `${origin}/`;
+  }
+  let base = cfg?.sandbox_base_url || '';
+  if (!base && fallbackServer) {
+    const u = new URL(fallbackServer);
+    const port = cfg?.sandbox_port || 6081;
+    base = `${u.protocol}//${u.hostname}:${port}`;
+  }
+  return version > 0
+    ? `${base}/t/${encodeURIComponent(slug)}/v/${version}/`
+    : `${base}/t/${encodeURIComponent(slug)}/`;
+}
+
+export class ToolBayClient {
+  constructor(server, token = '') {
+    this.server = server.replace(/\/+$/, '');
+    this.token = token;
+  }
+
+  async request(apiPath, init = {}) {
+    const headers = new Headers(init.headers || {});
+    if (this.token && !headers.has('Authorization')) {
+      headers.set('Authorization', `Bearer ${this.token}`);
+    }
+    if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
+    }
+    const res = await fetch(`${this.server}${apiPath}`, { ...init, headers });
+    const text = await res.text();
+    let parsed = null;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = text;
+    }
+    if (!res.ok) {
+      const msg = (parsed && (parsed.message || parsed.error)) || res.statusText || `HTTP ${res.status}`;
+      throw new Error(msg);
+    }
+    return parsed;
+  }
+
+  getPublicConfig() {
+    return this.request('/api/toolbay/public/config');
+  }
+
+  me() {
+    return this.request('/api/toolbay/me');
+  }
+
+  listTools(scope = 'all') {
+    return this.request(`/api/toolbay/tools?scope=${encodeURIComponent(scope)}`);
+  }
+
+  getTool(slug) {
+    return this.request(`/api/toolbay/tools/${encodeURIComponent(slug)}`);
+  }
+
+  activateVersion(slug, version) {
+    return this.request(`/api/toolbay/tools/${encodeURIComponent(slug)}/versions/${version}/activate`, {
+      method: 'POST',
+    });
+  }
+
+  dataSummary(slug) {
+    return this.request(`/api/toolbay/tools/${encodeURIComponent(slug)}/data/summary`);
+  }
+
+  listRows(slug, table, limit = 100) {
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/data/tables/${encodeURIComponent(table)}?limit=${limit}`
+    );
+  }
+
+  async exportTable(slug, table, format = 'csv') {
+    const res = await fetch(
+      `${this.server}/api/toolbay/tools/${encodeURIComponent(slug)}/data/export/${encodeURIComponent(table)}?format=${encodeURIComponent(format)}`,
+      { headers: this.token ? { Authorization: `Bearer ${this.token}` } : {} }
+    );
+    if (!res.ok) {
+      throw new Error(`Export failed (${res.status})`);
+    }
+    return Buffer.from(await res.arrayBuffer());
+  }
+
+  setKV(slug, key, value) {
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/data/kv/${encodeURIComponent(key)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ value }),
+      }
+    );
+  }
+
+  delKV(slug, key) {
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/data/kv/${encodeURIComponent(key)}`,
+      { method: 'DELETE' }
+    );
+  }
+
+  async deploy(targetPath, opts) {
+    const absPath = path.resolve(targetPath);
+    const stat = await fs.stat(absPath);
+    const form = new FormData();
+    form.set('slug', opts.slug);
+    if (opts.name) form.set('name', opts.name);
+    if (opts.desc) form.set('description', opts.desc);
+    if (opts.category) form.set('category', opts.category);
+    if (opts.changelog) form.set('changelog', opts.changelog);
+    if (opts.visibility) form.set('visibility', opts.visibility);
+    if (opts.allowCdn) form.set('allow_external_cdn', 'true');
+    if (opts.strictCsp === false) form.set('strict_csp', 'false');
+
+    if (stat.isDirectory()) {
+      const zipBuf = await zipDirectory(absPath);
+      form.set('file', new Blob([zipBuf], { type: 'application/zip' }), `${opts.slug}.zip`);
+    } else {
+      const buf = await fs.readFile(absPath);
+      const fname = path.basename(absPath);
+      const mime = fname.toLowerCase().endsWith('.zip') ? 'application/zip' : 'text/html';
+      form.set('file', new Blob([buf], { type: mime }), fname);
+    }
+
+    return this.request('/api/toolbay/tools/publish', {
+      method: 'POST',
+      body: form,
+    });
+  }
+}

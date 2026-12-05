@@ -1,0 +1,98 @@
+---
+name: toolbay
+description: Build, publish, version, and manage single-HTML or static micro-apps and their online KV/table data on ToolBay using the toolbay CLI with OAuth2 login.
+---
+
+# ToolBay Skill
+
+Build self-contained HTML or static frontend micro-apps, deploy them to ToolBay, and persist online KV / structured table data with zero custom backend code.
+
+## 1. Install CLI & Authenticate (OAuth2)
+
+Install the CLI directly from this ToolBay instance (no manual token copy-pasting):
+
+```bash
+npm install -g https://toolbay.kapukapu.cn/downloads/toolbay-cli.tgz
+```
+
+Authenticate via browser OAuth2 (PKCE):
+
+```bash
+toolbay login --server https://toolbay.kapukapu.cn
+```
+
+- On desktop: opens `{server}/oauth/authorize` in the user's browser; ask the user to click **确认授权** (or sign in first if needed).
+- In headless / SSH environments without a local browser, add `--device` (`toolbay login --server https://toolbay.kapukapu.cn --device`) and show the user the verification URL + one-time code.
+- Check current login status anytime:
+
+```bash
+toolbay whoami --json
+```
+
+Install this skill file into local AI agent directories if needed:
+
+```bash
+toolbay skill install --agent all
+```
+
+## 2. Building Micro-Apps (`window.ToolBay` SDK)
+
+Every HTML page served by ToolBay's isolated sandbox automatically injects `window.ToolBay` and strict CSP headers. Do **not** add `<script src="/_sdk/toolbay.js">` manually and do **not** invent backend APIs.
+
+Rules for generated micro-apps:
+1. Prefer a single self-contained `index.html` (inline CSS + vanilla JS) or a pre-built static folder (`dist/`) with `index.html`.
+2. Avoid external CDN dependencies unless explicitly requested (`--allow-cdn`), so tools work reliably in enterprise intranets.
+3. Use `window.ToolBay` for all persistence:
+
+```js
+// Inspect runtime context
+const info = ToolBay.info(); // { slug, version, readOnly, apiBase }
+
+// Key-value storage (namespaced to this tool)
+await ToolBay.kv.set('settings', { cutoff: '11:45', note: 'Extra cilantro?' });
+const settings = await ToolBay.kv.get('settings');
+const allKV = await ToolBay.kv.list();
+await ToolBay.kv.del('settings');
+
+// Structured table CRUD (tables are auto-created on first write)
+const orders = ToolBay.table('orders');
+const created = await orders.add({ name: 'Alice', item: 'Noodles', price: 32 });
+const rows = await orders.list(100); // -> [{ id, table_name, data, created, updated }]
+await orders.update(created.id, { paid: true });
+await orders.remove(created.id);
+
+// Direct CSV / JSON download URL
+const csvUrl = orders.exportUrl('csv'); // or 'json'
+```
+
+## 3. CLI Command Reference
+
+```bash
+# Deploy a single HTML file or static directory (directories are zipped automatically)
+toolbay deploy ./index.html --slug team-lunch --name "团队午餐拼单" --category "团队协作" --json
+toolbay deploy ./dist --slug weekly-report --changelog "v2 polish" --visibility public --json
+
+# List tools & immutable versions
+toolbay ls --json
+toolbay ls --mine --json
+toolbay versions team-lunch --json
+toolbay rollback team-lunch 1 --json
+
+# Inspect & export online tool data
+toolbay data summary team-lunch --json
+toolbay data query team-lunch orders --limit 100 --json
+toolbay data export team-lunch orders --format csv -o orders.csv
+toolbay kv get team-lunch notice
+toolbay kv set team-lunch notice '{"text":"11:45 cutoff"}'
+
+# Print SDK quick reference or install local skill
+toolbay sdk
+toolbay skill install --agent claude   # all | claude | cursor | codex | antigravity
+```
+
+## 4. Recommended Agent Workflow
+
+1. Run `toolbay whoami --json`. If unauthenticated, run `toolbay login --server https://toolbay.kapukapu.cn` and instruct the user to approve the browser prompt (or pass `--device` if headless).
+2. Create a clean self-contained HTML app (or static `dist/` bundle) using `window.ToolBay` for persistence.
+3. Deploy with `toolbay deploy <path> --slug <kebab-case-slug> --name "<Title>" --json`.
+4. Return the deployed `sandbox_url` directly to the user so they can open and share it immediately.

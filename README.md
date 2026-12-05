@@ -66,9 +66,29 @@ window.open(orders.exportUrl('csv'), '_blank');
 
 ---
 
-## MCP 接入配置
+## AI 接入：CLI + OAuth2 + Agent Skills（推荐）
 
-在管理台「AI / MCP 接入」页面生成 `tb_...` Token 后，在 Cursor / Claude Code 中配置：
+无需手动配置 MCP JSON 或复制长 Token，直接安装同仓维护的 CLI（[cli/](cli/)）与官方 Skill（[skills/toolbay/SKILL.md](skills/toolbay/SKILL.md)）：
+
+```bash
+# 1. 从 ToolBay 实例直接安装 CLI（或后续通过 npm install -g toolbay-cli）
+npm install -g https://<your-host>/downloads/toolbay-cli.tgz
+
+# 2. 浏览器 OAuth2（PKCE）一键授权登录（无浏览器环境可用 --device）
+toolbay login --server https://<your-host>
+
+# 3. 安装本地 Agent Skill（支持 Claude Code / Cursor / Codex / Antigravity）
+toolbay skill install --agent all
+
+# 4. 发布单页 HTML 或整个静态文件夹
+toolbay deploy ./dist --slug weekly-report --name "周报汇总"
+```
+
+---
+
+## MCP 接入配置（可选兼容）
+
+如需通过标准 HTTP MCP 接入（`POST /mcp`），可在「AI 接入 → 已授权设备」中管理由 OAuth2 签发或 `/api/toolbay/tokens` 生成的 `tb_...` Token：
 
 ```json
 {

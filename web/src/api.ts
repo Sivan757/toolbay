@@ -218,6 +218,36 @@ export const api = {
     req<{ deleted: boolean }>(`/api/toolbay/tokens/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }),
+
+  getSkillMarkdown: async () => {
+    const res = await fetch('/skills/toolbay/SKILL.md');
+    if (!res.ok) throw new Error('无法读取 SKILL.md');
+    return res.text();
+  },
+
+  oauthAuthorize: (payload: {
+    client_id: string;
+    redirect_uri: string;
+    code_challenge: string;
+    code_challenge_method: string;
+    state: string;
+    device_name: string;
+  }) =>
+    req<{ code: string; redirect_to: string }>('/api/toolbay/oauth/authorize', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  oauthDeviceLookup: (userCode: string) =>
+    req<{ user_code: string; device_name: string; client_id: string; status: string }>(
+      `/api/toolbay/oauth/device/lookup?user_code=${encodeURIComponent(userCode)}`
+    ),
+
+  oauthDeviceApprove: (user_code: string, action: 'approve' | 'deny') =>
+    req<{ status: string; user_code: string }>('/api/toolbay/oauth/device/approve', {
+      method: 'POST',
+      body: JSON.stringify({ user_code, action }),
+    }),
 };
 
 export function resolveSandboxBase(cfg: PublicConfig | null): string {

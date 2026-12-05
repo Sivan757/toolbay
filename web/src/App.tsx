@@ -5,6 +5,7 @@ import { api, buildToolURL, getStoredJWT, setStoredJWT } from './api';
 import { AuthModal } from './components/AuthModal';
 import { CommandPalette } from './components/CommandPalette';
 import { MCPView } from './components/MCPView';
+import { OAuthAuthorizeView } from './components/OAuthAuthorizeView';
 import {
   AmbientDotGrid,
   BlurText,
@@ -23,6 +24,7 @@ function StudioShell() {
   const { notify } = useToast();
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [user, setUser] = useState<UserActor | null>(null);
+  const [routePath, setRoutePath] = useState(() => window.location.pathname);
   const [view, setView] = useState<'gallery' | 'mcp' | 'detail'>('gallery');
   const [selectedSlug, setSelectedSlug] = useState('');
   const [tools, setTools] = useState<ToolItem[]>([]);
@@ -71,6 +73,9 @@ function StudioShell() {
 
   useEffect(() => {
     void bootstrap('all');
+    const onPopState = () => setRoutePath(window.location.pathname);
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
   useEffect(() => {
@@ -190,6 +195,36 @@ function StudioShell() {
 
   const activeNavTab: 'gallery' | 'mcp' = view === 'mcp' ? 'mcp' : 'gallery';
   const avatarInitial = (user?.name || user?.email || 'U').slice(0, 1).toUpperCase();
+  const isOAuthRoute = routePath === '/oauth/authorize' || routePath === '/device';
+
+  if (isOAuthRoute) {
+    return (
+      <>
+        <OAuthAuthorizeView
+          mode={routePath === '/device' ? 'device' : 'pkce'}
+          user={user}
+          onNeedLogin={() => setAuthModalMode('login')}
+          onBackHome={() => {
+            window.history.pushState({}, '', '/');
+            setRoutePath('/');
+          }}
+        />
+        <AnimatePresence>
+          {authModalMode && (
+            <AuthModal
+              config={config}
+              initialMode={authModalMode}
+              onClose={() => setAuthModalMode(null)}
+              onSuccess={() => {
+                setAuthModalMode(null);
+                void bootstrap('all');
+              }}
+            />
+          )}
+        </AnimatePresence>
+      </>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
@@ -333,7 +368,7 @@ function StudioShell() {
                             }}
                             className="t-sm flex w-full items-center rounded-lg px-3 py-2 text-left text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
                           >
-                            我的 MCP 令牌
+                            AI 接入与授权
                           </button>
                           <button
                             type="button"

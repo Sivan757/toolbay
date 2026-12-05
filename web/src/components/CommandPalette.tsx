@@ -107,7 +107,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
           >
             <span className="t-body flex items-center gap-2.5 font-medium text-[var(--ink-primary)]">
-              <Bot className="h-4 w-4 text-[var(--ink-secondary)]" /> 查看 AI / MCP 接入指南
+              <Bot className="h-4 w-4 text-[var(--ink-secondary)]" /> 打开 AI 接入（CLI &amp; Skills）
             </span>
             <ArrowRight className="h-4 w-4 text-[var(--ink-muted)]" />
           </button>

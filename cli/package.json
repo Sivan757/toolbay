@@ -1,0 +1,35 @@
+{
+  "name": "toolbay-cli",
+  "version": "0.1.0",
+  "description": "Official CLI & Agent Skill installer for ToolBay micro-app hosting with OAuth2 login",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "toolbay": "./bin/toolbay.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "skills",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Sivan757/toolbay.git",
+    "directory": "cli"
+  },
+  "keywords": [
+    "toolbay",
+    "cli",
+    "micro-app",
+    "ai-agent",
+    "skills",
+    "oauth2"
+  ]
+}

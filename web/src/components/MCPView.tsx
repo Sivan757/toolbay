@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Copy, Plus, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, Copy, Download, ExternalLink, KeyRound, Terminal, Trash2 } from 'lucide-react';
 import { api } from '../api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { BlurText } from './motion';
@@ -11,14 +11,43 @@ export const MCPView: React.FC<{ isLoggedIn: boolean; onNeedLogin: () => void }>
   onNeedLogin,
 }) => {
   const { notify } = useToast();
+  const [skillMarkdown, setSkillMarkdown] = useState('');
+  const [skillLoading, setSkillLoading] = useState(true);
   const [tokens, setTokens] = useState<APITokenItem[]>([]);
-  const [name, setName] = useState('');
-  const [newRawToken, setNewRawToken] = useState('');
+  const [devicesOpen, setDevicesOpen] = useState(false);
   const [copiedId, setCopiedId] = useState('');
   const [revokeTarget, setRevokeTarget] = useState<APITokenItem | null>(null);
 
+  const origin = window.location.origin;
+  const cliInstallUrl = `${origin}/downloads/toolbay-cli.tgz`;
+  const skillUrl = `${origin}/skills/toolbay/SKILL.md`;
+  const cliCommand = `npm install -g ${cliInstallUrl} && toolbay login --server ${origin} && toolbay skill install --agent all`;
+  const oneSentencePrompt = `请帮我接入 ToolBay（${origin}）：先运行 npm install -g ${cliInstallUrl} 安装 CLI，再执行 toolbay login --server ${origin} 引导我完成 OAuth2 浏览器授权，并下载 ${skillUrl} 安装为本地 toolbay skill。`;
+
+  useEffect(() => {
+    let active = true;
+    setSkillLoading(true);
+    api
+      .getSkillMarkdown()
+      .then((text) => {
+        if (active) setSkillMarkdown(text);
+      })
+      .catch(() => {
+        if (active) setSkillMarkdown('加载 SKILL.md 失败，请刷新重试。');
+      })
+      .finally(() => {
+        if (active) setSkillLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const loadTokens = async () => {
-    if (!isLoggedIn) return;
+    if (!isLoggedIn) {
+      setTokens([]);
+      return;
+    }
     try {
       const res = await api.listTokens();
       setTokens(res.items);
@@ -31,173 +60,96 @@ export const MCPView: React.FC<{ isLoggedIn: boolean; onNeedLogin: () => void }>
     void loadTokens();
   }, [isLoggedIn]);
 
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim()) return;
-    try {
-      const res = await api.createToken(name.trim());
-      setNewRawToken(res.raw_token);
-      setName('');
-      notify('已生成新的 MCP 访问令牌', 'success');
-      await loadTokens();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : '生成失败', 'error');
-    }
-  };
-
-  const mcpEndpoint = `${window.location.origin}/mcp`;
-  const mcpSnippet = JSON.stringify(
-    {
-      mcpServers: {
-        toolbay: {
-          type: 'http',
-          url: mcpEndpoint,
-          headers: {
-            Authorization: `Bearer ${newRawToken || 'tb_your_token_here'}`,
-          },
-        },
-      },
-    },
-    null,
-    2
-  );
-
-  const sdkPrompt = `当为公司内部生成单页 HTML 小工具时，请遵守以下规范：
-1. 使用纯单 HTML 文件（内联 CSS 与 Vanilla JS），不引入外部 CDN，保证内网环境可直接打开。
-2. 沙箱会自动注入 window.ToolBay SDK，可直接调用：
-   - await ToolBay.kv.get(key) / set(key, value) / del(key)
-   - await ToolBay.table('表名').list() / add(obj) / update(id, patch) / remove(id)
-   - ToolBay.table('表名').exportUrl('csv')
-3. 编写完成后，直接调用 MCP 工具 toolbay_publish_html 发布到 ToolBay。`;
-
-  const copyText = async (id: string, text: string) => {
+  const copyText = async (id: string, text: string, label = '已复制到剪贴板') => {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedId(id);
-      notify('已复制到剪贴板', 'success');
+      notify(label, 'success');
       window.setTimeout(() => setCopiedId(''), 1800);
     } catch {
-      notify('复制失败', 'error');
+      notify('复制失败，请手动选中复制', 'error');
     }
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-8 px-4 py-10 sm:px-6">
-      <div>
-        <BlurText text="AI 与 MCP 自动化接入" as="h1" className="t-display" />
-        <p className="t-body mt-2 max-w-2xl text-[var(--ink-secondary)]">
-          将 ToolBay 接入 Cursor、Claude Code 或内部 Agent 后，AI 写完 HTML 工具即可一键发布为新版本，并自动读写线上数据表。
-        </p>
+    <div className="mx-auto max-w-4xl space-y-6 px-4 py-10 sm:px-6">
+      <div className="border-b border-[var(--border-hairline)] pb-5">
+        <BlurText text="AI 接入" as="h1" className="t-display" />
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="t-heading">MCP 客户端配置</h2>
-            <button
-              type="button"
-              onClick={() => void copyText('mcp', mcpSnippet)}
-              className="t-sm inline-flex items-center gap-1 font-medium text-[var(--accent)] hover:underline"
-            >
-              {copiedId === 'mcp' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-              {copiedId === 'mcp' ? '已复制' : '复制配置'}
-            </button>
-          </div>
-          <pre className="t-sm t-mono overflow-x-auto rounded-xl bg-[#191918] p-4 text-[#F4F4F1]">
-            {mcpSnippet}
-          </pre>
-        </section>
-
-        <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="t-heading">给 AI 的开发规范提示词</h2>
-            <button
-              type="button"
-              onClick={() => void copyText('sdk', sdkPrompt)}
-              className="t-sm inline-flex items-center gap-1 font-medium text-[var(--accent)] hover:underline"
-            >
-              {copiedId === 'sdk' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-              {copiedId === 'sdk' ? '已复制' : '复制提示词'}
-            </button>
-          </div>
-          <pre className="t-sm t-mono overflow-x-auto whitespace-pre-wrap rounded-xl bg-[#191918] p-4 text-[#E6E6E1]">
-            {sdkPrompt}
-          </pre>
-        </section>
-      </div>
-
+      {/* Single-sentence Agent prompt + convenient AI quick actions */}
       <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="t-heading">个人访问令牌</h2>
-          <span className="t-sm text-[var(--ink-muted)]">
-            令牌仅拥有你名下工具的发布、版本与数据权限
-          </span>
+        <p className="t-body leading-relaxed text-[var(--ink-primary)]">
+          请把下面这句话直接发给任意 AI Agent，即可自动完成 CLI 安装、浏览器 OAuth2 授权与 Skill 下载配置：
+        </p>
+
+        <div className="mt-4 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-4">
+          <p className="t-body t-mono break-all leading-relaxed text-[var(--ink-primary)]">
+            {oneSentencePrompt}
+          </p>
         </div>
 
-        {!isLoggedIn ? (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[var(--bg-canvas)] p-4">
-            <span className="t-body text-[var(--ink-secondary)]">
-              登录或注册账号后，即可创建个人 MCP 访问令牌。
-            </span>
-            <button
-              type="button"
-              onClick={onNeedLogin}
-              className="t-sm rounded-lg bg-[var(--ink-primary)] px-4 py-2 font-medium text-white"
-            >
-              登录 / 注册
-            </button>
-          </div>
-        ) : (
-          <div className="mt-4 space-y-4">
-            <form onSubmit={handleCreate} className="flex flex-wrap gap-2.5">
-              <input
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="令牌备注名称（如：cursor-dev）"
-                className="t-body min-w-[220px] flex-1 rounded-lg border border-[var(--border-hairline)] px-3 py-2"
-              />
-              <button
-                type="submit"
-                className="t-sm inline-flex items-center gap-1.5 rounded-lg bg-[var(--ink-primary)] px-4 py-2 font-medium text-white"
-              >
-                <Plus className="h-4 w-4" /> 生成令牌
-              </button>
-            </form>
+        <div className="mt-4 flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => void copyText('prompt', oneSentencePrompt, '已复制 Agent 一句话指令')}
+            className="t-sm inline-flex items-center gap-1.5 rounded-lg bg-[var(--ink-primary)] px-4 py-2 font-medium text-white transition-opacity ease-studio hover:opacity-90"
+          >
+            {copiedId === 'prompt' ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+            {copiedId === 'prompt' ? '已复制指令' : '复制发给 Agent'}
+          </button>
 
-            {newRawToken && (
-              <div className="rounded-xl border border-[var(--ok)]/30 bg-[var(--ok)]/5 p-4">
-                <div className="t-sm font-medium text-[var(--ok)]">
-                  令牌已生成（仅显示这一次，请立即保存）：
-                </div>
-                <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2">
-                  <span className="t-sm t-mono break-all text-[var(--ink-primary)]">
-                    {newRawToken}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => void copyText('raw', newRawToken)}
-                    className="t-sm shrink-0 font-medium text-[var(--accent)] hover:underline"
-                  >
-                    复制
-                  </button>
-                </div>
-              </div>
+          <button
+            type="button"
+            onClick={() => void copyText('cli', cliCommand, '已复制 CLI 安装与授权命令')}
+            className="t-sm inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2 font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
+          >
+            {copiedId === 'cli' ? <Check className="h-4 w-4 text-[var(--ok)]" /> : <Terminal className="h-4 w-4 text-[var(--ink-secondary)]" />}
+            复制 CLI 安装与授权命令
+          </button>
+
+          <a
+            href="/skills/toolbay/SKILL.md"
+            download="SKILL.md"
+            className="t-sm inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2 font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
+          >
+            <Download className="h-4 w-4 text-[var(--ink-secondary)]" />
+            下载 SKILL.md
+          </a>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (!isLoggedIn) {
+                onNeedLogin();
+                return;
+              }
+              setDevicesOpen((v) => !v);
+            }}
+            className="t-sm ml-auto inline-flex items-center gap-1.5 rounded-lg px-3 py-2 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
+          >
+            <KeyRound className="h-4 w-4" />
+            <span>{isLoggedIn ? `已授权设备 (${tokens.length})` : '管理已授权设备'}</span>
+            {isLoggedIn && (
+              <ChevronDown className={`h-3.5 w-3.5 transition-transform ${devicesOpen ? 'rotate-180' : ''}`} />
             )}
+          </button>
+        </div>
 
-            <div className="divide-y divide-[var(--border-hairline)]">
-              {tokens.length === 0 ? (
-                <p className="t-body py-4 text-[var(--ink-muted)]">尚无已签发的访问令牌</p>
-              ) : (
-                tokens.map((t) => (
-                  <div
-                    key={t.id}
-                    className="flex flex-wrap items-center justify-between gap-3 py-3"
-                  >
-                    <div className="t-body flex flex-wrap items-center gap-3">
+        {isLoggedIn && devicesOpen && (
+          <div className="mt-4 border-t border-[var(--border-hairline)] pt-4">
+            {tokens.length === 0 ? (
+              <p className="t-sm text-[var(--ink-muted)]">
+                暂无已授权的 CLI 设备；执行 <span className="t-mono">toolbay login</span> 后将在此显示并支持一键吊销。
+              </p>
+            ) : (
+              <div className="divide-y divide-[var(--border-hairline)]">
+                {tokens.map((t) => (
+                  <div key={t.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
+                    <div className="t-sm flex flex-wrap items-center gap-3">
                       <span className="font-medium text-[var(--ink-primary)]">{t.name}</span>
-                      <span className="t-sm t-mono text-[var(--ink-muted)]">{t.token_prefix}</span>
-                      <span className="t-sm t-num text-[var(--ink-muted)]">
+                      <span className="t-mono text-[var(--ink-muted)]">{t.token_prefix}</span>
+                      <span className="t-num text-[var(--ink-muted)]">
                         最近使用：{t.last_used_at || '尚未使用'}
                       </span>
                     </div>
@@ -209,24 +161,54 @@ export const MCPView: React.FC<{ isLoggedIn: boolean; onNeedLogin: () => void }>
                       <Trash2 className="h-3.5 w-3.5" /> 吊销
                     </button>
                   </div>
-                ))
-              )}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </section>
 
+      {/* SKILL.md Full Text Viewer */}
+      <section className="overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] px-6 py-4">
+          <span className="t-heading t-mono">skills/toolbay/SKILL.md</span>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              disabled={skillLoading || !skillMarkdown}
+              onClick={() => void copyText('skill-body', skillMarkdown, '已复制 SKILL.md 正文')}
+              className="t-sm inline-flex items-center gap-1.5 font-medium text-[var(--accent)] hover:underline disabled:opacity-40"
+            >
+              {copiedId === 'skill-body' ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+              {copiedId === 'skill-body' ? '已复制' : '复制正文'}
+            </button>
+            <a
+              href="/skills/toolbay/SKILL.md"
+              target="_blank"
+              rel="noreferrer"
+              className="t-sm inline-flex items-center gap-1 font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+            >
+              原始文件 <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          </div>
+        </div>
+
+        <pre className="t-sm t-mono overflow-x-auto whitespace-pre-wrap break-words bg-[var(--bg-canvas)]/55 p-6 leading-relaxed text-[var(--ink-primary)]">
+          {skillLoading ? '正在加载 SKILL.md...' : skillMarkdown}
+        </pre>
+      </section>
+
       <ConfirmDialog
         open={Boolean(revokeTarget)}
-        title={`吊销令牌「${revokeTarget?.name || ''}」`}
-        description="吊销后使用该令牌的 MCP 客户端将立即失去访问权限，确定继续吗？"
+        title={`吊销「${revokeTarget?.name || ''}」的授权`}
+        description="吊销后该设备上的 ToolBay CLI 将立即失效，需要重新执行 toolbay login 才能使用。"
         confirmLabel="确认吊销"
         danger
         onCancel={() => setRevokeTarget(null)}
         onConfirm={async () => {
           if (!revokeTarget) return;
           await api.deleteToken(revokeTarget.id);
-          notify('令牌已吊销', 'success');
+          notify('已吊销该设备授权', 'success');
           setRevokeTarget(null);
           await loadTokens();
         }}
