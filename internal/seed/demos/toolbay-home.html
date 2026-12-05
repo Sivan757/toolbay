@@ -1,0 +1,2117 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ToolBay · 一句话，让 AI 发布在线微应用</title>
+  <style>
+    :root {
+      --obsidian: #0B0D12;
+      --obsidian-elevated: #121620;
+      --obsidian-surface: rgba(18, 22, 32, 0.84);
+      --obsidian-border: rgba(255, 255, 255, 0.11);
+      --obsidian-border-strong: rgba(255, 255, 255, 0.22);
+      --ink-on-dark: #F5F7FA;
+      --muted-on-dark: #A0A8B8;
+
+      --porcelain: #F8F8F6;
+      --porcelain-card: #FFFFFF;
+      --porcelain-subtle: #F0F0EC;
+      --porcelain-border: #E5E5E0;
+      --porcelain-border-strong: #CECEC7;
+      --ink-on-light: #141413;
+      --muted-on-light: #575752;
+
+      --cobalt: #3B6CFF;
+      --cobalt-hover: #2E5BE6;
+      --cobalt-light: #2347E5;
+      --cobalt-light-hover: #1B39C4;
+      --emerald: #10B981;
+      --amber: #F59E0B;
+      --danger: #DC2626;
+
+      --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --max-w: 1120px;
+      --radius-lg: 14px;
+      --radius-md: 10px;
+      --radius-sm: 8px;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      font-size: 16px;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: var(--sans);
+      font-size: 15px;
+      line-height: 1.6;
+      color: var(--ink-on-dark);
+      background-color: var(--obsidian);
+      -webkit-font-smoothing: antialiased;
+      overflow-x: clip;
+    }
+
+    .tabular {
+      font-variant-numeric: tabular-nums;
+    }
+
+    .mono {
+      font-family: var(--mono);
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    button, input, textarea {
+      font-family: inherit;
+      font-size: 14px;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--cobalt);
+      outline-offset: 2px;
+    }
+
+    .container {
+      width: 100%;
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Top Bar */
+    .topbar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 60;
+      height: 64px;
+      display: flex;
+      align-items: center;
+      background-color: rgba(11, 13, 18, 0.25);
+      border-bottom: 1px solid transparent;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      transition: background-color 0.22s ease, border-color 0.22s ease;
+    }
+
+    .topbar.scrolled {
+      background-color: rgba(11, 13, 18, 0.9);
+      border-bottom-color: rgba(255, 255, 255, 0.09);
+    }
+
+    .topbar-inner {
+      width: 100%;
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: #FFFFFF;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .brand svg {
+      width: 28px;
+      height: 28px;
+      display: block;
+      flex-shrink: 0;
+    }
+
+    .nav-group {
+      display: flex;
+      align-items: center;
+      gap: 28px;
+      flex-shrink: 0;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+    }
+
+    .nav-link {
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--muted-on-dark);
+      white-space: nowrap;
+      transition: color 0.18s ease;
+    }
+
+    .nav-link:hover {
+      color: #FFFFFF;
+    }
+
+    .nav-cta {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 36px;
+      padding: 0 16px;
+      border-radius: 999px;
+      background-color: var(--cobalt);
+      color: #FFFFFF;
+      font-size: 14px;
+      font-weight: 600;
+      white-space: nowrap;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      transition: background-color 0.18s ease, transform 0.18s ease;
+    }
+
+    .nav-cta:hover {
+      background-color: var(--cobalt-hover);
+      transform: translateY(-1px);
+    }
+
+    @media (max-width: 679px) {
+      .nav-links {
+        display: none;
+      }
+      .container, .topbar-inner {
+        padding: 0 18px;
+      }
+    }
+
+    /* Hero */
+    .hero {
+      position: relative;
+      background-color: var(--obsidian);
+      padding: 112px 0 64px;
+      min-height: min(860px, 100vh);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .hero-glow {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background:
+        radial-gradient(62% 54% at 50% 18%, rgba(59, 108, 255, 0.24) 0%, rgba(59, 108, 255, 0) 72%),
+        radial-gradient(46% 42% at 78% 72%, rgba(16, 185, 129, 0.14) 0%, rgba(16, 185, 129, 0) 70%);
+    }
+
+    #hero-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      pointer-events: none;
+    }
+
+    .hero-inner {
+      position: relative;
+      z-index: 2;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .hero h1 {
+      margin: 0;
+      max-width: 18ch;
+      font-size: clamp(2.25rem, 5.5vw, 4.5rem);
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.06;
+      color: #FFFFFF;
+      text-wrap: balance;
+    }
+
+    .hero-sub {
+      margin: 20px 0 0;
+      max-width: 640px;
+      font-size: clamp(15px, 1.45vw, 18px);
+      line-height: 1.65;
+      color: var(--muted-on-dark);
+    }
+
+    .hero-actions {
+      margin-top: 28px;
+      display: flex;
+      justify-content: center;
+    }
+
+    .btn-primary-hero {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      height: 48px;
+      padding: 0 26px;
+      border-radius: 999px;
+      background-color: var(--cobalt);
+      color: #FFFFFF;
+      font-size: 15px;
+      font-weight: 600;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 12px 32px rgba(59, 108, 255, 0.28);
+      transition: background-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .btn-primary-hero:hover {
+      background-color: var(--cobalt-hover);
+      transform: translateY(-1px);
+      box-shadow: 0 16px 38px rgba(59, 108, 255, 0.36);
+    }
+
+    .btn-primary-hero svg {
+      width: 16px;
+      height: 16px;
+      transition: transform 0.2s ease;
+    }
+
+    .btn-primary-hero:hover svg {
+      transform: translateX(2px);
+    }
+
+    /* Above-the-fold Proof Stage */
+    .proof-stage {
+      position: relative;
+      margin-top: 44px;
+      width: 100%;
+      max-width: 960px;
+      background-color: rgba(16, 20, 30, 0.82);
+      border: 1px solid var(--obsidian-border);
+      border-radius: var(--radius-lg);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      display: grid;
+      grid-template-columns: 1fr auto;
+      align-items: stretch;
+      text-align: left;
+      overflow: hidden;
+    }
+
+    .proof-metrics {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      padding: 18px 22px;
+      gap: 18px;
+      align-items: center;
+    }
+
+    .proof-item {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .proof-item + .proof-item {
+      border-left: 1px solid rgba(255, 255, 255, 0.08);
+      padding-left: 18px;
+    }
+
+    .proof-label {
+      font-size: 13px;
+      color: var(--muted-on-dark);
+      line-height: 1.3;
+    }
+
+    .proof-val {
+      font-size: 14px;
+      font-weight: 600;
+      color: #FFFFFF;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .proof-val.emerald {
+      color: #34D399;
+    }
+
+    .proof-star-box {
+      position: relative;
+      border-left: 1px solid var(--obsidian-border);
+      padding: 16px 22px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: flex-start;
+      gap: 6px;
+      background-color: rgba(255, 255, 255, 0.025);
+      min-width: 248px;
+    }
+
+    .star-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      height: 40px;
+      padding: 0 16px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background-color: rgba(255, 255, 255, 0.06);
+      color: #FFFFFF;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.15s ease;
+    }
+
+    .star-btn:hover {
+      background-color: rgba(59, 108, 255, 0.22);
+      border-color: rgba(59, 108, 255, 0.65);
+    }
+
+    .star-btn:active {
+      transform: scale(0.97);
+    }
+
+    .star-btn.starred {
+      background-color: rgba(245, 158, 11, 0.16);
+      border-color: rgba(245, 158, 11, 0.55);
+    }
+
+    .star-btn svg {
+      width: 17px;
+      height: 17px;
+      color: var(--amber);
+      flex-shrink: 0;
+    }
+
+    .star-count-pill {
+      padding-left: 8px;
+      border-left: 1px solid rgba(255, 255, 255, 0.16);
+      font-variant-numeric: tabular-nums;
+      color: #FDE68A;
+    }
+
+    .star-hint {
+      font-size: 13px;
+      color: var(--muted-on-dark);
+      line-height: 1.35;
+      min-height: 18px;
+    }
+
+    #sparkle-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 80;
+    }
+
+    @media (max-width: 860px) {
+      .hero {
+        padding: 96px 0 48px;
+        min-height: auto;
+      }
+      .proof-stage {
+        grid-template-columns: 1fr;
+        margin-top: 32px;
+      }
+      .proof-metrics {
+        grid-template-columns: 1fr;
+        gap: 12px;
+        padding: 16px 18px;
+      }
+      .proof-item + .proof-item {
+        border-left: none;
+        border-top: 1px solid rgba(255, 255, 255, 0.08);
+        padding-left: 0;
+        padding-top: 12px;
+      }
+      .proof-star-box {
+        border-left: none;
+        border-top: 1px solid var(--obsidian-border);
+        padding: 16px 18px;
+        min-width: 0;
+      }
+    }
+
+    /* Alternating Sections */
+    .section-porcelain {
+      background-color: var(--porcelain);
+      color: var(--ink-on-light);
+      padding: 88px 0;
+    }
+
+    .section-obsidian {
+      background-color: var(--obsidian);
+      color: var(--ink-on-dark);
+      padding: 88px 0;
+      border-top: 1px solid rgba(255, 255, 255, 0.06);
+    }
+
+    .section-head {
+      margin-bottom: 32px;
+    }
+
+    .section-head h2 {
+      margin: 0;
+      font-size: clamp(1.625rem, 3.2vw, 2.375rem);
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      line-height: 1.18;
+    }
+
+    .section-desc {
+      margin: 10px 0 0;
+      font-size: 16px;
+      line-height: 1.6;
+      max-width: 640px;
+    }
+
+    .section-porcelain .section-desc {
+      color: var(--muted-on-light);
+    }
+
+    .section-obsidian .section-desc {
+      color: var(--muted-on-dark);
+    }
+
+    @media (max-width: 679px) {
+      .section-porcelain,
+      .section-obsidian {
+        padding: 64px 0;
+      }
+    }
+
+    /* Segmented Selector */
+    .segmented {
+      display: inline-flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      padding: 4px;
+      border-radius: 11px;
+      max-width: 100%;
+    }
+
+    .segmented-light {
+      background-color: var(--porcelain-subtle);
+      border: 1px solid var(--porcelain-border);
+    }
+
+    .segmented-dark {
+      background-color: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--obsidian-border);
+    }
+
+    .seg-btn {
+      border: none;
+      background: transparent;
+      padding: 8px 15px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+    }
+
+    .segmented-light .seg-btn {
+      color: var(--muted-on-light);
+    }
+
+    .segmented-light .seg-btn:hover {
+      color: var(--ink-on-light);
+    }
+
+    .segmented-light .seg-btn[aria-selected="true"] {
+      background-color: var(--porcelain-card);
+      color: var(--ink-on-light);
+      font-weight: 600;
+      box-shadow: 0 1px 3px rgba(20, 20, 19, 0.08);
+    }
+
+    .segmented-dark .seg-btn {
+      color: var(--muted-on-dark);
+    }
+
+    .segmented-dark .seg-btn:hover {
+      color: #FFFFFF;
+    }
+
+    .segmented-dark .seg-btn[aria-selected="true"] {
+      background-color: var(--cobalt);
+      color: #FFFFFF;
+      font-weight: 600;
+    }
+
+    /* Section 1: Architecture Workbench */
+    .arch-workbench {
+      margin-top: 24px;
+      background-color: var(--porcelain-card);
+      border: 1px solid var(--porcelain-border);
+      border-radius: var(--radius-lg);
+      display: grid;
+      grid-template-columns: 1.08fr 1fr;
+      overflow: hidden;
+    }
+
+    .arch-diagram-pane {
+      padding: 28px;
+      background-color: #FCFCFA;
+      border-right: 1px solid var(--porcelain-border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 0;
+    }
+
+    .arch-diagram-pane svg {
+      width: 100%;
+      max-width: 480px;
+      height: auto;
+      display: block;
+    }
+
+    .arch-detail-pane {
+      padding: 28px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 20px;
+      min-width: 0;
+    }
+
+    .arch-copy h3 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      color: var(--ink-on-light);
+    }
+
+    .arch-copy p {
+      margin: 10px 0 0;
+      font-size: 15px;
+      line-height: 1.65;
+      color: var(--muted-on-light);
+    }
+
+    .code-panel {
+      background-color: #11151F;
+      border: 1px solid #22293B;
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      min-width: 0;
+    }
+
+    .code-panel-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 9px 14px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 13px;
+      color: var(--muted-on-dark);
+    }
+
+    .copy-mini-btn {
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background-color: rgba(255, 255, 255, 0.06);
+      color: #E5E9F0;
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background-color 0.16s ease, border-color 0.16s ease;
+    }
+
+    .copy-mini-btn:hover {
+      background-color: rgba(255, 255, 255, 0.12);
+      border-color: rgba(255, 255, 255, 0.28);
+    }
+
+    .code-pre {
+      margin: 0;
+      padding: 14px 16px;
+      font-family: var(--mono);
+      font-size: 13px;
+      line-height: 1.65;
+      color: #E2E8F0;
+      overflow-x: auto;
+      white-space: pre;
+    }
+
+    .tok-kw { color: #93C5FD; }
+    .tok-fn { color: #6EE7B7; }
+    .tok-str { color: #FCD34D; }
+    .tok-cmt { color: #8B95A7; }
+
+    @media (max-width: 900px) {
+      .arch-workbench {
+        grid-template-columns: 1fr;
+      }
+      .arch-diagram-pane {
+        border-right: none;
+        border-bottom: 1px solid var(--porcelain-border);
+        padding: 20px;
+      }
+      .arch-detail-pane {
+        padding: 22px 18px;
+      }
+    }
+
+    /* SVG diagram animations */
+    .svg-flow {
+      stroke-dasharray: 6 6;
+      animation: dashFlow 1.8s linear infinite;
+    }
+
+    @keyframes dashFlow {
+      to {
+        stroke-dashoffset: -24;
+      }
+    }
+
+    .svg-pulse {
+      animation: nodePulse 2.4s ease-in-out infinite;
+      transform-origin: center;
+    }
+
+    @keyframes nodePulse {
+      0%, 100% { opacity: 0.92; }
+      50% { opacity: 0.52; }
+    }
+
+    /* Section 2: AI Agent Integration */
+    .agent-stage {
+      margin-top: 24px;
+      background-color: var(--obsidian-elevated);
+      border: 1px solid var(--obsidian-border);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+    }
+
+    .agent-block {
+      padding: 24px 26px;
+    }
+
+    .agent-block + .agent-block {
+      border-top: 1px solid rgba(255, 255, 255, 0.09);
+    }
+
+    .agent-block-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+
+    .agent-block-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: #FFFFFF;
+    }
+
+    .agent-block-note {
+      font-size: 13px;
+      color: var(--muted-on-dark);
+    }
+
+    .prompt-box {
+      margin: 0;
+      padding: 16px 18px;
+      background-color: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: var(--radius-md);
+      font-size: 15px;
+      line-height: 1.65;
+      color: #F3F6FC;
+    }
+
+    .cli-box {
+      margin: 0;
+      padding: 14px 16px;
+      background-color: #07090D;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: var(--radius-md);
+      font-family: var(--mono);
+      font-size: 13px;
+      line-height: 1.65;
+      color: #A7F3D0;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+
+    .btn-copy-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 36px;
+      padding: 0 14px;
+      border-radius: 8px;
+      border: 1px solid rgba(59, 108, 255, 0.5);
+      background-color: rgba(59, 108, 255, 0.16);
+      color: #FFFFFF;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 0.16s ease, border-color 0.16s ease;
+    }
+
+    .btn-copy-primary:hover {
+      background-color: var(--cobalt);
+      border-color: var(--cobalt);
+    }
+
+    .btn-copy-secondary {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 36px;
+      padding: 0 14px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background-color: rgba(255, 255, 255, 0.06);
+      color: #E2E8F0;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 0.16s ease, border-color 0.16s ease;
+    }
+
+    .btn-copy-secondary:hover {
+      background-color: rgba(255, 255, 255, 0.12);
+      border-color: rgba(255, 255, 255, 0.3);
+    }
+
+    @media (max-width: 679px) {
+      .agent-block {
+        padding: 20px 18px;
+      }
+    }
+
+    /* Section 3: Guestbook */
+    .guestbook-shell {
+      background-color: var(--porcelain-card);
+      border: 1px solid var(--porcelain-border);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+    }
+
+    .guestbook-form {
+      padding: 24px 26px;
+      border-bottom: 1px solid var(--porcelain-border);
+      display: grid;
+      grid-template-columns: 220px 1fr auto;
+      gap: 12px;
+      align-items: start;
+      background-color: #FCFCFA;
+    }
+
+    .gb-input {
+      width: 100%;
+      height: 44px;
+      padding: 0 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--porcelain-border-strong);
+      background-color: #FFFFFF;
+      color: var(--ink-on-light);
+      font-size: 14px;
+      transition: border-color 0.16s ease, box-shadow 0.16s ease;
+    }
+
+    .gb-input::placeholder {
+      color: #8A8A82;
+    }
+
+    .gb-input:focus {
+      outline: none;
+      border-color: var(--cobalt-light);
+      box-shadow: 0 0 0 3px rgba(35, 71, 229, 0.12);
+    }
+
+    .gb-submit {
+      height: 44px;
+      padding: 0 22px;
+      border-radius: var(--radius-sm);
+      border: none;
+      background-color: var(--cobalt-light);
+      color: #FFFFFF;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.16s ease, opacity 0.16s ease;
+    }
+
+    .gb-submit:hover {
+      background-color: var(--cobalt-light-hover);
+    }
+
+    .gb-submit:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+
+    .gb-status {
+      grid-column: 1 / -1;
+      font-size: 13px;
+      color: var(--muted-on-light);
+      min-height: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .gb-status-msg.err {
+      color: var(--danger);
+    }
+
+    .gb-status-msg.ok {
+      color: #047857;
+    }
+
+    .guestbook-list {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .gb-row {
+      padding: 18px 26px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      border-top: 1px solid var(--porcelain-border);
+      transition: background-color 0.15s ease;
+    }
+
+    .gb-row:first-child {
+      border-top: none;
+    }
+
+    .gb-row:hover {
+      background-color: #FAFAF8;
+    }
+
+    .gb-row-main {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .gb-idea {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 500;
+      color: var(--ink-on-light);
+      line-height: 1.55;
+      word-break: break-word;
+    }
+
+    .gb-meta {
+      margin-top: 6px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 13px;
+      color: var(--muted-on-light);
+    }
+
+    .gb-author {
+      font-weight: 600;
+      color: #2B2B28;
+    }
+
+    .gb-upvote {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 36px;
+      padding: 0 13px;
+      border-radius: 999px;
+      border: 1px solid var(--porcelain-border-strong);
+      background-color: #FFFFFF;
+      color: var(--ink-on-light);
+      font-size: 14px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease, transform 0.12s ease;
+    }
+
+    .gb-upvote:hover {
+      border-color: var(--cobalt-light);
+      color: var(--cobalt-light);
+      background-color: rgba(35, 71, 229, 0.05);
+    }
+
+    .gb-upvote.voted {
+      border-color: var(--cobalt-light);
+      background-color: var(--cobalt-light);
+      color: #FFFFFF;
+    }
+
+    .gb-upvote:active {
+      transform: scale(0.96);
+    }
+
+    .gb-empty {
+      padding: 40px 26px;
+      text-align: center;
+      font-size: 14px;
+      color: var(--muted-on-light);
+    }
+
+    @media (max-width: 780px) {
+      .guestbook-form {
+        grid-template-columns: 1fr;
+        padding: 20px 18px;
+      }
+      .gb-row {
+        padding: 16px 18px;
+        gap: 14px;
+      }
+    }
+
+    /* Footer */
+    .footer {
+      background-color: var(--obsidian);
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      color: var(--muted-on-dark);
+      padding: 32px 0 72px;
+    }
+
+    .footer-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      font-size: 14px;
+    }
+
+    .footer-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: #E5E9F0;
+      font-weight: 600;
+    }
+
+    .footer-link {
+      color: #93C5FD;
+      font-weight: 500;
+      transition: color 0.16s ease;
+    }
+
+    .footer-link:hover {
+      color: #FFFFFF;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html {
+        scroll-behavior: auto;
+      }
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="sparkle-canvas" aria-hidden="true"></canvas>
+
+  <header class="topbar" id="topbar">
+    <div class="topbar-inner">
+      <a href="#top" class="brand" aria-label="ToolBay 首页">
+        <svg viewBox="0 0 28 28" aria-hidden="true">
+          <rect x="2" y="2" width="24" height="24" rx="7" fill="#172036" stroke="#3B6CFF" stroke-width="1.6"/>
+          <path d="M8.5 9.5H19.5V12.5H15.6V19.5H12.4V12.5H8.5V9.5Z" fill="#FFFFFF"/>
+          <circle cx="20.5" cy="19.5" r="2.2" fill="#10B981"/>
+        </svg>
+        <span>ToolBay</span>
+      </a>
+      <nav class="nav-group" aria-label="主导航">
+        <div class="nav-links">
+          <a class="nav-link" href="#architecture">能力演练</a>
+          <a class="nav-link" href="#ai-connect">AI 接入</a>
+          <a class="nav-link" href="#guestbook">创意墙</a>
+        </div>
+        <a id="nav-studio-cta" class="nav-cta" href="#top" target="_blank" rel="noopener noreferrer">打开工作台</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="hero-glow" aria-hidden="true"></div>
+      <canvas id="hero-canvas" aria-hidden="true"></canvas>
+
+      <div class="container hero-inner">
+        <h1>一句话，让 AI 发布在线微应用</h1>
+        <p class="hero-sub">你此刻浏览的官方首页，正直接托管在 ToolBay 独立泛域名沙箱中，自带零配置存储与版本回滚。</p>
+
+        <div class="hero-actions">
+          <a id="hero-studio-cta" class="btn-primary-hero" href="#top" target="_blank" rel="noopener noreferrer">
+            <span>进入工作台发布工具</span>
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M3.5 8H12.5M12.5 8L8.5 4M12.5 8L8.5 12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </a>
+        </div>
+
+        <div class="proof-stage" aria-label="当前沙箱实时运行证明">
+          <div class="proof-metrics">
+            <div class="proof-item">
+              <span class="proof-label">当前运行域名</span>
+              <span class="proof-val mono" id="proof-host">加载中...</span>
+            </div>
+            <div class="proof-item">
+              <span class="proof-label">沙箱版本</span>
+              <span class="proof-val mono tabular" id="proof-version">v0</span>
+            </div>
+            <div class="proof-item">
+              <span class="proof-label">运行时边界</span>
+              <span class="proof-val emerald">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M8 1.5L13.5 3.8V7.6C13.5 11.1 11.1 13.9 8 14.8C4.9 13.9 2.5 11.1 2.5 7.6V3.8L8 1.5Z" stroke="currentColor" stroke-width="1.5"/>
+                  <path d="M5.7 8.1L7.3 9.7L10.6 6.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                <span>CSP 隔离防护中</span>
+              </span>
+            </div>
+          </div>
+
+          <div class="proof-star-box">
+            <button type="button" class="star-btn" id="star-btn">
+              <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                <path d="M10 2.2L12.35 6.96L17.6 7.72L13.8 11.42L14.7 16.65L10 14.18L5.3 16.65L6.2 11.42L2.4 7.72L7.65 6.96L10 2.2Z"/>
+              </svg>
+              <span>点亮一颗星</span>
+              <span class="star-count-pill tabular" id="star-count">0</span>
+            </button>
+            <div class="star-hint" id="star-hint">实时写入 ToolBay.kv('showcase_stats')</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-porcelain" id="architecture">
+      <div class="container">
+        <div class="section-head">
+          <h2>为什么选择 ToolBay</h2>
+          <p class="section-desc">每个微应用即是一个可验证、可回滚、自带持久化存储的独立沙箱单元。点击切换架构演练视角。</p>
+        </div>
+
+        <div class="segmented segmented-light" role="tablist" aria-label="核心能力演练">
+          <button type="button" class="seg-btn" role="tab" aria-selected="true" data-arch="isolation">泛域名隔离</button>
+          <button type="button" class="seg-btn" role="tab" aria-selected="false" data-arch="storage">免后端存储</button>
+          <button type="button" class="seg-btn" role="tab" aria-selected="false" data-arch="versions">版本快照</button>
+          <button type="button" class="seg-btn" role="tab" aria-selected="false" data-arch="security">安全与口令</button>
+          <button type="button" class="seg-btn" role="tab" aria-selected="false" data-arch="analytics">统计与反馈</button>
+        </div>
+
+        <div class="arch-workbench">
+          <div class="arch-diagram-pane" id="arch-diagram"></div>
+          <div class="arch-detail-pane">
+            <div class="arch-copy">
+              <h3 id="arch-title">独立泛域名沙箱隔离</h3>
+              <p id="arch-desc">每个工具自动分配独立泛域名原点，与主工作台和其他应用天然隔离。运行时强制注入严格 CSP 与同源限制，杜绝跨工具读取或外泄风险。</p>
+            </div>
+            <div class="code-panel">
+              <div class="code-panel-bar">
+                <span class="mono" id="arch-code-label">runtime-sdk.js</span>
+                <button type="button" class="copy-mini-btn" id="copy-arch-code">复制代码</button>
+              </div>
+              <pre class="code-pre" id="arch-code"></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-obsidian" id="ai-connect">
+      <div class="container">
+        <div class="section-head">
+          <h2>把能力装进你的 AI 助手</h2>
+          <p class="section-desc">安装 Skill 与 CLI 后，只需自然语言描述需求，AI 会自动完成页面构建、SDK 数据接入与线上发布。</p>
+        </div>
+
+        <div class="segmented segmented-dark" role="tablist" aria-label="选择 AI 助手">
+          <button type="button" class="seg-btn" role="tab" aria-selected="true" data-agent="antigravity">Antigravity</button>
+          <button type="button" class="seg-btn" role="tab" aria-selected="false" data-agent="claude">Claude Code</button>
+          <button type="button" class="seg-btn" role="tab" aria-selected="false" data-agent="codex">Codex</button>
+          <button type="button" class="seg-btn" role="tab" aria-selected="false" data-agent="cursor">Cursor</button>
+        </div>
+
+        <div class="agent-stage">
+          <div class="agent-block">
+            <div class="agent-block-head">
+              <div>
+                <div class="agent-block-title" id="agent-prompt-title">Antigravity 一句话发布指令</div>
+                <div class="agent-block-note">复制后直接发给你的 AI 助手即可触发 ToolBay Skill 工作流</div>
+              </div>
+              <button type="button" class="btn-copy-primary" id="copy-prompt-btn">复制一句话指令</button>
+            </div>
+            <p class="prompt-box" id="agent-prompt-text"></p>
+          </div>
+
+          <div class="agent-block">
+            <div class="agent-block-head">
+              <div>
+                <div class="agent-block-title">CLI 与 OAuth2 一键授权安装</div>
+                <div class="agent-block-note">指向当前实例工作台，无需手工配置令牌</div>
+              </div>
+              <button type="button" class="btn-copy-secondary" id="copy-cli-btn">复制安装命令</button>
+            </div>
+            <pre class="cli-box" id="agent-cli-text"></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-porcelain" id="guestbook">
+      <div class="container">
+        <div class="section-head">
+          <h2>大家想用 AI 做什么小工具？</h2>
+          <p class="section-desc">下方内容直接读写此微应用的云端表 <span class="mono">ToolBay.table('guestbook')</span>，无需任何自建数据库。</p>
+        </div>
+
+        <div class="guestbook-shell">
+          <form class="guestbook-form" id="guestbook-form">
+            <input
+              type="text"
+              class="gb-input"
+              id="gb-author"
+              maxlength="40"
+              placeholder="你的名字或团队"
+              aria-label="你的名字或团队"
+              required
+            >
+            <input
+              type="text"
+              class="gb-input"
+              id="gb-idea"
+              maxlength="180"
+              placeholder="一句话创意想法，例如：团队周报自动汇总看板"
+              aria-label="一句话创意想法"
+              required
+            >
+            <button type="submit" class="gb-submit" id="gb-submit">发布创意</button>
+            <div class="gb-status">
+              <span class="gb-status-msg" id="gb-status-msg">实时连接云端结构化数据表 guestbook</span>
+              <span class="tabular" id="gb-count-label">0 条创意</span>
+            </div>
+          </form>
+
+          <div class="guestbook-list" id="guestbook-list">
+            <div class="gb-empty">正在读取云端创意墙...</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <span>ToolBay</span>
+        <span>·</span>
+        <span>此页面本身即作为一个公开微应用托管于 ToolBay</span>
+      </div>
+      <a id="footer-studio-link" class="footer-link" href="#top" target="_blank" rel="noopener noreferrer">打开 ToolBay 工作台</a>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var ctx = window.__TOOLBAY_CTX__ || {};
+      var studioUrl = (ctx && ctx.studioUrl) || (location.protocol + '//' + location.host.replace(/^[^.]+\.app\./, ''));
+      var hasSDK = Boolean(window.ToolBay && typeof window.ToolBay.info === 'function');
+      var info = hasSDK ? window.ToolBay.info() : {
+        slug: 'toolbay-home',
+        toolName: 'ToolBay 官方互动首页',
+        version: 1,
+        readOnly: false,
+        preview: false
+      };
+      var isReadOnly = Boolean(info.readOnly);
+
+      // Wire studio URL links
+      ['nav-studio-cta', 'hero-studio-cta', 'footer-studio-link'].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) {
+          el.setAttribute('href', studioUrl);
+        }
+      });
+
+      // Topbar scroll state
+      var topbar = document.getElementById('topbar');
+      function updateTopbar() {
+        if (!topbar) return;
+        if (window.scrollY > 24) {
+          topbar.classList.add('scrolled');
+        } else {
+          topbar.classList.remove('scrolled');
+        }
+      }
+      window.addEventListener('scroll', updateTopbar, { passive: true });
+      updateTopbar();
+
+      // Safe track helper
+      function trackEvent(name, meta) {
+        if (!hasSDK || typeof window.ToolBay.track !== 'function') return;
+        try {
+          Promise.resolve(window.ToolBay.track(name, meta)).catch(function () {});
+        } catch (_) {}
+      }
+
+      // Clipboard helper
+      function copyText(text) {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          return navigator.clipboard.writeText(text).catch(function () {
+            return fallbackCopy(text);
+          });
+        }
+        return fallbackCopy(text);
+      }
+
+      function fallbackCopy(text) {
+        return new Promise(function (resolve, reject) {
+          try {
+            var ta = document.createElement('textarea');
+            ta.value = text;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed';
+            ta.style.left = '-9999px';
+            document.body.appendChild(ta);
+            ta.select();
+            var ok = document.execCommand('copy');
+            document.body.removeChild(ta);
+            if (ok) resolve();
+            else reject(new Error('copy failed'));
+          } catch (err) {
+            reject(err);
+          }
+        });
+      }
+
+      function flashButtonLabel(btn, nextLabel) {
+        if (!btn) return;
+        var orig = btn.getAttribute('data-orig-label') || btn.textContent;
+        btn.setAttribute('data-orig-label', orig);
+        btn.textContent = nextLabel;
+        window.setTimeout(function () {
+          btn.textContent = orig;
+        }, 1600);
+      }
+
+      // Proof stage telemetry
+      var proofHost = document.getElementById('proof-host');
+      var proofVersion = document.getElementById('proof-version');
+      if (proofHost) {
+        proofHost.textContent = location.host || 'localhost';
+        proofHost.title = location.host || 'localhost';
+      }
+      if (proofVersion) {
+        proofVersion.textContent = 'v' + (info.version || 0);
+      }
+
+      // Star showcase backed by ToolBay.kv('showcase_stats')
+      var starBtn = document.getElementById('star-btn');
+      var starCountEl = document.getElementById('star-count');
+      var starHintEl = document.getElementById('star-hint');
+      var starCount = 0;
+      var starBusy = false;
+
+      function renderStars(val) {
+        starCount = Math.max(0, Number(val) || 0);
+        if (starCountEl) {
+          starCountEl.textContent = String(starCount);
+        }
+      }
+
+      async function loadStars() {
+        if (!hasSDK) {
+          renderStars(128);
+          if (starHintEl) starHintEl.textContent = '本地预览模式，托管后自动同步云端 KV';
+          return;
+        }
+        try {
+          var data = await window.ToolBay.kv.get('showcase_stats');
+          if (data && typeof data.stars === 'number') {
+            renderStars(data.stars);
+          } else {
+            renderStars(0);
+          }
+          if (isReadOnly && starHintEl) {
+            starHintEl.textContent = '当前为只读模式，点击可本地体验动效';
+          }
+        } catch (_) {
+          renderStars(0);
+        }
+      }
+
+      // Crisp sparkle burst on canvas
+      var sparkleCanvas = document.getElementById('sparkle-canvas');
+      var sparkleCtx = sparkleCanvas ? sparkleCanvas.getContext('2d') : null;
+      var particles = [];
+      var sparkleRaf = 0;
+      var reduceMotionQuery = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
+
+      function resizeSparkle() {
+        if (!sparkleCanvas) return;
+        var dpr = Math.min(window.devicePixelRatio || 1, 2);
+        sparkleCanvas.width = Math.floor(window.innerWidth * dpr);
+        sparkleCanvas.height = Math.floor(window.innerHeight * dpr);
+        if (sparkleCtx) sparkleCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      window.addEventListener('resize', resizeSparkle, { passive: true });
+      resizeSparkle();
+
+      function launchSparkles(originEl) {
+        if (!sparkleCtx || !originEl || (reduceMotionQuery && reduceMotionQuery.matches)) return;
+        var rect = originEl.getBoundingClientRect();
+        var cx = rect.left + rect.width * 0.35;
+        var cy = rect.top + rect.height * 0.5;
+        var palette = ['#FBBF24', '#3B6CFF', '#10B981', '#FDE68A', '#FFFFFF'];
+        for (var i = 0; i < 26; i++) {
+          var angle = (Math.PI * 2 * i) / 26 + (Math.random() - 0.5) * 0.35;
+          var speed = 2.2 + Math.random() * 4.4;
+          particles.push({
+            x: cx,
+            y: cy,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed - 1.4,
+            size: 2 + Math.random() * 2.8,
+            alpha: 1,
+            color: palette[i % palette.length]
+          });
+        }
+        if (!sparkleRaf) {
+          sparkleRaf = window.requestAnimationFrame(tickSparkles);
+        }
+      }
+
+      function tickSparkles() {
+        if (!sparkleCtx) return;
+        sparkleCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+        var next = [];
+        for (var i = 0; i < particles.length; i++) {
+          var p = particles[i];
+          p.x += p.vx;
+          p.y += p.vy;
+          p.vy += 0.14;
+          p.vx *= 0.985;
+          p.alpha -= 0.024;
+          if (p.alpha > 0.02) {
+            sparkleCtx.globalAlpha = p.alpha;
+            sparkleCtx.fillStyle = p.color;
+            sparkleCtx.beginPath();
+            sparkleCtx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+            sparkleCtx.fill();
+            next.push(p);
+          }
+        }
+        sparkleCtx.globalAlpha = 1;
+        particles = next;
+        if (particles.length > 0) {
+          sparkleRaf = window.requestAnimationFrame(tickSparkles);
+        } else {
+          sparkleRaf = 0;
+        }
+      }
+
+      if (starBtn) {
+        starBtn.addEventListener('click', async function () {
+          if (starBusy) return;
+          starBusy = true;
+          starBtn.classList.add('starred');
+          launchSparkles(starBtn);
+          trackEvent('star_showcase');
+
+          var optimistic = starCount + 1;
+          renderStars(optimistic);
+
+          if (!hasSDK || isReadOnly) {
+            if (starHintEl) {
+              starHintEl.textContent = isReadOnly
+                ? '当前为只读沙箱模式，已保留本地点亮状态'
+                : '本地预览已点亮（发布后自动持久化）';
+            }
+            starBusy = false;
+            return;
+          }
+
+          try {
+            var latest = await window.ToolBay.kv.get('showcase_stats');
+            var base = (latest && typeof latest.stars === 'number') ? latest.stars : (optimistic - 1);
+            var saved = await window.ToolBay.kv.set('showcase_stats', { stars: base + 1 });
+            if (saved && typeof saved.stars === 'number') {
+              renderStars(saved.stars);
+            }
+            if (starHintEl) {
+              starHintEl.textContent = '已同步写入 ToolBay.kv(\'showcase_stats\')';
+            }
+          } catch (err) {
+            var msg = String(err && err.message ? err.message : '');
+            if (msg.indexOf('read-only') !== -1 || msg.indexOf('403') !== -1) {
+              isReadOnly = true;
+              if (starHintEl) starHintEl.textContent = '当前为只读模式，点亮计数暂不写入云端';
+            } else if (starHintEl) {
+              starHintEl.textContent = '写入节流或网络波动，请稍后再试';
+            }
+          } finally {
+            starBusy = false;
+          }
+        });
+      }
+
+      loadStars();
+
+      // Hero interactive constellation canvas
+      var heroCanvas = document.getElementById('hero-canvas');
+      var heroCtx = heroCanvas ? heroCanvas.getContext('2d') : null;
+      var pointer = { x: -9999, y: -9999, active: false };
+      var nodes = [];
+      var heroWidth = 0;
+      var heroHeight = 0;
+
+      function initHeroCanvas() {
+        if (!heroCanvas || !heroCtx) return;
+        var parent = heroCanvas.parentElement;
+        var rect = parent ? parent.getBoundingClientRect() : { width: window.innerWidth, height: 700 };
+        heroWidth = Math.max(320, rect.width);
+        heroHeight = Math.max(420, rect.height);
+        var dpr = Math.min(window.devicePixelRatio || 1, 2);
+        heroCanvas.width = Math.floor(heroWidth * dpr);
+        heroCanvas.height = Math.floor(heroHeight * dpr);
+        heroCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        var count = Math.min(54, Math.max(24, Math.floor((heroWidth * heroHeight) / 22000)));
+        nodes = [];
+        for (var i = 0; i < count; i++) {
+          nodes.push({
+            x: Math.random() * heroWidth,
+            y: Math.random() * heroHeight,
+            vx: (Math.random() - 0.5) * 0.32,
+            vy: (Math.random() - 0.5) * 0.32,
+            r: 1.4 + Math.random() * 1.6,
+            tint: i % 5 === 0 ? '16, 185, 129' : '118, 155, 255'
+          });
+        }
+        drawHeroFrame(false);
+      }
+
+      function drawHeroFrame(animate) {
+        if (!heroCtx) return;
+        heroCtx.clearRect(0, 0, heroWidth, heroHeight);
+
+        for (var i = 0; i < nodes.length; i++) {
+          var n = nodes[i];
+          if (animate) {
+            if (pointer.active) {
+              var dxp = n.x - pointer.x;
+              var dyp = n.y - pointer.y;
+              var distP = Math.sqrt(dxp * dxp + dyp * dyp);
+              if (distP > 1 && distP < 150) {
+                var push = (150 - distP) / 150 * 0.45;
+                n.x += (dxp / distP) * push;
+                n.y += (dyp / distP) * push;
+              }
+            }
+            n.x += n.vx;
+            n.y += n.vy;
+            if (n.x < 0 || n.x > heroWidth) n.vx *= -1;
+            if (n.y < 0 || n.y > heroHeight) n.vy *= -1;
+            n.x = Math.max(0, Math.min(heroWidth, n.x));
+            n.y = Math.max(0, Math.min(heroHeight, n.y));
+          }
+
+          for (var j = i + 1; j < nodes.length; j++) {
+            var m = nodes[j];
+            var dx = n.x - m.x;
+            var dy = n.y - m.y;
+            var dist = Math.sqrt(dx * dx + dy * dy);
+            if (dist < 135) {
+              var alpha = (1 - dist / 135) * 0.18;
+              heroCtx.strokeStyle = 'rgba(130, 162, 255, ' + alpha.toFixed(3) + ')';
+              heroCtx.lineWidth = 1;
+              heroCtx.beginPath();
+              heroCtx.moveTo(n.x, n.y);
+              heroCtx.lineTo(m.x, m.y);
+              heroCtx.stroke();
+            }
+          }
+
+          if (pointer.active) {
+            var pdx = n.x - pointer.x;
+            var pdy = n.y - pointer.y;
+            var pdist = Math.sqrt(pdx * pdx + pdy * pdy);
+            if (pdist < 170) {
+              var palpha = (1 - pdist / 170) * 0.35;
+              heroCtx.strokeStyle = 'rgba(52, 211, 153, ' + palpha.toFixed(3) + ')';
+              heroCtx.lineWidth = 1;
+              heroCtx.beginPath();
+              heroCtx.moveTo(n.x, n.y);
+              heroCtx.lineTo(pointer.x, pointer.y);
+              heroCtx.stroke();
+            }
+          }
+
+          heroCtx.fillStyle = 'rgba(' + n.tint + ', 0.65)';
+          heroCtx.beginPath();
+          heroCtx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
+          heroCtx.fill();
+        }
+      }
+
+      var heroSection = document.querySelector('.hero');
+      if (heroSection) {
+        heroSection.addEventListener('pointermove', function (ev) {
+          var rect = heroSection.getBoundingClientRect();
+          pointer.x = ev.clientX - rect.left;
+          pointer.y = ev.clientY - rect.top;
+          pointer.active = true;
+        }, { passive: true });
+        heroSection.addEventListener('pointerleave', function () {
+          pointer.active = false;
+        });
+      }
+
+      initHeroCanvas();
+      window.addEventListener('resize', initHeroCanvas, { passive: true });
+
+      function heroLoop() {
+        if (!reduceMotionQuery || !reduceMotionQuery.matches) {
+          drawHeroFrame(true);
+          window.requestAnimationFrame(heroLoop);
+        }
+      }
+      if (!reduceMotionQuery || !reduceMotionQuery.matches) {
+        window.requestAnimationFrame(heroLoop);
+      }
+
+      // Section 1: Architecture Workbench
+      var archData = {
+        isolation: {
+          title: '独立泛域名沙箱隔离',
+          desc: '每个工具自动分配独立泛域名原点，与主工作台和其他应用天然隔离。运行时强制注入严格 CSP 与同源限制，杜绝跨工具读取或外泄风险。',
+          label: 'sandbox-info.js',
+          code: '<span class="tok-cmt">// 读取当前沙箱上下文与只读状态</span>\n<span class="tok-kw">const</span> ctx = window.ToolBay.<span class="tok-fn">info</span>();\nconsole.log(ctx.slug, ctx.version, ctx.readOnly);\n\n<span class="tok-cmt">// 浏览器同源策略与 CSP 自动阻断未授权外连</span>',
+          svg: '<svg viewBox="0 0 480 260" role="img" aria-label="泛域名隔离架构示意图">' +
+            '<rect x="16" y="24" width="136" height="88" rx="12" fill="#FFFFFF" stroke="#CECEC7" stroke-width="1.5"/>' +
+            '<text x="84" y="56" text-anchor="middle" fill="#141413" font-size="14" font-weight="700">Studio 主工作台</text>' +
+            '<text x="84" y="80" text-anchor="middle" fill="#575752" font-size="13">管理端与密钥隔离</text>' +
+            '<rect x="16" y="148" width="136" height="88" rx="12" fill="#FFFFFF" stroke="#CECEC7" stroke-width="1.5"/>' +
+            '<text x="84" y="180" text-anchor="middle" fill="#141413" font-size="14" font-weight="700">其他微应用</text>' +
+            '<text x="84" y="204" text-anchor="middle" fill="#575752" font-size="13">app-b.app.*</text>' +
+            '<line x1="204" y1="22" x2="204" y2="238" stroke="#DC2626" stroke-width="2" stroke-dasharray="6 5"/>' +
+            '<rect x="172" y="112" width="64" height="34" rx="8" fill="#FEF2F2" stroke="#FCA5A5"/>' +
+            '<text x="204" y="134" text-anchor="middle" fill="#B91C1C" font-size="13" font-weight="600">同源墙</text>' +
+            '<rect x="256" y="42" width="208" height="176" rx="14" fill="#0B0D12" stroke="#2347E5" stroke-width="2"/>' +
+            '<text x="360" y="78" text-anchor="middle" fill="#FFFFFF" font-size="15" font-weight="700">当前沙箱原点</text>' +
+            '<text x="360" y="104" text-anchor="middle" fill="#93C5FD" font-size="13">toolbay-home.app.*</text>' +
+            '<rect x="280" y="126" width="160" height="32" rx="8" fill="rgba(16,185,129,0.16)" stroke="#10B981"/>' +
+            '<text x="360" y="147" text-anchor="middle" fill="#34D399" font-size="13" font-weight="600">严格 CSP 策略生效</text>' +
+            '<rect x="280" y="170" width="160" height="30" rx="8" fill="rgba(255,255,255,0.06)"/>' +
+            '<text x="360" y="190" text-anchor="middle" fill="#CBD5E1" font-size="13">独立 /_data/:slug 作用域</text>' +
+            '</svg>'
+        },
+        storage: {
+          title: '零配置 KV 与结构化数据表',
+          desc: '不用建库、不用写后端接口或维护连接池。直接调用 ToolBay.kv 与 ToolBay.table 读写云端状态，并在控制台一键导出 CSV 或 JSON。',
+          label: 'zero-backend-data.js',
+          code: '<span class="tok-cmt">// 轻量键值存储</span>\n<span class="tok-kw">await</span> ToolBay.kv.<span class="tok-fn">set</span>(<span class="tok-str">\'showcase_stats\'</span>, { stars: 42 });\n\n<span class="tok-cmt">// 结构化表格实时增删改查</span>\n<span class="tok-kw">await</span> ToolBay.<span class="tok-fn">table</span>(<span class="tok-str">\'guestbook\'</span>).<span class="tok-fn">add</span>({\n  author: <span class="tok-str">\'产品团队\'</span>,\n  idea: <span class="tok-str">\'客户需求收集面板\'</span>\n});',
+          svg: '<svg viewBox="0 0 480 260" role="img" aria-label="免后端存储架构示意图">' +
+            '<rect x="20" y="76" width="128" height="108" rx="12" fill="#0B0D12" stroke="#2347E5" stroke-width="1.8"/>' +
+            '<text x="84" y="114" text-anchor="middle" fill="#FFFFFF" font-size="14" font-weight="700">前端微应用</text>' +
+            '<text x="84" y="138" text-anchor="middle" fill="#93C5FD" font-size="13">ToolBay.kv</text>' +
+            '<text x="84" y="160" text-anchor="middle" fill="#6EE7B7" font-size="13">ToolBay.table</text>' +
+            '<line x1="152" y1="130" x2="212" y2="130" stroke="#2347E5" stroke-width="2.2" class="svg-flow"/>' +
+            '<rect x="216" y="88" width="92" height="84" rx="10" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.5"/>' +
+            '<text x="262" y="124" text-anchor="middle" fill="#1E3A8A" font-size="13" font-weight="700">/_data/</text>' +
+            '<text x="262" y="148" text-anchor="middle" fill="#3B6CFF" font-size="13">沙箱网关</text>' +
+            '<line x1="312" y1="108" x2="348" y2="74" stroke="#10B981" stroke-width="2" class="svg-flow"/>' +
+            '<line x1="312" y1="152" x2="348" y2="186" stroke="#2347E5" stroke-width="2" class="svg-flow"/>' +
+            '<rect x="350" y="34" width="114" height="76" rx="10" fill="#FFFFFF" stroke="#10B981" stroke-width="1.6"/>' +
+            '<text x="407" y="66" text-anchor="middle" fill="#141413" font-size="14" font-weight="700">云端 KV</text>' +
+            '<text x="407" y="90" text-anchor="middle" fill="#575752" font-size="13">配置 / 计数器</text>' +
+            '<rect x="350" y="150" width="114" height="76" rx="10" fill="#FFFFFF" stroke="#2347E5" stroke-width="1.6"/>' +
+            '<text x="407" y="182" text-anchor="middle" fill="#141413" font-size="14" font-weight="700">结构化数据表</text>' +
+            '<text x="407" y="206" text-anchor="middle" fill="#575752" font-size="13">CSV / JSON 导出</text>' +
+            '</svg>'
+        },
+        versions: {
+          title: '不可变版本快照与秒级回滚',
+          desc: '每次上传或迭代都生成独立不可变版本号，线上仅通过原子指针指向当前激活版本。发现问题时随时一键切换回任意历史版本，底层数据不受影响。',
+          label: 'version-snapshot.sh',
+          code: '<span class="tok-cmt"># 每次发布生成不可变版本快照</span>\ntoolbay deploy ./dist --slug toolbay-home\n\n<span class="tok-cmt"># 随时将线上流量原子切换至稳定版本</span>\ntoolbay rollback toolbay-home --to 2\n<span class="tok-cmt"># 返回 active_version: 2 (数据表完整保留)</span>',
+          svg: '<svg viewBox="0 0 480 260" role="img" aria-label="版本快照与回滚示意图">' +
+            '<line x1="60" y1="92" x2="420" y2="92" stroke="#CECEC7" stroke-width="2"/>' +
+            '<rect x="44" y="54" width="96" height="76" rx="10" fill="#FFFFFF" stroke="#CECEC7" stroke-width="1.5"/>' +
+            '<text x="92" y="88" text-anchor="middle" fill="#141413" font-size="15" font-weight="700">v1</text>' +
+            '<text x="92" y="112" text-anchor="middle" fill="#575752" font-size="13">初始上线</text>' +
+            '<rect x="192" y="54" width="96" height="76" rx="10" fill="#FFFFFF" stroke="#CECEC7" stroke-width="1.5"/>' +
+            '<text x="240" y="88" text-anchor="middle" fill="#141413" font-size="15" font-weight="700">v2</text>' +
+            '<text x="240" y="112" text-anchor="middle" fill="#575752" font-size="13">稳定快照</text>' +
+            '<rect x="340" y="54" width="96" height="76" rx="10" fill="#0B0D12" stroke="#2347E5" stroke-width="2"/>' +
+            '<text x="388" y="88" text-anchor="middle" fill="#FFFFFF" font-size="15" font-weight="700">v3</text>' +
+            '<text x="388" y="112" text-anchor="middle" fill="#34D399" font-size="13">当前活跃</text>' +
+            '<path d="M 388 142 C 388 196, 240 196, 240 144" fill="none" stroke="#2347E5" stroke-width="2.2" class="svg-flow"/>' +
+            '<polygon points="240,136 234,148 246,148" fill="#2347E5"/>' +
+            '<rect x="152" y="198" width="176" height="34" rx="8" fill="#EFF6FF" stroke="#93C5FD"/>' +
+            '<text x="240" y="220" text-anchor="middle" fill="#1E3A8A" font-size="13" font-weight="600">秒级原子回滚，数据零丢失</text>' +
+            '</svg>'
+        },
+        security: {
+          title: '静态安全扫描、访问口令与只读保护',
+          desc: '上传产物自动执行安全规则与外链检测。支持按工具设置公开、私密或访问口令校验，并可随时开启数据只读开关保护公开展示页。',
+          label: 'safety-guard.js',
+          code: '<span class="tok-cmt">// 在工具中优雅响应只读保护模式</span>\n<span class="tok-kw">const</span> { readOnly } = ToolBay.<span class="tok-fn">info</span>();\n<span class="tok-kw">if</span> (readOnly) {\n  renderReadOnlyBanner(<span class="tok-str">\'当前已开启只读保护\'</span>);\n} <span class="tok-kw">else</span> {\n  <span class="tok-kw">await</span> ToolBay.kv.<span class="tok-fn">set</span>(<span class="tok-str">\'mode\'</span>, <span class="tok-str">\'active\'</span>);\n}',
+          svg: '<svg viewBox="0 0 480 260" role="img" aria-label="安全扫描与访问口令示意图">' +
+            '<rect x="24" y="48" width="128" height="164" rx="12" fill="#FFFFFF" stroke="#CECEC7" stroke-width="1.5"/>' +
+            '<text x="88" y="88" text-anchor="middle" fill="#141413" font-size="14" font-weight="700">1. 安全扫描</text>' +
+            '<text x="88" y="118" text-anchor="middle" fill="#575752" font-size="13">外链与脚本巡检</text>' +
+            '<text x="88" y="144" text-anchor="middle" fill="#047857" font-size="13" font-weight="600">零高危告警</text>' +
+            '<line x1="156" y1="130" x2="188" y2="130" stroke="#10B981" stroke-width="2" class="svg-flow"/>' +
+            '<rect x="192" y="48" width="128" height="164" rx="12" fill="#FFFFFF" stroke="#2347E5" stroke-width="1.6"/>' +
+            '<text x="256" y="88" text-anchor="middle" fill="#141413" font-size="14" font-weight="700">2. 访问控制</text>' +
+            '<text x="256" y="118" text-anchor="middle" fill="#575752" font-size="13">公开 / 私密</text>' +
+            '<text x="256" y="144" text-anchor="middle" fill="#2347E5" font-size="13" font-weight="600">支持访问口令</text>' +
+            '<line x1="324" y1="130" x2="356" y2="130" stroke="#2347E5" stroke-width="2" class="svg-flow"/>' +
+            '<rect x="360" y="48" width="96" height="164" rx="12" fill="#0B0D12" stroke="#10B981" stroke-width="1.8"/>' +
+            '<text x="408" y="96" text-anchor="middle" fill="#FFFFFF" font-size="14" font-weight="700">3. 只读锁</text>' +
+            '<text x="408" y="128" text-anchor="middle" fill="#34D399" font-size="13">防刷限流</text>' +
+            '<text x="408" y="156" text-anchor="middle" fill="#CBD5E1" font-size="13">安全运行</text>' +
+            '</svg>'
+        },
+        analytics: {
+          title: '埋点统计与原生反馈闭环',
+          desc: '一行 ToolBay.track() 即可在工作台查看访问量与自定义事件趋势；同时每个公开沙箱自动附带轻量反馈浮层，收集用户评分与建议直达作者面板。',
+          label: 'track-and-feedback.js',
+          code: '<span class="tok-cmt">// 记录关键转化与互动行为</span>\n<span class="tok-kw">await</span> ToolBay.<span class="tok-fn">track</span>(<span class="tok-str">\'star_showcase\'</span>);\n<span class="tok-kw">await</span> ToolBay.<span class="tok-fn">track</span>(<span class="tok-str">\'copy_ai_prompt\'</span>);\n\n<span class="tok-cmt">// 右下角内置反馈胶囊也自动接入同一套统计后端</span>',
+          svg: '<svg viewBox="0 0 480 260" role="img" aria-label="统计埋点与反馈闭环示意图">' +
+            '<rect x="28" y="34" width="248" height="192" rx="12" fill="#0B0D12" stroke="#22293B" stroke-width="1.5"/>' +
+            '<text x="50" y="64" fill="#FFFFFF" font-size="14" font-weight="700">7 日交互趋势</text>' +
+            '<rect x="52" y="154" width="24" height="46" rx="4" fill="#3B6CFF" opacity="0.55"/>' +
+            '<rect x="88" y="132" width="24" height="68" rx="4" fill="#3B6CFF" opacity="0.7"/>' +
+            '<rect x="124" y="114" width="24" height="86" rx="4" fill="#3B6CFF" opacity="0.85"/>' +
+            '<rect x="160" y="92" width="24" height="108" rx="4" fill="#3B6CFF"/>' +
+            '<rect x="196" y="76" width="24" height="124" rx="4" fill="#10B981" class="svg-pulse"/>' +
+            '<rect x="232" y="104" width="24" height="96" rx="4" fill="#10B981" opacity="0.8"/>' +
+            '<rect x="304" y="42" width="148" height="78" rx="10" fill="#FFFFFF" stroke="#CECEC7" stroke-width="1.5"/>' +
+            '<text x="378" y="74" text-anchor="middle" fill="#141413" font-size="14" font-weight="700">ToolBay.track()</text>' +
+            '<text x="378" y="98" text-anchor="middle" fill="#2347E5" font-size="13">自定义事件漏斗</text>' +
+            '<rect x="304" y="140" width="148" height="78" rx="10" fill="#FFFFFF" stroke="#10B981" stroke-width="1.5"/>' +
+            '<text x="378" y="172" text-anchor="middle" fill="#141413" font-size="14" font-weight="700">用户评分与反馈</text>' +
+            '<text x="378" y="196" text-anchor="middle" fill="#047857" font-size="13">直达工作台收件箱</text>' +
+            '</svg>'
+        }
+      };
+
+      var activeArch = 'isolation';
+      var archTabs = document.querySelectorAll('[data-arch]');
+      var archDiagramEl = document.getElementById('arch-diagram');
+      var archTitleEl = document.getElementById('arch-title');
+      var archDescEl = document.getElementById('arch-desc');
+      var archCodeLabelEl = document.getElementById('arch-code-label');
+      var archCodeEl = document.getElementById('arch-code');
+      var copyArchBtn = document.getElementById('copy-arch-code');
+
+      function renderArch(key) {
+        var item = archData[key] || archData.isolation;
+        activeArch = key;
+        archTabs.forEach(function (tab) {
+          tab.setAttribute('aria-selected', tab.getAttribute('data-arch') === key ? 'true' : 'false');
+        });
+        if (archDiagramEl) archDiagramEl.innerHTML = item.svg;
+        if (archTitleEl) archTitleEl.textContent = item.title;
+        if (archDescEl) archDescEl.textContent = item.desc;
+        if (archCodeLabelEl) archCodeLabelEl.textContent = item.label;
+        if (archCodeEl) archCodeEl.innerHTML = item.code;
+      }
+
+      archTabs.forEach(function (tab) {
+        tab.addEventListener('click', function () {
+          renderArch(tab.getAttribute('data-arch'));
+        });
+      });
+
+      if (copyArchBtn) {
+        copyArchBtn.addEventListener('click', function () {
+          var raw = archCodeEl ? archCodeEl.textContent : '';
+          copyText(raw).then(function () {
+            flashButtonLabel(copyArchBtn, '已复制');
+          }).catch(function () {});
+        });
+      }
+
+      renderArch('isolation');
+
+      // Section 2: AI Agent Integration
+      var cliInstallCmd = 'npm install -g ' + studioUrl + '/downloads/toolbay-cli.tgz && toolbay login --server ' + studioUrl + ' && toolbay skill install --agent all';
+      var agentData = {
+        antigravity: {
+          title: 'Antigravity 一句话发布指令',
+          prompt: '请使用 ToolBay Skill 为我构建一个支持云端共享存储的「团队会议决策记录板」单页微应用，接入 window.ToolBay.table 与 ToolBay.track 统计，并通过 toolbay deploy 一键发布到我的线上工作台。'
+        },
+        claude: {
+          title: 'Claude Code 一句话发布指令',
+          prompt: '调用已安装的 toolbay skill，帮我设计并生成一个极简风格的「产品发版检查清单」微应用，使用 ToolBay.kv 持久化勾选进度，完成后执行 toolbay deploy 返回可公开访问的泛域名链接。'
+        },
+        codex: {
+          title: 'Codex 一句话发布指令',
+          prompt: '使用 ToolBay CLI 与 ToolBay.table 构建一个「轻量客户需求收集墙」单文件 HTML 应用，确保零外链与零高危脚本告警，并自动发布为公开可见微应用。'
+        },
+        cursor: {
+          title: 'Cursor 一句话发布指令',
+          prompt: '按 ToolBay 沙箱规范创建一个「交互式参数调色与对比度校验器」微应用，用 ToolBay.kv 保存团队常用色板，再用 toolbay deploy 部署并返回线上地址与版本号。'
+        }
+      };
+
+      var activeAgent = 'antigravity';
+      var agentTabs = document.querySelectorAll('[data-agent]');
+      var agentPromptTitleEl = document.getElementById('agent-prompt-title');
+      var agentPromptTextEl = document.getElementById('agent-prompt-text');
+      var agentCliTextEl = document.getElementById('agent-cli-text');
+      var copyPromptBtn = document.getElementById('copy-prompt-btn');
+      var copyCliBtn = document.getElementById('copy-cli-btn');
+
+      if (agentCliTextEl) {
+        agentCliTextEl.textContent = cliInstallCmd;
+      }
+
+      function renderAgent(key) {
+        var item = agentData[key] || agentData.antigravity;
+        activeAgent = key;
+        agentTabs.forEach(function (tab) {
+          tab.setAttribute('aria-selected', tab.getAttribute('data-agent') === key ? 'true' : 'false');
+        });
+        if (agentPromptTitleEl) agentPromptTitleEl.textContent = item.title;
+        if (agentPromptTextEl) agentPromptTextEl.textContent = item.prompt;
+      }
+
+      agentTabs.forEach(function (tab) {
+        tab.addEventListener('click', function () {
+          renderAgent(tab.getAttribute('data-agent'));
+        });
+      });
+
+      if (copyPromptBtn) {
+        copyPromptBtn.addEventListener('click', function () {
+          var text = agentPromptTextEl ? agentPromptTextEl.textContent : '';
+          copyText(text).then(function () {
+            flashButtonLabel(copyPromptBtn, '已复制指令');
+            trackEvent('copy_ai_prompt', { agent: activeAgent, kind: 'prompt' });
+          }).catch(function () {});
+        });
+      }
+
+      if (copyCliBtn) {
+        copyCliBtn.addEventListener('click', function () {
+          copyText(cliInstallCmd).then(function () {
+            flashButtonLabel(copyCliBtn, '已复制命令');
+            trackEvent('copy_ai_prompt', { agent: activeAgent, kind: 'cli' });
+          }).catch(function () {});
+        });
+      }
+
+      renderAgent('antigravity');
+
+      // Section 3: Guestbook backed by ToolBay.table('guestbook')
+      var gbForm = document.getElementById('guestbook-form');
+      var gbAuthorInput = document.getElementById('gb-author');
+      var gbIdeaInput = document.getElementById('gb-idea');
+      var gbSubmitBtn = document.getElementById('gb-submit');
+      var gbStatusMsg = document.getElementById('gb-status-msg');
+      var gbCountLabel = document.getElementById('gb-count-label');
+      var gbListEl = document.getElementById('guestbook-list');
+
+      var guestbookRows = [];
+      var votedIds = {};
+      var localPreviewIdeas = [
+        {
+          id: 'preview-1',
+          created: '',
+          data: { author: '独立开发者林舟', idea: '用一句话让 AI 做出团队每日站会看板，直接挂到独立域名给同事用', votes: 14 }
+        },
+        {
+          id: 'preview-2',
+          created: '',
+          data: { author: '产品设计组', idea: '收集内测用户反馈与投票优先级的小工具，随时导出 CSV 做复盘', votes: 9 }
+        }
+      ];
+
+      try {
+        var savedVotes = window.localStorage && window.localStorage.getItem('tb_home_voted_ids');
+        if (savedVotes) {
+          votedIds = JSON.parse(savedVotes) || {};
+        }
+      } catch (_) {}
+
+      function persistVotedIds() {
+        try {
+          if (window.localStorage) {
+            window.localStorage.setItem('tb_home_voted_ids', JSON.stringify(votedIds));
+          }
+        } catch (_) {}
+      }
+
+      function setGbStatus(text, tone) {
+        if (!gbStatusMsg) return;
+        gbStatusMsg.textContent = text;
+        gbStatusMsg.className = 'gb-status-msg' + (tone ? (' ' + tone) : '');
+      }
+
+      function formatTime(iso) {
+        if (!iso) return '刚刚';
+        var parsed = new Date(iso.replace(' ', 'T'));
+        if (isNaN(parsed.getTime())) return '近期';
+        var diffMin = Math.floor((Date.now() - parsed.getTime()) / 60000);
+        if (diffMin < 1) return '刚刚';
+        if (diffMin < 60) return diffMin + ' 分钟前';
+        var diffHour = Math.floor(diffMin / 60);
+        if (diffHour < 24) return diffHour + ' 小时前';
+        var m = parsed.getMonth() + 1;
+        var d = parsed.getDate();
+        return m + ' 月 ' + d + ' 日';
+      }
+
+      function renderGuestbook() {
+        if (!gbListEl) return;
+        if (gbCountLabel) {
+          gbCountLabel.textContent = guestbookRows.length + ' 条创意';
+        }
+        gbListEl.textContent = '';
+
+        if (!guestbookRows.length) {
+          var empty = document.createElement('div');
+          empty.className = 'gb-empty';
+          empty.textContent = '还没有创意提交，写下你的第一个 AI 微应用想法吧。';
+          gbListEl.appendChild(empty);
+          return;
+        }
+
+        guestbookRows.forEach(function (row) {
+          var d = (row && row.data) ? row.data : {};
+          var rowEl = document.createElement('div');
+          rowEl.className = 'gb-row';
+
+          var main = document.createElement('div');
+          main.className = 'gb-row-main';
+
+          var ideaP = document.createElement('p');
+          ideaP.className = 'gb-idea';
+          ideaP.textContent = String(d.idea || '').trim() || '未填写创意内容';
+
+          var meta = document.createElement('div');
+          meta.className = 'gb-meta';
+
+          var authorSpan = document.createElement('span');
+          authorSpan.className = 'gb-author';
+          authorSpan.textContent = String(d.author || '').trim() || '匿名访客';
+
+          var timeSpan = document.createElement('span');
+          timeSpan.textContent = formatTime(row.created || row.updated || '');
+
+          meta.appendChild(authorSpan);
+          meta.appendChild(timeSpan);
+          main.appendChild(ideaP);
+          main.appendChild(meta);
+
+          var upBtn = document.createElement('button');
+          upBtn.type = 'button';
+          var isVoted = Boolean(votedIds[row.id]);
+          upBtn.className = 'gb-upvote' + (isVoted ? ' voted' : '');
+          upBtn.setAttribute('aria-label', '赞同此创意');
+
+          var plusSpan = document.createElement('span');
+          plusSpan.textContent = '+1';
+          var countSpan = document.createElement('span');
+          countSpan.className = 'tabular';
+          countSpan.textContent = String(Number(d.votes) || 1);
+
+          upBtn.appendChild(plusSpan);
+          upBtn.appendChild(countSpan);
+
+          upBtn.addEventListener('click', function () {
+            handleUpvote(row, upBtn);
+          });
+
+          rowEl.appendChild(main);
+          rowEl.appendChild(upBtn);
+          gbListEl.appendChild(rowEl);
+        });
+      }
+
+      async function loadGuestbook() {
+        if (!hasSDK) {
+          guestbookRows = localPreviewIdeas.slice();
+          renderGuestbook();
+          setGbStatus('本地预览模式，发布到 ToolBay 后自动读写云端表', '');
+          return;
+        }
+        try {
+          var rows = await window.ToolBay.table('guestbook').list(50);
+          guestbookRows = Array.isArray(rows) ? rows : [];
+          renderGuestbook();
+          if (isReadOnly) {
+            setGbStatus('当前工具处于只读模式，可浏览历史创意', '');
+          }
+        } catch (err) {
+          guestbookRows = [];
+          renderGuestbook();
+          setGbStatus('暂时无法读取 guestbook 数据表，请稍后刷新重试', 'err');
+        }
+      }
+
+      async function handleUpvote(row, btn) {
+        if (!row || !row.id || btn.disabled) return;
+        if (votedIds[row.id]) {
+          setGbStatus('这条创意你已经点赞过啦', '');
+          return;
+        }
+        var currentVotes = Number(row.data && row.data.votes) || 0;
+        var nextVotes = currentVotes + 1;
+
+        if (!row.data) row.data = {};
+        row.data.votes = nextVotes;
+        votedIds[row.id] = true;
+        persistVotedIds();
+        renderGuestbook();
+        trackEvent('upvote_idea', { rowId: row.id });
+
+        if (!hasSDK) {
+          setGbStatus('本地预览已记录点赞', 'ok');
+          return;
+        }
+        if (isReadOnly) {
+          row.data.votes = currentVotes;
+          delete votedIds[row.id];
+          persistVotedIds();
+          renderGuestbook();
+          setGbStatus('当前为只读模式，暂不可写入云端投票', 'err');
+          return;
+        }
+
+        try {
+          var updated = await window.ToolBay.table('guestbook').update(row.id, { votes: nextVotes });
+          if (updated && updated.data) {
+            row.data = updated.data;
+            renderGuestbook();
+          }
+          setGbStatus('已为你点赞并同步到云端 guestbook', 'ok');
+        } catch (err) {
+          row.data.votes = currentVotes;
+          delete votedIds[row.id];
+          persistVotedIds();
+          renderGuestbook();
+          var msg = String(err && err.message ? err.message : '');
+          if (msg.indexOf('read-only') !== -1 || msg.indexOf('403') !== -1) {
+            isReadOnly = true;
+            setGbStatus('当前工具已设为只读，暂不接受新写入', 'err');
+          } else {
+            setGbStatus('点赞同步失败：' + (msg || '请稍后再试'), 'err');
+          }
+        }
+      }
+
+      if (gbForm) {
+        gbForm.addEventListener('submit', async function (ev) {
+          ev.preventDefault();
+          var author = gbAuthorInput ? gbAuthorInput.value.trim() : '';
+          var idea = gbIdeaInput ? gbIdeaInput.value.trim() : '';
+          if (!author || !idea) {
+            setGbStatus('请填写名字和一句话创意想法', 'err');
+            return;
+          }
+
+          if (isReadOnly) {
+            setGbStatus('当前为只读保护模式，暂不可发布新创意', 'err');
+            return;
+          }
+
+          if (gbSubmitBtn) gbSubmitBtn.disabled = true;
+          setGbStatus('正在写入 ToolBay.table(\'guestbook\')...', '');
+
+          if (!hasSDK) {
+            var localRow = {
+              id: 'local-' + Date.now(),
+              created: '',
+              data: { author: author, idea: idea, votes: 1 }
+            };
+            guestbookRows.unshift(localRow);
+            votedIds[localRow.id] = true;
+            if (gbIdeaInput) gbIdeaInput.value = '';
+            renderGuestbook();
+            setGbStatus('本地预览已添加创意（部署后将持久化到云端表）', 'ok');
+            if (gbSubmitBtn) gbSubmitBtn.disabled = false;
+            return;
+          }
+
+          try {
+            var created = await window.ToolBay.table('guestbook').add({
+              author: author,
+              idea: idea,
+              votes: 1
+            });
+            trackEvent('submit_idea');
+            if (created && created.id) {
+              votedIds[created.id] = true;
+              persistVotedIds();
+              guestbookRows.unshift(created);
+            } else {
+              await loadGuestbook();
+            }
+            if (gbIdeaInput) gbIdeaInput.value = '';
+            renderGuestbook();
+            setGbStatus('发布成功，已实时写入云端 guestbook 表', 'ok');
+          } catch (err) {
+            var msg = String(err && err.message ? err.message : '');
+            if (msg.indexOf('read-only') !== -1 || msg.indexOf('403') !== -1) {
+              isReadOnly = true;
+              setGbStatus('当前工具已设为只读，暂不接受新写入', 'err');
+            } else {
+              setGbStatus('提交失败：' + (msg || '请稍后重试'), 'err');
+            }
+          } finally {
+            if (gbSubmitBtn) gbSubmitBtn.disabled = false;
+          }
+        });
+      }
+
+      loadGuestbook();
+    })();
+  </script>
+</body>
+</html>
