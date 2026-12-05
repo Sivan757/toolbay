@@ -34,6 +34,8 @@ func RegisterManagementRoutes(
 	cfg *config.Config,
 ) {
 	oauthStore := oauth.NewStore()
+	limiter := newRateLimiter()
+	antiSpam := NewAntiSpam(cfg.Secret, cfg.TurnstileSiteKey, cfg.TurnstileSecretKey)
 
 	// Public discovery, skill, and CLI distribution routes
 	r.GET("/.well-known/oauth-authorization-server", func(e *core.RequestEvent) error {
@@ -151,6 +153,7 @@ func RegisterManagementRoutes(
 	})
 
 	r.GET("/api/toolbay/public/config", func(e *core.RequestEvent) error {
+		settings := svc.GetRuntimeSettings()
 		return e.JSON(http.StatusOK, map[string]any{
 			"sandbox_port":            cfg.SandboxPort,
 			"sandbox_base_url":        cfg.SandboxBaseURL,
@@ -158,8 +161,11 @@ func RegisterManagementRoutes(
 			"sandbox_wildcard_scheme": cfg.SandboxWildcardScheme,
 			"version":                 config.AppVersion,
 			"auth_mode":               authProvider.Mode(),
-			"auth_pb_host":            authProvider.RemoteHost(),
 			"registration_enabled":    true,
+			"turnstile_site_key":      antiSpam.TurnstileSiteKey(),
+			"require_invite":          settings.RequireInvite,
+			"default_max_tools":       settings.DefaultMaxTools,
+			"default_max_versions":    settings.DefaultMaxVersions,
 		})
 	})
 
@@ -171,20 +177,95 @@ func RegisterManagementRoutes(
 		return e.JSON(http.StatusOK, map[string]any{"items": tools})
 	})
 
+	r.GET("/api/toolbay/auth/challenge", func(e *core.RequestEvent) error {
+		if antiSpam.TurnstileEnabled() {
+			return e.JSON(http.StatusOK, map[string]any{
+				"mode":               "turnstile",
+				"turnstile_site_key": antiSpam.TurnstileSiteKey(),
+			})
+		}
+		challenge, err := antiSpam.IssuePoWChallenge(DefaultPoWDifficulty)
+		if err != nil {
+			return e.InternalServerError("failed to issue auth challenge", err)
+		}
+		return e.JSON(http.StatusOK, map[string]any{
+			"mode":       "pow",
+			"challenge":  challenge,
+			"difficulty": DefaultPoWDifficulty,
+		})
+	})
+
 	// Auth endpoints (register & login via remote shared PocketBase or local fallback)
 	r.POST("/api/toolbay/auth/register", func(e *core.RequestEvent) error {
-		var in auth.RegisterInput
-		if err := json.NewDecoder(io.LimitReader(e.Request.Body, 64*1024)).Decode(&in); err != nil {
+		ip := ClientIP(e.Request)
+		if !limiter.allowPerHour("register_ip", ip, 3, 2) {
+			return e.TooManyRequestsError("当前 IP 注册请求过于频繁，请稍后再试", nil)
+		}
+		if !limiter.allowPerHour("register_global", "global", 20, 8) {
+			return e.TooManyRequestsError("当前注册请求过于频繁，请稍后再试", nil)
+		}
+
+		var body struct {
+			Email           string `json:"email"`
+			Password        string `json:"password"`
+			PasswordConfirm string `json:"password_confirm"`
+			Name            string `json:"name"`
+			Handle          string `json:"handle"`
+			InviteCode      string `json:"invite_code"`
+			TurnstileToken  string `json:"turnstile_token"`
+			PoWChallenge    string `json:"pow_challenge"`
+			PoWNonce        string `json:"pow_nonce"`
+			Website         string `json:"website"`
+		}
+		if err := json.NewDecoder(io.LimitReader(e.Request.Body, 64*1024)).Decode(&body); err != nil {
 			return e.BadRequestError("invalid JSON payload", err)
 		}
-		res, err := authProvider.Register(e.Request.Context(), in)
+		if strings.TrimSpace(body.Website) != "" {
+			return e.BadRequestError("invalid registration request", nil)
+		}
+
+		if antiSpam.TurnstileEnabled() {
+			if err := antiSpam.VerifyTurnstile(e.Request.Context(), body.TurnstileToken, ip); err != nil {
+				return e.BadRequestError(err.Error(), err)
+			}
+		} else {
+			if err := antiSpam.VerifyPoW(body.PoWChallenge, body.PoWNonce); err != nil {
+				return e.BadRequestError(err.Error(), err)
+			}
+		}
+
+		settings := svc.GetRuntimeSettings()
+		var normInviteCode string
+		if settings.RequireInvite || strings.TrimSpace(body.InviteCode) != "" {
+			norm, err := svc.ValidateInviteCode(body.InviteCode)
+			if err != nil {
+				return e.BadRequestError(err.Error(), err)
+			}
+			normInviteCode = norm
+		}
+
+		res, err := authProvider.Register(e.Request.Context(), auth.RegisterInput{
+			Email:           body.Email,
+			Password:        body.Password,
+			PasswordConfirm: body.PasswordConfirm,
+			Name:            body.Name,
+			Handle:          body.Handle,
+		})
 		if err != nil {
 			return e.BadRequestError(err.Error(), err)
 		}
+		if normInviteCode != "" {
+			_ = svc.ConsumeInviteCode(normInviteCode)
+		}
+		_, _ = svc.EnsureUserProfile(&res.User, normInviteCode)
 		return e.JSON(http.StatusCreated, res)
 	})
 
 	r.POST("/api/toolbay/auth/login", func(e *core.RequestEvent) error {
+		ip := ClientIP(e.Request)
+		if !limiter.allow("login_ip", ip, 10, 6) {
+			return e.TooManyRequestsError("登录尝试过于频繁，请稍后再试", nil)
+		}
 		var body struct {
 			Identity string `json:"identity"`
 			Password string `json:"password"`
@@ -196,6 +277,7 @@ func RegisterManagementRoutes(
 		if err != nil {
 			return e.UnauthorizedError(err.Error(), err)
 		}
+		_, _ = svc.EnsureUserProfile(&res.User, "")
 		return e.JSON(http.StatusOK, res)
 	})
 
@@ -278,12 +360,18 @@ func RegisterManagementRoutes(
 
 	authGroup.GET("/me", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
-		return e.JSON(http.StatusOK, map[string]any{
+		_, _ = svc.EnsureUserProfile(actor, "")
+		quota, _ := svc.ResolveUserQuota(actor)
+		resp := map[string]any{
 			"authenticated": true,
 			"user":          actor,
 			"auth_mode":     authProvider.Mode(),
-			"auth_pb_host":  authProvider.RemoteHost(),
-		})
+			"quota":         quota,
+		}
+		if actor != nil && actor.IsAdmin {
+			resp["auth_pb_host"] = authProvider.RemoteHost()
+		}
+		return e.JSON(http.StatusOK, resp)
 	})
 
 	authGroup.GET("/console/overview", func(e *core.RequestEvent) error {
@@ -401,13 +489,22 @@ func RegisterManagementRoutes(
 
 	authGroup.POST("/tools/publish", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
+		if !actor.IsAdmin {
+			actorKey := actor.ID
+			if actorKey == "" {
+				actorKey = ClientIP(e.Request)
+			}
+			if !limiter.allowPerHour("publish_actor", actorKey, 20, 10) {
+				return e.TooManyRequestsError("发布请求过于频繁，请稍后再试", nil)
+			}
+		}
 		in, err := parsePublishRequest(e.Request)
 		if err != nil {
 			return e.BadRequestError(err.Error(), err)
 		}
 		tool, ver, err := svc.Publish(*in, actor)
 		if err != nil {
-			if errors.Is(err, service.ErrForbidden) {
+			if errors.Is(err, service.ErrForbidden) || errors.Is(err, service.ErrQuotaExceeded) {
 				return e.ForbiddenError(err.Error(), err)
 			}
 			return e.BadRequestError(err.Error(), err)
@@ -645,6 +742,108 @@ func RegisterManagementRoutes(
 		}
 		return e.JSON(http.StatusOK, map[string]bool{"deleted": true})
 	})
+
+	// Admin-only routes (runtime settings, invite codes, per-user quotas)
+	adminGroup := authGroup.Group("/admin")
+	adminGroup.BindFunc(func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || !actor.IsAdmin {
+			return e.ForbiddenError("需要管理员权限", nil)
+		}
+		return e.Next()
+	})
+
+	adminGroup.GET("/settings", func(e *core.RequestEvent) error {
+		settings := svc.GetRuntimeSettings()
+		return e.JSON(http.StatusOK, map[string]any{
+			"require_invite":       settings.RequireInvite,
+			"default_max_tools":    settings.DefaultMaxTools,
+			"default_max_versions": settings.DefaultMaxVersions,
+			"turnstile_enabled":    antiSpam.TurnstileEnabled(),
+			"turnstile_site_key":   antiSpam.TurnstileSiteKey(),
+		})
+	})
+
+	adminGroup.PATCH("/settings", func(e *core.RequestEvent) error {
+		var in service.UpdateRuntimeSettingsInput
+		if err := json.NewDecoder(io.LimitReader(e.Request.Body, 16*1024)).Decode(&in); err != nil {
+			return e.BadRequestError("invalid JSON payload", err)
+		}
+		settings, err := svc.UpdateRuntimeSettings(in)
+		if err != nil {
+			return e.BadRequestError(err.Error(), err)
+		}
+		return e.JSON(http.StatusOK, map[string]any{
+			"require_invite":       settings.RequireInvite,
+			"default_max_tools":    settings.DefaultMaxTools,
+			"default_max_versions": settings.DefaultMaxVersions,
+			"turnstile_enabled":    antiSpam.TurnstileEnabled(),
+			"turnstile_site_key":   antiSpam.TurnstileSiteKey(),
+		})
+	})
+
+	adminGroup.GET("/invites", func(e *core.RequestEvent) error {
+		items, err := svc.ListInviteCodes()
+		if err != nil {
+			return e.InternalServerError("failed to list invite codes", err)
+		}
+		return e.JSON(http.StatusOK, map[string]any{"items": items})
+	})
+
+	adminGroup.POST("/invites", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		var in service.CreateInviteCodeInput
+		if err := json.NewDecoder(io.LimitReader(e.Request.Body, 32*1024)).Decode(&in); err != nil {
+			return e.BadRequestError("invalid JSON payload", err)
+		}
+		item, err := svc.CreateInviteCode(in, actor.ID)
+		if err != nil {
+			return e.BadRequestError(err.Error(), err)
+		}
+		return e.JSON(http.StatusCreated, map[string]any{"item": item})
+	})
+
+	adminGroup.PATCH("/invites/{id}", func(e *core.RequestEvent) error {
+		id := e.Request.PathValue("id")
+		var in service.UpdateInviteCodeInput
+		if err := json.NewDecoder(io.LimitReader(e.Request.Body, 32*1024)).Decode(&in); err != nil {
+			return e.BadRequestError("invalid JSON payload", err)
+		}
+		item, err := svc.UpdateInviteCode(id, in)
+		if err != nil {
+			return handleServiceError(e, err, "invite code not found")
+		}
+		return e.JSON(http.StatusOK, map[string]any{"item": item})
+	})
+
+	adminGroup.DELETE("/invites/{id}", func(e *core.RequestEvent) error {
+		id := e.Request.PathValue("id")
+		if err := svc.DeleteInviteCode(id); err != nil {
+			return handleServiceError(e, err, "invite code not found")
+		}
+		return e.JSON(http.StatusOK, map[string]bool{"deleted": true})
+	})
+
+	adminGroup.GET("/users", func(e *core.RequestEvent) error {
+		items, err := svc.ListUserProfiles()
+		if err != nil {
+			return e.InternalServerError("failed to list user profiles", err)
+		}
+		return e.JSON(http.StatusOK, map[string]any{"items": items})
+	})
+
+	adminGroup.PATCH("/users/{userId}", func(e *core.RequestEvent) error {
+		userID := e.Request.PathValue("userId")
+		var in service.UpdateUserProfileQuotaInput
+		if err := json.NewDecoder(io.LimitReader(e.Request.Body, 16*1024)).Decode(&in); err != nil {
+			return e.BadRequestError("invalid JSON payload", err)
+		}
+		item, err := svc.UpdateUserProfileQuota(userID, in)
+		if err != nil {
+			return handleServiceError(e, err, "user profile not found")
+		}
+		return e.JSON(http.StatusOK, map[string]any{"item": item})
+	})
 }
 
 // RequireActor authenticates either a `tb_...` API token or a remote/local PocketBase JWT.
@@ -708,7 +907,7 @@ func ExtractBearerJWT(r *http.Request) string {
 }
 
 func handleServiceError(e *core.RequestEvent, err error, notFoundMsg string) error {
-	if errors.Is(err, service.ErrForbidden) {
+	if errors.Is(err, service.ErrForbidden) || errors.Is(err, service.ErrQuotaExceeded) {
 		return e.ForbiddenError(err.Error(), err)
 	}
 	if errors.Is(err, sql.ErrNoRows) {

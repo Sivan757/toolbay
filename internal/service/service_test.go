@@ -225,3 +225,221 @@ func TestDataQuotas(t *testing.T) {
 		t.Fatal("expected 201st KV key to fail quota")
 	}
 }
+
+func TestUserToolCapVersionRollingPruneAndAdminOverrides(t *testing.T) {
+	svc := newTestService(t)
+	svc.ConfigureQuotas(5, 3, false)
+
+	user := &auth.Actor{ID: "u_cap", Email: "cap@example.com", Name: "CapUser", Role: "user", IsAdmin: false}
+	admin := &auth.Actor{ID: "a_cap", Email: "admin@example.com", Name: "Admin", Role: "admin", IsAdmin: true}
+
+	// Publish 5 apps up to the default cap
+	for i := 1; i <= 5; i++ {
+		_, _, err := svc.Publish(PublishInput{
+			Slug:       fmt.Sprintf("cap-app-%d", i),
+			Name:       fmt.Sprintf("Cap App %d", i),
+			Visibility: "public",
+			HTMLBytes:  []byte(fmt.Sprintf("<html><body>app %d</body></html>", i)),
+			Activate:   true,
+		}, user)
+		if err != nil {
+			t.Fatalf("publish app %d: %v", i, err)
+		}
+	}
+
+	// 6th new app must fail with ErrQuotaExceeded
+	if _, _, err := svc.Publish(PublishInput{
+		Slug:       "cap-app-6",
+		Name:       "Cap App 6",
+		Visibility: "public",
+		HTMLBytes:  []byte(`<html><body>app 6</body></html>`),
+		Activate:   true,
+	}, user); !errors.Is(err, ErrQuotaExceeded) {
+		t.Fatalf("expected ErrQuotaExceeded on 6th app, got %v", err)
+	}
+
+	// Updating an existing app when at cap must succeed and roll 3-version prune
+	for v := 2; v <= 3; v++ {
+		if _, _, err := svc.Publish(PublishInput{
+			Slug:       "cap-app-1",
+			Visibility: "public",
+			HTMLBytes:  []byte(fmt.Sprintf("<html><body>v%d</body></html>", v)),
+			Activate:   true,
+		}, user); err != nil {
+			t.Fatalf("publish cap-app-1 v%d: %v", v, err)
+		}
+	}
+
+	// Roll back active version to v1, then publish v4 (draft, activate=false)
+	if _, err := svc.ActivateVersion("cap-app-1", 1, user); err != nil {
+		t.Fatalf("rollback to v1: %v", err)
+	}
+	toolDTO, _, err := svc.Publish(PublishInput{
+		Slug:       "cap-app-1",
+		Visibility: "public",
+		HTMLBytes:  []byte(`<html><body>v4</body></html>`),
+		Activate:   false,
+	}, user)
+	if err != nil {
+		t.Fatalf("publish cap-app-1 v4 at cap: %v", err)
+	}
+	if toolDTO.VersionCount != 3 {
+		t.Fatalf("expected version_count=3 after prune, got %d", toolDTO.VersionCount)
+	}
+	vers, err := svc.ListVersions("cap-app-1", user)
+	if err != nil {
+		t.Fatalf("list versions: %v", err)
+	}
+	if len(vers) != 3 {
+		t.Fatalf("expected 3 versions remaining, got %d", len(vers))
+	}
+	// Versions should be v4, v3, v1 (v2 pruned because v1 is active!)
+	gotVers := []int{vers[0].Version, vers[1].Version, vers[2].Version}
+	if gotVers[0] != 4 || gotVers[1] != 3 || gotVers[2] != 1 {
+		t.Fatalf("expected versions [4 3 1] (preserving active v1), got %v", gotVers)
+	}
+
+	// Admin quota override: custom max_tools=6
+	customTools := 6
+	prof, err := svc.UpdateUserProfileQuota(user.ID, UpdateUserProfileQuotaInput{MaxTools: &customTools})
+	if err != nil {
+		t.Fatalf("override max_tools=6: %v", err)
+	}
+	if prof.EffectiveMaxTools != 6 || prof.EffectiveMaxVersions != 3 {
+		t.Fatalf("unexpected effective limits after custom override: %+v", prof)
+	}
+	if _, _, err := svc.Publish(PublishInput{
+		Slug:       "cap-app-6",
+		Name:       "Cap App 6",
+		Visibility: "public",
+		HTMLBytes:  []byte(`<html><body>app 6</body></html>`),
+		Activate:   true,
+	}, user); err != nil {
+		t.Fatalf("publish 6th app after override=6: %v", err)
+	}
+
+	// Now at 6/6, 7th fails until unlimited (-1)
+	if _, _, err := svc.Publish(PublishInput{
+		Slug:       "cap-app-7",
+		Name:       "Cap App 7",
+		Visibility: "public",
+		HTMLBytes:  []byte(`<html><body>app 7</body></html>`),
+		Activate:   true,
+	}, user); !errors.Is(err, ErrQuotaExceeded) {
+		t.Fatalf("expected ErrQuotaExceeded at 6/6, got %v", err)
+	}
+
+	unlimited := -1
+	prof, err = svc.UpdateUserProfileQuota(user.ID, UpdateUserProfileQuotaInput{MaxTools: &unlimited, MaxVersions: &unlimited})
+	if err != nil {
+		t.Fatalf("override unlimited (-1): %v", err)
+	}
+	if prof.EffectiveMaxTools != 0 || prof.EffectiveMaxVersions != 0 {
+		t.Fatalf("expected effective limits 0 for -1 override, got %+v", prof)
+	}
+	if _, _, err := svc.Publish(PublishInput{
+		Slug:       "cap-app-7",
+		Name:       "Cap App 7",
+		Visibility: "public",
+		HTMLBytes:  []byte(`<html><body>app 7</body></html>`),
+		Activate:   true,
+	}, user); err != nil {
+		t.Fatalf("publish 7th app with unlimited override: %v", err)
+	}
+
+	overview, err := svc.GetConsoleOverview(user, 7)
+	if err != nil {
+		t.Fatalf("console overview: %v", err)
+	}
+	if !overview.Quota.IsUnlimited || overview.Quota.UsedTools != 7 || overview.Quota.MaxTools != 0 {
+		t.Fatalf("unexpected overview quota: %+v", overview.Quota)
+	}
+
+	// Admins are never capped or version-pruned
+	for v := 1; v <= 5; v++ {
+		if _, _, err := svc.Publish(PublishInput{
+			Slug:       "admin-unlimited",
+			Name:       "Admin Unlimited",
+			Visibility: "public",
+			HTMLBytes:  []byte(fmt.Sprintf("<html><body>av%d</body></html>", v)),
+			Activate:   true,
+		}, admin); err != nil {
+			t.Fatalf("admin publish v%d: %v", v, err)
+		}
+	}
+	adminVers, err := svc.ListVersions("admin-unlimited", admin)
+	if err != nil || len(adminVers) != 5 {
+		t.Fatalf("expected admin to retain all 5 versions, got len=%d err=%v", len(adminVers), err)
+	}
+}
+
+func TestInviteCodesMaxUsesAndAttribution(t *testing.T) {
+	svc := newTestService(t)
+
+	// Runtime settings toggle
+	reqTrue := true
+	maxTools := 4
+	settings, err := svc.UpdateRuntimeSettings(UpdateRuntimeSettingsInput{
+		RequireInvite:   &reqTrue,
+		DefaultMaxTools: &maxTools,
+	})
+	if err != nil {
+		t.Fatalf("update runtime settings: %v", err)
+	}
+	if !settings.RequireInvite || settings.DefaultMaxTools != 4 || settings.DefaultMaxVersions != 3 {
+		t.Fatalf("unexpected runtime settings: %+v", settings)
+	}
+
+	maxTwo := 2
+	item, err := svc.CreateInviteCode(CreateInviteCodeInput{
+		Note:    "Beta Cohort",
+		MaxUses: &maxTwo,
+	}, "admin_1")
+	if err != nil {
+		t.Fatalf("create invite code: %v", err)
+	}
+	if item.Code == "" || item.MaxUses != 2 || !item.Enabled || item.Users == nil || len(item.Users) != 0 {
+		t.Fatalf("unexpected created invite code: %+v", item)
+	}
+
+	// Simulate 2 registrations consuming the invite code
+	for i := 1; i <= 2; i++ {
+		norm, err := svc.ValidateInviteCode(item.Code)
+		if err != nil {
+			t.Fatalf("validate invite %d: %v", i, err)
+		}
+		if err := svc.ConsumeInviteCode(norm); err != nil {
+			t.Fatalf("consume invite %d: %v", i, err)
+		}
+		actor := &auth.Actor{
+			ID:    fmt.Sprintf("inv_u_%d", i),
+			Email: fmt.Sprintf("inv%d@example.com", i),
+			Name:  fmt.Sprintf("Invited %d", i),
+		}
+		if _, err := svc.EnsureUserProfile(actor, norm); err != nil {
+			t.Fatalf("ensure user profile %d: %v", i, err)
+		}
+	}
+
+	// 3rd use must fail max_uses
+	if _, err := svc.ValidateInviteCode(item.Code); err == nil {
+		t.Fatal("expected 3rd use of max_uses=2 invite code to fail")
+	}
+
+	// Verify attribution in ListInviteCodes and ListUserProfiles
+	invites, err := svc.ListInviteCodes()
+	if err != nil || len(invites) != 1 {
+		t.Fatalf("list invite codes: len=%d err=%v", len(invites), err)
+	}
+	if invites[0].UsedCount != 2 || len(invites[0].Users) != 2 {
+		t.Fatalf("expected used_count=2 and 2 attributed users, got %+v", invites[0])
+	}
+
+	profiles, err := svc.ListUserProfiles()
+	if err != nil || len(profiles) != 2 {
+		t.Fatalf("list user profiles: len=%d err=%v", len(profiles), err)
+	}
+	if profiles[0].InvitedByCode != item.Code || profiles[0].EffectiveMaxTools != 4 {
+		t.Fatalf("unexpected user profile: %+v", profiles[0])
+	}
+}

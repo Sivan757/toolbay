@@ -52,6 +52,7 @@ func main() {
 	}
 
 	svc := service.New(app, casStore)
+	svc.ConfigureQuotas(cfg.MaxToolsPerUser, cfg.MaxVersionsPerTool, cfg.RequireInviteCode)
 	authProvider := auth.NewProvider(app, cfg.AuthPBURL)
 	signer := token.NewSigner(cfg.Secret)
 

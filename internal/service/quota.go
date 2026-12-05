@@ -1,0 +1,735 @@
+package service
+
+import (
+	"crypto/rand"
+	"database/sql"
+	"errors"
+	"math/big"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/pocketbase/dbx"
+	"github.com/pocketbase/pocketbase/core"
+	"github.com/Sivan757/toolbay/internal/auth"
+	"github.com/Sivan757/toolbay/internal/schema"
+)
+
+const runtimeSettingsKey = "runtime"
+
+var (
+	ErrQuotaExceeded = errors.New("quota exceeded")
+	inviteCodeRegex  = regexp.MustCompile(`^[A-Z0-9][A-Z0-9_-]{1,63}$`)
+	inviteAlphabet   = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+)
+
+// QuotaSummary reports a user's current tool usage and effective limits.
+type QuotaSummary struct {
+	UsedTools   int  `json:"used_tools"`
+	MaxTools    int  `json:"max_tools"`
+	MaxVersions int  `json:"max_versions"`
+	IsUnlimited bool `json:"is_unlimited"`
+}
+
+// RuntimeSettings holds dynamically editable global quota and invite policy settings.
+type RuntimeSettings struct {
+	RequireInvite      bool `json:"require_invite"`
+	DefaultMaxTools    int  `json:"default_max_tools"`
+	DefaultMaxVersions int  `json:"default_max_versions"`
+}
+
+// UpdateRuntimeSettingsInput captures partial updates to global runtime settings.
+type UpdateRuntimeSettingsInput struct {
+	RequireInvite      *bool `json:"require_invite"`
+	DefaultMaxTools    *int  `json:"default_max_tools"`
+	DefaultMaxVersions *int  `json:"default_max_versions"`
+}
+
+// InviteCodeUser represents a user who registered with a specific invite code.
+type InviteCodeUser struct {
+	UserID  string `json:"user_id"`
+	Email   string `json:"email"`
+	Name    string `json:"name"`
+	Created string `json:"created"`
+}
+
+// InviteCodeItem represents an invite code record with attributed users.
+type InviteCodeItem struct {
+	ID        string           `json:"id"`
+	Code      string           `json:"code"`
+	Note      string           `json:"note"`
+	MaxUses   int              `json:"max_uses"`
+	UsedCount int              `json:"used_count"`
+	Enabled   bool             `json:"enabled"`
+	ExpiresAt string           `json:"expires_at"`
+	Created   string           `json:"created"`
+	Users     []InviteCodeUser `json:"users"`
+}
+
+// CreateInviteCodeInput captures fields for creating an invite code.
+type CreateInviteCodeInput struct {
+	Code      string `json:"code"`
+	Note      string `json:"note"`
+	MaxUses   *int   `json:"max_uses"`
+	ExpiresAt string `json:"expires_at"`
+}
+
+// UpdateInviteCodeInput captures partial updates for an invite code.
+type UpdateInviteCodeInput struct {
+	Enabled *bool   `json:"enabled"`
+	MaxUses *int    `json:"max_uses"`
+	Note    *string `json:"note"`
+}
+
+// AdminUserProfile describes a user's profile, attribution, tool count, and quota overrides.
+type AdminUserProfile struct {
+	UserID               string `json:"user_id"`
+	Email                string `json:"email"`
+	Name                 string `json:"name"`
+	InvitedByCode        string `json:"invited_by_code"`
+	ToolCount            int    `json:"tool_count"`
+	MaxTools             int    `json:"max_tools"`
+	MaxVersions          int    `json:"max_versions"`
+	EffectiveMaxTools    int    `json:"effective_max_tools"`
+	EffectiveMaxVersions int    `json:"effective_max_versions"`
+	CanInvite            bool   `json:"can_invite"`
+	Created              string `json:"created"`
+}
+
+// UpdateUserProfileQuotaInput captures per-user quota and invite permission overrides.
+type UpdateUserProfileQuotaInput struct {
+	MaxTools    *int  `json:"max_tools"`
+	MaxVersions *int  `json:"max_versions"`
+	CanInvite   *bool `json:"can_invite"`
+}
+
+// GetRuntimeSettings returns runtime quota/invite settings from tb_settings or configured defaults.
+func (s *Service) GetRuntimeSettings() RuntimeSettings {
+	defaults := RuntimeSettings{
+		RequireInvite:      s.defaultRequireInvite,
+		DefaultMaxTools:    s.defaultMaxTools,
+		DefaultMaxVersions: s.defaultMaxVersions,
+	}
+	if s.app == nil {
+		return defaults
+	}
+	rec, err := s.app.FindFirstRecordByFilter(
+		schema.ColSettings,
+		"key = {:key}",
+		dbx.Params{"key": runtimeSettingsKey},
+	)
+	if err != nil || rec == nil {
+		return defaults
+	}
+	var stored RuntimeSettings
+	if err := rec.UnmarshalJSONField("value", &stored); err != nil {
+		return defaults
+	}
+	if stored.DefaultMaxTools < 0 {
+		stored.DefaultMaxTools = 0
+	}
+	if stored.DefaultMaxVersions < 0 {
+		stored.DefaultMaxVersions = 0
+	}
+	return stored
+}
+
+// UpdateRuntimeSettings persists updated global runtime settings into tb_settings.
+func (s *Service) UpdateRuntimeSettings(in UpdateRuntimeSettingsInput) (RuntimeSettings, error) {
+	if in.DefaultMaxTools != nil && *in.DefaultMaxTools < 0 {
+		return RuntimeSettings{}, errors.New("default_max_tools 不能为负数（0 表示不限）")
+	}
+	if in.DefaultMaxVersions != nil && *in.DefaultMaxVersions < 0 {
+		return RuntimeSettings{}, errors.New("default_max_versions 不能为负数（0 表示不限）")
+	}
+
+	cur := s.GetRuntimeSettings()
+	if in.RequireInvite != nil {
+		cur.RequireInvite = *in.RequireInvite
+	}
+	if in.DefaultMaxTools != nil {
+		cur.DefaultMaxTools = *in.DefaultMaxTools
+	}
+	if in.DefaultMaxVersions != nil {
+		cur.DefaultMaxVersions = *in.DefaultMaxVersions
+	}
+
+	rec, err := s.app.FindFirstRecordByFilter(
+		schema.ColSettings,
+		"key = {:key}",
+		dbx.Params{"key": runtimeSettingsKey},
+	)
+	if err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			return RuntimeSettings{}, err
+		}
+		col, colErr := s.app.FindCollectionByNameOrId(schema.ColSettings)
+		if colErr != nil {
+			return RuntimeSettings{}, colErr
+		}
+		rec = core.NewRecord(col)
+		rec.Set("key", runtimeSettingsKey)
+	}
+	rec.Set("value", cur)
+	if err := s.app.Save(rec); err != nil {
+		return RuntimeSettings{}, err
+	}
+	return cur, nil
+}
+
+// EnsureUserProfile upserts a tb_user_profiles record for an actor and records invite attribution once.
+func (s *Service) EnsureUserProfile(actor *auth.Actor, invitedByCode string) (*core.Record, error) {
+	if actor == nil || strings.TrimSpace(actor.ID) == "" {
+		return nil, nil
+	}
+	if strings.HasPrefix(actor.ID, "superuser:") {
+		return nil, nil
+	}
+	uid := strings.TrimSpace(actor.ID)
+	email := strings.TrimSpace(actor.Email)
+	name := strings.TrimSpace(actor.Name)
+	if name == "" {
+		name = email
+	}
+	normInvite := normalizeInviteCode(invitedByCode)
+
+	rec, err := s.app.FindFirstRecordByFilter(
+		schema.ColUserProfiles,
+		"user_id = {:uid}",
+		dbx.Params{"uid": uid},
+	)
+	if err == nil && rec != nil {
+		changed := false
+		if email != "" && rec.GetString("email") != email {
+			rec.Set("email", email)
+			changed = true
+		}
+		if name != "" && rec.GetString("name") != name {
+			rec.Set("name", name)
+			changed = true
+		}
+		if normInvite != "" && rec.GetString("invited_by_code") == "" {
+			rec.Set("invited_by_code", normInvite)
+			changed = true
+		}
+		if changed {
+			if saveErr := s.app.Save(rec); saveErr != nil {
+				return nil, saveErr
+			}
+		}
+		return rec, nil
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+
+	col, colErr := s.app.FindCollectionByNameOrId(schema.ColUserProfiles)
+	if colErr != nil {
+		return nil, colErr
+	}
+	rec = core.NewRecord(col)
+	rec.Set("user_id", uid)
+	rec.Set("email", email)
+	rec.Set("name", name)
+	rec.Set("invited_by_code", normInvite)
+	rec.Set("max_tools", 0)
+	rec.Set("max_versions", 0)
+	rec.Set("can_invite", false)
+	if saveErr := s.app.Save(rec); saveErr != nil {
+		// Handle concurrent first-request insert race cleanly.
+		if existing, findErr := s.app.FindFirstRecordByFilter(
+			schema.ColUserProfiles,
+			"user_id = {:uid}",
+			dbx.Params{"uid": uid},
+		); findErr == nil && existing != nil {
+			return existing, nil
+		}
+		return nil, saveErr
+	}
+	return rec, nil
+}
+
+// ResolveUserQuota computes effective tool/version caps and current tool count for actor.
+func (s *Service) ResolveUserQuota(actor *auth.Actor) (QuotaSummary, error) {
+	if actor == nil {
+		return QuotaSummary{}, errors.New("authentication required")
+	}
+	cnt, err := s.app.CountRecords(schema.ColTools, dbx.HashExp{"owner_id": actor.ID})
+	if err != nil {
+		return QuotaSummary{}, err
+	}
+	if actor.IsAdmin {
+		return QuotaSummary{
+			UsedTools:   int(cnt),
+			MaxTools:    0,
+			MaxVersions: 0,
+			IsUnlimited: true,
+		}, nil
+	}
+
+	settings := s.GetRuntimeSettings()
+	var overrideTools, overrideVersions int
+	if prof, pErr := s.app.FindFirstRecordByFilter(
+		schema.ColUserProfiles,
+		"user_id = {:uid}",
+		dbx.Params{"uid": actor.ID},
+	); pErr == nil && prof != nil {
+		overrideTools = prof.GetInt("max_tools")
+		overrideVersions = prof.GetInt("max_versions")
+	}
+
+	effTools := resolveEffectiveLimit(overrideTools, settings.DefaultMaxTools)
+	effVersions := resolveEffectiveLimit(overrideVersions, settings.DefaultMaxVersions)
+	return QuotaSummary{
+		UsedTools:   int(cnt),
+		MaxTools:    effTools,
+		MaxVersions: effVersions,
+		IsUnlimited: effTools <= 0,
+	}, nil
+}
+
+// ValidateInviteCode checks that an invite code exists, is enabled, unexpired, and has remaining uses.
+func (s *Service) ValidateInviteCode(rawCode string) (string, error) {
+	norm := normalizeInviteCode(rawCode)
+	if norm == "" {
+		return "", errors.New("请输入有效的邀请码")
+	}
+	s.inviteMu.Lock()
+	defer s.inviteMu.Unlock()
+
+	rec, err := s.app.FindFirstRecordByFilter(
+		schema.ColInviteCodes,
+		"code = {:code}",
+		dbx.Params{"code": norm},
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", errors.New("邀请码无效或不存在")
+		}
+		return "", err
+	}
+	if err := checkInviteRecordUsable(rec, time.Now()); err != nil {
+		return "", err
+	}
+	return norm, nil
+}
+
+// ConsumeInviteCode atomically verifies availability and increments used_count on an invite code.
+func (s *Service) ConsumeInviteCode(normCode string) error {
+	norm := normalizeInviteCode(normCode)
+	if norm == "" {
+		return errors.New("请输入有效的邀请码")
+	}
+	s.inviteMu.Lock()
+	defer s.inviteMu.Unlock()
+
+	rec, err := s.app.FindFirstRecordByFilter(
+		schema.ColInviteCodes,
+		"code = {:code}",
+		dbx.Params{"code": norm},
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return errors.New("邀请码无效或不存在")
+		}
+		return err
+	}
+	if err := checkInviteRecordUsable(rec, time.Now()); err != nil {
+		return err
+	}
+	rec.Set("used_count", rec.GetInt("used_count")+1)
+	return s.app.Save(rec)
+}
+
+// ListInviteCodes returns all invite codes together with attributed registered users.
+func (s *Service) ListInviteCodes() ([]InviteCodeItem, error) {
+	records, err := s.app.FindRecordsByFilter(schema.ColInviteCodes, "", "-created", 500, 0)
+	if err != nil {
+		return nil, err
+	}
+
+	usersByCode := make(map[string][]InviteCodeUser)
+	if profiles, pErr := s.app.FindRecordsByFilter(
+		schema.ColUserProfiles,
+		"invited_by_code != ''",
+		"-created",
+		2000,
+		0,
+	); pErr == nil {
+		for _, p := range profiles {
+			code := normalizeInviteCode(p.GetString("invited_by_code"))
+			if code == "" {
+				continue
+			}
+			usersByCode[code] = append(usersByCode[code], InviteCodeUser{
+				UserID:  p.GetString("user_id"),
+				Email:   p.GetString("email"),
+				Name:    p.GetString("name"),
+				Created: p.GetDateTime("created").String(),
+			})
+		}
+	}
+
+	items := make([]InviteCodeItem, 0, len(records))
+	for _, r := range records {
+		items = append(items, recordToInviteCodeItem(r, usersByCode[normalizeInviteCode(r.GetString("code"))]))
+	}
+	return items, nil
+}
+
+// CreateInviteCode creates a new invite code (auto-generating TB-XXXXXX if code is omitted).
+func (s *Service) CreateInviteCode(in CreateInviteCodeInput, createdBy string) (*InviteCodeItem, error) {
+	maxUses := 1
+	if in.MaxUses != nil {
+		if *in.MaxUses < 0 {
+			return nil, errors.New("max_uses 不能为负数（0 表示不限次数）")
+		}
+		maxUses = *in.MaxUses
+	}
+
+	expiresAt, err := normalizeInviteExpiry(in.ExpiresAt)
+	if err != nil {
+		return nil, err
+	}
+
+	code := normalizeInviteCode(in.Code)
+	if code != "" {
+		if !inviteCodeRegex.MatchString(code) {
+			return nil, errors.New("邀请码仅支持 2-64 位大写字母、数字、下划线或连字符")
+		}
+		if _, findErr := s.app.FindFirstRecordByFilter(schema.ColInviteCodes, "code = {:code}", dbx.Params{"code": code}); findErr == nil {
+			return nil, errors.New("该邀请码已存在")
+		}
+	} else {
+		for i := 0; i < 10; i++ {
+			candidate, genErr := generateInviteCode()
+			if genErr != nil {
+				return nil, genErr
+			}
+			if _, findErr := s.app.FindFirstRecordByFilter(schema.ColInviteCodes, "code = {:code}", dbx.Params{"code": candidate}); errors.Is(findErr, sql.ErrNoRows) {
+				code = candidate
+				break
+			}
+		}
+		if code == "" {
+			return nil, errors.New("生成唯一邀请码失败，请重试")
+		}
+	}
+
+	col, err := s.app.FindCollectionByNameOrId(schema.ColInviteCodes)
+	if err != nil {
+		return nil, err
+	}
+	rec := core.NewRecord(col)
+	rec.Set("code", code)
+	rec.Set("note", strings.TrimSpace(in.Note))
+	rec.Set("max_uses", maxUses)
+	rec.Set("used_count", 0)
+	rec.Set("enabled", true)
+	rec.Set("expires_at", expiresAt)
+	rec.Set("created_by", strings.TrimSpace(createdBy))
+	if err := s.app.Save(rec); err != nil {
+		return nil, err
+	}
+
+	item := recordToInviteCodeItem(rec, nil)
+	return &item, nil
+}
+
+// UpdateInviteCode updates enabled status, max_uses, or note for an invite code.
+func (s *Service) UpdateInviteCode(id string, in UpdateInviteCodeInput) (*InviteCodeItem, error) {
+	rec, err := s.app.FindRecordById(schema.ColInviteCodes, strings.TrimSpace(id))
+	if err != nil {
+		return nil, err
+	}
+	if in.Enabled != nil {
+		rec.Set("enabled", *in.Enabled)
+	}
+	if in.MaxUses != nil {
+		if *in.MaxUses < 0 {
+			return nil, errors.New("max_uses 不能为负数（0 表示不限次数）")
+		}
+		rec.Set("max_uses", *in.MaxUses)
+	}
+	if in.Note != nil {
+		rec.Set("note", strings.TrimSpace(*in.Note))
+	}
+	if err := s.app.Save(rec); err != nil {
+		return nil, err
+	}
+
+	users := s.usersForInviteCode(rec.GetString("code"))
+	item := recordToInviteCodeItem(rec, users)
+	return &item, nil
+}
+
+// DeleteInviteCode removes an invite code by record ID.
+func (s *Service) DeleteInviteCode(id string) error {
+	rec, err := s.app.FindRecordById(schema.ColInviteCodes, strings.TrimSpace(id))
+	if err != nil {
+		return err
+	}
+	return s.app.Delete(rec)
+}
+
+// ListUserProfiles returns all tracked user profiles with tool counts and effective quotas.
+func (s *Service) ListUserProfiles() ([]AdminUserProfile, error) {
+	settings := s.GetRuntimeSettings()
+	records, err := s.app.FindRecordsByFilter(schema.ColUserProfiles, "", "-created", 1000, 0)
+	if err != nil {
+		return nil, err
+	}
+
+	toolCounts := make(map[string]int)
+	if tools, tErr := s.app.FindRecordsByFilter(schema.ColTools, "", "", 5000, 0); tErr == nil {
+		for _, t := range tools {
+			if oid := t.GetString("owner_id"); oid != "" {
+				toolCounts[oid]++
+			}
+		}
+	}
+
+	items := make([]AdminUserProfile, 0, len(records))
+	for _, r := range records {
+		uid := r.GetString("user_id")
+		items = append(items, recordToAdminUserProfile(r, toolCounts[uid], settings))
+	}
+	return items, nil
+}
+
+// UpdateUserProfileQuota updates per-user max_tools, max_versions, and can_invite overrides.
+func (s *Service) UpdateUserProfileQuota(userID string, in UpdateUserProfileQuotaInput) (*AdminUserProfile, error) {
+	uid := strings.TrimSpace(userID)
+	if uid == "" {
+		return nil, errors.New("userId is required")
+	}
+	if in.MaxTools != nil && *in.MaxTools < -1 {
+		return nil, errors.New("max_tools 无效（0 表示跟随全局默认，-1 表示不限，>0 表示指定上限）")
+	}
+	if in.MaxVersions != nil && *in.MaxVersions < -1 {
+		return nil, errors.New("max_versions 无效（0 表示跟随全局默认，-1 表示不限，>0 表示指定上限）")
+	}
+
+	rec, err := s.app.FindFirstRecordByFilter(
+		schema.ColUserProfiles,
+		"user_id = {:uid}",
+		dbx.Params{"uid": uid},
+	)
+	if err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		// Backfill profile if this user already owns tools or exists in local users collection.
+		rec, err = s.backfillMissingUserProfile(uid)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	if in.MaxTools != nil {
+		rec.Set("max_tools", *in.MaxTools)
+	}
+	if in.MaxVersions != nil {
+		rec.Set("max_versions", *in.MaxVersions)
+	}
+	if in.CanInvite != nil {
+		rec.Set("can_invite", *in.CanInvite)
+	}
+	if err := s.app.Save(rec); err != nil {
+		return nil, err
+	}
+
+	cnt, _ := s.app.CountRecords(schema.ColTools, dbx.HashExp{"owner_id": uid})
+	settings := s.GetRuntimeSettings()
+	item := recordToAdminUserProfile(rec, int(cnt), settings)
+	return &item, nil
+}
+
+// PruneOldVersions deletes oldest non-active versions for a tool until at most maxVersions remain.
+func (s *Service) PruneOldVersions(slug string, activeVersion int, maxVersions int) error {
+	if maxVersions <= 0 {
+		return nil
+	}
+	normSlug := strings.ToLower(strings.TrimSpace(slug))
+	records, err := s.app.FindRecordsByFilter(
+		schema.ColVersions,
+		"tool_slug = {:slug}",
+		"+version",
+		500,
+		0,
+		dbx.Params{"slug": normSlug},
+	)
+	if err != nil {
+		return err
+	}
+	remaining := len(records)
+	for _, r := range records {
+		if remaining <= maxVersions {
+			break
+		}
+		if r.GetInt("version") == activeVersion {
+			continue
+		}
+		if err := s.app.Delete(r); err != nil {
+			return err
+		}
+		remaining--
+	}
+	return nil
+}
+
+func (s *Service) backfillMissingUserProfile(uid string) (*core.Record, error) {
+	var email, name string
+	found := false
+
+	if localUser, err := s.app.FindRecordById("users", uid); err == nil && localUser != nil {
+		email = localUser.Email()
+		name = strings.TrimSpace(localUser.GetString("name"))
+		found = true
+	} else if toolRec, err := s.app.FindFirstRecordByFilter(
+		schema.ColTools,
+		"owner_id = {:uid}",
+		dbx.Params{"uid": uid},
+	); err == nil && toolRec != nil {
+		email = toolRec.GetString("owner_email")
+		name = toolRec.GetString("owner_name")
+		found = true
+	}
+	if !found {
+		return nil, sql.ErrNoRows
+	}
+	return s.EnsureUserProfile(&auth.Actor{ID: uid, Email: email, Name: name}, "")
+}
+
+func (s *Service) usersForInviteCode(code string) []InviteCodeUser {
+	norm := normalizeInviteCode(code)
+	if norm == "" {
+		return []InviteCodeUser{}
+	}
+	profiles, err := s.app.FindRecordsByFilter(
+		schema.ColUserProfiles,
+		"invited_by_code = {:code}",
+		"-created",
+		500,
+		0,
+		dbx.Params{"code": norm},
+	)
+	if err != nil {
+		return []InviteCodeUser{}
+	}
+	out := make([]InviteCodeUser, 0, len(profiles))
+	for _, p := range profiles {
+		out = append(out, InviteCodeUser{
+			UserID:  p.GetString("user_id"),
+			Email:   p.GetString("email"),
+			Name:    p.GetString("name"),
+			Created: p.GetDateTime("created").String(),
+		})
+	}
+	return out
+}
+
+func resolveEffectiveLimit(override, defaultLimit int) int {
+	if override < 0 {
+		return 0
+	}
+	if override > 0 {
+		return override
+	}
+	if defaultLimit <= 0 {
+		return 0
+	}
+	return defaultLimit
+}
+
+func normalizeInviteCode(raw string) string {
+	return strings.ToUpper(strings.TrimSpace(raw))
+}
+
+func generateInviteCode() (string, error) {
+	var b strings.Builder
+	b.WriteString("TB-")
+	maxIdx := big.NewInt(int64(len(inviteAlphabet)))
+	for i := 0; i < 6; i++ {
+		n, err := rand.Int(rand.Reader, maxIdx)
+		if err != nil {
+			return "", err
+		}
+		b.WriteByte(inviteAlphabet[n.Int64()])
+	}
+	return b.String(), nil
+}
+
+func normalizeInviteExpiry(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+	for _, layout := range []string{time.RFC3339, time.RFC3339Nano} {
+		if t, err := time.Parse(layout, trimmed); err == nil {
+			return t.UTC().Format(time.RFC3339), nil
+		}
+	}
+	for _, layout := range []string{"2006-01-02T15:04:05", "2006-01-02T15:04", "2006-01-02 15:04:05", "2006-01-02 15:04"} {
+		if t, err := time.ParseInLocation(layout, trimmed, shanghaiTZ); err == nil {
+			return t.UTC().Format(time.RFC3339), nil
+		}
+	}
+	if t, err := time.ParseInLocation("2006-01-02", trimmed, shanghaiTZ); err == nil {
+		endOfDay := time.Date(t.Year(), t.Month(), t.Day(), 23, 59, 59, 0, shanghaiTZ)
+		return endOfDay.UTC().Format(time.RFC3339), nil
+	}
+	return "", errors.New("过期时间格式无效，请使用 ISO 时间或 YYYY-MM-DD")
+}
+
+func checkInviteRecordUsable(rec *core.Record, now time.Time) error {
+	if !rec.GetBool("enabled") {
+		return errors.New("邀请码已被停用")
+	}
+	if expStr := strings.TrimSpace(rec.GetString("expires_at")); expStr != "" {
+		if expTime, err := time.Parse(time.RFC3339, expStr); err == nil && now.After(expTime) {
+			return errors.New("邀请码已过期")
+		}
+	}
+	maxUses := rec.GetInt("max_uses")
+	usedCount := rec.GetInt("used_count")
+	if maxUses > 0 && usedCount >= maxUses {
+		return errors.New("邀请码已达到最大使用次数")
+	}
+	return nil
+}
+
+func recordToInviteCodeItem(r *core.Record, users []InviteCodeUser) InviteCodeItem {
+	if users == nil {
+		users = []InviteCodeUser{}
+	}
+	return InviteCodeItem{
+		ID:        r.Id,
+		Code:      r.GetString("code"),
+		Note:      r.GetString("note"),
+		MaxUses:   r.GetInt("max_uses"),
+		UsedCount: r.GetInt("used_count"),
+		Enabled:   r.GetBool("enabled"),
+		ExpiresAt: r.GetString("expires_at"),
+		Created:   r.GetDateTime("created").String(),
+		Users:     users,
+	}
+}
+
+func recordToAdminUserProfile(r *core.Record, toolCount int, settings RuntimeSettings) AdminUserProfile {
+	maxTools := r.GetInt("max_tools")
+	maxVersions := r.GetInt("max_versions")
+	return AdminUserProfile{
+		UserID:               r.GetString("user_id"),
+		Email:                r.GetString("email"),
+		Name:                 r.GetString("name"),
+		InvitedByCode:        r.GetString("invited_by_code"),
+		ToolCount:            toolCount,
+		MaxTools:             maxTools,
+		MaxVersions:          maxVersions,
+		EffectiveMaxTools:    resolveEffectiveLimit(maxTools, settings.DefaultMaxTools),
+		EffectiveMaxVersions: resolveEffectiveLimit(maxVersions, settings.DefaultMaxVersions),
+		CanInvite:            r.GetBool("can_invite"),
+		Created:              r.GetDateTime("created").String(),
+	}
+}

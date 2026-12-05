@@ -14,8 +14,66 @@ export interface PublicConfig {
   sandbox_wildcard_scheme?: string;
   version: string;
   auth_mode: 'remote_pb' | 'local_pb';
-  auth_pb_host?: string;
   registration_enabled: boolean;
+  turnstile_site_key: string;
+  require_invite: boolean;
+  default_max_tools: number;
+  default_max_versions: number;
+}
+
+export interface QuotaSummary {
+  used_tools: number;
+  max_tools: number;
+  max_versions: number;
+  is_unlimited: boolean;
+}
+
+export interface AuthChallenge {
+  mode: 'turnstile' | 'pow';
+  turnstile_site_key?: string;
+  challenge?: string;
+  difficulty?: number;
+}
+
+export interface AdminSettings {
+  require_invite: boolean;
+  default_max_tools: number;
+  default_max_versions: number;
+  turnstile_enabled: boolean;
+  turnstile_site_key: string;
+}
+
+export interface InviteRegisteredUser {
+  user_id: string;
+  email: string;
+  name: string;
+  created: string;
+}
+
+export interface InviteCodeItem {
+  id: string;
+  code: string;
+  note: string;
+  max_uses: number;
+  used_count: number;
+  enabled: boolean;
+  expires_at: string;
+  created: string;
+  users: InviteRegisteredUser[];
+}
+
+export interface AdminUserProfile {
+  user_id: string;
+  email: string;
+  name: string;
+  invited_by_code: string;
+  tool_count: number;
+  max_tools: number;
+  max_versions: number;
+  effective_max_tools: number;
+  effective_max_versions: number;
+  can_invite: boolean;
+  created: string;
 }
 
 export interface SecurityWarning {
@@ -142,6 +200,7 @@ export interface ConsoleOverview {
     interactions: number;
     open_feedback: number;
   };
+  quota?: QuotaSummary;
   tools: ToolItem[];
   recent_feedback: FeedbackItem[];
 }

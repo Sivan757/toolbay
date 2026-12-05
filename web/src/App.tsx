@@ -19,7 +19,7 @@ import { PublishSheet } from './components/PublishSheet';
 import { ToastProvider, useToast } from './components/Toast';
 import { ToolThumbnail } from './components/ToolThumbnail';
 import { ToolWorkspace, type WorkspaceTab } from './components/ToolWorkspace';
-import type { PublicConfig, ToolItem, UserActor } from './types';
+import type { PublicConfig, QuotaSummary, ToolItem, UserActor } from './types';
 
 type AppView = 'gallery' | 'console' | 'mcp' | 'detail';
 
@@ -27,6 +27,7 @@ function StudioShell() {
   const { notify } = useToast();
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [user, setUser] = useState<UserActor | null>(null);
+  const [quota, setQuota] = useState<QuotaSummary | null>(null);
   const [routePath, setRoutePath] = useState(() => window.location.pathname);
   const [view, setView] = useState<AppView>(() =>
     window.location.pathname === '/console' ? 'console' : 'gallery'
@@ -42,6 +43,8 @@ function StudioShell() {
 
   const [cmdOpen, setCmdOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register' | null>(null);
+  const [initialInviteCode, setInitialInviteCode] = useState('');
+  const pendingInviteRef = useRef<string>('');
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
 
@@ -61,6 +64,8 @@ function StudioShell() {
         try {
           const me = await api.checkMe();
           setUser(me.user);
+          setQuota(me.quota ?? null);
+          pendingInviteRef.current = '';
           const res = await api.listTools(nextScope);
           setTools(res.items);
           setLoading(false);
@@ -70,7 +75,13 @@ function StudioShell() {
         }
       }
       setUser(null);
+      setQuota(null);
       setScope('all');
+      if (pendingInviteRef.current) {
+        setInitialInviteCode(pendingInviteRef.current);
+        setAuthModalMode('register');
+        pendingInviteRef.current = '';
+      }
       const res = await api.listPublicTools();
       setTools(res.items);
     } finally {
@@ -103,6 +114,16 @@ function StudioShell() {
   };
 
   useEffect(() => {
+    const url = new URL(window.location.href);
+    const inviteParam = (url.searchParams.get('invite') || '').trim().toUpperCase();
+    if (inviteParam) {
+      pendingInviteRef.current = inviteParam;
+      url.searchParams.delete('invite');
+      const nextSearch = url.searchParams.toString();
+      const nextUrl = `${url.pathname}${nextSearch ? `?${nextSearch}` : ''}${url.hash}`;
+      window.history.replaceState({}, '', nextUrl);
+    }
+
     void bootstrap('all');
     const onPopState = () => {
       const p = window.location.pathname;
@@ -225,6 +246,7 @@ function StudioShell() {
   const handleLogout = async () => {
     setStoredJWT('');
     setUser(null);
+    setQuota(null);
     setUserMenuOpen(false);
     setScope('all');
     navigateToView('gallery');
@@ -259,9 +281,14 @@ function StudioShell() {
             <AuthModal
               config={config}
               initialMode={authModalMode}
-              onClose={() => setAuthModalMode(null)}
+              initialInviteCode={initialInviteCode}
+              onClose={() => {
+                setAuthModalMode(null);
+                setInitialInviteCode('');
+              }}
               onSuccess={() => {
                 setAuthModalMode(null);
+                setInitialInviteCode('');
                 void bootstrap('all');
               }}
             />
@@ -609,6 +636,7 @@ function StudioShell() {
         (isLoggedIn ? (
           <CreatorConsoleView
             config={config}
+            isAdmin={isAdmin}
             onOpenTool={(slug, tab) => openToolDetail(slug, tab || 'preview', 'console')}
             onOpenPublish={() => {
               setDroppedFile(null);
@@ -715,9 +743,14 @@ function StudioShell() {
           <AuthModal
             config={config}
             initialMode={authModalMode}
-            onClose={() => setAuthModalMode(null)}
+            initialInviteCode={initialInviteCode}
+            onClose={() => {
+              setAuthModalMode(null);
+              setInitialInviteCode('');
+            }}
             onSuccess={() => {
               setAuthModalMode(null);
+              setInitialInviteCode('');
               void bootstrap(scope);
               if (droppedFile) {
                 setPublishTarget(null);
@@ -734,6 +767,7 @@ function StudioShell() {
             existingTool={publishTarget}
             initialFile={droppedFile}
             isAdmin={isAdmin}
+            quota={quota}
             onClose={() => {
               setPublishTarget(undefined);
               setDroppedFile(null);

@@ -24,24 +24,29 @@ import {
   type WorkspaceTab,
 } from '../feedbackHelpers';
 import type { ConsoleOverview, FeedbackItem, PublicConfig } from '../types';
+import { AdminPanelView } from './AdminPanelView';
 import { SpringTabs } from './motion';
 import { SharePopover } from './SharePopover';
 import { useToast } from './Toast';
 
 interface CreatorConsoleViewProps {
   config: PublicConfig | null;
+  isAdmin?: boolean;
   onOpenTool: (slug: string, tab?: WorkspaceTab) => void;
   onOpenPublish: () => void;
 }
 
 type AppFilter = 'all' | 'feedback' | 'passcode';
+type ConsoleTab = 'workspace' | 'admin';
 
 export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = ({
   config,
+  isAdmin = false,
   onOpenTool,
   onOpenPublish,
 }) => {
   const { notify } = useToast();
+  const [consoleTab, setConsoleTab] = useState<ConsoleTab>('workspace');
   const [overview, setOverview] = useState<ConsoleOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -64,6 +69,12 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = ({
   useEffect(() => {
     void loadOverview();
   }, []);
+
+  useEffect(() => {
+    if (!isAdmin && consoleTab === 'admin') {
+      setConsoleTab('workspace');
+    }
+  }, [isAdmin, consoleTab]);
 
   const filteredTools = useMemo(() => {
     const list = overview?.tools || [];
@@ -116,14 +127,12 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = ({
     }
   };
 
-  if (loading) {
-    return (
-      <main className="mx-auto max-w-[1400px] px-4 py-8 sm:px-6 sm:py-10">
-        <div className="space-y-6">
-          <div className="flex items-center justify-between">
-            <div className="h-8 w-44 rounded-lg bg-[var(--bg-subtle)]" />
-            <div className="h-9 w-28 rounded-lg bg-[var(--bg-subtle)]" />
-          </div>
+  const activeTab: ConsoleTab = isAdmin ? consoleTab : 'workspace';
+
+  const renderWorkspaceBody = () => {
+    if (loading) {
+      return (
+        <div className="mt-6 space-y-6">
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             {[1, 2, 3, 4].map((n) => (
               <div
@@ -137,14 +146,12 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = ({
           </div>
           <div className="h-64 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]" />
         </div>
-      </main>
-    );
-  }
+      );
+    }
 
-  if (error || !overview) {
-    return (
-      <main className="mx-auto max-w-[1400px] px-4 py-12 sm:px-6">
-        <div className="mx-auto max-w-md rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8 text-center">
+    if (error || !overview) {
+      return (
+        <div className="mx-auto mt-8 max-w-md rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8 text-center">
           <p className="t-heading">无法加载创作者工作台</p>
           <p className="t-body mt-2 text-[var(--ink-secondary)]">{error || '请稍后重试'}</p>
           <button
@@ -155,16 +162,14 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = ({
             <RefreshCw className="h-4 w-4" /> 重新加载
           </button>
         </div>
-      </main>
-    );
-  }
+      );
+    }
 
-  const { totals, tools, recent_feedback: recentFeedback } = overview;
+    const { totals, tools, recent_feedback: recentFeedback, quota } = overview;
 
-  if (tools.length === 0) {
-    return (
-      <main className="mx-auto max-w-[1400px] px-4 py-10 sm:px-6">
-        <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-20 text-center">
+    if (tools.length === 0) {
+      return (
+        <div className="mt-6 rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-20 text-center">
           <p className="t-heading">还没有发布过微应用</p>
           <p className="t-body mt-2 text-[var(--ink-secondary)]">
             上传单个 HTML 文件或前端构建压缩包，即可获得在线数据表、访问统计、口令保护与反馈收件箱。
@@ -177,9 +182,302 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = ({
             <Plus className="h-4 w-4" /> 发布第一个工具
           </button>
         </div>
-      </main>
+      );
+    }
+
+    return (
+      <>
+        {/* 4-Card KPI Grid */}
+        <section className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
+            <div className="flex items-center justify-between text-[var(--ink-secondary)]">
+              <span className="t-sm font-medium">我的应用</span>
+              <Layers className="h-4 w-4 text-[var(--ink-muted)]" />
+            </div>
+            <div className="t-display t-num mt-2">
+              {quota
+                ? quota.is_unlimited || quota.max_tools < 0
+                  ? `${quota.used_tools} / 不限`
+                  : `${quota.used_tools} / ${quota.max_tools}`
+                : totals.tool_count}
+            </div>
+            <p className="t-sm t-num mt-2 text-[var(--ink-muted)]">
+              {totals.public_count} 公开 · {totals.private_count} 仅直链 · {totals.passcode_count} 口令
+            </p>
+            {quota && quota.max_versions > 0 && (
+              <p className="t-sm t-num mt-1 text-[var(--ink-muted)]">
+                每应用保留最新 {quota.max_versions} 版
+              </p>
+            )}
+          </div>
+
+          <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
+            <div className="flex items-center justify-between text-[var(--ink-secondary)]">
+              <span className="t-sm font-medium">近 {overview.days} 日浏览</span>
+              <Eye className="h-4 w-4 text-[var(--accent)]" />
+            </div>
+            <div className="t-display t-num mt-2">{totals.views.toLocaleString()}</div>
+            <p className="t-sm t-num mt-2 text-[var(--ink-muted)]">
+              独立访客 {totals.uv.toLocaleString()} UV
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
+            <div className="flex items-center justify-between text-[var(--ink-secondary)]">
+              <span className="t-sm font-medium">近 {overview.days} 日交互</span>
+              <Activity className="h-4 w-4 text-[var(--ok)]" />
+            </div>
+            <div className="t-display t-num mt-2">{totals.interactions.toLocaleString()}</div>
+            <p className="t-sm mt-2 text-[var(--ink-muted)]">数据写入与埋点事件</p>
+          </div>
+
+          <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
+            <div className="flex items-center justify-between text-[var(--ink-secondary)]">
+              <span className="t-sm font-medium">待处理反馈</span>
+              <Inbox
+                className={`h-4 w-4 ${
+                  totals.open_feedback > 0 ? 'text-[var(--warn)]' : 'text-[var(--ok)]'
+                }`}
+              />
+            </div>
+            <div className="t-display t-num mt-2">{totals.open_feedback}</div>
+            <p className="t-sm mt-2 text-[var(--ink-muted)]">
+              {totals.open_feedback > 0 ? '建议及时响应或交给 AI 修复' : '全部反馈已处理完毕'}
+            </p>
+          </div>
+        </section>
+
+        {/* Main split: My Apps & Feedback Inbox */}
+        <div className="mt-8 grid grid-cols-1 gap-8 xl:grid-cols-[1.55fr_1fr]">
+          {/* My Apps */}
+          <section className="min-w-0 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="t-heading">我的微应用 ({filteredTools.length})</h2>
+              <SpringTabs
+                layoutId="console-app-filter"
+                size="sm"
+                value={filter}
+                onChange={setFilter}
+                options={[
+                  { value: 'all', label: '全部' },
+                  { value: 'feedback', label: '有待处理反馈' },
+                  { value: 'passcode', label: '口令保护' },
+                ]}
+              />
+            </div>
+
+            {filteredTools.length === 0 ? (
+              <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-6 py-12 text-center">
+                <p className="t-body text-[var(--ink-secondary)]">当前筛选条件下没有匹配的应用</p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {filteredTools.map((tool) => {
+                  const liveUrl = buildToolURL(config, tool.slug);
+                  const openFeedback = tool.open_feedback_count || 0;
+                  const warningCount = tool.security_warning_count || 0;
+
+                  return (
+                    <div
+                      key={tool.id}
+                      className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 transition-colors ease-studio hover:border-[var(--border-strong)] sm:p-5"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => onOpenTool(tool.slug, 'preview')}
+                              className="t-heading truncate text-left transition-colors ease-studio hover:text-[var(--accent)]"
+                            >
+                              {tool.name}
+                            </button>
+                            <span className="t-sm t-mono t-num rounded-md bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[var(--ink-secondary)]">
+                              v{tool.active_version}
+                            </span>
+                            <span
+                              className={`t-sm rounded-md px-2 py-0.5 font-medium ${
+                                tool.visibility === 'public'
+                                  ? 'bg-[var(--ok)]/10 text-[var(--ok)]'
+                                  : 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)]'
+                              }`}
+                            >
+                              {tool.visibility === 'public' ? '公开' : '仅直链'}
+                            </span>
+                            {tool.has_passcode && (
+                              <span className="t-sm inline-flex items-center gap-1 rounded-md bg-[var(--accent-soft)] px-2 py-0.5 font-medium text-[var(--accent)]">
+                                <Lock className="h-3.5 w-3.5" /> 口令
+                              </span>
+                            )}
+                            {warningCount > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenTool(tool.slug, 'settings')}
+                                className="t-sm t-num inline-flex items-center gap-1 rounded-md bg-[var(--warn)]/10 px-2 py-0.5 font-medium text-[var(--warn)] hover:bg-[var(--warn)]/15"
+                              >
+                                <AlertTriangle className="h-3.5 w-3.5" /> {warningCount} 项风险提示
+                              </button>
+                            )}
+                          </div>
+
+                          <p className="t-sm mt-1 truncate text-[var(--ink-secondary)]">
+                            {tool.description || `/${tool.slug}`}
+                          </p>
+
+                          <div className="t-sm t-num mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[var(--ink-muted)]">
+                            <span>7日浏览 {tool.views_7d ?? 0}</span>
+                            <span>UV {tool.uv_7d ?? 0}</span>
+                            <span>交互 {tool.interactions_7d ?? 0}</span>
+                            <span
+                              className={
+                                openFeedback > 0 ? 'font-medium text-[var(--warn)]' : undefined
+                              }
+                            >
+                              待处理反馈 {openFeedback}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="shrink-0">
+                          <SharePopover
+                            liveUrl={liveUrl}
+                            toolName={tool.name}
+                            description={tool.description}
+                            hasPasscode={tool.has_passcode}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-[var(--border-hairline)] pt-3">
+                        <button
+                          type="button"
+                          onClick={() => onOpenTool(tool.slug, 'analytics')}
+                          className="t-sm inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
+                        >
+                          <BarChart3 className="h-3.5 w-3.5" /> 分析
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onOpenTool(tool.slug, 'data')}
+                          className="t-sm inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
+                        >
+                          <Database className="h-3.5 w-3.5" /> 数据
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onOpenTool(tool.slug, 'feedback')}
+                          className="t-sm t-num inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
+                        >
+                          <MessageSquare className="h-3.5 w-3.5" /> 反馈
+                          {openFeedback > 0 && (
+                            <span className="rounded-full bg-[var(--warn)]/15 px-1.5 py-0.2 text-[var(--warn)]">
+                              {openFeedback}
+                            </span>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onOpenTool(tool.slug, 'versions')}
+                          className="t-sm inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
+                        >
+                          <GitBranch className="h-3.5 w-3.5" /> 版本
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onOpenTool(tool.slug, 'settings')}
+                          className="t-sm inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
+                        >
+                          <Settings className="h-3.5 w-3.5" /> 设置
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* Recent Open Feedback Inbox */}
+          <section className="min-w-0 space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="t-heading">最新待处理反馈 ({recentFeedback.length})</h2>
+            </div>
+
+            {recentFeedback.length === 0 ? (
+              <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-5 py-12 text-center">
+                <p className="t-body font-medium text-[var(--ink-primary)]">暂无待处理反馈</p>
+                <p className="t-sm mt-1 text-[var(--ink-muted)]">
+                  同事在微应用内提交的 Bug 或功能建议会实时出现在这里。
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {recentFeedback.map((item) => {
+                  const kindMeta = FEEDBACK_KIND_META[item.kind] || FEEDBACK_KIND_META.other;
+                  return (
+                    <div
+                      key={item.id}
+                      className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex min-w-0 flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => onOpenTool(item.tool_slug, 'feedback')}
+                            className="t-body truncate font-semibold text-[var(--ink-primary)] hover:text-[var(--accent)]"
+                          >
+                            {item.tool_name || item.tool_slug}
+                          </button>
+                          <span className="t-sm t-mono t-num rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[var(--ink-secondary)]">
+                            v{item.version}
+                          </span>
+                          <span
+                            className={`t-sm rounded-md border px-2 py-0.5 font-medium ${kindMeta.className}`}
+                          >
+                            {kindMeta.label}
+                          </span>
+                        </div>
+                        <span className="t-sm t-num text-[var(--ink-muted)]">
+                          {formatFeedbackTime(item.created)}
+                        </span>
+                      </div>
+
+                      <p className="t-body mt-2.5 whitespace-pre-wrap break-words text-[var(--ink-primary)]">
+                        {item.content}
+                      </p>
+
+                      {item.contact && (
+                        <p className="t-sm mt-2 text-[var(--ink-muted)]">联系方式：{item.contact}</p>
+                      )}
+
+                      <div className="mt-3.5 flex flex-wrap items-center gap-2 border-t border-[var(--border-hairline)] pt-3">
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyPrompt(item)}
+                          className="t-sm inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]"
+                        >
+                          <Bot className="h-3.5 w-3.5 text-[var(--accent)]" /> 复制给 AI 修复
+                        </button>
+                        <button
+                          type="button"
+                          disabled={resolvingId === item.id}
+                          onClick={() => void handleResolveFeedback(item)}
+                          className="t-sm inline-flex items-center gap-1 rounded-lg bg-[var(--ok)]/10 px-3 py-1.5 font-medium text-[var(--ok)] transition-colors ease-studio hover:bg-[var(--ok)]/15 disabled:opacity-50"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          {resolvingId === item.id ? '处理中...' : '标记已解决'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+      </>
     );
-  }
+  };
 
   return (
     <main className="mx-auto max-w-[1400px] px-4 py-8 sm:px-6 sm:py-10">
@@ -188,17 +486,33 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = ({
         <div>
           <h1 className="t-display">创作者工作台</h1>
           <p className="t-body mt-1.5 text-[var(--ink-secondary)]">
-            集中查看你的微应用近 {overview.days} 日流量、口令与安全检查，并处理来自团队成员的反馈
+            {activeTab === 'admin'
+              ? '管理全站注册准入策略、邀请码分发归因与用户配额上限'
+              : `集中查看你的微应用近 ${overview?.days ?? 7} 日流量、口令与安全检查，并处理来自团队成员的反馈`}
           </p>
         </div>
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => void loadOverview()}
-            className="t-sm inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
-          >
-            <RefreshCw className="h-4 w-4" /> 刷新
-          </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {isAdmin && (
+            <SpringTabs
+              layoutId="console-admin-tab"
+              size="sm"
+              value={activeTab}
+              onChange={setConsoleTab}
+              options={[
+                { value: 'workspace', label: '我的应用与数据' },
+                { value: 'admin', label: '平台管理' },
+              ]}
+            />
+          )}
+          {activeTab === 'workspace' && (
+            <button
+              type="button"
+              onClick={() => void loadOverview()}
+              className="t-sm inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
+            >
+              <RefreshCw className="h-4 w-4" /> 刷新
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenPublish}
@@ -209,283 +523,7 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = ({
         </div>
       </div>
 
-      {/* 4-Card KPI Grid */}
-      <section className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
-          <div className="flex items-center justify-between text-[var(--ink-secondary)]">
-            <span className="t-sm font-medium">我的应用</span>
-            <Layers className="h-4 w-4 text-[var(--ink-muted)]" />
-          </div>
-          <div className="t-display t-num mt-2">{totals.tool_count}</div>
-          <p className="t-sm t-num mt-2 text-[var(--ink-muted)]">
-            {totals.public_count} 公开 · {totals.private_count} 仅直链 · {totals.passcode_count} 口令
-          </p>
-        </div>
-
-        <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
-          <div className="flex items-center justify-between text-[var(--ink-secondary)]">
-            <span className="t-sm font-medium">近 {overview.days} 日浏览</span>
-            <Eye className="h-4 w-4 text-[var(--accent)]" />
-          </div>
-          <div className="t-display t-num mt-2">{totals.views.toLocaleString()}</div>
-          <p className="t-sm t-num mt-2 text-[var(--ink-muted)]">
-            独立访客 {totals.uv.toLocaleString()} UV
-          </p>
-        </div>
-
-        <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
-          <div className="flex items-center justify-between text-[var(--ink-secondary)]">
-            <span className="t-sm font-medium">近 {overview.days} 日交互</span>
-            <Activity className="h-4 w-4 text-[var(--ok)]" />
-          </div>
-          <div className="t-display t-num mt-2">{totals.interactions.toLocaleString()}</div>
-          <p className="t-sm mt-2 text-[var(--ink-muted)]">数据写入与埋点事件</p>
-        </div>
-
-        <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
-          <div className="flex items-center justify-between text-[var(--ink-secondary)]">
-            <span className="t-sm font-medium">待处理反馈</span>
-            <Inbox
-              className={`h-4 w-4 ${
-                totals.open_feedback > 0 ? 'text-[var(--warn)]' : 'text-[var(--ok)]'
-              }`}
-            />
-          </div>
-          <div className="t-display t-num mt-2">{totals.open_feedback}</div>
-          <p className="t-sm mt-2 text-[var(--ink-muted)]">
-            {totals.open_feedback > 0 ? '建议及时响应或交给 AI 修复' : '全部反馈已处理完毕'}
-          </p>
-        </div>
-      </section>
-
-      {/* Main split: My Apps & Feedback Inbox */}
-      <div className="mt-8 grid grid-cols-1 gap-8 xl:grid-cols-[1.55fr_1fr]">
-        {/* My Apps */}
-        <section className="min-w-0 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="t-heading">我的微应用 ({filteredTools.length})</h2>
-            <SpringTabs
-              layoutId="console-app-filter"
-              size="sm"
-              value={filter}
-              onChange={setFilter}
-              options={[
-                { value: 'all', label: '全部' },
-                { value: 'feedback', label: '有待处理反馈' },
-                { value: 'passcode', label: '口令保护' },
-              ]}
-            />
-          </div>
-
-          {filteredTools.length === 0 ? (
-            <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-6 py-12 text-center">
-              <p className="t-body text-[var(--ink-secondary)]">当前筛选条件下没有匹配的应用</p>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {filteredTools.map((tool) => {
-                const liveUrl = buildToolURL(config, tool.slug);
-                const openFeedback = tool.open_feedback_count || 0;
-                const warningCount = tool.security_warning_count || 0;
-
-                return (
-                  <div
-                    key={tool.id}
-                    className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 transition-colors ease-studio hover:border-[var(--border-strong)] sm:p-5"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => onOpenTool(tool.slug, 'preview')}
-                            className="t-heading truncate text-left transition-colors ease-studio hover:text-[var(--accent)]"
-                          >
-                            {tool.name}
-                          </button>
-                          <span className="t-sm t-mono t-num rounded-md bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[var(--ink-secondary)]">
-                            v{tool.active_version}
-                          </span>
-                          <span
-                            className={`t-sm rounded-md px-2 py-0.5 font-medium ${
-                              tool.visibility === 'public'
-                                ? 'bg-[var(--ok)]/10 text-[var(--ok)]'
-                                : 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)]'
-                            }`}
-                          >
-                            {tool.visibility === 'public' ? '公开' : '仅直链'}
-                          </span>
-                          {tool.has_passcode && (
-                            <span className="t-sm inline-flex items-center gap-1 rounded-md bg-[var(--accent-soft)] px-2 py-0.5 font-medium text-[var(--accent)]">
-                              <Lock className="h-3.5 w-3.5" /> 口令
-                            </span>
-                          )}
-                          {warningCount > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => onOpenTool(tool.slug, 'settings')}
-                              className="t-sm t-num inline-flex items-center gap-1 rounded-md bg-[var(--warn)]/10 px-2 py-0.5 font-medium text-[var(--warn)] hover:bg-[var(--warn)]/15"
-                            >
-                              <AlertTriangle className="h-3.5 w-3.5" /> {warningCount} 项风险提示
-                            </button>
-                          )}
-                        </div>
-
-                        <p className="t-sm mt-1 truncate text-[var(--ink-secondary)]">
-                          {tool.description || `/${tool.slug}`}
-                        </p>
-
-                        <div className="t-sm t-num mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[var(--ink-muted)]">
-                          <span>7日浏览 {tool.views_7d ?? 0}</span>
-                          <span>UV {tool.uv_7d ?? 0}</span>
-                          <span>交互 {tool.interactions_7d ?? 0}</span>
-                          <span
-                            className={
-                              openFeedback > 0 ? 'font-medium text-[var(--warn)]' : undefined
-                            }
-                          >
-                            待处理反馈 {openFeedback}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="shrink-0">
-                        <SharePopover
-                          liveUrl={liveUrl}
-                          toolName={tool.name}
-                          description={tool.description}
-                          hasPasscode={tool.has_passcode}
-                        />
-                      </div>
-                    </div>
-
-                    <div className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-[var(--border-hairline)] pt-3">
-                      <button
-                        type="button"
-                        onClick={() => onOpenTool(tool.slug, 'analytics')}
-                        className="t-sm inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
-                      >
-                        <BarChart3 className="h-3.5 w-3.5" /> 分析
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onOpenTool(tool.slug, 'data')}
-                        className="t-sm inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
-                      >
-                        <Database className="h-3.5 w-3.5" /> 数据
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onOpenTool(tool.slug, 'feedback')}
-                        className="t-sm t-num inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
-                      >
-                        <MessageSquare className="h-3.5 w-3.5" /> 反馈
-                        {openFeedback > 0 && (
-                          <span className="rounded-full bg-[var(--warn)]/15 px-1.5 py-0.2 text-[var(--warn)]">
-                            {openFeedback}
-                          </span>
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onOpenTool(tool.slug, 'versions')}
-                        className="t-sm inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
-                      >
-                        <GitBranch className="h-3.5 w-3.5" /> 版本
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onOpenTool(tool.slug, 'settings')}
-                        className="t-sm inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
-                      >
-                        <Settings className="h-3.5 w-3.5" /> 设置
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-
-        {/* Recent Open Feedback Inbox */}
-        <section className="min-w-0 space-y-4">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="t-heading">最新待处理反馈 ({recentFeedback.length})</h2>
-          </div>
-
-          {recentFeedback.length === 0 ? (
-            <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-5 py-12 text-center">
-              <p className="t-body font-medium text-[var(--ink-primary)]">暂无待处理反馈</p>
-              <p className="t-sm mt-1 text-[var(--ink-muted)]">
-                同事在微应用内提交的 Bug 或功能建议会实时出现在这里。
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {recentFeedback.map((item) => {
-                const kindMeta = FEEDBACK_KIND_META[item.kind] || FEEDBACK_KIND_META.other;
-                return (
-                  <div
-                    key={item.id}
-                    className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex min-w-0 flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => onOpenTool(item.tool_slug, 'feedback')}
-                          className="t-body truncate font-semibold text-[var(--ink-primary)] hover:text-[var(--accent)]"
-                        >
-                          {item.tool_name || item.tool_slug}
-                        </button>
-                        <span className="t-sm t-mono t-num rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[var(--ink-secondary)]">
-                          v{item.version}
-                        </span>
-                        <span
-                          className={`t-sm rounded-md border px-2 py-0.5 font-medium ${kindMeta.className}`}
-                        >
-                          {kindMeta.label}
-                        </span>
-                      </div>
-                      <span className="t-sm t-num text-[var(--ink-muted)]">
-                        {formatFeedbackTime(item.created)}
-                      </span>
-                    </div>
-
-                    <p className="t-body mt-2.5 whitespace-pre-wrap break-words text-[var(--ink-primary)]">
-                      {item.content}
-                    </p>
-
-                    {item.contact && (
-                      <p className="t-sm mt-2 text-[var(--ink-muted)]">联系方式：{item.contact}</p>
-                    )}
-
-                    <div className="mt-3.5 flex flex-wrap items-center gap-2 border-t border-[var(--border-hairline)] pt-3">
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyPrompt(item)}
-                        className="t-sm inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]"
-                      >
-                        <Bot className="h-3.5 w-3.5 text-[var(--accent)]" /> 复制给 AI 修复
-                      </button>
-                      <button
-                        type="button"
-                        disabled={resolvingId === item.id}
-                        onClick={() => void handleResolveFeedback(item)}
-                        className="t-sm inline-flex items-center gap-1 rounded-lg bg-[var(--ok)]/10 px-3 py-1.5 font-medium text-[var(--ok)] transition-colors ease-studio hover:bg-[var(--ok)]/15 disabled:opacity-50"
-                      >
-                        <Check className="h-3.5 w-3.5" />
-                        {resolvingId === item.id ? '处理中...' : '标记已解决'}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      </div>
+      {activeTab === 'admin' && isAdmin ? <AdminPanelView /> : renderWorkspaceBody()}
     </main>
   );
 };

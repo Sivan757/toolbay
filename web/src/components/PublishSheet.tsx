@@ -4,12 +4,13 @@ import { ChevronDown, ChevronRight, FileCode2, Upload, X } from 'lucide-react';
 import { api } from '../api';
 import { SpringTabs } from './motion';
 import { useToast } from './Toast';
-import type { ToolItem, VersionItem } from '../types';
+import type { QuotaSummary, ToolItem, VersionItem } from '../types';
 
 interface PublishSheetProps {
   existingTool?: ToolItem | null;
   initialFile?: File | null;
   isAdmin?: boolean;
+  quota?: QuotaSummary | null;
   onClose: () => void;
   onPublished: (tool: ToolItem, version: VersionItem) => void;
 }
@@ -67,6 +68,7 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
   existingTool,
   initialFile,
   isAdmin = false,
+  quota = null,
   onClose,
   onPublished,
 }) => {
@@ -215,6 +217,25 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-5 p-6">
+          {!existingTool && quota && !quota.is_unlimited && quota.max_tools > 0 && (
+            <div
+              className={`t-sm t-num rounded-xl border px-3.5 py-2.5 ${
+                quota.used_tools >= quota.max_tools
+                  ? 'border-[var(--danger)]/30 bg-[var(--danger)]/5 text-[var(--danger)]'
+                  : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-secondary)]'
+              }`}
+            >
+              当前已使用应用配额：{quota.used_tools} / {quota.max_tools}
+              {quota.used_tools >= quota.max_tools && '（已达应用数量上限，请先清理旧应用或联系管理员扩容）'}
+            </div>
+          )}
+
+          {existingTool && quota && !quota.is_unlimited && quota.max_versions > 0 && (
+            <div className="t-sm t-num rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-[var(--ink-secondary)]">
+              每应用最多保留 {quota.max_versions} 个版本，发布后将自动清理最旧的非线上版本
+            </div>
+          )}
+
           {/* Segmented mode selector */}
           <SpringTabs
             layoutId="publish-mode"

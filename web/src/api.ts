@@ -1,10 +1,15 @@
 import type {
+  AdminSettings,
+  AdminUserProfile,
   APITokenItem,
+  AuthChallenge,
   ConsoleOverview,
   DataSummary,
   FeedbackItem,
   FeedbackListResponse,
+  InviteCodeItem,
   PublicConfig,
+  QuotaSummary,
   RowItem,
   ToolAnalytics,
   ToolItem,
@@ -69,12 +74,19 @@ export const api = {
     return data;
   },
 
+  getAuthChallenge: () => req<AuthChallenge>('/api/toolbay/auth/challenge'),
+
   register: async (payload: {
     email: string;
     password: string;
     password_confirm: string;
     name?: string;
     handle?: string;
+    invite_code?: string;
+    turnstile_token?: string;
+    pow_challenge?: string;
+    pow_nonce?: string;
+    website?: string;
   }) => {
     const data = await req<{ token: string; user: UserActor }>('/api/toolbay/auth/register', {
       method: 'POST',
@@ -90,6 +102,7 @@ export const api = {
       user: UserActor;
       auth_mode: string;
       auth_pb_host?: string;
+      quota?: QuotaSummary;
     }>('/api/toolbay/me'),
 
   listTools: (scope: 'all' | 'mine' = 'all') =>
@@ -284,6 +297,56 @@ export const api = {
     req<{ status: string; user_code: string }>('/api/toolbay/oauth/device/approve', {
       method: 'POST',
       body: JSON.stringify({ user_code, action }),
+    }),
+
+  getAdminSettings: () => req<AdminSettings>('/api/toolbay/admin/settings'),
+
+  updateAdminSettings: (patch: {
+    require_invite?: boolean;
+    default_max_tools?: number;
+    default_max_versions?: number;
+  }) =>
+    req<AdminSettings>('/api/toolbay/admin/settings', {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+
+  listAdminInvites: () => req<{ items: InviteCodeItem[] }>('/api/toolbay/admin/invites'),
+
+  createAdminInvite: (payload: {
+    code?: string;
+    note?: string;
+    max_uses?: number;
+    expires_at?: string;
+  }) =>
+    req<{ item: InviteCodeItem }>('/api/toolbay/admin/invites', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateAdminInvite: (
+    id: string,
+    patch: { enabled?: boolean; max_uses?: number; note?: string }
+  ) =>
+    req<{ item: InviteCodeItem }>(`/api/toolbay/admin/invites/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+
+  deleteAdminInvite: (id: string) =>
+    req<{ deleted: boolean }>(`/api/toolbay/admin/invites/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  listAdminUsers: () => req<{ items: AdminUserProfile[] }>('/api/toolbay/admin/users'),
+
+  updateAdminUser: (
+    userId: string,
+    patch: { max_tools?: number; max_versions?: number; can_invite?: boolean }
+  ) =>
+    req<{ item: AdminUserProfile }>(`/api/toolbay/admin/users/${encodeURIComponent(userId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
     }),
 };
 

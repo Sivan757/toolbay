@@ -109,19 +109,39 @@ type UpdateToolInput struct {
 
 // Service coordinates ToolBay tools, immutable versions, data tables, and tokens.
 type Service struct {
-	app          core.App
-	cas          *cas.Store
-	analyticsMu  sync.Mutex
-	analyticsSem chan struct{}
+	app                  core.App
+	cas                  *cas.Store
+	analyticsMu          sync.Mutex
+	analyticsSem         chan struct{}
+	defaultMaxTools      int
+	defaultMaxVersions   int
+	defaultRequireInvite bool
+	inviteMu             sync.Mutex
 }
 
 // New creates a ToolBay Service.
 func New(app core.App, casStore *cas.Store) *Service {
 	return &Service{
-		app:          app,
-		cas:          casStore,
-		analyticsSem: make(chan struct{}, 64),
+		app:                  app,
+		cas:                  casStore,
+		analyticsSem:         make(chan struct{}, 64),
+		defaultMaxTools:      5,
+		defaultMaxVersions:   3,
+		defaultRequireInvite: false,
 	}
+}
+
+// ConfigureQuotas sets default tool/version quotas and invite requirement fallback values.
+func (s *Service) ConfigureQuotas(maxTools, maxVersions int, requireInvite bool) {
+	if maxTools < 0 {
+		maxTools = 0
+	}
+	if maxVersions < 0 {
+		maxVersions = 0
+	}
+	s.defaultMaxTools = maxTools
+	s.defaultMaxVersions = maxVersions
+	s.defaultRequireInvite = requireInvite
 }
 
 // App exposes the underlying PocketBase app instance.
@@ -275,11 +295,24 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 		return nil, nil, err
 	}
 
+	if actor != nil {
+		_, _ = s.EnsureUserProfile(actor, "")
+	}
+
 	toolRec, err := s.FindToolRecord(slug)
 	isNew := false
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
 			return nil, nil, err
+		}
+		if actor != nil && !actor.IsAdmin {
+			quota, qErr := s.ResolveUserQuota(actor)
+			if qErr != nil {
+				return nil, nil, qErr
+			}
+			if !quota.IsUnlimited && quota.MaxTools > 0 && quota.UsedTools >= quota.MaxTools {
+				return nil, nil, fmt.Errorf("%w: 当前最多允许创建 %d 个应用，请删除旧应用或联系管理员扩容", ErrQuotaExceeded, quota.MaxTools)
+			}
 		}
 		isNew = true
 		toolRec = core.NewRecord(toolsCol)
@@ -393,6 +426,12 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 	}
 	if err := s.app.Save(toolRec); err != nil {
 		return nil, nil, err
+	}
+
+	if actor != nil && !actor.IsAdmin {
+		if quota, qErr := s.ResolveUserQuota(actor); qErr == nil && quota.MaxVersions > 0 {
+			_ = s.PruneOldVersions(slug, toolRec.GetInt("active_version"), quota.MaxVersions)
+		}
 	}
 
 	canManage := actor == nil || CanManage(actor, toolRec)

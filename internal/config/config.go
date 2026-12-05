@@ -26,6 +26,11 @@ type Config struct {
 	AdminPassword         string
 	Secret                string
 	SeedDemos             bool
+	MaxToolsPerUser       int
+	MaxVersionsPerTool    int
+	RequireInviteCode     bool
+	TurnstileSiteKey      string
+	TurnstileSecretKey    string
 }
 
 // Load reads configuration from environment variables and ensures persistent secret setup.
@@ -71,6 +76,11 @@ func Load() (*Config, error) {
 		AdminPassword:         envOrDefault("TOOLBAY_ADMIN_PASSWORD", "toolbay-admin-2026"),
 		Secret:                secret,
 		SeedDemos:             envBool("TOOLBAY_SEED_DEMOS", true),
+		MaxToolsPerUser:       envIntAllowZero("TOOLBAY_MAX_TOOLS_PER_USER", 5),
+		MaxVersionsPerTool:    envIntAllowZero("TOOLBAY_MAX_VERSIONS_PER_TOOL", 3),
+		RequireInviteCode:     envBool("TOOLBAY_REQUIRE_INVITE", false),
+		TurnstileSiteKey:      strings.TrimSpace(os.Getenv("TOOLBAY_TURNSTILE_SITE_KEY")),
+		TurnstileSecretKey:    strings.TrimSpace(os.Getenv("TOOLBAY_TURNSTILE_SECRET_KEY")),
 	}, nil
 }
 
@@ -118,6 +128,18 @@ func envInt(key string, fallback int) int {
 	}
 	n, err := strconv.Atoi(v)
 	if err != nil || n <= 0 {
+		return fallback
+	}
+	return n
+}
+
+func envIntAllowZero(key string, fallback int) int {
+	v := strings.TrimSpace(os.Getenv(key))
+	if v == "" {
+		return fallback
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 {
 		return fallback
 	}
 	return n

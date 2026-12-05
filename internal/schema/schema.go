@@ -18,6 +18,9 @@ const (
 	ColAnalyticsDaily    = "tb_analytics_daily"
 	ColAnalyticsVisitors = "tb_analytics_visitors"
 	ColFeedback          = "tb_feedback"
+	ColUserProfiles      = "tb_user_profiles"
+	ColInviteCodes       = "tb_invite_codes"
+	ColSettings          = "tb_settings"
 )
 
 // EnsureSchema creates the ToolBay collections and initial superuser idempotently.
@@ -49,6 +52,15 @@ func EnsureSchema(app core.App, cfg *config.Config) error {
 		return err
 	}
 	if err := ensureFeedbackCollection(app); err != nil {
+		return err
+	}
+	if err := ensureUserProfilesCollection(app); err != nil {
+		return err
+	}
+	if err := ensureInviteCodesCollection(app); err != nil {
+		return err
+	}
+	if err := ensureSettingsCollection(app); err != nil {
 		return err
 	}
 	if cfg.AuthPBURL == "" {
@@ -320,5 +332,63 @@ func ensureFeedbackCollection(app core.App) error {
 		&core.AutodateField{Name: "created", OnCreate: true},
 	)
 	col.AddIndex("idx_tb_feedback_slug_ver", false, "tool_slug, version, created", "")
+	return app.Save(col)
+}
+
+func ensureUserProfilesCollection(app core.App) error {
+	if _, err := app.FindCollectionByNameOrId(ColUserProfiles); err == nil {
+		return nil
+	}
+
+	col := core.NewBaseCollection(ColUserProfiles)
+	col.Fields.Add(
+		&core.TextField{Name: "user_id", Required: true, Max: 80},
+		&core.TextField{Name: "email", Max: 160},
+		&core.TextField{Name: "name", Max: 120},
+		&core.TextField{Name: "invited_by_code", Max: 64},
+		&core.NumberField{Name: "max_tools", OnlyInt: true},
+		&core.NumberField{Name: "max_versions", OnlyInt: true},
+		&core.BoolField{Name: "can_invite"},
+		&core.AutodateField{Name: "created", OnCreate: true},
+		&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
+	)
+	col.AddIndex("idx_tb_user_profiles_user_id", true, "user_id", "")
+	col.AddIndex("idx_tb_user_profiles_invited_by", false, "invited_by_code", "")
+	return app.Save(col)
+}
+
+func ensureInviteCodesCollection(app core.App) error {
+	if _, err := app.FindCollectionByNameOrId(ColInviteCodes); err == nil {
+		return nil
+	}
+
+	col := core.NewBaseCollection(ColInviteCodes)
+	col.Fields.Add(
+		&core.TextField{Name: "code", Required: true, Max: 64},
+		&core.TextField{Name: "note", Max: 240},
+		&core.NumberField{Name: "max_uses", OnlyInt: true},
+		&core.NumberField{Name: "used_count", OnlyInt: true},
+		&core.BoolField{Name: "enabled"},
+		&core.TextField{Name: "expires_at", Max: 64},
+		&core.TextField{Name: "created_by", Max: 80},
+		&core.AutodateField{Name: "created", OnCreate: true},
+		&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
+	)
+	col.AddIndex("idx_tb_invite_codes_code", true, "code", "")
+	return app.Save(col)
+}
+
+func ensureSettingsCollection(app core.App) error {
+	if _, err := app.FindCollectionByNameOrId(ColSettings); err == nil {
+		return nil
+	}
+
+	col := core.NewBaseCollection(ColSettings)
+	col.Fields.Add(
+		&core.TextField{Name: "key", Required: true, Max: 80},
+		&core.JSONField{Name: "value", MaxSize: 65536},
+		&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
+	)
+	col.AddIndex("idx_tb_settings_key", true, "key", "")
 	return app.Save(col)
 }

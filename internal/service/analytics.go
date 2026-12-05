@@ -81,6 +81,7 @@ type OverviewTotals struct {
 type ConsoleOverviewResponse struct {
 	Days           int            `json:"days"`
 	Totals         OverviewTotals `json:"totals"`
+	Quota          QuotaSummary   `json:"quota"`
 	Tools          []ToolDTO      `json:"tools"`
 	RecentFeedback []FeedbackDTO  `json:"recent_feedback"`
 }
@@ -151,6 +152,17 @@ func (s *Service) RecordEventAsync(slug string, version int, eventName string) {
 }
 
 func (s *Service) recordPageView(slug string, version int, visitorHash string) {
+	if s.app == nil || !s.app.IsBootstrapped() {
+		return
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			if s.app == nil || !s.app.IsBootstrapped() {
+				return
+			}
+			panic(r)
+		}
+	}()
 	day := TodayShanghai()
 	s.analyticsMu.Lock()
 	defer s.analyticsMu.Unlock()
@@ -177,6 +189,17 @@ func (s *Service) recordPageView(slug string, version int, visitorHash string) {
 }
 
 func (s *Service) recordEvent(slug string, version int, eventName string) {
+	if s.app == nil || !s.app.IsBootstrapped() {
+		return
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			if s.app == nil || !s.app.IsBootstrapped() {
+				return
+			}
+			panic(r)
+		}
+	}()
 	day := TodayShanghai()
 	s.analyticsMu.Lock()
 	defer s.analyticsMu.Unlock()
@@ -530,6 +553,8 @@ func (s *Service) GetConsoleOverview(actor *auth.Actor, days int) (*ConsoleOverv
 	if actor == nil {
 		return nil, fmt.Errorf("%w: authentication required", ErrForbidden)
 	}
+	_, _ = s.EnsureUserProfile(actor, "")
+	quota, _ := s.ResolveUserQuota(actor)
 	days, _, startDay := dateRangeShanghai(days)
 
 	var (
@@ -618,6 +643,7 @@ func (s *Service) GetConsoleOverview(actor *auth.Actor, days int) (*ConsoleOverv
 	return &ConsoleOverviewResponse{
 		Days:           days,
 		Totals:         totals,
+		Quota:          quota,
 		Tools:          tools,
 		RecentFeedback: recentFeedback,
 	}, nil
