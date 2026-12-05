@@ -67,6 +67,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
   const [editStrict, setEditStrict] = useState(true);
   const [editCDN, setEditCDN] = useState(false);
   const [editReadOnly, setEditReadOnly] = useState(false);
+  const [editPinned, setEditPinned] = useState(false);
   const [editPasscode, setEditPasscode] = useState('');
   const [clearPasscode, setClearPasscode] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -93,6 +94,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
         setEditStrict(res.tool.strict_csp);
         setEditCDN(res.tool.allow_external_cdn);
         setEditReadOnly(res.tool.data_readonly);
+        setEditPinned(Boolean(res.tool.pinned));
         setEditPasscode('');
         setClearPasscode(false);
       } else {
@@ -174,6 +176,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
       };
       if (isAdmin) {
         patch.strict_csp = editStrict;
+        patch.pinned = editPinned;
       }
       if (clearPasscode) {
         patch.passcode = '';
@@ -691,6 +694,16 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
                   onChange={(e) => setEditReadOnly(e.target.checked)}
                 />
               </label>
+              {isAdmin && (
+                <label className="t-body flex items-center justify-between gap-4">
+                  <span>置顶到微应用广场首位（管理员）</span>
+                  <input
+                    type="checkbox"
+                    checked={editPinned}
+                    onChange={(e) => setEditPinned(e.target.checked)}
+                  />
+                </label>
+              )}
             </div>
 
             <button

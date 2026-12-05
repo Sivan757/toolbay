@@ -593,6 +593,7 @@ function StudioShell() {
                 {filteredTools.map((tool, index) => {
                   const liveURL = buildToolURL(config, tool.slug);
                   const metaParts = [
+                    tool.pinned ? '置顶' : null,
                     tool.category || '效率工具',
                     `v${tool.active_version}`,
                     tool.owner_name || null,
@@ -603,23 +604,27 @@ function StudioShell() {
 
                   return (
                     <SpotlightCard key={tool.id} index={index}>
-                      <button
-                        type="button"
-                        onClick={() => openToolDetail(tool.slug, 'preview', 'gallery')}
+                      <a
+                        href={liveURL}
+                        target="_blank"
+                        rel="noreferrer"
+                        aria-label={`打开 ${tool.name}`}
                         className="block w-full text-left focus:outline-none"
                       >
                         <ToolThumbnail
                           src={liveURL}
                           title={tool.name}
                           hasPasscode={tool.has_passcode}
+                          eager={index < 6}
                         />
-                      </button>
+                      </a>
 
                       <div className="flex flex-1 flex-col p-5">
                         <div className="flex items-start justify-between gap-3">
-                          <button
-                            type="button"
-                            onClick={() => openToolDetail(tool.slug, 'preview', 'gallery')}
+                          <a
+                            href={liveURL}
+                            target="_blank"
+                            rel="noreferrer"
                             className="t-heading flex items-center gap-1.5 text-left transition-colors ease-studio group-hover:text-[var(--accent)]"
                           >
                             <span>{tool.name}</span>
@@ -629,7 +634,7 @@ function StudioShell() {
                                 aria-label="口令保护"
                               />
                             )}
-                          </button>
+                          </a>
                           <a
                             href={liveURL}
                             target="_blank"
@@ -645,8 +650,17 @@ function StudioShell() {
                           {tool.description || '独立运行在安全沙箱中的单页微应用'}
                         </p>
 
-                        <div className="t-sm t-num mt-auto pt-4 text-[var(--ink-muted)]">
-                          {metaParts.join(' · ')}
+                        <div className="t-sm t-num mt-auto flex items-center justify-between gap-2 pt-4 text-[var(--ink-muted)]">
+                          <span>{metaParts.join(' · ')}</span>
+                          {tool.can_manage && (
+                            <button
+                              type="button"
+                              onClick={() => openToolDetail(tool.slug, 'analytics', 'gallery')}
+                              className="shrink-0 rounded-md px-2 py-0.5 font-medium text-[var(--accent)] transition-colors ease-studio hover:bg-[var(--accent)]/8"
+                            >
+                              管理
+                            </button>
+                          )}
                         </div>
                       </div>
                     </SpotlightCard>

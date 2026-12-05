@@ -80,4 +80,12 @@ func TestEnsureDemosSeedsCleanOfficialShowcaseAndTaskBoard(t *testing.T) {
 	if err != nil || len(taskRows) != 5 {
 		t.Fatalf("expected 5 task rows on task-board, got len=%d err=%v", len(taskRows), err)
 	}
+
+	listed, err := svc.ListTools(nil, "all")
+	if err != nil || len(listed) < 2 {
+		t.Fatalf("expected public tools listed, err=%v len=%d", err, len(listed))
+	}
+	if listed[0].Slug != "toolbay-home" || !listed[0].Pinned {
+		t.Fatalf("expected pinned toolbay-home first in gallery, got %+v", listed[0])
+	}
 }

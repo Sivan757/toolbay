@@ -149,6 +149,7 @@ export const api = {
         | 'strict_csp'
         | 'allow_external_cdn'
         | 'data_readonly'
+        | 'pinned'
       >
     > & { passcode?: string }
   ) =>

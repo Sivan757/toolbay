@@ -39,6 +39,7 @@ type ToolDTO struct {
 	LatestVersion        int                       `json:"latest_version"`
 	Visibility           string                    `json:"visibility"`
 	HasPasscode          bool                      `json:"has_passcode"`
+	Pinned               bool                      `json:"pinned"`
 	StrictCSP            bool                      `json:"strict_csp"`
 	AllowExternalCDN     bool                      `json:"allow_external_cdn"`
 	DataReadOnly         bool                      `json:"data_readonly"`
@@ -87,6 +88,7 @@ type PublishInput struct {
 	Changelog        string
 	Visibility       string
 	Passcode         *string
+	Pinned           *bool
 	StrictCSP        *bool
 	AllowExternalCDN *bool
 	SourceType       string
@@ -102,6 +104,7 @@ type UpdateToolInput struct {
 	Category         *string `json:"category"`
 	Visibility       *string `json:"visibility"`
 	Passcode         *string `json:"passcode"`
+	Pinned           *bool   `json:"pinned"`
 	StrictCSP        *bool   `json:"strict_csp"`
 	AllowExternalCDN *bool   `json:"allow_external_cdn"`
 	DataReadOnly     *bool   `json:"data_readonly"`
@@ -210,9 +213,9 @@ func (s *Service) ListTools(actor *auth.Actor, scope string) ([]ToolDTO, error) 
 		err     error
 	)
 	if params != nil {
-		records, err = s.app.FindRecordsByFilter(schema.ColTools, filter, "-updated", 200, 0, params)
+		records, err = s.app.FindRecordsByFilter(schema.ColTools, filter, "-pinned,-updated", 200, 0, params)
 	} else {
-		records, err = s.app.FindRecordsByFilter(schema.ColTools, filter, "-updated", 200, 0)
+		records, err = s.app.FindRecordsByFilter(schema.ColTools, filter, "-pinned,-updated", 200, 0)
 	}
 	if err != nil {
 		return nil, err
@@ -356,6 +359,11 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 		}
 		toolRec.Set("allow_external_cdn", allowCDN)
 		toolRec.Set("data_readonly", false)
+		pinned := false
+		if in.Pinned != nil && (actor == nil || actor.IsAdmin) {
+			pinned = *in.Pinned
+		}
+		toolRec.Set("pinned", pinned)
 		toolRec.Set("active_version", 0)
 		toolRec.Set("latest_version", 0)
 		if err := applyPasscode(toolRec, slug, in.Passcode); err != nil {
@@ -393,6 +401,9 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 		}
 		if in.AllowExternalCDN != nil {
 			toolRec.Set("allow_external_cdn", *in.AllowExternalCDN)
+		}
+		if in.Pinned != nil && (actor == nil || actor.IsAdmin) {
+			toolRec.Set("pinned", *in.Pinned)
 		}
 		if err := applyPasscode(toolRec, slug, in.Passcode); err != nil {
 			return nil, nil, err
@@ -541,6 +552,12 @@ func (s *Service) UpdateTool(slug string, in UpdateToolInput, actor *auth.Actor)
 	if in.DataReadOnly != nil {
 		toolRec.Set("data_readonly", *in.DataReadOnly)
 	}
+	if in.Pinned != nil {
+		if actor == nil || !actor.IsAdmin {
+			return nil, fmt.Errorf("%w: 只有管理员可以置顶应用", ErrForbidden)
+		}
+		toolRec.Set("pinned", *in.Pinned)
+	}
 	if err := applyPasscode(toolRec, toolRec.GetString("slug"), in.Passcode); err != nil {
 		return nil, err
 	}
@@ -616,6 +633,7 @@ func (s *Service) recordToToolDTO(rec *core.Record, canManage bool, includeOwner
 		LatestVersion:    rec.GetInt("latest_version"),
 		Visibility:       rec.GetString("visibility"),
 		HasPasscode:      rec.GetString("access_code_hash") != "",
+		Pinned:           rec.GetBool("pinned"),
 		StrictCSP:        rec.GetBool("strict_csp"),
 		AllowExternalCDN: rec.GetBool("allow_external_cdn"),
 		DataReadOnly:     rec.GetBool("data_readonly"),

@@ -63,6 +63,7 @@ func EnsureDemos(svc *service.Service) error {
 
 	strict := true
 	allowCDN := false
+	pinnedHome := true
 	fixtures := DefaultDemoData()
 
 	// 1. toolbay-home (official interactive homepage hosted on ToolBay itself)
@@ -73,6 +74,7 @@ func EnsureDemos(svc *service.Service) error {
 		Category:         "官方展示",
 		Changelog:        "v1：官方互动首页（含互动星标、架构演练、AI Agent 一键配置与访客创意墙）",
 		Visibility:       "public",
+		Pinned:           &pinnedHome,
 		StrictCSP:        &strict,
 		AllowExternalCDN: &allowCDN,
 		SourceType:       "seed",

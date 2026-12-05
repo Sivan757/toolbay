@@ -100,6 +100,7 @@ export interface ToolItem {
   allow_external_cdn: boolean;
   data_readonly: boolean;
   has_passcode: boolean;
+  pinned?: boolean;
   external_urls?: string[];
   external_url_count: number;
   security_warnings?: SecurityWarning[];

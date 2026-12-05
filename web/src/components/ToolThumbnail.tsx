@@ -5,6 +5,7 @@ interface ToolThumbnailProps {
   src: string;
   title: string;
   hasPasscode?: boolean;
+  eager?: boolean;
 }
 
 const VIRTUAL_WIDTH = 1120;
@@ -14,6 +15,7 @@ export const ToolThumbnail: React.FC<ToolThumbnailProps> = ({
   src,
   title,
   hasPasscode = false,
+  eager = false,
 }) => {
   const hostRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0.32);
@@ -71,7 +73,7 @@ export const ToolThumbnail: React.FC<ToolThumbnailProps> = ({
         src={previewSrc}
         title={title}
         tabIndex={-1}
-        loading="lazy"
+        loading={eager ? 'eager' : 'lazy'}
         onLoad={() => setLoaded(true)}
         sandbox="allow-scripts"
         style={{

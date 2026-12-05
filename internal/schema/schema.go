@@ -128,6 +128,10 @@ func ensureToolsCollection(app core.App) (*core.Collection, error) {
 			existing.Fields.Add(&core.TextField{Name: "access_code_hash", Max: 128})
 			changed = true
 		}
+		if existing.Fields.GetByName("pinned") == nil {
+			existing.Fields.Add(&core.BoolField{Name: "pinned"})
+			changed = true
+		}
 		if ownerAdded {
 			existing.AddIndex("idx_tb_tools_owner", false, "owner_id", "")
 		}
@@ -155,6 +159,7 @@ func ensureToolsCollection(app core.App) (*core.Collection, error) {
 		&core.BoolField{Name: "strict_csp"},
 		&core.BoolField{Name: "allow_external_cdn"},
 		&core.BoolField{Name: "data_readonly"},
+		&core.BoolField{Name: "pinned"},
 		&core.AutodateField{Name: "created", OnCreate: true},
 		&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
 	)
