@@ -338,16 +338,17 @@ func (h *sandboxHandler) serveTool(w http.ResponseWriter, r *http.Request, slug,
 	ext := strings.ToLower(path.Ext(targetFile))
 	isHTML := ext == ".html" || ext == ".htm"
 
-	isPreview := false
+	hasPreviewToken := false
 	if previewTok := strings.TrimSpace(r.URL.Query().Get("tb_preview_token")); previewTok != "" {
 		if _, err := h.signer.VerifyPreviewToken(previewTok, normSlug); err == nil {
-			isPreview = true
+			hasPreviewToken = true
 		}
 	}
+	isPreview := hasPreviewToken || r.URL.Query().Get("_tb_preview") == "1"
 
 	storedHash := toolRec.GetString("access_code_hash")
 	if storedHash != "" {
-		unlocked := isPreview
+		unlocked := hasPreviewToken
 		if !unlocked {
 			if c, err := r.Cookie(passcodeCookieName(normSlug)); err == nil {
 				if _, err := h.signer.VerifyPasscodeCookie(c.Value, normSlug, passcodeCookiePrefix(storedHash)); err == nil {
@@ -373,7 +374,7 @@ func (h *sandboxHandler) serveTool(w http.ResponseWriter, r *http.Request, slug,
 			http.Error(w, "Unauthorized", http.StatusUnauthorized)
 			return
 		}
-		if isPreview && isHTML {
+		if hasPreviewToken && isHTML {
 			if cookieTok, err := h.signer.IssuePasscodeCookie(normSlug, passcodeCookiePrefix(storedHash), 7*24*time.Hour); err == nil {
 				setPasscodeCookie(w, r, normSlug, cookieTok)
 			}
