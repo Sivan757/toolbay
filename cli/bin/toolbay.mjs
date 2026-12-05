@@ -80,18 +80,18 @@ Usage:
 function printSDKGuide() {
   console.log(`window.ToolBay SDK (auto-injected into hosted HTML pages):
 
-  ToolBay.info()                                        -> { slug, version, readOnly, apiBase }
-  await ToolBay.kv.get(key)                             -> any | null
-  await ToolBay.kv.set(key, value)                      -> value
-  await ToolBay.kv.del(key)                             -> { deleted: true }
-  await ToolBay.kv.list()                               -> [{ id, key, value, updated_by, updated }]
-  await ToolBay.table(name).list(limit?)                -> [{ id, table_name, data, created, updated }]
-  await ToolBay.table(name).add(rowObj)                 -> { id, ... }
-  await ToolBay.table(name).update(id, patch)           -> { id, ... }
-  await ToolBay.table(name).remove(id)                  -> { deleted: true }
-  ToolBay.table(name).exportUrl('csv'|'json')           -> URL string
-  ToolBay.track(event)                                  -> send custom analytics event
-  await ToolBay.feedback({ kind, rating, content, contact }) -> submit user feedback
+  ToolBay.info()                                             -> { slug, toolName, version, readOnly, preview, apiBase }
+  await ToolBay.kv.get(key)                                  -> any | null
+  await ToolBay.kv.set(key, value)                           -> value
+  await ToolBay.kv.del(key)                                  -> { deleted: true }
+  await ToolBay.kv.list()                                    -> [{ id, key, value, updated_by, updated }]
+  await ToolBay.table(name).list(limit?)                     -> [{ id, table_name, data, created, updated }]
+  await ToolBay.table(name).add(rowObj)                      -> { id, ... }
+  await ToolBay.table(name).update(id, patch)                -> { id, ... }
+  await ToolBay.table(name).remove(id)                       -> { deleted: true }
+  ToolBay.table(name).exportUrl('csv'|'json')                -> URL string
+  ToolBay.track(event)                                       -> send custom analytics event
+  await ToolBay.feedback({ kind, rating, content, contact }) -> kind: 'bug'|'idea'|'praise'|'other'
 `);
 }
 
@@ -153,6 +153,15 @@ async function main() {
         outJSON({ server, ...me });
       } else {
         console.log(`${me.user.name} <${me.user.email}> [${me.user.role}] @ ${server}`);
+        if (me.quota) {
+          if (me.quota.is_unlimited) {
+            console.log(`配额：不限（管理员 · 当前已有 ${me.quota.used_tools} 个应用）`);
+          } else {
+            const maxT = me.quota.max_tools > 0 ? me.quota.max_tools : '不限';
+            const maxV = me.quota.max_versions > 0 ? me.quota.max_versions : '不限';
+            console.log(`配额：已用 ${me.quota.used_tools} / ${maxT} 个应用，单应用保留最新 ${maxV} 版`);
+          }
+        }
       }
       return;
     }

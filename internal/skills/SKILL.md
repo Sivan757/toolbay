@@ -46,7 +46,7 @@ Rules for generated micro-apps:
 
 ```js
 // Inspect runtime context
-const info = ToolBay.info(); // { slug, version, readOnly, apiBase }
+const info = ToolBay.info(); // { slug, toolName, version, readOnly, preview, apiBase }
 
 // Key-value storage (namespaced to this tool)
 await ToolBay.kv.set('settings', { cutoff: '11:45', note: 'Extra cilantro?' });
@@ -70,12 +70,18 @@ ToolBay.track('export');
 
 // Built-in user feedback submission (optional in-app trigger; sandbox also provides feedback widget)
 await ToolBay.feedback({
-  kind: 'bug',       // e.g. 'bug' | 'feature' | 'praise'
-  rating: 5,         // 1-5 (optional)
+  kind: 'idea',      // 'bug' | 'idea' | 'praise' | 'other'
+  rating: 5,         // 0-5 (optional)
   content: '导出 CSV 按钮很顺手，希望能支持筛选日期',
   contact: 'alice@example.com', // optional
 });
 ```
+
+### Runtime Quotas & Limits
+
+- **Account & Version Quotas**: By default each member may create up to **5** micro-apps, and each micro-app keeps up to the latest **3** immutable versions (older non-active versions are pruned automatically while the live `active_version` is always protected). Inspect your active quota anytime via `toolbay whoami --json` (admins have unlimited quotas).
+- **Per-Tool Data Quotas**: Up to **2,000** rows across tables and **200** KV keys per tool (max 2 MiB JSON per entry/row); upload bundles support up to **10 MiB** HTML or **20 MiB** / **200 files** ZIP.
+- **Rate Limits**: Sandbox writes `60/min`, custom `track` events `120/min`, `feedback` `10/min`, passcode `/_unlock` `10/min`.
 
 > Tip for Agents: When generating interactive tools, wire `ToolBay.track('<action>')` on 2–3 key user actions (e.g. `submit`, `vote`, `export`) so creators can inspect usage funnels via `toolbay stats <slug>`.
 
