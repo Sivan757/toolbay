@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -121,7 +122,13 @@ type Service struct {
 	app                  core.App
 	cas                  *cas.Store
 	analyticsMu          sync.Mutex
-	analyticsSem         chan struct{}
+	analyticsBufMu       sync.Mutex
+	analyticsBuf         *analyticsBuffer
+	workerMu             sync.Mutex
+	workerCancel         context.CancelFunc
+	workerWG             sync.WaitGroup
+	gcMu                 sync.RWMutex
+	lastGC               *CASGCReport
 	defaultMaxTools      int
 	defaultMaxVersions   int
 	defaultRequireInvite bool
@@ -133,7 +140,7 @@ func New(app core.App, casStore *cas.Store) *Service {
 	return &Service{
 		app:                  app,
 		cas:                  casStore,
-		analyticsSem:         make(chan struct{}, 64),
+		analyticsBuf:         newAnalyticsBuffer(),
 		defaultMaxTools:      5,
 		defaultMaxVersions:   3,
 		defaultRequireInvite: false,

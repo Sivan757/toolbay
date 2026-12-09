@@ -45,6 +45,7 @@ func main() {
 	app := pocketbase.NewWithConfig(pocketbase.Config{
 		DefaultDataDir: cfg.DataDir,
 	})
+	app.RootCmd.Version = config.AppVersion
 
 	casStore, err := cas.New(filepath.Join(cfg.DataDir, "cas"))
 	if err != nil {
@@ -104,10 +105,13 @@ func main() {
 			}
 		}()
 
+		svc.StartBackgroundWorkers(context.Background())
+
 		return se.Next()
 	})
 
 	app.OnTerminate().BindFunc(func(te *core.TerminateEvent) error {
+		svc.StopBackgroundWorkers()
 		if sandboxSrv != nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()

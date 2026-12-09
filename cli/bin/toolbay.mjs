@@ -76,6 +76,10 @@ Usage:
   toolbay data export <slug> <table> [--format csv|json] [-o <file>]
   toolbay kv get|set|del <slug> <key> [value] [--json]
 
+  toolbay admin status [--json]
+  toolbay admin gc [--min-age-minutes <n>] [--json]
+  toolbay admin backup [-o, --output <file>] [--json]
+
   toolbay sdk
   toolbay skill install [--agent all|claude|cursor|codex|antigravity] [--target <dir>]
   toolbay skill show
@@ -116,6 +120,15 @@ function parseBoolFlag(val, flagName) {
 
 function outJSON(obj) {
   console.log(JSON.stringify(obj, null, 2));
+}
+
+function formatBytes(bytes) {
+  if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes < 0) return '-';
+  if (bytes === 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 async function main() {
@@ -631,6 +644,79 @@ async function main() {
         return;
       }
       throw new Error('Usage: toolbay kv <get|set|del> <slug> <key> [value]');
+    }
+
+    case 'admin': {
+      requireToken(cfg);
+      const sub = positionals[1];
+      const client = new ToolBayClient(server, cfg.token);
+
+      if (sub === 'status') {
+        const res = await client.getAdminSystem();
+        if (flags.json) {
+          outJSON(res);
+          return;
+        }
+        const ver = res.version ? (String(res.version).startsWith('v') ? res.version : `v${res.version}`) : '-';
+        console.log(`系统状态（ToolBay ${ver}）`);
+        console.log(`  数据库大小:        ${formatBytes(res.database_bytes)} (${res.database_bytes ?? 0} B)`);
+        console.log(`  静态资源对象:      ${res.cas_blob_count ?? 0} 个 (${formatBytes(res.cas_total_bytes)})`);
+        console.log(`  待写入访问队列:    ${res.pending_analytics_count ?? 0} 条`);
+        console.log(`  应用 / 版本 / 用户: ${res.tool_count ?? 0} 个应用 / ${res.version_count ?? 0} 个版本 / ${res.user_count ?? 0} 个用户`);
+        if (res.last_gc?.ran_at) {
+          console.log(`  最近存储清理:      ${res.last_gc.ran_at} (清理 ${res.last_gc.deleted ?? 0} 个，释放 ${formatBytes(res.last_gc.reclaimed_bytes)})`);
+        }
+        return;
+      }
+
+      if (sub === 'gc') {
+        let minAgeMinutes;
+        if (flags['min-age-minutes'] !== undefined) {
+          if (flags['min-age-minutes'] === true || flags['min-age-minutes'] === '') {
+            throw new Error('--min-age-minutes must be a non-negative integer');
+          }
+          const n = Number(flags['min-age-minutes']);
+          if (!Number.isInteger(n) || n < 0) {
+            throw new Error('--min-age-minutes must be a non-negative integer');
+          }
+          minAgeMinutes = n;
+        }
+        const res = await client.runAdminGC(minAgeMinutes);
+        if (flags.json) {
+          outJSON(res);
+          return;
+        }
+        console.log('孤立存储清理完成：');
+        console.log(`  扫描对象:  ${res.scanned ?? 0}`);
+        console.log(`  删除孤立:  ${res.deleted ?? 0}`);
+        console.log(`  释放空间:  ${formatBytes(res.reclaimed_bytes)} (${res.reclaimed_bytes ?? 0} B)`);
+        console.log(`  保留空间:  ${formatBytes(res.retained_bytes)} (${res.retained_bytes ?? 0} B)`);
+        return;
+      }
+
+      if (sub === 'backup') {
+        if (flags.o === true || flags.output === true) {
+          throw new Error('-o / --output requires a file path');
+        }
+        const outArg =
+          typeof flags.output === 'string' && flags.output
+            ? flags.output
+            : typeof flags.o === 'string' && flags.o
+              ? flags.o
+              : '';
+        const { data, filename } = await client.downloadAdminBackup();
+        const targetFile = outArg ? path.resolve(outArg) : path.resolve(process.cwd(), filename);
+        await fs.mkdir(path.dirname(targetFile), { recursive: true });
+        await fs.writeFile(targetFile, data);
+        if (flags.json) {
+          outJSON({ path: targetFile, filename: path.basename(targetFile), bytes: data.length });
+        } else {
+          console.log(`已保存数据库备份：${targetFile} (${formatBytes(data.length)}, ${data.length} bytes)`);
+        }
+        return;
+      }
+
+      throw new Error('Usage: toolbay admin <status|gc|backup> [options]');
     }
 
     case 'sdk': {

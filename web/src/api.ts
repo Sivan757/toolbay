@@ -3,6 +3,7 @@ import type {
   AdminUserProfile,
   APITokenItem,
   AuthChallenge,
+  CASGCResult,
   ConsoleOverview,
   DataSummary,
   FeedbackItem,
@@ -11,6 +12,7 @@ import type {
   PublicConfig,
   QuotaSummary,
   RowItem,
+  SystemHealthStats,
   ToolAnalytics,
   ToolItem,
   ToolLifecycleStatus,
@@ -83,6 +85,24 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
     );
   }
   return res.json() as Promise<T>;
+}
+
+function extractFilenameFromDisposition(header: string | null, fallback: string): string {
+  if (!header) return fallback;
+  const utf8Match = header.match(/filename\*\s*=\s*UTF-8''([^;\r\n]+)/i);
+  if (utf8Match?.[1]) {
+    try {
+      const decoded = decodeURIComponent(utf8Match[1].trim().replace(/^["']|["']$/g, ''));
+      const clean = decoded.split(/[\\/]/).pop();
+      if (clean) return clean;
+    } catch {
+      // ignore decode failure
+    }
+  }
+  const plainMatch = header.match(/filename\s*=\s*"([^"]+)"|filename\s*=\s*([^;\r\n]+)/i);
+  const raw = (plainMatch?.[1] || plainMatch?.[2] || '').trim().replace(/^["']|["']$/g, '');
+  const clean = raw.split(/[\\/]/).pop();
+  return clean || fallback;
 }
 
 export const api = {
@@ -405,6 +425,51 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(patch),
     }),
+
+  getAdminSystem: () => req<SystemHealthStats>('/api/toolbay/admin/system'),
+
+  runAdminGC: (minAgeMinutes?: number) => {
+    const hasAge = typeof minAgeMinutes === 'number' && Number.isFinite(minAgeMinutes);
+    return req<CASGCResult>(
+      `/api/toolbay/admin/gc${hasAge ? `?min_age_minutes=${encodeURIComponent(minAgeMinutes)}` : ''}`,
+      {
+        method: 'POST',
+        ...(hasAge ? { body: JSON.stringify({ min_age_minutes: minAgeMinutes }) } : {}),
+      }
+    );
+  },
+
+  downloadAdminBackup: async (): Promise<{ blob: Blob; filename: string }> => {
+    const jwt = getStoredJWT();
+    const res = await fetch('/api/toolbay/admin/backup', {
+      headers: jwt ? { Authorization: `Bearer ${jwt}` } : {},
+    });
+    if (!res.ok) {
+      let msg = res.statusText || '下载数据库备份失败';
+      let err: Record<string, unknown> | undefined;
+      try {
+        err = (await res.json()) as Record<string, unknown>;
+        msg =
+          (typeof err?.message === 'string' && err.message) ||
+          (typeof err?.error === 'string' && err.error) ||
+          msg;
+      } catch {
+        // ignore parse failure
+      }
+      throw new ApiError(
+        msg,
+        res.status,
+        typeof err?.code === 'string' ? err.code : undefined,
+        Boolean(err?.requires_sunset)
+      );
+    }
+    const filename = extractFilenameFromDisposition(
+      res.headers.get('Content-Disposition'),
+      'toolbay-backup.db'
+    );
+    const blob = await res.blob();
+    return { blob, filename };
+  },
 };
 
 export function resolveSandboxBase(cfg: PublicConfig | null): string {

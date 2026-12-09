@@ -142,6 +142,11 @@ toolbay kv set team-lunch notice '{"text":"11:45 cutoff"}'
 # Print SDK quick reference or install local skill
 toolbay sdk
 toolbay skill install --agent claude   # all | claude | cursor | codex | antigravity
+
+# Admin system health, orphan storage GC & database backup (requires is_admin: true)
+toolbay admin status --json                           # GET /api/toolbay/admin/system
+toolbay admin gc [--min-age-minutes 60] --json        # POST /api/toolbay/admin/gc
+toolbay admin backup [-o ./toolbay-backup.db] --json  # GET /api/toolbay/admin/backup
 ```
 
 ## 4. Recommended Agent Workflow

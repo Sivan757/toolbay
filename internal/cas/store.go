@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 )
 
 const (
@@ -35,6 +36,20 @@ type IngestResult struct {
 	TotalBytes int64                `json:"total_bytes"`
 	Manifest   map[string]FileEntry `json:"manifest"`
 	TextBlobs  map[string][]byte    `json:"-"`
+}
+
+// StorageStats summarizes blob counts and disk usage inside a CAS store.
+type StorageStats struct {
+	BlobCount  int   `json:"blob_count"`
+	TotalBytes int64 `json:"total_bytes"`
+}
+
+// GCResult summarizes one orphan garbage collection pass over a CAS store.
+type GCResult struct {
+	Scanned        int   `json:"scanned"`
+	Deleted        int   `json:"deleted"`
+	ReclaimedBytes int64 `json:"reclaimed_bytes"`
+	RetainedBytes  int64 `json:"retained_bytes"`
 }
 
 // Store implements SHA-256 content-addressed storage for static bundle files.
@@ -104,6 +119,110 @@ func (s *Store) Open(hash string) (*os.File, error) {
 		return nil, errors.New("invalid CAS hash")
 	}
 	return os.Open(filepath.Join(s.rootDir, hash[:2], hash))
+}
+
+// Stats walks the CAS shard layout and counts stored hash blobs and their total size.
+func (s *Store) Stats() (StorageStats, error) {
+	if s == nil {
+		return StorageStats{}, errors.New("CAS store is nil")
+	}
+	var stats StorageStats
+	err := s.walkBlobs(func(_ string, _ string, _ string, info os.FileInfo) error {
+		stats.BlobCount++
+		stats.TotalBytes += info.Size()
+		return nil
+	})
+	return stats, err
+}
+
+// SweepOrphans deletes unreferenced CAS blobs older than minAge while skipping active temp files.
+func (s *Store) SweepOrphans(referenced map[string]struct{}, minAge time.Duration) (GCResult, error) {
+	if s == nil {
+		return GCResult{}, errors.New("CAS store is nil")
+	}
+	var res GCResult
+	now := time.Now()
+	dirtyShards := make(map[string]struct{})
+
+	err := s.walkBlobs(func(shardDir, blobPath, hash string, info os.FileInfo) error {
+		res.Scanned++
+		if _, ok := referenced[hash]; ok {
+			res.RetainedBytes += info.Size()
+			return nil
+		}
+		if minAge > 0 && now.Sub(info.ModTime()) < minAge {
+			res.RetainedBytes += info.Size()
+			return nil
+		}
+		if err := os.Remove(blobPath); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		res.Deleted++
+		res.ReclaimedBytes += info.Size()
+		dirtyShards[shardDir] = struct{}{}
+		return nil
+	})
+
+	// Clean up shard directories that became empty after removing orphan blobs.
+	for shardDir := range dirtyShards {
+		_ = os.Remove(shardDir)
+	}
+	return res, err
+}
+
+func (s *Store) walkBlobs(fn func(shardDir, blobPath, hash string, info os.FileInfo) error) error {
+	shards, err := os.ReadDir(s.rootDir)
+	if err != nil {
+		return err
+	}
+	for _, shard := range shards {
+		if !shard.IsDir() || !isValidShardName(shard.Name()) {
+			continue
+		}
+		shardDir := filepath.Join(s.rootDir, shard.Name())
+		entries, err := os.ReadDir(shardDir)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			return err
+		}
+		for _, entry := range entries {
+			if entry.IsDir() || !isValidHash(entry.Name()) {
+				continue
+			}
+			info, err := entry.Info()
+			if err != nil {
+				if errors.Is(err, os.ErrNotExist) {
+					continue
+				}
+				return err
+			}
+			if !info.Mode().IsRegular() {
+				continue
+			}
+			blobPath := filepath.Join(shardDir, entry.Name())
+			if err := fn(shardDir, blobPath, entry.Name(), info); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func isValidShardName(name string) bool {
+	if len(name) != 2 {
+		return false
+	}
+	for _, c := range name {
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return true
 }
 
 // IngestHTML stores a single HTML file as index.html.

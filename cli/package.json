@@ -1,6 +1,6 @@
 {
   "name": "toolbay-cli",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Official CLI & Agent Skill installer for ToolBay micro-app hosting with OAuth2 login",
   "type": "module",
   "license": "MIT",

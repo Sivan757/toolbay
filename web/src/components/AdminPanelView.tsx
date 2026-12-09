@@ -3,16 +3,24 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  Download,
+  HardDrive,
   KeyRound,
   Plus,
   RefreshCw,
   Shield,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Users,
 } from 'lucide-react';
 import { api } from '../api';
-import type { AdminSettings, AdminUserProfile, InviteCodeItem } from '../types';
+import type {
+  AdminSettings,
+  AdminUserProfile,
+  InviteCodeItem,
+  SystemHealthStats,
+} from '../types';
 import { ConfirmDialog } from './ConfirmDialog';
 import { useToast } from './Toast';
 
@@ -28,6 +36,20 @@ function formatDateTime(value?: string): string {
   });
 }
 
+function formatBytes(bytes?: number): string {
+  if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes < 0) return '-';
+  if (bytes === 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function formatVersion(version?: string): string {
+  if (!version) return '-';
+  return version.startsWith('v') ? version : `v${version}`;
+}
+
 interface UserDraft {
   max_tools: string;
   max_versions: string;
@@ -38,6 +60,13 @@ export const AdminPanelView: React.FC = () => {
   const { notify } = useToast();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
+  // Section 0: System Health & Maintenance
+  const [systemStats, setSystemStats] = useState<SystemHealthStats | null>(null);
+  const [refreshingSystem, setRefreshingSystem] = useState(false);
+  const [gcConfirmOpen, setGcConfirmOpen] = useState(false);
+  const [runningGC, setRunningGC] = useState(false);
+  const [downloadingBackup, setDownloadingBackup] = useState(false);
 
   // Section 1: Settings
   const [settings, setSettings] = useState<AdminSettings | null>(null);
@@ -78,10 +107,11 @@ export const AdminPanelView: React.FC = () => {
     setLoading(true);
     setError('');
     try {
-      const [settingsRes, invitesRes, usersRes] = await Promise.all([
+      const [settingsRes, invitesRes, usersRes, systemRes] = await Promise.all([
         api.getAdminSettings(),
         api.listAdminInvites(),
         api.listAdminUsers(),
+        api.getAdminSystem().catch(() => null),
       ]);
       setSettings(settingsRes);
       setRequireInvite(settingsRes.require_invite);
@@ -91,12 +121,63 @@ export const AdminPanelView: React.FC = () => {
       const userItems = usersRes.items || [];
       setUsers(userItems);
       syncUserDrafts(userItems);
+      setSystemStats(systemRes);
     } catch (err) {
       setError(err instanceof Error ? err.message : '加载管理面板失败');
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const refreshSystemStats = useCallback(async () => {
+    setRefreshingSystem(true);
+    try {
+      const next = await api.getAdminSystem();
+      setSystemStats(next);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '获取系统存储状态失败', 'error');
+    } finally {
+      setRefreshingSystem(false);
+    }
+  }, [notify]);
+
+  const handleRunGC = async () => {
+    setRunningGC(true);
+    try {
+      const res = await api.runAdminGC();
+      setGcConfirmOpen(false);
+      notify(
+        `清理完成：扫描 ${res.scanned ?? 0} 个对象，清理 ${res.deleted ?? 0} 个孤立对象，释放 ${formatBytes(res.reclaimed_bytes)}`,
+        'success'
+      );
+      const next = await api.getAdminSystem().catch(() => null);
+      if (next) setSystemStats(next);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '清理孤立存储失败', 'error');
+    } finally {
+      setRunningGC(false);
+    }
+  };
+
+  const handleDownloadBackup = async () => {
+    setDownloadingBackup(true);
+    try {
+      const { blob, filename } = await api.downloadAdminBackup();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      notify(`已开始下载数据库备份（${filename}）`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '下载数据库备份失败', 'error');
+    } finally {
+      setDownloadingBackup(false);
+    }
+  };
 
   useEffect(() => {
     void loadAll();
@@ -268,6 +349,112 @@ export const AdminPanelView: React.FC = () => {
 
   return (
     <div className="mt-6 space-y-6">
+      {/* Section 0: System Storage & Maintenance */}
+      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
+          <div className="min-w-0">
+            <h2 className="t-heading flex items-center gap-2">
+              <HardDrive className="h-4 w-4 text-[var(--ink-secondary)]" />
+              <span>系统存储与维护</span>
+            </h2>
+            <p className="t-sm mt-1 text-[var(--ink-secondary)]">
+              查看平台运行状态与存储空间占用，并执行孤立资源清理或数据库备份下载
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={refreshingSystem}
+            onClick={() => void refreshSystemStats()}
+            className="t-sm inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)] disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshingSystem ? 'animate-spin' : ''}`} />
+            {refreshingSystem ? '刷新中...' : '刷新状态'}
+          </button>
+        </div>
+
+        {systemStats ? (
+          <div className="mt-5 space-y-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-3">
+                <div className="t-sm text-[var(--ink-secondary)]">系统版本</div>
+                <div className="t-body t-mono mt-1 font-semibold text-[var(--ink-primary)]">
+                  {formatVersion(systemStats.version)}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-3">
+                <div className="t-sm text-[var(--ink-secondary)]">数据库大小</div>
+                <div className="t-body t-num mt-1 font-semibold text-[var(--ink-primary)]">
+                  {formatBytes(systemStats.database_bytes)}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-3">
+                <div className="t-sm text-[var(--ink-secondary)]">静态资源存储</div>
+                <div className="t-body t-num mt-1 font-semibold text-[var(--ink-primary)]">
+                  {systemStats.cas_blob_count ?? 0} 个 · {formatBytes(systemStats.cas_total_bytes)}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-3">
+                <div className="t-sm text-[var(--ink-secondary)]">待写入访问队列</div>
+                <div className="t-body t-num mt-1 font-semibold text-[var(--ink-primary)]">
+                  {systemStats.pending_analytics_count ?? 0} 条
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-3">
+                <div className="t-sm text-[var(--ink-secondary)]">工具与版本统计</div>
+                <div className="t-body t-num mt-1 font-semibold text-[var(--ink-primary)]">
+                  {systemStats.tool_count ?? 0} 个应用 · {systemStats.version_count ?? 0} 个版本
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <div className="t-sm t-num text-[var(--ink-muted)]">
+                {systemStats.last_gc?.ran_at
+                  ? `最近存储清理时间：${formatDateTime(systemStats.last_gc.ran_at)}`
+                  : '最近存储清理时间：暂无记录'}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={runningGC}
+                  onClick={() => setGcConfirmOpen(true)}
+                  className="t-sm inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2 font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] disabled:opacity-50"
+                >
+                  <Sparkles className="h-4 w-4 text-[var(--coral)]" />
+                  {runningGC ? '清理中...' : '清理孤立存储'}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={downloadingBackup}
+                  onClick={() => void handleDownloadBackup()}
+                  className="t-sm inline-flex items-center gap-1.5 rounded-lg bg-[var(--ink-primary)] px-4 py-2 font-medium text-white transition-opacity ease-studio hover:opacity-90 disabled:opacity-50"
+                >
+                  <Download className="h-4 w-4" />
+                  {downloadingBackup ? '正在准备备份...' : '下载数据库备份'}
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-[var(--border-strong)] px-4 py-6">
+            <p className="t-sm text-[var(--ink-secondary)]">暂未获取到系统存储统计信息</p>
+            <button
+              type="button"
+              onClick={() => void refreshSystemStats()}
+              className="t-sm inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:border-[var(--border-strong)]"
+            >
+              <RefreshCw className="h-3.5 w-3.5" /> 重新获取
+            </button>
+          </div>
+        )}
+      </section>
+
       {/* Section 1: Access & Default Quotas */}
       <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
@@ -727,6 +914,16 @@ export const AdminPanelView: React.FC = () => {
         loading={deletingInvite}
         onCancel={() => setDeleteTarget(null)}
         onConfirm={() => void handleDeleteInvite()}
+      />
+
+      <ConfirmDialog
+        open={gcConfirmOpen}
+        title="清理孤立存储"
+        description="将扫描并清理不再被任何应用版本引用的静态资源对象，以释放磁盘空间。当前在线应用与历史版本文件均不受影响，是否继续？"
+        confirmLabel="确认清理"
+        loading={runningGC}
+        onCancel={() => setGcConfirmOpen(false)}
+        onConfirm={() => void handleRunGC()}
       />
     </div>
   );

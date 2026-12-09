@@ -2,6 +2,36 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { zipDirectory } from './zip.mjs';
 
+function defaultBackupFilename() {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const y = now.getFullYear();
+  const m = pad(now.getMonth() + 1);
+  const d = pad(now.getDate());
+  const hh = pad(now.getHours());
+  const mm = pad(now.getMinutes());
+  const ss = pad(now.getSeconds());
+  return `toolbay-backup-${y}${m}${d}-${hh}${mm}${ss}.db`;
+}
+
+function parseContentDispositionFilename(header, fallback) {
+  if (!header) return fallback;
+  const utf8Match = header.match(/filename\*\s*=\s*UTF-8''([^;\r\n]+)/i);
+  if (utf8Match?.[1]) {
+    try {
+      const decoded = decodeURIComponent(utf8Match[1].trim().replace(/^["']|["']$/g, ''));
+      const clean = path.basename(decoded);
+      if (clean) return clean;
+    } catch {
+      // ignore decode failure
+    }
+  }
+  const plainMatch = header.match(/filename\s*=\s*"([^"]+)"|filename\s*=\s*([^;\r\n]+)/i);
+  const raw = (plainMatch?.[1] || plainMatch?.[2] || '').trim().replace(/^["']|["']$/g, '');
+  const clean = raw ? path.basename(raw) : '';
+  return clean || fallback;
+}
+
 export function buildToolURL(cfg, slug, version = 0, fallbackServer = '') {
   if (cfg?.custom_domains && typeof cfg.custom_domains === 'object') {
     const target = String(slug || '').toLowerCase();
@@ -174,6 +204,50 @@ export class ToolBayClient {
       `/api/toolbay/tools/${encodeURIComponent(slug)}/data/kv/${encodeURIComponent(key)}`,
       { method: 'DELETE' }
     );
+  }
+
+  getAdminSystem() {
+    return this.request('/api/toolbay/admin/system');
+  }
+
+  runAdminGC(minAgeMinutes) {
+    const hasAge =
+      minAgeMinutes !== undefined && minAgeMinutes !== null && minAgeMinutes !== '';
+    const qs = hasAge ? `?min_age_minutes=${encodeURIComponent(minAgeMinutes)}` : '';
+    return this.request(`/api/toolbay/admin/gc${qs}`, {
+      method: 'POST',
+      ...(hasAge ? { body: JSON.stringify({ min_age_minutes: Number(minAgeMinutes) }) } : {}),
+    });
+  }
+
+  async downloadAdminBackup() {
+    const res = await fetch(`${this.server}/api/toolbay/admin/backup`, {
+      headers: this.token ? { Authorization: `Bearer ${this.token}` } : {},
+    });
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      let parsed = null;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = null;
+      }
+      const msg =
+        (parsed && (parsed.message || parsed.error)) || res.statusText || `HTTP ${res.status}`;
+      const err = new Error(msg);
+      err.status = res.status;
+      if (parsed && typeof parsed === 'object') {
+        if (parsed.code !== undefined) err.code = parsed.code;
+        err.data = parsed;
+      }
+      throw err;
+    }
+    const filename = parseContentDispositionFilename(
+      res.headers.get('content-disposition'),
+      defaultBackupFilename()
+    );
+    const data = Buffer.from(await res.arrayBuffer());
+    return { data, filename };
   }
 
   async deploy(targetPath, opts) {

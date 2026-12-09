@@ -1,9 +1,14 @@
 package service
 
 import (
+	"archive/zip"
+	"bytes"
+	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -651,6 +656,206 @@ func TestDefaultOfficialOwnerNameFallback(t *testing.T) {
 	}
 	if tool.OwnerName != "兔贝官方" {
 		t.Fatalf("expected default official owner_name to be %q, got %q", "兔贝官方", tool.OwnerName)
+	}
+}
+
+func TestBatchedAnalyticsBufferFlushAndLimits(t *testing.T) {
+	svc := newTestService(t)
+	user := &auth.Actor{ID: "u_buf", Email: "buf@example.com", Name: "BufUser", Role: "user"}
+
+	if _, _, err := svc.Publish(PublishInput{
+		Slug:       "buf-demo",
+		Name:       "Buffer Demo",
+		Visibility: "public",
+		HTMLBytes:  []byte(`<html><body>buf</body></html>`),
+		Activate:   true,
+	}, user); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+
+	if got := svc.PendingAnalyticsCount(); got != 0 {
+		t.Fatalf("expected 0 pending analytics initially, got %d", got)
+	}
+
+	// Concurrent writes into in-memory buffer
+	var wg sync.WaitGroup
+	for i := 0; i < 10; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			svc.RecordPageViewAsync("buf-demo", 1, fmt.Sprintf("vh_%d", idx%3))
+			svc.RecordEventAsync("buf-demo", 1, "data_write")
+			svc.RecordEventAsync("buf-demo", 1, "click_btn")
+		}(i)
+	}
+	wg.Wait()
+
+	if pending := svc.PendingAnalyticsCount(); pending == 0 {
+		t.Fatal("expected non-zero PendingAnalyticsCount before flush")
+	}
+
+	// Nothing written to SQLite before FlushAnalytics
+	if cnt, _ := svc.App().CountRecords(schema.ColAnalyticsDaily); cnt != 0 {
+		t.Fatalf("expected 0 analytics_daily rows before flush, got %d", cnt)
+	}
+	if cnt, _ := svc.App().CountRecords(schema.ColAnalyticsVisitors); cnt != 0 {
+		t.Fatalf("expected 0 analytics_visitors rows before flush, got %d", cnt)
+	}
+
+	if err := svc.FlushAnalytics(); err != nil {
+		t.Fatalf("flush analytics: %v", err)
+	}
+	if pending := svc.PendingAnalyticsCount(); pending != 0 {
+		t.Fatalf("expected 0 PendingAnalyticsCount after flush, got %d", pending)
+	}
+
+	// Verify DB rows persisted accurately
+	if cnt, _ := svc.App().CountRecords(schema.ColAnalyticsVisitors); cnt != 3 {
+		t.Fatalf("expected 3 deduplicated visitor rows after flush, got %d", cnt)
+	}
+
+	// Verify custom event cap (maxCustomEventsPerSlugDay = 50); "click_btn" already took 1 slot
+	for i := 0; i < maxCustomEventsPerSlugDay+10; i++ {
+		svc.RecordEventAsync("buf-demo", 1, fmt.Sprintf("ev_%02d", i))
+	}
+	// Pre-read flush inside GetToolAnalytics makes buffered data immediately visible
+	svc.RecordPageViewAsync("buf-demo", 1, "vh_new")
+	res, err := svc.GetToolAnalytics("buf-demo", 7)
+	if err != nil {
+		t.Fatalf("get tool analytics: %v", err)
+	}
+	if res.Totals.Views != 11 || res.Totals.UV != 4 || res.Totals.DataWrites != 10 {
+		t.Fatalf("unexpected totals after pre-read flush: %+v", res.Totals)
+	}
+	// 1 data_write + 50 distinct custom events = 51 event rows
+	if len(res.Events) != maxCustomEventsPerSlugDay+1 {
+		t.Fatalf("expected %d distinct events (data_write + 50 custom), got %d", maxCustomEventsPerSlugDay+1, len(res.Events))
+	}
+
+	// Verify GetConsoleOverview also flushes pending data immediately
+	svc.RecordPageViewAsync("buf-demo", 1, "vh_overview")
+	overview, err := svc.GetConsoleOverview(user, 7)
+	if err != nil {
+		t.Fatalf("get console overview: %v", err)
+	}
+	if overview.Totals.Views != 12 || overview.Totals.UV != 5 {
+		t.Fatalf("unexpected overview totals after pre-read flush: %+v", overview.Totals)
+	}
+
+	// Verify StartBackgroundWorkers & StopBackgroundWorkers flushes on shutdown
+	svc.StartBackgroundWorkers(context.Background())
+	svc.RecordPageViewAsync("buf-demo", 1, "vh_shutdown")
+	svc.StopBackgroundWorkers()
+	if pending := svc.PendingAnalyticsCount(); pending != 0 {
+		t.Fatalf("expected StopBackgroundWorkers to flush pending analytics, remaining=%d", pending)
+	}
+	resAfterStop, err := svc.GetToolAnalytics("buf-demo", 7)
+	if err != nil {
+		t.Fatalf("get tool analytics after stop: %v", err)
+	}
+	if resAfterStop.Totals.Views != 13 || resAfterStop.Totals.UV != 6 {
+		t.Fatalf("unexpected totals after worker shutdown flush: %+v", resAfterStop.Totals)
+	}
+}
+
+func TestMaintenanceCASGCStatsAndBackupSnapshot(t *testing.T) {
+	svc := newTestService(t)
+	user := &auth.Actor{ID: "u_maint", Email: "maint@example.com", Name: "MaintUser", Role: "user"}
+
+	var zipBuf bytes.Buffer
+	zw := zip.NewWriter(&zipBuf)
+	f1, _ := zw.Create("index.html")
+	_, _ = f1.Write([]byte(`<html><body><script src="app.js"></script></body></html>`))
+	f2, _ := zw.Create("app.js")
+	_, _ = f2.Write([]byte(`console.log("referenced");`))
+	_ = zw.Close()
+
+	_, ver1, err := svc.Publish(PublishInput{
+		Slug:       "maint-app",
+		Name:       "Maint App",
+		Visibility: "public",
+		ZIPBytes:   zipBuf.Bytes(),
+		Activate:   true,
+	}, user)
+	if err != nil {
+		t.Fatalf("publish maint-app: %v", err)
+	}
+
+	// Put an unreferenced orphan blob into CAS
+	orphanBytes := []byte("orphan blob payload 1234567890")
+	orphanHash, err := svc.CAS().PutBytes(orphanBytes)
+	if err != nil {
+		t.Fatalf("put orphan: %v", err)
+	}
+
+	referenced, err := svc.CollectReferencedCASHashes()
+	if err != nil {
+		t.Fatalf("collect referenced hashes: %v", err)
+	}
+	for _, entry := range ver1.Manifest {
+		if _, ok := referenced[entry.Hash]; !ok {
+			t.Fatalf("expected referenced hash %s to be collected", entry.Hash)
+		}
+	}
+	if _, ok := referenced[orphanHash]; ok {
+		t.Fatalf("did not expect orphan hash %s in referenced set", orphanHash)
+	}
+
+	// Fresh orphan retained when minAge = 15m
+	gcFresh, err := svc.RunCASGC(15 * time.Minute)
+	if err != nil {
+		t.Fatalf("run cas gc 15m: %v", err)
+	}
+	if gcFresh.Deleted != 0 || gcFresh.Scanned != 3 {
+		t.Fatalf("expected 0 deleted with 15m minAge, got %+v", gcFresh)
+	}
+
+	// Orphan swept when minAge = 0, referenced blobs preserved
+	gcNow, err := svc.RunCASGC(0)
+	if err != nil {
+		t.Fatalf("run cas gc 0: %v", err)
+	}
+	if gcNow.Scanned != 3 || gcNow.Deleted != 1 || gcNow.ReclaimedBytes != int64(len(orphanBytes)) {
+		t.Fatalf("unexpected gcNow result: %+v", gcNow)
+	}
+	for _, entry := range ver1.Manifest {
+		if _, err := svc.CAS().GetBytes(entry.Hash); err != nil {
+			t.Fatalf("expected referenced CAS blob %s to survive GC: %v", entry.Hash, err)
+		}
+	}
+
+	// Buffer one analytics event to verify PendingAnalyticsCount is reported in SystemHealthStats
+	svc.RecordPageViewAsync("maint-app", 1, "vh_health")
+
+	stats, err := svc.GetSystemHealthStats()
+	if err != nil {
+		t.Fatalf("get system health stats: %v", err)
+	}
+	if stats.Version != config.AppVersion {
+		t.Fatalf("expected version %q, got %q", config.AppVersion, stats.Version)
+	}
+	if stats.DatabaseBytes <= 0 || stats.CASBlobCount != 2 || stats.CASTotalBytes <= 0 {
+		t.Fatalf("unexpected storage stats: %+v", stats)
+	}
+	if stats.PendingAnalyticsCount == 0 {
+		t.Fatalf("expected pending_analytics_count > 0, got %d", stats.PendingAnalyticsCount)
+	}
+	if stats.ToolCount != 1 || stats.VersionCount != 1 || stats.LastGC == nil || stats.LastGC.Deleted != 1 {
+		t.Fatalf("unexpected catalog/last_gc stats: %+v", stats)
+	}
+
+	// Verify CreateDBBackupSnapshot creates a valid SQLite file with magic header
+	snapPath := filepath.Join(t.TempDir(), "nested", "backup.db")
+	if err := svc.CreateDBBackupSnapshot(snapPath); err != nil {
+		t.Fatalf("create db backup snapshot: %v", err)
+	}
+	rawSnap, err := os.ReadFile(snapPath)
+	if err != nil {
+		t.Fatalf("read backup snapshot: %v", err)
+	}
+	const sqliteMagic = "SQLite format 3\x00"
+	if len(rawSnap) < len(sqliteMagic) || string(rawSnap[:len(sqliteMagic)]) != sqliteMagic {
+		t.Fatalf("expected SQLite magic header in backup snapshot, got %q", string(rawSnap[:min(len(rawSnap), 32)]))
 	}
 }
 

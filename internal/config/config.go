@@ -11,7 +11,8 @@ import (
 	"strings"
 )
 
-const AppVersion = "0.1.0"
+// AppVersion identifies the ToolBay server version (overridable via -ldflags "-X ...").
+var AppVersion = "0.4.0-dev"
 
 // Config holds runtime settings for ToolBay.
 type Config struct {

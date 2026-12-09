@@ -40,12 +40,13 @@ async function withMockCLI(t, handler) {
   const baseUrl = `http://127.0.0.1:${addr.port}`;
   const tmpCfg = path.join(os.tmpdir(), `tb-cli-test-${process.pid}-${Math.random().toString(36).slice(2)}.json`);
 
-  function runCLI(args) {
+  function runCLI(args, opts = {}) {
     return new Promise((resolve) => {
       execFile(
         process.execPath,
         [CLI_BIN, ...args],
         {
+          cwd: opts.cwd || process.cwd(),
           env: {
             ...process.env,
             TOOLBAY_SERVER: baseUrl,
@@ -434,4 +435,182 @@ test('CLI ls shows non-active lifecycle status badges', async (t) => {
   assert.match(res.stdout, /home\s+v1\s+Home\s+->\s+https:\/\/www\.toolbay\.kapukapu\.cn\//);
   assert.doesNotMatch(res.stdout, /Home \[active\]/);
   assert.match(res.stdout, /old-app\s+v2\s+Old App \[sunsetting\]/);
+});
+
+test('ToolBayClient getAdminSystem, runAdminGC, downloadAdminBackup send expected requests', async (t) => {
+  const origFetch = globalThis.fetch;
+  const calls = [];
+  t.after(() => {
+    globalThis.fetch = origFetch;
+  });
+
+  const fakeDb = Buffer.from('SQLite format 3\0test-payload');
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({ url, init });
+    if (String(url).endsWith('/api/toolbay/admin/backup')) {
+      return new Response(fakeDb, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'Content-Disposition': 'attachment; filename="toolbay-backup-20261209-120000.db"',
+        },
+      });
+    }
+    return new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+
+  const client = new ToolBayClient('https://toolbay.example.com/', 'tb_admin_tok');
+
+  await client.getAdminSystem();
+  await client.runAdminGC();
+  await client.runAdminGC(15);
+  const backup = await client.downloadAdminBackup();
+
+  assert.equal(calls.length, 4);
+  assert.equal(calls[0].url, 'https://toolbay.example.com/api/toolbay/admin/system');
+  assert.equal(new Headers(calls[0].init.headers).get('Authorization'), 'Bearer tb_admin_tok');
+
+  assert.equal(calls[1].url, 'https://toolbay.example.com/api/toolbay/admin/gc');
+  assert.equal(calls[1].init.method, 'POST');
+  assert.equal(calls[1].init.body, undefined);
+
+  assert.equal(
+    calls[2].url,
+    'https://toolbay.example.com/api/toolbay/admin/gc?min_age_minutes=15'
+  );
+  assert.equal(calls[2].init.method, 'POST');
+  assert.deepEqual(JSON.parse(calls[2].init.body), { min_age_minutes: 15 });
+
+  assert.equal(calls[3].url, 'https://toolbay.example.com/api/toolbay/admin/backup');
+  assert.equal(backup.filename, 'toolbay-backup-20261209-120000.db');
+  assert.deepEqual(backup.data, fakeDb);
+});
+
+test('CLI admin status prints human-readable summary and supports --json', async (t) => {
+  const payload = {
+    version: '0.4.0',
+    database_bytes: 2 * 1024 * 1024,
+    cas_blob_count: 14,
+    cas_total_bytes: 512 * 1024,
+    pending_analytics_count: 3,
+    tool_count: 8,
+    version_count: 19,
+    user_count: 5,
+    last_gc: {
+      ran_at: '2026-12-09T05:00:00Z',
+      scanned: 20,
+      deleted: 2,
+      reclaimed_bytes: 4096,
+      retained_bytes: 512 * 1024,
+    },
+  };
+  const { requests, runCLI } = await withMockCLI(t, (req, res) => {
+    if (req.method === 'GET' && req.url === '/api/toolbay/admin/system') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(payload));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  const textRes = await runCLI(['admin', 'status']);
+  assert.equal(textRes.code, 0, textRes.stderr);
+  assert.match(textRes.stdout, /v0\.4\.0/);
+  assert.match(textRes.stdout, /2\.00 MB/);
+  assert.match(textRes.stdout, /14 个 \(512\.0 KB\)/);
+  assert.match(textRes.stdout, /3 条/);
+  assert.match(textRes.stdout, /8 个应用 \/ 19 个版本 \/ 5 个用户/);
+  assert.match(textRes.stdout, /2026-12-09T05:00:00Z/);
+
+  const jsonRes = await runCLI(['admin', 'status', '--json']);
+  assert.equal(jsonRes.code, 0, jsonRes.stderr);
+  assert.deepEqual(JSON.parse(jsonRes.stdout), payload);
+  assert.equal(requests.length, 2);
+});
+
+test('CLI admin gc runs GC with optional --min-age-minutes and validates input', async (t) => {
+  const { requests, runCLI } = await withMockCLI(t, (req, res) => {
+    if (req.method === 'POST' && req.url.startsWith('/api/toolbay/admin/gc')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          scanned: 25,
+          deleted: 4,
+          reclaimed_bytes: 204800,
+          retained_bytes: 1048576,
+        })
+      );
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  const textRes = await runCLI(['admin', 'gc']);
+  assert.equal(textRes.code, 0, textRes.stderr);
+  assert.match(textRes.stdout, /扫描对象:\s+25/);
+  assert.match(textRes.stdout, /删除孤立:\s+4/);
+  assert.match(textRes.stdout, /200\.0 KB/);
+  assert.match(textRes.stdout, /1\.00 MB/);
+  assert.equal(requests[0].url, '/api/toolbay/admin/gc');
+
+  const jsonRes = await runCLI(['admin', 'gc', '--min-age-minutes', '30', '--json']);
+  assert.equal(jsonRes.code, 0, jsonRes.stderr);
+  assert.deepEqual(JSON.parse(jsonRes.stdout), {
+    scanned: 25,
+    deleted: 4,
+    reclaimed_bytes: 204800,
+    retained_bytes: 1048576,
+  });
+  assert.equal(requests[1].url, '/api/toolbay/admin/gc?min_age_minutes=30');
+  assert.deepEqual(requests[1].json, { min_age_minutes: 30 });
+
+  const invalidRes = await runCLI(['admin', 'gc', '--min-age-minutes', '-5']);
+  assert.equal(invalidRes.code, 1);
+  assert.match(invalidRes.stderr, /--min-age-minutes must be a non-negative integer/);
+});
+
+test('CLI admin backup writes binary DB file using -o/--output or Content-Disposition filename', async (t) => {
+  const fakeDb = Buffer.from([0x53, 0x51, 0x4c, 0x69, 0x74, 0x65, 0x20, 0x00, 0xff, 0x10]);
+  const { runCLI } = await withMockCLI(t, (req, res) => {
+    if (req.method === 'GET' && req.url === '/api/toolbay/admin/backup') {
+      res.writeHead(200, {
+        'Content-Type': 'application/octet-stream',
+        'Content-Disposition': 'attachment; filename="toolbay-backup-20261209-051839.db"',
+      });
+      res.end(fakeDb);
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tb-backup-'));
+  t.after(async () => {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  });
+
+  // Default filename from Content-Disposition in cwd
+  const defaultRes = await runCLI(['admin', 'backup'], { cwd: tmpDir });
+  assert.equal(defaultRes.code, 0, defaultRes.stderr);
+  const expectedDefault = path.join(tmpDir, 'toolbay-backup-20261209-051839.db');
+  assert.match(defaultRes.stdout, /toolbay-backup-20261209-051839\.db/);
+  assert.deepEqual(await fs.readFile(expectedDefault), fakeDb);
+
+  // Explicit -o path + --json
+  const customPath = path.join(tmpDir, 'nested', 'manual.db');
+  const customRes = await runCLI(['admin', 'backup', '-o', customPath, '--json']);
+  assert.equal(customRes.code, 0, customRes.stderr);
+  const parsed = JSON.parse(customRes.stdout);
+  assert.equal(parsed.path, customPath);
+  assert.equal(parsed.filename, 'manual.db');
+  assert.equal(parsed.bytes, fakeDb.length);
+  assert.deepEqual(await fs.readFile(customPath), fakeDb);
+
+  // --output flag
+  const outFlagPath = path.join(tmpDir, 'via-long-flag.db');
+  const outFlagRes = await runCLI(['admin', 'backup', '--output', outFlagPath]);
+  assert.equal(outFlagRes.code, 0, outFlagRes.stderr);
+  assert.deepEqual(await fs.readFile(outFlagPath), fakeDb);
 });

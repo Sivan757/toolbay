@@ -851,3 +851,196 @@ func TestSandboxFaviconEndpointsAndAutoInjection(t *testing.T) {
 		t.Fatalf("expected custom favicon.ico bytes, got %d: %q", recCustomIco.Code, recCustomIco.Body.String())
 	}
 }
+
+func TestAdminMaintenanceEndpoints(t *testing.T) {
+	dir := t.TempDir()
+	app := pocketbase.NewWithConfig(pocketbase.Config{DefaultDataDir: dir})
+	if err := app.Bootstrap(); err != nil {
+		t.Fatalf("bootstrap app: %v", err)
+	}
+	t.Cleanup(func() { _ = app.ResetBootstrapState() })
+
+	cfg := &config.Config{
+		DataDir:            dir,
+		AdminEmail:         "admin@toolbay.local",
+		AdminPassword:      "test-password-123",
+		Secret:             "0123456789abcdef0123456789abcdef",
+		MaxToolsPerUser:    5,
+		MaxVersionsPerTool: 3,
+	}
+	if err := schema.EnsureSchema(app, cfg); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+	casStore, err := cas.New(filepath.Join(dir, "cas"))
+	if err != nil {
+		t.Fatalf("cas new: %v", err)
+	}
+	svc := service.New(app, casStore)
+	authProvider := auth.NewProvider(app, "")
+	signer := token.NewSigner(cfg.Secret)
+
+	router, err := apis.NewRouter(app)
+	if err != nil {
+		t.Fatalf("new router: %v", err)
+	}
+	RegisterManagementRoutes(router, svc, authProvider, signer, cfg)
+	mux, err := router.BuildMux()
+	if err != nil {
+		t.Fatalf("build mux: %v", err)
+	}
+
+	regUser, err := authProvider.Register(t.Context(), auth.RegisterInput{
+		Email:           "member@example.com",
+		Password:        "password123",
+		PasswordConfirm: "password123",
+		Name:            "Member",
+	})
+	if err != nil {
+		t.Fatalf("register member: %v", err)
+	}
+	adminLogin, err := authProvider.Login(t.Context(), cfg.AdminEmail, cfg.AdminPassword)
+	if err != nil {
+		t.Fatalf("admin login: %v", err)
+	}
+
+	doReq := func(method, path, bearer string, body any) *httptest.ResponseRecorder {
+		var rdr *bytes.Reader
+		if body != nil {
+			raw, _ := json.Marshal(body)
+			rdr = bytes.NewReader(raw)
+		} else {
+			rdr = bytes.NewReader(nil)
+		}
+		req := httptest.NewRequest(method, path, rdr)
+		req.Header.Set("Content-Type", "application/json")
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 1. Health endpoint reflects config.AppVersion
+	recHealth := doReq(http.MethodGet, "/api/toolbay/health", "", nil)
+	if recHealth.Code != http.StatusOK || !strings.Contains(recHealth.Body.String(), config.AppVersion) {
+		t.Fatalf("unexpected /health response %d: %s", recHealth.Code, recHealth.Body.String())
+	}
+
+	// 2. Unauthenticated & non-admin callers rejected on admin maintenance routes
+	for _, ep := range []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/api/toolbay/admin/system"},
+		{http.MethodPost, "/api/toolbay/admin/gc"},
+		{http.MethodGet, "/api/toolbay/admin/backup"},
+	} {
+		recUnauth := doReq(ep.method, ep.path, "", nil)
+		if recUnauth.Code != http.StatusUnauthorized {
+			t.Fatalf("expected 401 on unauth %s %s, got %d", ep.method, ep.path, recUnauth.Code)
+		}
+		recMember := doReq(ep.method, ep.path, regUser.Token, nil)
+		if recMember.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 on non-admin %s %s, got %d", ep.method, ep.path, recMember.Code)
+		}
+	}
+
+	// 3. Publish a tool, inject an orphan CAS blob, and buffer analytics
+	userActor := &auth.Actor{ID: regUser.User.ID, Email: regUser.User.Email, Name: regUser.User.Name}
+	_, ver, err := svc.Publish(service.PublishInput{
+		Slug:       "admin-maint-app",
+		Name:       "Admin Maint App",
+		Visibility: "public",
+		HTMLBytes:  []byte(`<html><body>hello referenced</body></html>`),
+		Activate:   true,
+	}, userActor)
+	if err != nil {
+		t.Fatalf("publish tool: %v", err)
+	}
+	orphanPayload := []byte("unreferenced orphan bytes")
+	orphanHash, err := casStore.PutBytes(orphanPayload)
+	if err != nil {
+		t.Fatalf("put orphan: %v", err)
+	}
+	svc.RecordPageViewAsync("admin-maint-app", 1, "vh_admin_test")
+
+	// 4. GET /api/toolbay/admin/system
+	recSys := doReq(http.MethodGet, "/api/toolbay/admin/system", adminLogin.Token, nil)
+	if recSys.Code != http.StatusOK {
+		t.Fatalf("expected 200 on GET /admin/system, got %d: %s", recSys.Code, recSys.Body.String())
+	}
+	var sysStats service.SystemHealthStats
+	if err := json.Unmarshal(recSys.Body.Bytes(), &sysStats); err != nil {
+		t.Fatalf("decode /admin/system: %v", err)
+	}
+	if sysStats.Version != config.AppVersion || sysStats.DatabaseBytes <= 0 || sysStats.CASBlobCount != 2 ||
+		sysStats.PendingAnalyticsCount == 0 || sysStats.ToolCount != 1 || sysStats.VersionCount != 1 {
+		t.Fatalf("unexpected /admin/system stats: %+v", sysStats)
+	}
+
+	// 5. POST /api/toolbay/admin/gc with default 15m retains fresh orphan
+	recGCDefault := doReq(http.MethodPost, "/api/toolbay/admin/gc", adminLogin.Token, nil)
+	if recGCDefault.Code != http.StatusOK {
+		t.Fatalf("expected 200 on POST /admin/gc, got %d: %s", recGCDefault.Code, recGCDefault.Body.String())
+	}
+	var gcDefaultRes cas.GCResult
+	if err := json.Unmarshal(recGCDefault.Body.Bytes(), &gcDefaultRes); err != nil {
+		t.Fatalf("decode /admin/gc default: %v", err)
+	}
+	if gcDefaultRes.Deleted != 0 || gcDefaultRes.Scanned != 2 {
+		t.Fatalf("expected default 15m GC to retain fresh orphan, got %+v", gcDefaultRes)
+	}
+
+	// Negative min_age_minutes returns 400
+	recGCBad := doReq(http.MethodPost, "/api/toolbay/admin/gc", adminLogin.Token, map[string]int{"min_age_minutes": -1})
+	if recGCBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for negative min_age_minutes, got %d", recGCBad.Code)
+	}
+
+	// min_age_minutes=0 sweeps orphan while preserving referenced blob
+	recGCNow := doReq(http.MethodPost, "/api/toolbay/admin/gc", adminLogin.Token, map[string]int{"min_age_minutes": 0})
+	if recGCNow.Code != http.StatusOK {
+		t.Fatalf("expected 200 on POST /admin/gc min_age_minutes=0, got %d: %s", recGCNow.Code, recGCNow.Body.String())
+	}
+	var gcNowRes cas.GCResult
+	if err := json.Unmarshal(recGCNow.Body.Bytes(), &gcNowRes); err != nil {
+		t.Fatalf("decode /admin/gc 0: %v", err)
+	}
+	if gcNowRes.Scanned != 2 || gcNowRes.Deleted != 1 || gcNowRes.ReclaimedBytes != int64(len(orphanPayload)) {
+		t.Fatalf("unexpected GC result for min_age_minutes=0: %+v", gcNowRes)
+	}
+	if _, err := casStore.GetBytes(orphanHash); err == nil {
+		t.Fatal("expected orphan hash to be deleted")
+	}
+	if _, err := casStore.GetBytes(ver.Manifest["index.html"].Hash); err != nil {
+		t.Fatalf("expected referenced blob to remain intact: %v", err)
+	}
+
+	// Verify /admin/system now includes last_gc
+	recSys2 := doReq(http.MethodGet, "/api/toolbay/admin/system", adminLogin.Token, nil)
+	var sysStats2 service.SystemHealthStats
+	if err := json.Unmarshal(recSys2.Body.Bytes(), &sysStats2); err != nil {
+		t.Fatalf("decode /admin/system 2: %v", err)
+	}
+	if sysStats2.LastGC == nil || sysStats2.LastGC.Deleted != 1 || sysStats2.CASBlobCount != 1 {
+		t.Fatalf("expected last_gc and updated cas_blob_count=1, got %+v", sysStats2)
+	}
+
+	// 6. GET /api/toolbay/admin/backup returns valid SQLite database stream
+	recBackup := doReq(http.MethodGet, "/api/toolbay/admin/backup", adminLogin.Token, nil)
+	if recBackup.Code != http.StatusOK {
+		t.Fatalf("expected 200 on GET /admin/backup, got %d: %s", recBackup.Code, recBackup.Body.String())
+	}
+	if ct := recBackup.Header().Get("Content-Type"); ct != "application/octet-stream" {
+		t.Fatalf("unexpected Content-Type for backup: %q", ct)
+	}
+	if cd := recBackup.Header().Get("Content-Disposition"); !strings.Contains(cd, `attachment; filename="toolbay-backup-`) || !strings.HasSuffix(cd, `.db"`) {
+		t.Fatalf("unexpected Content-Disposition for backup: %q", cd)
+	}
+	const sqliteMagic = "SQLite format 3\x00"
+	bodyBytes := recBackup.Body.Bytes()
+	if len(bodyBytes) < len(sqliteMagic) || string(bodyBytes[:len(sqliteMagic)]) != sqliteMagic {
+		t.Fatalf("expected SQLite magic header in backup response, got %d bytes", len(bodyBytes))
+	}
+}

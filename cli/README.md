@@ -57,6 +57,11 @@ toolbay data summary team-lunch --json
 toolbay data query team-lunch orders --json
 toolbay sdk
 toolbay skill install --agent all
+
+# Admin system health, storage GC & SQLite backup (admin role required)
+toolbay admin status --json
+toolbay admin gc --min-age-minutes 60 --json
+toolbay admin backup -o ./toolbay-backup.db --json
 ```
 
 ## `window.ToolBay` Key SDK Additions

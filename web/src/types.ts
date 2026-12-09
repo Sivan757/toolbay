@@ -251,3 +251,26 @@ export interface APITokenItem {
   last_used_at: string;
   created: string;
 }
+
+export interface CASGCResult {
+  scanned: number;
+  deleted: number;
+  reclaimed_bytes: number;
+  retained_bytes: number;
+}
+
+export interface CASGCReport extends CASGCResult {
+  ran_at: string;
+}
+
+export interface SystemHealthStats {
+  version: string;
+  database_bytes: number;
+  cas_blob_count: number;
+  cas_total_bytes: number;
+  pending_analytics_count: number;
+  tool_count: number;
+  version_count: number;
+  user_count: number;
+  last_gc?: CASGCReport;
+}

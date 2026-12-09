@@ -1,0 +1,240 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"log"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/pocketbase/dbx"
+	"github.com/Sivan757/toolbay/internal/cas"
+	"github.com/Sivan757/toolbay/internal/config"
+	"github.com/Sivan757/toolbay/internal/schema"
+)
+
+const (
+	analyticsFlushInterval = 5 * time.Second
+	casGCInterval          = 6 * time.Hour
+	casGCMinAge            = 15 * time.Minute
+)
+
+// CASGCReport records the timestamp and outcome of a CAS garbage collection run.
+type CASGCReport struct {
+	RanAt          string `json:"ran_at"`
+	Scanned        int    `json:"scanned"`
+	Deleted        int    `json:"deleted"`
+	ReclaimedBytes int64  `json:"reclaimed_bytes"`
+	RetainedBytes  int64  `json:"retained_bytes"`
+}
+
+// SystemHealthStats summarizes runtime version, storage usage, catalog counts, and analytics buffer state.
+type SystemHealthStats struct {
+	Version               string       `json:"version"`
+	DatabaseBytes         int64        `json:"database_bytes"`
+	CASBlobCount          int          `json:"cas_blob_count"`
+	CASTotalBytes         int64        `json:"cas_total_bytes"`
+	PendingAnalyticsCount int          `json:"pending_analytics_count"`
+	ToolCount             int          `json:"tool_count"`
+	VersionCount          int          `json:"version_count"`
+	UserCount             int          `json:"user_count"`
+	LastGC                *CASGCReport `json:"last_gc,omitempty"`
+}
+
+// CollectReferencedCASHashes scans all tool versions and returns every CAS blob hash still referenced.
+func (s *Service) CollectReferencedCASHashes() (map[string]struct{}, error) {
+	if s.app == nil {
+		return nil, errors.New("app is not initialized")
+	}
+
+	referenced := make(map[string]struct{})
+	const batchSize = 500
+	for offset := 0; ; offset += batchSize {
+		records, err := s.app.FindRecordsByFilter(schema.ColVersions, "", "", batchSize, offset)
+		if err != nil {
+			return nil, err
+		}
+		for _, rec := range records {
+			if bundleHash := strings.TrimSpace(rec.GetString("bundle_hash")); bundleHash != "" {
+				referenced[bundleHash] = struct{}{}
+			}
+			manifest, err := ParseManifest(rec)
+			if err != nil {
+				return nil, err
+			}
+			for _, entry := range manifest {
+				if entry.Hash != "" {
+					referenced[entry.Hash] = struct{}{}
+				}
+			}
+		}
+		if len(records) < batchSize {
+			break
+		}
+	}
+	return referenced, nil
+}
+
+// RunCASGC collects all referenced CAS hashes and sweeps unreferenced blobs older than minAge.
+func (s *Service) RunCASGC(minAge time.Duration) (cas.GCResult, error) {
+	if s.cas == nil {
+		return cas.GCResult{}, errors.New("CAS store is not initialized")
+	}
+	referenced, err := s.CollectReferencedCASHashes()
+	if err != nil {
+		return cas.GCResult{}, err
+	}
+	res, err := s.cas.SweepOrphans(referenced, minAge)
+	if err != nil {
+		return res, err
+	}
+
+	report := CASGCReport{
+		RanAt:          time.Now().UTC().Format(time.RFC3339),
+		Scanned:        res.Scanned,
+		Deleted:        res.Deleted,
+		ReclaimedBytes: res.ReclaimedBytes,
+		RetainedBytes:  res.RetainedBytes,
+	}
+	s.gcMu.Lock()
+	s.lastGC = &report
+	s.gcMu.Unlock()
+
+	return res, nil
+}
+
+// GetSystemHealthStats returns current storage, catalog, analytics buffer, and GC metrics.
+func (s *Service) GetSystemHealthStats() (*SystemHealthStats, error) {
+	if s.app == nil {
+		return nil, errors.New("app is not initialized")
+	}
+	if s.cas == nil {
+		return nil, errors.New("CAS store is not initialized")
+	}
+
+	var dbBytes int64
+	dbPath := filepath.Join(s.app.DataDir(), "data.db")
+	if info, err := os.Stat(dbPath); err == nil {
+		dbBytes = info.Size()
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+
+	casStats, err := s.cas.Stats()
+	if err != nil {
+		return nil, err
+	}
+
+	toolCount, err := s.app.CountRecords(schema.ColTools)
+	if err != nil {
+		return nil, err
+	}
+	versionCount, err := s.app.CountRecords(schema.ColVersions)
+	if err != nil {
+		return nil, err
+	}
+	userCount, err := s.app.CountRecords(schema.ColUserProfiles)
+	if err != nil {
+		return nil, err
+	}
+
+	var lastGCCopy *CASGCReport
+	s.gcMu.RLock()
+	if s.lastGC != nil {
+		cp := *s.lastGC
+		lastGCCopy = &cp
+	}
+	s.gcMu.RUnlock()
+
+	return &SystemHealthStats{
+		Version:               config.AppVersion,
+		DatabaseBytes:         dbBytes,
+		CASBlobCount:          casStats.BlobCount,
+		CASTotalBytes:         casStats.TotalBytes,
+		PendingAnalyticsCount: s.PendingAnalyticsCount(),
+		ToolCount:             int(toolCount),
+		VersionCount:          int(versionCount),
+		UserCount:             int(userCount),
+		LastGC:                lastGCCopy,
+	}, nil
+}
+
+// CreateDBBackupSnapshot writes a consistent SQLite hot backup snapshot to destPath using VACUUM INTO.
+func (s *Service) CreateDBBackupSnapshot(destPath string) error {
+	if s.app == nil {
+		return errors.New("app is not initialized")
+	}
+	cleanDest := strings.TrimSpace(destPath)
+	if cleanDest == "" {
+		return errors.New("backup destination path cannot be empty")
+	}
+	if err := os.MkdirAll(filepath.Dir(cleanDest), 0o755); err != nil {
+		return err
+	}
+
+	// Ensure buffered analytics are persisted into the snapshot.
+	_ = s.FlushAnalytics()
+
+	if _, err := s.app.DB().NewQuery("VACUUM INTO {:dest}").Bind(dbx.Params{"dest": cleanDest}).Execute(); err != nil {
+		_ = os.Remove(cleanDest)
+		return err
+	}
+	return nil
+}
+
+// StartBackgroundWorkers launches periodic analytics flush (5s) and CAS orphan GC (6h) tickers.
+func (s *Service) StartBackgroundWorkers(ctx context.Context) {
+	s.workerMu.Lock()
+	if s.workerCancel != nil {
+		s.workerMu.Unlock()
+		return
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	workerCtx, cancel := context.WithCancel(ctx)
+	s.workerCancel = cancel
+	s.workerWG.Add(1)
+	s.workerMu.Unlock()
+
+	go func() {
+		defer s.workerWG.Done()
+		flushTicker := time.NewTicker(analyticsFlushInterval)
+		gcTicker := time.NewTicker(casGCInterval)
+		defer flushTicker.Stop()
+		defer gcTicker.Stop()
+
+		for {
+			select {
+			case <-workerCtx.Done():
+				return
+			case <-flushTicker.C:
+				if err := s.FlushAnalytics(); err != nil {
+					log.Printf("toolbay analytics flush error: %v", err)
+				}
+			case <-gcTicker.C:
+				if res, err := s.RunCASGC(casGCMinAge); err != nil {
+					log.Printf("toolbay CAS GC error: %v", err)
+				} else if res.Deleted > 0 {
+					log.Printf("toolbay CAS GC reclaimed %d bytes (%d blobs)", res.ReclaimedBytes, res.Deleted)
+				}
+			}
+		}
+	}()
+}
+
+// StopBackgroundWorkers stops background tickers and performs a final analytics flush.
+func (s *Service) StopBackgroundWorkers() {
+	s.workerMu.Lock()
+	cancel := s.workerCancel
+	s.workerCancel = nil
+	s.workerMu.Unlock()
+
+	if cancel != nil {
+		cancel()
+	}
+	s.workerWG.Wait()
+	_ = s.FlushAnalytics()
+}

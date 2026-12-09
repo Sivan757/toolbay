@@ -1,0 +1,243 @@
+# 兔贝 ToolBay
+
+**开源、自托管的 AI 微应用发布平台、双 Origin 隔离沙箱与免后端在线数据云 —— 单二进制 / 单容器即可运行。**
+
+[English](README.md) · [版本路线图](ROADMAP.md) · [更新日志](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md) · [安全说明](SECURITY.md) · [MIT 协议](LICENSE)
+
+---
+
+**兔贝 ToolBay** 让单页 HTML、前端静态构建包（`dist/`）或 AI 生成的应用代码在几秒内变成可分享、可版本回滚的在线微应用——内置无 Cookie 隔离沙箱、免后端 KV 与结构化数据表、PV/UV 统计分析、版本化反馈闭环以及 AI 原生 CLI 与 Agent Skill 工作流。基于 [PocketBase](https://pocketbase.io/)（MIT）与纯 Go SQLite（`CGO_ENABLED=0`）构建，单节点零外部数据库依赖即可稳定运行。
+
+## 核心特性
+
+- **单 HTML / 静态 ZIP 零门槛上线**：支持拖拽 `.html` / `.zip`（自动剥离单层 `dist/` 目录并防御 Zip-Slip 路径穿越）、直接粘贴 HTML 或通过 `toolbay deploy` 一键部署。
+- **CAS 内容寻址与不可变版本回滚**：基于 SHA-256 去重存储历史版本；任意历史版本均可独立预览与一键回滚，且已沉淀的线上 KV/表数据不受代码回滚影响。
+- **双 Origin 隔离沙箱（`:6080` + `:6081`）**：控制面 Studio 与用户登录态运行在 `:6080`，微应用运行在无 Cookie 的 `:6081`（或泛域名 `https://{slug}.app.<domain>/`），默认下发严格 CSP（`connect-src 'self'`）并自动注入 `window.ToolBay` SDK 与默认品牌图标兜底。
+- **免后端 KV 与结构化数据表**：通过 `ToolBay.kv` 与 `ToolBay.table(name)` 持久化业务数据，由 Tool-Scoped HMAC Token（`/_data/{slug}/*`）严格隔离跨应用访问，支持 Studio 可视化表格编辑与 CSV / JSON / 全量备份导出。
+- **精细权限控制与优雅日落（Graceful Sunset）**：支持 `public` / `private`（仅限链接）可见性、4–32 位访问口令、数据只读模式、按需开启的二创复用（`allow_remix` / `toolbay remix`），以及 `active` / `archived` / `sunsetting` / `offline` 四态生命周期与 `409` 删除保护。
+- **内置 PV/UV 统计与版本化反馈**：自动统计访问量与独立访客，支持 `ToolBay.track(event)` 自定义事件埋点与 `ToolBay.feedback()` 分版本用户反馈流转（`open` / `resolved`）。
+- **AI 原生 CLI、Agent Skill 与 MCP**：提供零依赖 `toolbay` CLI（`v0.4.0`，支持浏览器 OAuth2 PKCE 与无头 `--device` 授权）、面向 Claude Code / Cursor / Codex / Antigravity 的标准 `SKILL.md`，以及 Streamable HTTP MCP 服务（`/mcp`）。
+- **单节点运维套件**：支持批量合并刷盘统计、CAS 孤儿文件垃圾回收、SQLite `VACUUM INTO` 在线热备份（`toolbay admin status|gc|backup` 与管理台 **系统存储与维护** 面板），以及内置 PoW / Cloudflare Turnstile 防刷与邀请码配额体系。
+
+---
+
+## 架构概览
+
+```mermaid
+flowchart LR
+    Creator["创作者 / AI Agent<br/>(浏览器, toolbay CLI, MCP)"] -->|":6080 HTTPS / HTTP"| Console["控制面 (:6080)<br/>Studio UI · 认证与 OAuth2 · 管理 API · /mcp"]
+    Viewer["访问者<br/>(浏览器)"] -->|":6081 或 *.app.domain"| Sandbox["隔离沙箱 (:6081)<br/>无 Cookie 应用运行面 · /_sdk/ · /_data/{slug}/*"]
+    Console --> Store["/pb_data<br/>SQLite (data.db) + CAS 对象存储 (cas/)"]
+    Sandbox --> Store
+```
+
+| 端口 | 职责 | 核心路由 |
+| :--- | :--- | :--- |
+| **`6080`** | **控制面与数据后台** | `/`（兔贝 ToolBay Studio）、`/_/`（PocketBase 管理台）、`/api/toolbay/*`、`/mcp`、`/skills/toolbay/SKILL.md`、`/downloads/toolbay-cli.tgz` |
+| **`6081`** | **无 Cookie 沙箱运行面** | `/t/{slug}/`、`/t/{slug}/v/{version}/`、自定义域名与泛域名路由、`/_sdk/toolbay.js`、`/_sdk/favicon.png`、`/_sdk/logo.png`、`/_data/{slug}/*` |
+
+所有应用元数据、结构化数据表、统计指标与不可变静态产物均持久化在同一个目录（`TOOLBAY_DATA_DIR`，默认 `./pb_data`，容器内为 `/pb_data`）下。
+
+---
+
+## 快速开始
+
+### 方式一：Docker Compose（推荐）
+
+使用官方多架构镜像 `ghcr.io/sivan757/toolbay:latest` 与根目录 [`docker-compose.yml`](docker-compose.yml) 一键启动：
+
+```bash
+git clone https://github.com/Sivan757/toolbay.git
+cd toolbay
+
+cp deploy/.env.example .env
+# 编辑 .env，务必设置强密码 TOOLBAY_ADMIN_PASSWORD
+
+docker compose up -d
+```
+
+或直接使用 `docker run` 启动单容器：
+
+```bash
+docker run -d \
+  --name toolbay \
+  -p 6080:6080 \
+  -p 6081:6081 \
+  -e TOOLBAY_ADMIN_EMAIL=admin@toolbay.local \
+  -e TOOLBAY_ADMIN_PASSWORD=change-me-strong-password \
+  -v toolbay_data:/pb_data \
+  ghcr.io/sivan757/toolbay:latest
+```
+
+启动后访问：
+- **兔贝 ToolBay Studio**：`http://localhost:6080`
+- **PocketBase 管理台**：`http://localhost:6080/_/`
+- **官方内置微应用**：`http://localhost:6081/t/home/` 与 `http://localhost:6081/t/lab/`
+
+如需在生产环境配置 HTTPS 与泛域名 Origin 隔离（`https://{slug}.app.tools.example.com`），请参考 [`deploy/Caddyfile.example`](deploy/Caddyfile.example) 与 [`deploy/docker-compose.yml`](deploy/docker-compose.yml)。
+
+### 方式二：预编译二进制
+
+从 [GitHub Releases](https://github.com/Sivan757/toolbay/releases) 下载对应系统的压缩包并解压运行：
+
+```bash
+export TOOLBAY_ADMIN_EMAIL=admin@toolbay.local
+export TOOLBAY_ADMIN_PASSWORD=change-me-strong-password
+export TOOLBAY_DATA_DIR=./pb_data
+
+./toolbay
+```
+
+进程启动后会自动在 `:6080` 提供控制面，在 `:6081` 提供隔离沙箱运行面。
+
+### 方式三：从源码构建
+
+需要 Go（见 [`go.mod`](go.mod)）与 Node.js `>= 18`：
+
+```bash
+git clone https://github.com/Sivan757/toolbay.git
+cd toolbay
+
+# 使用 Makefile 一键同步 Skill/CLI、构建前端并编译二进制
+make build
+./build/toolbay
+```
+
+或手动分步构建：
+
+```bash
+./scripts/sync-cli.sh
+(cd web && npm install && npm run build)
+git checkout -- internal/webui/dist/.gitkeep
+CGO_ENABLED=0 go build -ldflags="-s -w" -o build/toolbay ./cmd/toolbay
+./build/toolbay
+```
+
+### 方式四：AI Agent CLI 与 `/toolbay` Skill
+
+从 npm 或直接从你自建的 ToolBay 实例安装 `toolbay-cli`（支持内网离线环境）：
+
+```bash
+# 从 npm 安装
+npm install -g toolbay-cli
+
+# 或直接从运行中的 ToolBay 实例安装
+npm install -g https://<your-host>/downloads/toolbay-cli.tgz
+
+# 浏览器 OAuth2 (PKCE) 一键登录（无浏览器 SSH 环境可加 --device）
+toolbay login --server https://<your-host>
+
+# 安装本地 Agent Skill（支持 Claude Code / Cursor / Codex / Antigravity）
+toolbay skill install --agent all
+
+# 发布单页 HTML 或静态目录（支持访问口令）
+toolbay deploy ./dist --slug weekly-report --name "周报汇总" --passcode 8899
+```
+
+---
+
+## `window.ToolBay` 前端 SDK 速查
+
+托管在 ToolBay 沙箱中的页面无需手动引入脚本或编写后端接口，网关会自动注入 `window.ToolBay` 与默认图标兜底：
+
+```js
+// 1. 获取运行时上下文与生命周期状态
+const info = ToolBay.info();
+// { slug, toolName, version, readOnly, preview, apiBase, lifecycle }
+
+// 2. 键值存储 (KV)
+await ToolBay.kv.set('settings', { cutoff: '11:45' });
+const settings = await ToolBay.kv.get('settings');
+
+// 3. 结构化在线表 CRUD 与 CSV/JSON 导出
+const orders = ToolBay.table('orders');
+const row = await orders.add({ member: '张三', item: '牛肉粿条', price: 34 });
+const rows = await orders.list(100);
+await orders.update(row.id, { paid: true });
+await orders.remove(row.id);
+window.open(orders.exportUrl('csv'), '_blank');
+
+// 4. 自定义统计埋点与版本化用户反馈
+ToolBay.track('submit');
+await ToolBay.feedback({ kind: 'idea', rating: 5, content: '希望能按日期筛选' });
+```
+
+<details>
+<summary>可选：标准 HTTP MCP 接入配置（<code>POST /mcp</code>）</summary>
+
+如需通过标准 Streamable HTTP MCP 接入（支持 `toolbay_list_tools`、`toolbay_publish_html`、`toolbay_list_versions`、`toolbay_activate_version`、`toolbay_query_table`、`toolbay_sdk_guide`）：
+
+```json
+{
+  "mcpServers": {
+    "toolbay": {
+      "type": "http",
+      "url": "http://localhost:6080/mcp",
+      "headers": {
+        "Authorization": "Bearer tb_your_token_here"
+      }
+    }
+  }
+}
+```
+
+</details>
+
+---
+
+## 环境变量配置参考
+
+所有配置均通过环境变量加载（源码定义见 [`internal/config/config.go`](internal/config/config.go)，模板见 [`deploy/.env.example`](deploy/.env.example)）：
+
+| 环境变量 | 默认值 | 说明 |
+| :--- | :--- | :--- |
+| `TOOLBAY_PORT` | `6080` | 控制面 HTTP 端口（Studio UI、REST API、`/_/` 后台、`/mcp`）。 |
+| `TOOLBAY_SANDBOX_PORT` | `6081` | 隔离沙箱 HTTP 端口（托管微应用与 `/_data/*` 数据接口）。 |
+| `TOOLBAY_SANDBOX_BASE_URL` | `""` | 显式指定公网沙箱基础地址（例如 `https://sandbox.example.com`）。 |
+| `TOOLBAY_SANDBOX_WILDCARD_DOMAIN` | `""` | 泛域名沙箱隔离域名（例如 `app.example.com` -> `https://{slug}.app.example.com/`）。 |
+| `TOOLBAY_STUDIO_URL` | `""` | 显式指定 Studio 访问地址；当泛域名以 `app.` 开头时会自动推导。 |
+| `TOOLBAY_AUTH_PB_URL` | `""` | 可选：外部共享 PocketBase `users` 认证服务地址；留空则使用内置本地用户表。 |
+| `TOOLBAY_DATA_DIR` | `./pb_data` | 持久化目录，存放 SQLite (`data.db`) 与 CAS 对象 (`cas/`)。容器默认 `/pb_data`。 |
+| `TOOLBAY_ADMIN_EMAIL` | `admin@toolbay.local` | 初始 PocketBase 超级管理员及默认 ToolBay 管理员邮箱。 |
+| `TOOLBAY_ADMIN_PASSWORD` | *(开发默认值)* | 初始管理员密码。**生产部署时请务必修改为强密码。** |
+| `TOOLBAY_SECRET` | *(自动生成)* | HMAC 签名密钥；留空时首次启动自动生成并持久化至 `<TOOLBAY_DATA_DIR>/.toolbay_secret`。 |
+| `TOOLBAY_SEED_DEMOS` | `true` | 首次初始化时是否自动注入官方内置示例应用（`home`、`lab`、`terms`、`privacy`）。 |
+| `TOOLBAY_MAX_TOOLS_PER_USER` | `5` | 每位用户默认可创建的微应用数量上限（`0` 表示不限，可在管理后台覆盖）。 |
+| `TOOLBAY_MAX_VERSIONS_PER_TOOL` | `3` | 每个微应用保留的不可变历史版本上限（`0` 表示不限，当前线上版本始终受保护）。 |
+| `TOOLBAY_REQUIRE_INVITE` | `false` | 是否开启注册邀请码限制（`true` / `false`）。 |
+| `TOOLBAY_TURNSTILE_SITE_KEY` | `""` | Cloudflare Turnstile Site Key；未配置时自动降级为内置工作量证明（PoW）。 |
+| `TOOLBAY_TURNSTILE_SECRET_KEY` | `""` | Cloudflare Turnstile Secret Key（需与 Site Key 同时配置）。 |
+| `TOOLBAY_CUSTOM_DOMAINS` | `""` | 自定义域名映射（逗号分隔 `host=slug`），将独立域名直接路由到指定微应用。 |
+
+---
+
+## 备份与运维维护
+
+ToolBay v0.4.0 内置单节点存储巡检、CAS 孤儿清理与在线热备份能力，无需停机即可完成维护：
+
+```bash
+# 查看 SQLite 体积、CAS 对象统计与待刷盘统计队列状态
+toolbay admin status --json
+
+# 清理未被任何工具版本引用的 CAS 孤儿对象
+toolbay admin gc --json
+
+# 通过 SQLite VACUUM INTO 生成一致性在线热备份
+toolbay admin backup --json
+```
+
+管理员也可以直接在 Studio 管理后台的 **系统存储与维护** 面板中一键执行状态检查、CAS 垃圾回收与 SQLite 热备份，或在停机/快照窗口直接备份整个 `TOOLBAY_DATA_DIR` 目录。
+
+---
+
+## 相关文档
+
+- [English README](README.md)
+- [贡献指南 (Contributing)](CONTRIBUTING.md)
+- [安全架构与漏洞报告 (Security)](SECURITY.md)
+- [版本路线图 (Roadmap)](ROADMAP.md)
+- [更新日志 (Changelog)](CHANGELOG.md)
+
+## 开源协议
+
+[MIT](LICENSE)

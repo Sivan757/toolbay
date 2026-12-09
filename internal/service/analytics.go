@@ -118,164 +118,233 @@ func dateRangeShanghai(days int) (int, []string, string) {
 	return days, list, list[0]
 }
 
-// RecordPageViewAsync asynchronously records a page view and unique visitor for a tool version.
+type analyticsCounterKey struct {
+	slug      string
+	version   int
+	day       string
+	eventName string
+}
+
+type analyticsVisitorKey struct {
+	slug        string
+	version     int
+	day         string
+	visitorHash string
+}
+
+type analyticsSlugDayKey struct {
+	slug string
+	day  string
+}
+
+type analyticsBuffer struct {
+	counters     map[analyticsCounterKey]int
+	visitors     map[analyticsVisitorKey]struct{}
+	customEvents map[analyticsSlugDayKey]map[string]struct{}
+}
+
+func newAnalyticsBuffer() *analyticsBuffer {
+	return &analyticsBuffer{
+		counters:     make(map[analyticsCounterKey]int),
+		visitors:     make(map[analyticsVisitorKey]struct{}),
+		customEvents: make(map[analyticsSlugDayKey]map[string]struct{}),
+	}
+}
+
+func (s *Service) ensureAnalyticsBufferLocked() {
+	if s.analyticsBuf == nil {
+		s.analyticsBuf = newAnalyticsBuffer()
+	}
+}
+
+// PendingAnalyticsCount returns the number of aggregated counter and visitor entries waiting to be flushed.
+func (s *Service) PendingAnalyticsCount() int {
+	s.analyticsBufMu.Lock()
+	defer s.analyticsBufMu.Unlock()
+	if s.analyticsBuf == nil {
+		return 0
+	}
+	return len(s.analyticsBuf.counters) + len(s.analyticsBuf.visitors)
+}
+
+// RecordPageViewAsync buffers a page view and unique visitor in memory for batched persistence.
 func (s *Service) RecordPageViewAsync(slug string, version int, visitorHash string) {
 	norm := strings.ToLower(strings.TrimSpace(slug))
 	if norm == "" {
 		return
 	}
-	select {
-	case s.analyticsSem <- struct{}{}:
-		go func() {
-			defer func() { <-s.analyticsSem }()
-			s.recordPageView(norm, version, visitorHash)
-		}()
-	default:
+	day := TodayShanghai()
+
+	s.analyticsBufMu.Lock()
+	defer s.analyticsBufMu.Unlock()
+	s.ensureAnalyticsBufferLocked()
+
+	s.analyticsBuf.counters[analyticsCounterKey{
+		slug:      norm,
+		version:   version,
+		day:       day,
+		eventName: "view",
+	}]++
+	if visitorHash != "" {
+		s.analyticsBuf.visitors[analyticsVisitorKey{
+			slug:        norm,
+			version:     version,
+			day:         day,
+			visitorHash: visitorHash,
+		}] = struct{}{}
 	}
 }
 
-// RecordEventAsync asynchronously records an interaction event (e.g. data_write or custom event).
+// RecordEventAsync buffers an interaction event (e.g. data_write or custom event) in memory for batched persistence.
 func (s *Service) RecordEventAsync(slug string, version int, eventName string) {
 	norm := strings.ToLower(strings.TrimSpace(slug))
 	ev := strings.TrimSpace(eventName)
 	if norm == "" || ValidateEventName(ev) != nil {
 		return
 	}
-	select {
-	case s.analyticsSem <- struct{}{}:
-		go func() {
-			defer func() { <-s.analyticsSem }()
-			s.recordEvent(norm, version, ev)
-		}()
-	default:
+	day := TodayShanghai()
+
+	s.analyticsBufMu.Lock()
+	defer s.analyticsBufMu.Unlock()
+	s.ensureAnalyticsBufferLocked()
+
+	if ev != "data_write" {
+		sdKey := analyticsSlugDayKey{slug: norm, day: day}
+		distinct := s.analyticsBuf.customEvents[sdKey]
+		if distinct == nil {
+			distinct = make(map[string]struct{})
+			s.analyticsBuf.customEvents[sdKey] = distinct
+		}
+		if _, exists := distinct[ev]; !exists && len(distinct) >= maxCustomEventsPerSlugDay {
+			return
+		}
+		distinct[ev] = struct{}{}
 	}
+
+	s.analyticsBuf.counters[analyticsCounterKey{
+		slug:      norm,
+		version:   version,
+		day:       day,
+		eventName: ev,
+	}]++
 }
 
-func (s *Service) recordPageView(slug string, version int, visitorHash string) {
+// FlushAnalytics atomically swaps the pending in-memory analytics buffer and writes aggregated deltas to SQLite.
+func (s *Service) FlushAnalytics() error {
 	if s.app == nil || !s.app.IsBootstrapped() {
-		return
+		return nil
 	}
-	defer func() {
-		if r := recover(); r != nil {
-			if s.app == nil || !s.app.IsBootstrapped() {
-				return
-			}
-			panic(r)
-		}
-	}()
-	day := TodayShanghai()
+
+	s.analyticsBufMu.Lock()
+	if s.analyticsBuf == nil || (len(s.analyticsBuf.counters) == 0 && len(s.analyticsBuf.visitors) == 0) {
+		s.analyticsBufMu.Unlock()
+		return nil
+	}
+	pending := s.analyticsBuf
+	s.analyticsBuf = newAnalyticsBuffer()
+	s.analyticsBufMu.Unlock()
+
 	s.analyticsMu.Lock()
 	defer s.analyticsMu.Unlock()
 
-	_ = s.incrementDailyCounter(slug, version, day, "view")
-
-	if visitorHash != "" {
-		_, err := s.app.FindFirstRecordByFilter(
-			schema.ColAnalyticsVisitors,
-			"tool_slug = {:slug} && version = {:ver} && day = {:day} && visitor_hash = {:vh}",
-			dbx.Params{"slug": slug, "ver": version, "day": day, "vh": visitorHash},
-		)
-		if errors.Is(err, sql.ErrNoRows) {
-			if col, colErr := s.app.FindCollectionByNameOrId(schema.ColAnalyticsVisitors); colErr == nil {
-				rec := core.NewRecord(col)
-				rec.Set("tool_slug", slug)
-				rec.Set("version", version)
-				rec.Set("day", day)
-				rec.Set("visitor_hash", visitorHash)
-				_ = s.app.Save(rec)
-			}
-		}
-	}
-}
-
-func (s *Service) recordEvent(slug string, version int, eventName string) {
 	if s.app == nil || !s.app.IsBootstrapped() {
-		return
+		return nil
 	}
-	defer func() {
-		if r := recover(); r != nil {
-			if s.app == nil || !s.app.IsBootstrapped() {
-				return
+
+	return s.app.RunInTransaction(func(txApp core.App) error {
+		dailyCol, err := txApp.FindCollectionByNameOrId(schema.ColAnalyticsDaily)
+		if err != nil {
+			return err
+		}
+		visitorsCol, err := txApp.FindCollectionByNameOrId(schema.ColAnalyticsVisitors)
+		if err != nil {
+			return err
+		}
+
+		existingCustomBySlugDay := make(map[analyticsSlugDayKey]map[string]struct{})
+
+		for ck, delta := range pending.counters {
+			if delta <= 0 {
+				continue
 			}
-			panic(r)
-		}
-	}()
-	day := TodayShanghai()
-	s.analyticsMu.Lock()
-	defer s.analyticsMu.Unlock()
+			rec, err := txApp.FindFirstRecordByFilter(
+				schema.ColAnalyticsDaily,
+				"tool_slug = {:slug} && version = {:ver} && day = {:day} && event_name = {:ev}",
+				dbx.Params{"slug": ck.slug, "ver": ck.version, "day": ck.day, "ev": ck.eventName},
+			)
+			if err == nil && rec != nil {
+				rec.Set("count", rec.GetInt("count")+delta)
+				if err := txApp.Save(rec); err != nil {
+					return err
+				}
+				continue
+			}
+			if !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
 
-	rec, err := s.app.FindFirstRecordByFilter(
-		schema.ColAnalyticsDaily,
-		"tool_slug = {:slug} && version = {:ver} && day = {:day} && event_name = {:ev}",
-		dbx.Params{"slug": slug, "ver": version, "day": day, "ev": eventName},
-	)
-	if err == nil && rec != nil {
-		rec.Set("count", rec.GetInt("count")+1)
-		_ = s.app.Save(rec)
-		return
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return
-	}
+			if ck.eventName != "view" && ck.eventName != "data_write" {
+				sdKey := analyticsSlugDayKey{slug: ck.slug, day: ck.day}
+				distinct := existingCustomBySlugDay[sdKey]
+				if distinct == nil {
+					existing, listErr := txApp.FindRecordsByFilter(
+						schema.ColAnalyticsDaily,
+						"tool_slug = {:slug} && day = {:day} && event_name != 'view' && event_name != 'data_write'",
+						"",
+						500,
+						0,
+						dbx.Params{"slug": ck.slug, "day": ck.day},
+					)
+					if listErr != nil {
+						return listErr
+					}
+					distinct = make(map[string]struct{}, len(existing))
+					for _, r := range existing {
+						distinct[r.GetString("event_name")] = struct{}{}
+					}
+					existingCustomBySlugDay[sdKey] = distinct
+				}
+				if _, exists := distinct[ck.eventName]; !exists && len(distinct) >= maxCustomEventsPerSlugDay {
+					continue
+				}
+				distinct[ck.eventName] = struct{}{}
+			}
 
-	if eventName != "data_write" {
-		existing, listErr := s.app.FindRecordsByFilter(
-			schema.ColAnalyticsDaily,
-			"tool_slug = {:slug} && day = {:day} && event_name != 'view' && event_name != 'data_write'",
-			"",
-			500,
-			0,
-			dbx.Params{"slug": slug, "day": day},
-		)
-		if listErr != nil {
-			return
+			newRec := core.NewRecord(dailyCol)
+			newRec.Set("tool_slug", ck.slug)
+			newRec.Set("version", ck.version)
+			newRec.Set("day", ck.day)
+			newRec.Set("event_name", ck.eventName)
+			newRec.Set("count", delta)
+			if err := txApp.Save(newRec); err != nil {
+				return err
+			}
 		}
-		distinct := make(map[string]struct{}, len(existing))
-		for _, r := range existing {
-			distinct[r.GetString("event_name")] = struct{}{}
-		}
-		if _, exists := distinct[eventName]; !exists && len(distinct) >= maxCustomEventsPerSlugDay {
-			return
-		}
-	}
 
-	col, colErr := s.app.FindCollectionByNameOrId(schema.ColAnalyticsDaily)
-	if colErr != nil {
-		return
-	}
-	newRec := core.NewRecord(col)
-	newRec.Set("tool_slug", slug)
-	newRec.Set("version", version)
-	newRec.Set("day", day)
-	newRec.Set("event_name", eventName)
-	newRec.Set("count", 1)
-	_ = s.app.Save(newRec)
-}
+		for vk := range pending.visitors {
+			_, err := txApp.FindFirstRecordByFilter(
+				schema.ColAnalyticsVisitors,
+				"tool_slug = {:slug} && version = {:ver} && day = {:day} && visitor_hash = {:vh}",
+				dbx.Params{"slug": vk.slug, "ver": vk.version, "day": vk.day, "vh": vk.visitorHash},
+			)
+			if err == nil {
+				continue
+			}
+			if !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			rec := core.NewRecord(visitorsCol)
+			rec.Set("tool_slug", vk.slug)
+			rec.Set("version", vk.version)
+			rec.Set("day", vk.day)
+			rec.Set("visitor_hash", vk.visitorHash)
+			if err := txApp.Save(rec); err != nil {
+				return err
+			}
+		}
 
-func (s *Service) incrementDailyCounter(slug string, version int, day, eventName string) error {
-	rec, err := s.app.FindFirstRecordByFilter(
-		schema.ColAnalyticsDaily,
-		"tool_slug = {:slug} && version = {:ver} && day = {:day} && event_name = {:ev}",
-		dbx.Params{"slug": slug, "ver": version, "day": day, "ev": eventName},
-	)
-	if err == nil && rec != nil {
-		rec.Set("count", rec.GetInt("count")+1)
-		return s.app.Save(rec)
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-	col, colErr := s.app.FindCollectionByNameOrId(schema.ColAnalyticsDaily)
-	if colErr != nil {
-		return colErr
-	}
-	rec = core.NewRecord(col)
-	rec.Set("tool_slug", slug)
-	rec.Set("version", version)
-	rec.Set("day", day)
-	rec.Set("event_name", eventName)
-	rec.Set("count", 1)
-	return s.app.Save(rec)
+		return nil
+	})
 }
 
 type toolWindowSummary struct {
@@ -367,6 +436,8 @@ func (s *Service) versionStatsMap(slug string) (viewsByVer map[int]int, openFeed
 
 // GetToolAnalytics aggregates daily trends, per-version stats, and event breakdown for a tool.
 func (s *Service) GetToolAnalytics(slug string, days int) (*ToolAnalyticsResponse, error) {
+	_ = s.FlushAnalytics()
+
 	toolRec, err := s.FindToolRecord(slug)
 	if err != nil {
 		return nil, err
@@ -553,6 +624,7 @@ func (s *Service) GetConsoleOverview(actor *auth.Actor, days int) (*ConsoleOverv
 	if actor == nil {
 		return nil, fmt.Errorf("%w: authentication required", ErrForbidden)
 	}
+	_ = s.FlushAnalytics()
 	_, _ = s.EnsureUserProfile(actor, "")
 	quota, _ := s.ResolveUserQuota(actor)
 	days, _, startDay := dateRangeShanghai(days)
