@@ -1,0 +1,12 @@
+.git
+.notebook
+.env
+*.env.local
+pb_data
+data
+build
+tmp
+web/node_modules
+web/.vite
+*.tsbuildinfo
+.DS_Store
