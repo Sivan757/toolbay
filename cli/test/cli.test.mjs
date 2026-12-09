@@ -235,6 +235,40 @@ test('ToolBayClient deploy includes passcode in multipart FormData when provided
   assert.equal(calls[1].init.body.has('passcode'), false);
 });
 
+test('ToolBayClient deploy appends allow_index when allowIndex is provided and omits it when absent', async (t) => {
+  const origFetch = globalThis.fetch;
+  const calls = [];
+  t.after(() => {
+    globalThis.fetch = origFetch;
+  });
+
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({ url, init });
+    return new Response(JSON.stringify({ tool: { slug: 'demo' }, version: { version: 1 } }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tb-deploy-idx-'));
+  t.after(async () => {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  });
+  const htmlPath = path.join(tmpDir, 'index.html');
+  await fs.writeFile(htmlPath, '<h1>Demo</h1>', 'utf8');
+
+  const client = new ToolBayClient('https://toolbay.example.com', 'tb_deploy_tok');
+
+  await client.deploy(htmlPath, { slug: 'demo-idx-true', allowIndex: true });
+  assert.equal(calls[0].init.body.get('allow_index'), 'true');
+
+  await client.deploy(htmlPath, { slug: 'demo-idx-false', allowIndex: false });
+  assert.equal(calls[1].init.body.get('allow_index'), 'false');
+
+  await client.deploy(htmlPath, { slug: 'demo-idx-omit' });
+  assert.equal(calls[2].init.body.has('allow_index'), false);
+});
+
 test('CLI share supports --allow-remix true and false', async (t) => {
   const { requests, runCLI } = await withMockCLI(t, (req, res) => {
     if (req.url === '/api/toolbay/public/config') {
@@ -271,6 +305,44 @@ test('CLI share supports --allow-remix true and false', async (t) => {
   const invalidRes = await runCLI(['share', 'demo-app', '--allow-remix', 'maybe']);
   assert.equal(invalidRes.code, 1);
   assert.match(invalidRes.stderr, /--allow-remix must be true or false/);
+});
+
+test('CLI share supports --allow-index true and false', async (t) => {
+  const { requests, runCLI } = await withMockCLI(t, (req, res) => {
+    if (req.url === '/api/toolbay/public/config') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ sandbox_wildcard_domain: 'app.toolbay.kapukapu.cn', sandbox_wildcard_scheme: 'https' }));
+      return;
+    }
+    if (req.method === 'PATCH' && req.url === '/api/toolbay/tools/demo-app') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          tool: { slug: 'demo-app', name: 'Demo App', visibility: 'public', allow_index: req.json.allow_index },
+        })
+      );
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  const enableRes = await runCLI(['share', 'demo-app', '--allow-index', 'true']);
+  assert.equal(enableRes.code, 0, enableRes.stderr);
+  assert.match(enableRes.stdout, /搜索引擎收录 \(allow_index\)：是/);
+  const patch1 = requests.find((r) => r.method === 'PATCH');
+  assert.deepEqual(patch1.json, { allow_index: true });
+
+  requests.length = 0;
+  const disableRes = await runCLI(['share', 'demo-app', '--allow-index', 'false', '--json']);
+  assert.equal(disableRes.code, 0, disableRes.stderr);
+  const parsed = JSON.parse(disableRes.stdout);
+  assert.equal(parsed.tool.allow_index, false);
+  const patch2 = requests.find((r) => r.method === 'PATCH');
+  assert.deepEqual(patch2.json, { allow_index: false });
+
+  const invalidRes = await runCLI(['share', 'demo-app', '--allow-index', 'maybe']);
+  assert.equal(invalidRes.code, 1);
+  assert.match(invalidRes.stderr, /--allow-index must be true or false/);
 });
 
 test('CLI lifecycle updates status, days, notice, redirect, and allow_remix', async (t) => {

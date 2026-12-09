@@ -54,12 +54,13 @@ Usage:
 
   toolbay deploy <file-or-dir> --slug <slug> [--name <title>] [--desc <text>]
                  [--category <cat>] [--changelog <text>] [--visibility public|private]
-                 [--passcode <code>] [--allow-cdn] [--json]
+                 [--passcode <code>] [--allow-cdn] [--allow-index true|false] [--json]
   toolbay ls [--mine] [--json]
   toolbay versions <slug> [--json]
   toolbay rollback <slug> <version> [--json]
   toolbay share <slug> [--visibility public|private] [--passcode <code>]
-                [--clear-passcode] [--readonly true|false] [--allow-remix true|false] [--json]
+                [--clear-passcode] [--readonly true|false] [--allow-remix true|false]
+                [--allow-index true|false] [--json]
   toolbay lifecycle <slug> --status active|archived|sunsetting|offline
                     [--days 7] [--notice "..."] [--redirect "https://..."]
                     [--allow-remix true|false] [--json]
@@ -217,6 +218,9 @@ async function main() {
       if (typeof flags.passcode === 'string') {
         deployOpts.passcode = flags.passcode;
       }
+      if (flags['allow-index'] !== undefined) {
+        deployOpts.allowIndex = parseBoolFlag(flags['allow-index'], '--allow-index');
+      }
       const [pubCfg, deployed] = await Promise.all([
         client.getPublicConfig().catch(() => null),
         client.deploy(targetPath, deployOpts),
@@ -292,7 +296,7 @@ async function main() {
       const slug = positionals[1];
       if (!slug) {
         throw new Error(
-          'Usage: toolbay share <slug> [--visibility public|private] [--passcode <code>] [--clear-passcode] [--readonly true|false] [--allow-remix true|false] [--json]'
+          'Usage: toolbay share <slug> [--visibility public|private] [--passcode <code>] [--clear-passcode] [--readonly true|false] [--allow-remix true|false] [--allow-index true|false] [--json]'
         );
       }
       if (flags.passcode !== undefined && flags['clear-passcode']) {
@@ -319,9 +323,12 @@ async function main() {
       if (flags['allow-remix'] !== undefined) {
         patch.allow_remix = parseBoolFlag(flags['allow-remix'], '--allow-remix');
       }
+      if (flags['allow-index'] !== undefined) {
+        patch.allow_index = parseBoolFlag(flags['allow-index'], '--allow-index');
+      }
       if (Object.keys(patch).length === 0) {
         throw new Error(
-          'Specify at least one option: --visibility, --passcode, --clear-passcode, --readonly, or --allow-remix'
+          'Specify at least one option: --visibility, --passcode, --clear-passcode, --readonly, --allow-remix, or --allow-index'
         );
       }
       const client = new ToolBayClient(server, cfg.token);
@@ -348,6 +355,11 @@ async function main() {
           const allowRemix =
             tool.allow_remix !== undefined ? Boolean(tool.allow_remix) : Boolean(patch.allow_remix);
           console.log(`允许二创 (allow_remix)：${allowRemix ? '是' : '否'}`);
+        }
+        if (patch.allow_index !== undefined || tool.allow_index !== undefined) {
+          const allowIndex =
+            tool.allow_index !== undefined ? Boolean(tool.allow_index) : Boolean(patch.allow_index);
+          console.log(`搜索引擎收录 (allow_index)：${allowIndex ? '是' : '否'}`);
         }
         console.log(`访问地址：${sandboxURL}`);
       }

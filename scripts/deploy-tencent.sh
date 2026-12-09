@@ -15,7 +15,8 @@ npm run build
 echo "==> [2/4] Cross-compiling static Linux amd64 binary..."
 cd "$ROOT_DIR"
 mkdir -p build
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o build/toolbay-linux-amd64 ./cmd/toolbay
+VERSION="${TOOLBAY_VERSION:-$(git describe --tags --always 2>/dev/null || echo dev)}"
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w -X github.com/Sivan757/toolbay/internal/config.AppVersion=${VERSION}" -o build/toolbay-linux-amd64 ./cmd/toolbay
 
 echo "==> [3/4] Uploading artifacts to $HOST:$REMOTE_DIR..."
 ssh "$HOST" "sudo mkdir -p $REMOTE_DIR && sudo chown \$(id -un):\$(id -gn) $REMOTE_DIR"

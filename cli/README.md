@@ -27,15 +27,15 @@ toolbay login --server https://toolbay.kapukapu.cn --device
 ## Deploy & Manage Micro-Apps
 
 ```bash
-# Deploy (optionally protect with a 4-32 char passcode)
-toolbay deploy ./index.html --slug team-lunch --name "团队午餐拼单"
-toolbay deploy ./dist --slug weekly-report --visibility private --passcode 8899
+# Deploy (optionally protect with a 4-32 char passcode or configure search indexing)
+toolbay deploy ./index.html --slug team-lunch --name "团队午餐拼单" --allow-index true
+toolbay deploy ./dist --slug weekly-report --visibility private --passcode 8899 --allow-index false
 
-# List, inspect versions, rollback, and configure sharing & remix opt-in
+# List, inspect versions, rollback, and configure sharing, remix & search indexing opt-in
 toolbay ls --json
 toolbay versions team-lunch
 toolbay rollback team-lunch 1
-toolbay share team-lunch --visibility public --clear-passcode --readonly false --allow-remix true
+toolbay share team-lunch --visibility public --clear-passcode --readonly false --allow-remix true --allow-index true
 
 # Graceful Sunset lifecycle, Remix & Delete
 toolbay lifecycle team-lunch --status archived --notice "已归档只读，欢迎导出备份" --allow-remix true

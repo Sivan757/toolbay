@@ -49,6 +49,7 @@ type ToolDTO struct {
 	SunsetNotice         string                    `json:"sunset_notice,omitempty"`
 	RedirectURL          string                    `json:"redirect_url,omitempty"`
 	AllowRemix           bool                      `json:"allow_remix"`
+	AllowIndex           bool                      `json:"allow_index"`
 	ExternalURLs         []string                  `json:"external_urls,omitempty"`
 	ExternalURLCount     int                       `json:"external_url_count"`
 	SecurityWarnings     []scanner.SecurityWarning `json:"security_warnings,omitempty"`
@@ -97,6 +98,7 @@ type PublishInput struct {
 	Pinned           *bool
 	StrictCSP        *bool
 	AllowExternalCDN *bool
+	AllowIndex       *bool
 	SourceType       string
 	HTMLBytes        []byte
 	ZIPBytes         []byte
@@ -115,6 +117,7 @@ type UpdateToolInput struct {
 	AllowExternalCDN *bool   `json:"allow_external_cdn"`
 	DataReadOnly     *bool   `json:"data_readonly"`
 	AllowRemix       *bool   `json:"allow_remix"`
+	AllowIndex       *bool   `json:"allow_index"`
 }
 
 // Service coordinates ToolBay tools, immutable versions, data tables, and tokens.
@@ -200,6 +203,38 @@ func CanView(actor *auth.Actor, toolRec *core.Record) bool {
 		return true
 	}
 	return CanManage(actor, toolRec)
+}
+
+// IsToolIndexable reports whether a tool record is eligible for search engine indexing and public directories.
+func IsToolIndexable(rec *core.Record) bool {
+	if rec == nil {
+		return false
+	}
+	return rec.GetString("visibility") == "public" &&
+		rec.GetString("access_code_hash") == "" &&
+		EffectiveLifecycle(rec) == LifecycleActive &&
+		!rec.GetBool("seo_noindex")
+}
+
+// ListIndexableToolRecords returns active, public, unlocked, indexable tool records ordered for directory and sitemap output.
+func (s *Service) ListIndexableToolRecords() ([]*core.Record, error) {
+	records, err := s.app.FindRecordsByFilter(
+		schema.ColTools,
+		"visibility = 'public' && access_code_hash = '' && seo_noindex != true",
+		"-pinned,-updated",
+		500,
+		0,
+	)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*core.Record, 0, len(records))
+	for _, rec := range records {
+		if IsToolIndexable(rec) {
+			out = append(out, rec)
+		}
+	}
+	return out, nil
 }
 
 // ListTools returns tools visible to actor. scope can be "all" or "mine".
@@ -374,6 +409,11 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 		toolRec.Set("data_readonly", false)
 		toolRec.Set("lifecycle_status", LifecycleActive)
 		toolRec.Set("allow_remix", false)
+		seoNoIndex := false
+		if in.AllowIndex != nil {
+			seoNoIndex = !*in.AllowIndex
+		}
+		toolRec.Set("seo_noindex", seoNoIndex)
 		pinned := false
 		if in.Pinned != nil && (actor == nil || actor.IsAdmin) {
 			pinned = *in.Pinned
@@ -416,6 +456,9 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 		}
 		if in.AllowExternalCDN != nil {
 			toolRec.Set("allow_external_cdn", *in.AllowExternalCDN)
+		}
+		if in.AllowIndex != nil {
+			toolRec.Set("seo_noindex", !*in.AllowIndex)
 		}
 		if in.Pinned != nil && (actor == nil || actor.IsAdmin) {
 			toolRec.Set("pinned", *in.Pinned)
@@ -570,6 +613,9 @@ func (s *Service) UpdateTool(slug string, in UpdateToolInput, actor *auth.Actor)
 	if in.AllowRemix != nil {
 		toolRec.Set("allow_remix", *in.AllowRemix)
 	}
+	if in.AllowIndex != nil {
+		toolRec.Set("seo_noindex", !*in.AllowIndex)
+	}
 	if in.Pinned != nil {
 		if actor == nil || !actor.IsAdmin {
 			return nil, fmt.Errorf("%w: 只有管理员可以置顶应用", ErrForbidden)
@@ -645,6 +691,7 @@ func (s *Service) recordToToolDTO(rec *core.Record, canManage bool, includeOwner
 		SunsetNotice:     rec.GetString("sunset_notice"),
 		RedirectURL:      rec.GetString("redirect_url"),
 		AllowRemix:       rec.GetBool("allow_remix"),
+		AllowIndex:       !rec.GetBool("seo_noindex"),
 		Created:          rec.GetDateTime("created").String(),
 		Updated:          rec.GetDateTime("updated").String(),
 	}

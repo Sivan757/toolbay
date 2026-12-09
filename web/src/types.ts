@@ -109,6 +109,7 @@ export interface ToolItem {
   sunset_notice?: string;
   redirect_url?: string;
   allow_remix?: boolean;
+  allow_index?: boolean;
   external_urls?: string[];
   external_url_count: number;
   security_warnings?: SecurityWarning[];

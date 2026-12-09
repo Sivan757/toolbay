@@ -859,6 +859,186 @@ func TestMaintenanceCASGCStatsAndBackupSnapshot(t *testing.T) {
 	}
 }
 
+func TestSEOAllowIndexAndListIndexableToolRecords(t *testing.T) {
+	svc := newTestService(t)
+	svc.ConfigureQuotas(20, 10, false)
+	user := &auth.Actor{ID: "u_seo", Email: "seo@example.com", Name: "SEOUser", Role: "user"}
+	admin := &auth.Actor{ID: "a_seo", Email: "admin@example.com", Name: "Admin", Role: "admin", IsAdmin: true}
+
+	// 1. Default allow_index is true on publish
+	pubDefault, _, err := svc.Publish(PublishInput{
+		Slug:       "seo-public",
+		Name:       "SEO Public",
+		Category:   "效率工具",
+		Visibility: "public",
+		HTMLBytes:  []byte(`<html><body>public</body></html>`),
+		Activate:   true,
+	}, user)
+	if err != nil {
+		t.Fatalf("publish seo-public: %v", err)
+	}
+	if !pubDefault.AllowIndex {
+		t.Fatal("expected default allow_index=true")
+	}
+
+	// 2. Pinned public tool appears before non-pinned
+	pinnedTrue := true
+	if _, _, err := svc.Publish(PublishInput{
+		Slug:       "seo-pinned",
+		Name:       "SEO Pinned",
+		Category:   "效率工具",
+		Visibility: "public",
+		Pinned:     &pinnedTrue,
+		HTMLBytes:  []byte(`<html><body>pinned</body></html>`),
+		Activate:   true,
+	}, admin); err != nil {
+		t.Fatalf("publish seo-pinned: %v", err)
+	}
+
+	// 3. Explicit allow_index=false on publish
+	allowFalse := false
+	pubNoIndex, _, err := svc.Publish(PublishInput{
+		Slug:       "seo-noindex",
+		Name:       "SEO NoIndex",
+		Visibility: "public",
+		AllowIndex: &allowFalse,
+		HTMLBytes:  []byte(`<html><body>noindex</body></html>`),
+		Activate:   true,
+	}, user)
+	if err != nil {
+		t.Fatalf("publish seo-noindex: %v", err)
+	}
+	if pubNoIndex.AllowIndex {
+		t.Fatal("expected allow_index=false when specified on publish")
+	}
+
+	// 4. Private, passcode-protected, archived, sunsetting, and offline tools
+	if _, _, err := svc.Publish(PublishInput{
+		Slug:       "seo-private",
+		Name:       "SEO Private",
+		Visibility: "private",
+		HTMLBytes:  []byte(`<html><body>private</body></html>`),
+		Activate:   true,
+	}, user); err != nil {
+		t.Fatalf("publish seo-private: %v", err)
+	}
+
+	pass := "pass1234"
+	if _, _, err := svc.Publish(PublishInput{
+		Slug:       "seo-passcode",
+		Name:       "SEO Passcode",
+		Visibility: "public",
+		Passcode:   &pass,
+		HTMLBytes:  []byte(`<html><body>pass</body></html>`),
+		Activate:   true,
+	}, user); err != nil {
+		t.Fatalf("publish seo-passcode: %v", err)
+	}
+
+	if _, _, err := svc.Publish(PublishInput{
+		Slug:       "seo-archived",
+		Name:       "SEO Archived",
+		Visibility: "public",
+		HTMLBytes:  []byte(`<html><body>archived</body></html>`),
+		Activate:   true,
+	}, user); err != nil {
+		t.Fatalf("publish seo-archived: %v", err)
+	}
+	if _, err := svc.SetLifecycle("seo-archived", SetLifecycleInput{Status: LifecycleArchived}, user); err != nil {
+		t.Fatalf("archive seo-archived: %v", err)
+	}
+
+	if _, _, err := svc.Publish(PublishInput{
+		Slug:       "seo-sunsetting",
+		Name:       "SEO Sunsetting",
+		Visibility: "public",
+		HTMLBytes:  []byte(`<html><body>sunsetting</body></html>`),
+		Activate:   true,
+	}, user); err != nil {
+		t.Fatalf("publish seo-sunsetting: %v", err)
+	}
+	if _, err := svc.SetLifecycle("seo-sunsetting", SetLifecycleInput{Status: LifecycleSunsetting, GraceDays: 7}, user); err != nil {
+		t.Fatalf("sunset seo-sunsetting: %v", err)
+	}
+
+	if _, _, err := svc.Publish(PublishInput{
+		Slug:       "seo-offline",
+		Name:       "SEO Offline",
+		Visibility: "public",
+		HTMLBytes:  []byte(`<html><body>offline</body></html>`),
+		Activate:   true,
+	}, user); err != nil {
+		t.Fatalf("publish seo-offline: %v", err)
+	}
+	if _, err := svc.SetLifecycle("seo-offline", SetLifecycleInput{Status: LifecycleOffline}, user); err != nil {
+		t.Fatalf("offline seo-offline: %v", err)
+	}
+
+	// Verify IsToolIndexable state matrix
+	if IsToolIndexable(nil) {
+		t.Fatal("expected IsToolIndexable(nil) == false")
+	}
+	matrixCases := []struct {
+		slug string
+		want bool
+	}{
+		{"seo-public", true},
+		{"seo-pinned", true},
+		{"seo-noindex", false},
+		{"seo-private", false},
+		{"seo-passcode", false},
+		{"seo-archived", false},
+		{"seo-sunsetting", false},
+		{"seo-offline", false},
+	}
+	for _, tc := range matrixCases {
+		rec, fErr := svc.FindToolRecord(tc.slug)
+		if fErr != nil {
+			t.Fatalf("find %s: %v", tc.slug, fErr)
+		}
+		if got := IsToolIndexable(rec); got != tc.want {
+			t.Fatalf("IsToolIndexable(%s) = %v, want %v", tc.slug, got, tc.want)
+		}
+	}
+
+	// Verify ListIndexableToolRecords order (-pinned,-updated) & filtering
+	recs, err := svc.ListIndexableToolRecords()
+	if err != nil {
+		t.Fatalf("ListIndexableToolRecords: %v", err)
+	}
+	if len(recs) != 2 || recs[0].GetString("slug") != "seo-pinned" || recs[1].GetString("slug") != "seo-public" {
+		gotSlugs := make([]string, len(recs))
+		for i, r := range recs {
+			gotSlugs[i] = r.GetString("slug")
+		}
+		t.Fatalf("unexpected ListIndexableToolRecords result: %v", gotSlugs)
+	}
+
+	// Toggle allow_index via UpdateTool
+	allowTrue := true
+	updated, err := svc.UpdateTool("seo-noindex", UpdateToolInput{AllowIndex: &allowTrue}, user)
+	if err != nil || !updated.AllowIndex {
+		t.Fatalf("expected UpdateTool allow_index=true, got %+v err=%v", updated, err)
+	}
+	recsAfter, err := svc.ListIndexableToolRecords()
+	if err != nil || len(recsAfter) != 3 {
+		t.Fatalf("expected 3 indexable records after toggle, got len=%d err=%v", len(recsAfter), err)
+	}
+
+	// Remix resets seo_noindex=false (AllowIndex=true)
+	if _, err := svc.UpdateTool("seo-noindex", UpdateToolInput{AllowIndex: &allowFalse, AllowRemix: &allowTrue}, user); err != nil {
+		t.Fatalf("enable remix on seo-noindex: %v", err)
+	}
+	remixer := &auth.Actor{ID: "u_remixer", Email: "rem@example.com", Name: "Remixer", Role: "user"}
+	remixed, _, err := svc.RemixTool("seo-noindex", RemixInput{NewSlug: "seo-remixed", Visibility: "public"}, remixer)
+	if err != nil {
+		t.Fatalf("remix seo-noindex: %v", err)
+	}
+	if !remixed.AllowIndex {
+		t.Fatal("expected remixed tool to reset allow_index=true")
+	}
+}
+
 func containsAll(s string, subs ...string) bool {
 	for _, sub := range subs {
 		if !containsStr(s, sub) {

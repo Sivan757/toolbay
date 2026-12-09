@@ -4,6 +4,17 @@ All notable changes to **兔贝 ToolBay** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.1] - 2026-12-09
+
+### Added
+- **Full-Stack SEO & Public Discovery**:
+  - Added per-tool `allow_index` toggle across REST API, Studio Web UI, CLI (`--allow-index true|false`), and `SKILL.md` (with zero-migration `seo_noindex` storage).
+  - Automatic sandbox runtime injection for missing `<meta name="description">`, prioritized `<link rel="canonical">`, Open Graph / Twitter Card metadata, and `WebApplication` / `SoftwareApplication` JSON-LD.
+  - Strict `X-Robots-Tag: noindex, nofollow` and `<meta name="robots">` isolation on private, passcode-protected, preview, historical (`/v/<n>/`), sunsetting, offline (`410`), and `allow_index=false` pages.
+  - Pure-Go `1200×630` dynamic Open Graph card renderer (`/_sdk/og/{slug}.png`, `/_sdk/og/default.png`, `/og-default.png`, plus UTF-8 `/_sdk/og/{slug}.svg`) with `404` privacy guard for non-indexable tools.
+  - Studio `/robots.txt`, dynamic `/sitemap.xml`, server-rendered category hub `/explore` & `/explore/{category}`, and `<noscript>` + JSON-LD SSR injection for `/`.
+- **CLI Release**: Bumped `toolbay-cli` to `v0.4.1` with `--allow-index` support on `deploy` and `share`.
+
 ## [0.4.0] - OSS v1.0 Ready
 
 ### Added

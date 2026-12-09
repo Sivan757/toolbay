@@ -307,6 +307,7 @@ func (s *Service) RemixTool(sourceSlug string, in RemixInput, actor *auth.Actor)
 	newToolRec.Set("allow_external_cdn", sourceRec.GetBool("allow_external_cdn"))
 	newToolRec.Set("data_readonly", false)
 	newToolRec.Set("pinned", false)
+	newToolRec.Set("seo_noindex", false)
 	newToolRec.Set("active_version", 1)
 	newToolRec.Set("latest_version", 1)
 	if err := s.app.Save(newToolRec); err != nil {

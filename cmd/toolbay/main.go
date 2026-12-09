@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -76,6 +77,7 @@ func main() {
 
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
 		api.RegisterManagementRoutes(se.Router, svc, authProvider, signer, cfg)
+		api.RegisterStudioSEORoutes(se.Router, svc, cfg)
 		mcp.RegisterMCPRoutes(se.Router, svc, authProvider, cfg)
 
 		// Serve embedded ToolBay Studio SPA without shadowing PocketBase /_/ or API/MCP routes.
@@ -91,13 +93,24 @@ func main() {
 			if strings.HasPrefix(p, "/assets/") {
 				e.Response.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 			} else if p == "/" || p == "/index.html" {
+				if raw, readErr := fs.ReadFile(webui.DistFS(), "index.html"); readErr == nil {
+					rendered := api.RenderStudioIndexHTML(raw, svc, cfg, e.Request)
+					e.Response.Header().Set("Content-Type", "text/html; charset=utf-8")
+					e.Response.Header().Set("Cache-Control", "no-cache")
+					_, writeErr := e.Response.Write(rendered)
+					return writeErr
+				}
 				e.Response.Header().Set("Cache-Control", "no-cache")
 			}
 			return staticHandler(e)
 		})
 
 		sandboxAddr := fmt.Sprintf("0.0.0.0:%d", cfg.SandboxPort)
-		sandboxSrv = api.NewSandboxServer(sandboxAddr, svc, signer, cfg.SandboxWildcardDomain, cfg.StudioURL, cfg.CustomDomains)
+		wildcardArg := cfg.SandboxWildcardDomain
+		if wildcardArg != "" && cfg.SandboxWildcardScheme != "" {
+			wildcardArg = cfg.SandboxWildcardScheme + "://" + wildcardArg
+		}
+		sandboxSrv = api.NewSandboxServer(sandboxAddr, svc, signer, wildcardArg, cfg.StudioURL, cfg.CustomDomains)
 		go func() {
 			log.Printf("ToolBay Sandbox listening on http://%s", sandboxAddr)
 			if err := sandboxSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {

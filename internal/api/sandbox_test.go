@@ -4,6 +4,9 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/json"
+	"encoding/xml"
+	"image/png"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -1042,5 +1045,517 @@ func TestAdminMaintenanceEndpoints(t *testing.T) {
 	bodyBytes := recBackup.Body.Bytes()
 	if len(bodyBytes) < len(sqliteMagic) || string(bodyBytes[:len(sqliteMagic)]) != sqliteMagic {
 		t.Fatalf("expected SQLite magic header in backup response, got %d bytes", len(bodyBytes))
+	}
+}
+
+func TestBuildToolCanonicalURL(t *testing.T) {
+	custom := map[string]string{
+		"z.custom.example": "home",
+		"a.custom.example": "home",
+		"solo.example":     "solo",
+	}
+
+	// Priority 1: customDomains (lexicographically smallest host)
+	if got := BuildToolCanonicalURL("home", "", "https://toolbay.kapukapu.cn", "https://sb.example", "https", "app.toolbay.kapukapu.cn", custom, "http://127.0.0.1:6081"); got != "https://a.custom.example/" {
+		t.Fatalf("custom domain root = %q, want https://a.custom.example/", got)
+	}
+	if got := BuildToolCanonicalURL("home", "docs/index.html", "https://toolbay.kapukapu.cn", "", "https", "app.toolbay.kapukapu.cn", custom, ""); got != "https://a.custom.example/docs/" {
+		t.Fatalf("custom domain subpath = %q, want https://a.custom.example/docs/", got)
+	}
+
+	// Priority 2: wildcardDomain
+	if got := BuildToolCanonicalURL("lab", "/index.html", "https://toolbay.kapukapu.cn", "https://sb.example", "https", "app.toolbay.kapukapu.cn", custom, ""); got != "https://lab.app.toolbay.kapukapu.cn/" {
+		t.Fatalf("wildcard root = %q, want https://lab.app.toolbay.kapukapu.cn/", got)
+	}
+	if got := BuildToolCanonicalURL("lab", "/guide.html", "https://toolbay.kapukapu.cn", "", "https", "app.toolbay.kapukapu.cn", custom, ""); got != "https://lab.app.toolbay.kapukapu.cn/guide.html" {
+		t.Fatalf("wildcard subpath = %q, want https://lab.app.toolbay.kapukapu.cn/guide.html", got)
+	}
+
+	// Priority 3: sandboxBaseURL
+	if got := BuildToolCanonicalURL("lab", "", "https://toolbay.kapukapu.cn", "https://sb.example", "", "", nil, "http://127.0.0.1:6081"); got != "https://sb.example/t/lab/" {
+		t.Fatalf("sandboxBaseURL = %q, want https://sb.example/t/lab/", got)
+	}
+
+	// Priority 4: fallbackOrigin
+	if got := BuildToolCanonicalURL("lab", "about.html", "", "", "", "", nil, "http://127.0.0.1:6081"); got != "http://127.0.0.1:6081/t/lab/about.html" {
+		t.Fatalf("fallbackOrigin = %q, want http://127.0.0.1:6081/t/lab/about.html", got)
+	}
+}
+
+func TestSandboxSEOCanonicalNoIndexRobotsAndOGImages(t *testing.T) {
+	svc, signer, srv := newTestSandboxEnv(t)
+	svc.ConfigureQuotas(20, 10, false)
+	actor := &auth.Actor{ID: "u_seo", Email: "seo@example.com", Name: "SEO作者", Role: "user"}
+
+	// 1. Indexable public tool (v1 and v2)
+	if _, _, err := svc.Publish(service.PublishInput{
+		Slug:        "calc-pro",
+		Name:        "极速计算器",
+		Description: "轻巧好用的在线计算器",
+		Category:    "效率工具",
+		Visibility:  "public",
+		HTMLBytes:   []byte(`<!doctype html><html><head><title>Calc</title></head><body><h1>v1</h1></body></html>`),
+		Activate:    true,
+	}, actor); err != nil {
+		t.Fatalf("publish v1: %v", err)
+	}
+	if _, _, err := svc.Publish(service.PublishInput{
+		Slug:       "calc-pro",
+		Visibility: "public",
+		HTMLBytes:  []byte(`<!doctype html><html><head><title>Calc v2</title></head><body><h1>v2</h1></body></html>`),
+		Activate:   true,
+	}, actor); err != nil {
+		t.Fatalf("publish v2: %v", err)
+	}
+
+	// Live indexable page
+	reqLive := httptest.NewRequest(http.MethodGet, "https://calc-pro.app.toolbay.kapukapu.cn/", nil)
+	recLive := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(recLive, reqLive)
+	if recLive.Code != http.StatusOK {
+		t.Fatalf("expected 200 live HTML, got %d", recLive.Code)
+	}
+	if xrt := recLive.Header().Get("X-Robots-Tag"); xrt != "" {
+		t.Fatalf("expected empty X-Robots-Tag for indexable live tool, got %q", xrt)
+	}
+	liveBody := recLive.Body.String()
+	for _, want := range []string{
+		`<link rel="canonical" href="https://calc-pro.app.toolbay.kapukapu.cn/">`,
+		`<meta name="description" content="轻巧好用的在线计算器">`,
+		`<meta property="og:image" content="https://calc-pro.app.toolbay.kapukapu.cn/_sdk/og/calc-pro.png?v=2">`,
+		`<meta name="twitter:card" content="summary_large_image">`,
+		`<script type="application/ld+json">`,
+		`"@type":"WebApplication"`,
+	} {
+		if !strings.Contains(liveBody, want) {
+			t.Fatalf("expected live HTML to contain %q, got: %s", want, liveBody)
+		}
+	}
+	if strings.Contains(liveBody, `name="robots"`) {
+		t.Fatalf("did not expect noindex robots meta on live indexable tool: %s", liveBody)
+	}
+
+	// Versioned /v/1/ canonicalizes to live URL + noindex
+	reqVer := httptest.NewRequest(http.MethodGet, "https://calc-pro.app.toolbay.kapukapu.cn/v/1/", nil)
+	recVer := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(recVer, reqVer)
+	if recVer.Code != http.StatusOK {
+		t.Fatalf("expected 200 /v/1/, got %d", recVer.Code)
+	}
+	if xrt := recVer.Header().Get("X-Robots-Tag"); xrt != "noindex, nofollow" {
+		t.Fatalf("expected X-Robots-Tag noindex on /v/1/, got %q", xrt)
+	}
+	verBody := recVer.Body.String()
+	if !strings.Contains(verBody, `<link rel="canonical" href="https://calc-pro.app.toolbay.kapukapu.cn/">`) ||
+		!strings.Contains(verBody, `<meta name="robots" content="noindex, nofollow">`) ||
+		strings.Contains(verBody, `application/ld+json`) {
+		t.Fatalf("unexpected /v/1/ SEO tags: %s", verBody)
+	}
+
+	// Preview mode gets noindex
+	pt, _ := signer.IssuePreviewToken("calc-pro", time.Hour)
+	reqPrev := httptest.NewRequest(http.MethodGet, "https://calc-pro.app.toolbay.kapukapu.cn/?tb_preview_token="+pt, nil)
+	recPrev := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(recPrev, reqPrev)
+	if recPrev.Header().Get("X-Robots-Tag") != "noindex, nofollow" {
+		t.Fatalf("expected noindex on preview response, got %q", recPrev.Header().Get("X-Robots-Tag"))
+	}
+
+	// 2. Author-provided tags are NOT duplicated
+	if _, _, err := svc.Publish(service.PublishInput{
+		Slug:        "author-seo",
+		Name:        "Author SEO",
+		Description: "Fallback desc",
+		Visibility:  "public",
+		HTMLBytes: []byte(`<!doctype html><html><head>
+<title>Author</title>
+<meta name="description" content="Custom Author Desc">
+<link rel="canonical" href="https://author.example.com/">
+<meta property="og:title" content="Custom OG">
+<meta property="og:image" content="https://author.example.com/og.png">
+<meta name="twitter:card" content="summary">
+<script type="application/ld+json">{"@type":"WebApplication"}</script>
+</head><body><h1>Author</h1></body></html>`),
+		Activate: true,
+	}, actor); err != nil {
+		t.Fatalf("publish author-seo: %v", err)
+	}
+	reqAuthor := httptest.NewRequest(http.MethodGet, "https://author-seo.app.toolbay.kapukapu.cn/", nil)
+	recAuthor := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(recAuthor, reqAuthor)
+	authorBody := recAuthor.Body.String()
+	if strings.Count(authorBody, `name="description"`) != 1 ||
+		strings.Count(authorBody, `rel="canonical"`) != 1 ||
+		strings.Count(authorBody, `property="og:title"`) != 1 ||
+		strings.Count(authorBody, `property="og:image"`) != 1 ||
+		strings.Count(authorBody, `name="twitter:card"`) != 1 ||
+		strings.Count(authorBody, `application/ld+json`) != 1 {
+		t.Fatalf("expected zero duplicate author SEO tags, got: %s", authorBody)
+	}
+
+	// 3. Home tool uses SoftwareApplication JSON-LD
+	if _, _, err := svc.Publish(service.PublishInput{
+		Slug:       "home",
+		Name:       "兔贝 ToolBay 官方首页",
+		Visibility: "public",
+		HTMLBytes:  []byte(`<!doctype html><html><head><title>Home</title></head><body><h1>Home</h1></body></html>`),
+		Activate:   true,
+	}, actor); err != nil {
+		t.Fatalf("publish home: %v", err)
+	}
+	reqHome := httptest.NewRequest(http.MethodGet, "https://home.app.toolbay.kapukapu.cn/", nil)
+	recHome := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(recHome, reqHome)
+	if !strings.Contains(recHome.Body.String(), `"@type":"SoftwareApplication"`) {
+		t.Fatalf("expected SoftwareApplication JSON-LD for home, got: %s", recHome.Body.String())
+	}
+
+	// 4. Private, allow_index=false, passcode, offline tools get noindex & robots disallow & 404 OG
+	allowFalse := false
+	if _, _, err := svc.Publish(service.PublishInput{
+		Slug:       "hidden-tool",
+		Name:       "Hidden Tool",
+		Visibility: "public",
+		AllowIndex: &allowFalse,
+		HTMLBytes:  []byte(`<html><head><title>H</title></head><body>H</body></html>`),
+		Activate:   true,
+	}, actor); err != nil {
+		t.Fatalf("publish hidden-tool: %v", err)
+	}
+	if _, _, err := svc.Publish(service.PublishInput{
+		Slug:       "priv-tool",
+		Name:       "Private Tool",
+		Visibility: "private",
+		HTMLBytes:  []byte(`<html><head><title>P</title></head><body>P</body></html>`),
+		Activate:   true,
+	}, actor); err != nil {
+		t.Fatalf("publish priv-tool: %v", err)
+	}
+
+	for _, s := range []string{"hidden-tool", "priv-tool"} {
+		reqH := httptest.NewRequest(http.MethodGet, "https://"+s+".app.toolbay.kapukapu.cn/", nil)
+		recH := httptest.NewRecorder()
+		srv.Handler.ServeHTTP(recH, reqH)
+		if recH.Header().Get("X-Robots-Tag") != "noindex, nofollow" || !strings.Contains(recH.Body.String(), `<meta name="robots" content="noindex, nofollow">`) {
+			t.Fatalf("expected noindex on %s, headers=%v body=%s", s, recH.Header(), recH.Body.String())
+		}
+
+		reqRob := httptest.NewRequest(http.MethodGet, "https://"+s+".app.toolbay.kapukapu.cn/robots.txt", nil)
+		recRob := httptest.NewRecorder()
+		srv.Handler.ServeHTTP(recRob, reqRob)
+		if recRob.Code != http.StatusOK || !strings.Contains(recRob.Body.String(), "Disallow: /") {
+			t.Fatalf("expected Disallow: / robots.txt for %s, got %d: %s", s, recRob.Code, recRob.Body.String())
+		}
+
+		for _, ext := range []string{".png", ".svg"} {
+			reqOG := httptest.NewRequest(http.MethodGet, "https://"+s+".app.toolbay.kapukapu.cn/_sdk/og/"+s+ext, nil)
+			recOG := httptest.NewRecorder()
+			srv.Handler.ServeHTTP(recOG, reqOG)
+			if recOG.Code != http.StatusNotFound {
+				t.Fatalf("expected 404 OG image for non-indexable %s%s, got %d", s, ext, recOG.Code)
+			}
+		}
+	}
+
+	// 5. Robots.txt on indexable wildcard + custom robots.txt + root sandbox
+	reqRobLive := httptest.NewRequest(http.MethodGet, "https://calc-pro.app.toolbay.kapukapu.cn/robots.txt", nil)
+	recRobLive := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(recRobLive, reqRobLive)
+	if !strings.Contains(recRobLive.Body.String(), "Allow: /") || !strings.Contains(recRobLive.Body.String(), "Sitemap: https://toolbay.kapukapu.cn/sitemap.xml") {
+		t.Fatalf("unexpected wildcard robots.txt: %s", recRobLive.Body.String())
+	}
+
+	reqRobRoot := httptest.NewRequest(http.MethodGet, "https://app.toolbay.kapukapu.cn/robots.txt", nil)
+	recRobRoot := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(recRobRoot, reqRobRoot)
+	if !strings.Contains(recRobRoot.Body.String(), "Disallow: /_sdk/") {
+		t.Fatalf("unexpected root sandbox robots.txt: %s", recRobRoot.Body.String())
+	}
+
+	// Custom robots.txt inside bundle
+	customRobotsZip := makeTestZip(t, map[string]string{
+		"index.html": `<html><body>custom robots</body></html>`,
+		"robots.txt": "User-agent: *\nAllow: /docs/\n",
+	})
+	if _, _, err := svc.Publish(service.PublishInput{
+		Slug:       "custom-robots",
+		Name:       "Custom Robots",
+		Visibility: "public",
+		ZIPBytes:   customRobotsZip,
+		Activate:   true,
+	}, actor); err != nil {
+		t.Fatalf("publish custom-robots: %v", err)
+	}
+	reqCustomRob := httptest.NewRequest(http.MethodGet, "https://custom-robots.app.toolbay.kapukapu.cn/robots.txt", nil)
+	recCustomRob := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(recCustomRob, reqCustomRob)
+	if recCustomRob.Body.String() != "User-agent: *\nAllow: /docs/\n" {
+		t.Fatalf("expected custom bundle robots.txt, got %q", recCustomRob.Body.String())
+	}
+
+	// 6. OG default.png & tool PNG/SVG verification
+	reqOGDef := httptest.NewRequest(http.MethodGet, "https://calc-pro.app.toolbay.kapukapu.cn/_sdk/og/default.png", nil)
+	recOGDef := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(recOGDef, reqOGDef)
+	if recOGDef.Code != http.StatusOK || recOGDef.Header().Get("Content-Type") != "image/png" {
+		t.Fatalf("unexpected /_sdk/og/default.png response: %d %q", recOGDef.Code, recOGDef.Header().Get("Content-Type"))
+	}
+	cfgDef, err := png.DecodeConfig(bytes.NewReader(recOGDef.Body.Bytes()))
+	if err != nil || cfgDef.Width != 1200 || cfgDef.Height != 630 {
+		t.Fatalf("expected 1200x630 default OG PNG, got %+v err=%v", cfgDef, err)
+	}
+
+	reqOGToolPNG := httptest.NewRequest(http.MethodGet, "https://calc-pro.app.toolbay.kapukapu.cn/_sdk/og/calc-pro.png", nil)
+	recOGToolPNG := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(recOGToolPNG, reqOGToolPNG)
+	if recOGToolPNG.Code != http.StatusOK || recOGToolPNG.Header().Get("Content-Type") != "image/png" {
+		t.Fatalf("unexpected tool OG PNG response: %d", recOGToolPNG.Code)
+	}
+	cfgTool, err := png.DecodeConfig(bytes.NewReader(recOGToolPNG.Body.Bytes()))
+	if err != nil || cfgTool.Width != 1200 || cfgTool.Height != 630 {
+		t.Fatalf("expected 1200x630 tool OG PNG, got %+v err=%v", cfgTool, err)
+	}
+
+	reqOGToolSVG := httptest.NewRequest(http.MethodGet, "https://calc-pro.app.toolbay.kapukapu.cn/_sdk/og/calc-pro.svg", nil)
+	recOGToolSVG := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(recOGToolSVG, reqOGToolSVG)
+	if recOGToolSVG.Code != http.StatusOK || !strings.Contains(recOGToolSVG.Header().Get("Content-Type"), "image/svg+xml") {
+		t.Fatalf("unexpected tool OG SVG response: %d %q", recOGToolSVG.Code, recOGToolSVG.Header().Get("Content-Type"))
+	}
+	svgStr := recOGToolSVG.Body.String()
+	if !strings.Contains(svgStr, "极速计算器") || !strings.Contains(svgStr, "轻巧好用的在线计算器") || !strings.Contains(svgStr, "data:image/png;base64,") {
+		t.Fatalf("unexpected SVG card content: %s", svgStr)
+	}
+}
+
+func TestStudioSEORoutesSSRAndPublishAllowIndex(t *testing.T) {
+	dir := t.TempDir()
+	app := pocketbase.NewWithConfig(pocketbase.Config{DefaultDataDir: dir})
+	if err := app.Bootstrap(); err != nil {
+		t.Fatalf("bootstrap app: %v", err)
+	}
+	t.Cleanup(func() { _ = app.ResetBootstrapState() })
+
+	cfg := &config.Config{
+		DataDir:               dir,
+		AdminEmail:            "admin@toolbay.local",
+		AdminPassword:         "test-password-123",
+		Secret:                "0123456789abcdef0123456789abcdef",
+		StudioURL:             "https://toolbay.kapukapu.cn",
+		SandboxWildcardScheme: "https",
+		SandboxWildcardDomain: "app.toolbay.kapukapu.cn",
+		CustomDomains:         map[string]string{"www.toolbay.kapukapu.cn": "home"},
+	}
+	if err := schema.EnsureSchema(app, cfg); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+	casStore, err := cas.New(filepath.Join(dir, "cas"))
+	if err != nil {
+		t.Fatalf("cas new: %v", err)
+	}
+	svc := service.New(app, casStore)
+	authProvider := auth.NewProvider(app, "")
+	signer := token.NewSigner(cfg.Secret)
+
+	r, err := apis.NewRouter(app)
+	if err != nil {
+		t.Fatalf("new router: %v", err)
+	}
+	RegisterManagementRoutes(r, svc, authProvider, signer, cfg)
+	RegisterStudioSEORoutes(r, svc, cfg)
+	mux, err := r.BuildMux()
+	if err != nil {
+		t.Fatalf("build mux: %v", err)
+	}
+
+	regUser, err := authProvider.Register(t.Context(), auth.RegisterInput{
+		Email:           "creator@example.com",
+		Password:        "password123",
+		PasswordConfirm: "password123",
+		Name:            "Creator",
+	})
+	if err != nil {
+		t.Fatalf("register creator: %v", err)
+	}
+	adminLogin, err := authProvider.Login(t.Context(), cfg.AdminEmail, cfg.AdminPassword)
+	if err != nil {
+		t.Fatalf("admin login: %v", err)
+	}
+
+	// Publish home (indexable, pinned), lab-demo (indexable), and hidden-demo (allow_index=false via JSON API)
+	creatorActor := &auth.Actor{ID: regUser.User.ID, Email: regUser.User.Email, Name: regUser.User.Name}
+	adminActor := &auth.Actor{ID: "a1", Email: cfg.AdminEmail, Name: "兔贝官方", Role: "admin", IsAdmin: true}
+	pinnedTrue := true
+	if _, _, err := svc.Publish(service.PublishInput{
+		Slug:        "home",
+		Name:        "兔贝 ToolBay 官方首页",
+		Description: "官网介绍",
+		Category:    "官方展示",
+		Visibility:  "public",
+		Pinned:      &pinnedTrue,
+		HTMLBytes:   []byte(`<html><body>home</body></html>`),
+		Activate:    true,
+	}, adminActor); err != nil {
+		t.Fatalf("publish home: %v", err)
+	}
+	if _, _, err := svc.Publish(service.PublishInput{
+		Slug:        "daily-notes",
+		Name:        "每日便签",
+		Description: "随手记灵感",
+		Category:    "效率工具",
+		Visibility:  "public",
+		HTMLBytes:   []byte(`<html><body>notes</body></html>`),
+		Activate:    true,
+	}, creatorActor); err != nil {
+		t.Fatalf("publish daily-notes: %v", err)
+	}
+
+	// Publish with JSON allow_index=false via management API
+	jsonBody := `{"slug":"secret-seo","name":"Secret SEO","category":"效率工具","visibility":"public","allow_index":false,"html":"<html><body>secret</body></html>"}`
+	reqPubJSON := httptest.NewRequest(http.MethodPost, "/api/toolbay/tools/publish", strings.NewReader(jsonBody))
+	reqPubJSON.Header.Set("Content-Type", "application/json")
+	reqPubJSON.Header.Set("Authorization", "Bearer "+regUser.Token)
+	recPubJSON := httptest.NewRecorder()
+	mux.ServeHTTP(recPubJSON, reqPubJSON)
+	if recPubJSON.Code != http.StatusCreated || !strings.Contains(recPubJSON.Body.String(), `"allow_index":false`) {
+		t.Fatalf("expected 201 with allow_index=false, got %d: %s", recPubJSON.Code, recPubJSON.Body.String())
+	}
+
+	// Publish with multipart allow_index=false via management API
+	var mpBuf bytes.Buffer
+	mw := multipart.NewWriter(&mpBuf)
+	_ = mw.WriteField("slug", "mp-noindex")
+	_ = mw.WriteField("name", "MP NoIndex")
+	_ = mw.WriteField("visibility", "public")
+	_ = mw.WriteField("allow_index", "false")
+	_ = mw.WriteField("html", "<html><body>mp</body></html>")
+	_ = mw.Close()
+	reqPubMP := httptest.NewRequest(http.MethodPost, "/api/toolbay/tools/publish", &mpBuf)
+	reqPubMP.Header.Set("Content-Type", mw.FormDataContentType())
+	reqPubMP.Header.Set("Authorization", "Bearer "+regUser.Token)
+	recPubMP := httptest.NewRecorder()
+	mux.ServeHTTP(recPubMP, reqPubMP)
+	if recPubMP.Code != http.StatusCreated || !strings.Contains(recPubMP.Body.String(), `"allow_index":false`) {
+		t.Fatalf("expected 201 multipart with allow_index=false, got %d: %s", recPubMP.Code, recPubMP.Body.String())
+	}
+
+	// Toggle allow_index via PATCH /api/toolbay/tools/{slug}
+	reqPatch := httptest.NewRequest(http.MethodPatch, "/api/toolbay/tools/mp-noindex", strings.NewReader(`{"allow_index":true}`))
+	reqPatch.Header.Set("Content-Type", "application/json")
+	reqPatch.Header.Set("Authorization", "Bearer "+adminLogin.Token)
+	recPatch := httptest.NewRecorder()
+	mux.ServeHTTP(recPatch, reqPatch)
+	if recPatch.Code != http.StatusOK || !strings.Contains(recPatch.Body.String(), `"allow_index":true`) {
+		t.Fatalf("expected 200 PATCH allow_index=true, got %d: %s", recPatch.Code, recPatch.Body.String())
+	}
+	// Restore mp-noindex back to allow_index=false for clean sitemap assertions below
+	reqPatchBack := httptest.NewRequest(http.MethodPatch, "/api/toolbay/tools/mp-noindex", strings.NewReader(`{"allow_index":false}`))
+	reqPatchBack.Header.Set("Content-Type", "application/json")
+	reqPatchBack.Header.Set("Authorization", "Bearer "+regUser.Token)
+	recPatchBack := httptest.NewRecorder()
+	mux.ServeHTTP(recPatchBack, reqPatchBack)
+	if recPatchBack.Code != http.StatusOK {
+		t.Fatalf("expected 200 PATCH back to false, got %d", recPatchBack.Code)
+	}
+
+	// 1. GET /robots.txt
+	reqRob := httptest.NewRequest(http.MethodGet, "/robots.txt", nil)
+	recRob := httptest.NewRecorder()
+	mux.ServeHTTP(recRob, reqRob)
+	if recRob.Code != http.StatusOK {
+		t.Fatalf("expected 200 /robots.txt, got %d", recRob.Code)
+	}
+	robBody := recRob.Body.String()
+	for _, want := range []string{"Allow: /explore", "Disallow: /api/", "Disallow: /_/", "Disallow: /oauth/", "Disallow: /console", "Sitemap: https://toolbay.kapukapu.cn/sitemap.xml"} {
+		if !strings.Contains(robBody, want) {
+			t.Fatalf("expected /robots.txt to contain %q, got:\n%s", want, robBody)
+		}
+	}
+
+	// 2. GET /sitemap.xml
+	reqMap := httptest.NewRequest(http.MethodGet, "/sitemap.xml", nil)
+	recMap := httptest.NewRecorder()
+	mux.ServeHTTP(recMap, reqMap)
+	if recMap.Code != http.StatusOK || !strings.Contains(recMap.Header().Get("Content-Type"), "application/xml") {
+		t.Fatalf("expected 200 application/xml /sitemap.xml, got %d %q", recMap.Code, recMap.Header().Get("Content-Type"))
+	}
+	var parsedMap sitemapURLSet
+	if err := xml.Unmarshal(recMap.Body.Bytes(), &parsedMap); err != nil {
+		t.Fatalf("unmarshal /sitemap.xml: %v\n%s", err, recMap.Body.String())
+	}
+	mapStr := recMap.Body.String()
+	for _, want := range []string{
+		"https://toolbay.kapukapu.cn/",
+		"https://toolbay.kapukapu.cn/explore",
+		"https://www.toolbay.kapukapu.cn/",
+		"https://daily-notes.app.toolbay.kapukapu.cn/",
+	} {
+		if !strings.Contains(mapStr, want) {
+			t.Fatalf("expected /sitemap.xml to contain %q, got:\n%s", want, mapStr)
+		}
+	}
+	if strings.Contains(mapStr, "secret-seo") || strings.Contains(mapStr, "mp-noindex") {
+		t.Fatalf("expected noindex tools excluded from /sitemap.xml, got:\n%s", mapStr)
+	}
+
+	// 3. GET /og-default.png
+	reqOG := httptest.NewRequest(http.MethodGet, "/og-default.png", nil)
+	recOG := httptest.NewRecorder()
+	mux.ServeHTTP(recOG, reqOG)
+	if recOG.Code != http.StatusOK || recOG.Header().Get("Content-Type") != "image/png" {
+		t.Fatalf("expected 200 image/png /og-default.png, got %d", recOG.Code)
+	}
+	ogCfg, err := png.DecodeConfig(bytes.NewReader(recOG.Body.Bytes()))
+	if err != nil || ogCfg.Width != 1200 || ogCfg.Height != 630 {
+		t.Fatalf("expected 1200x630 /og-default.png, got %+v err=%v", ogCfg, err)
+	}
+
+	// 4. GET /explore & /explore/{category}
+	reqExp := httptest.NewRequest(http.MethodGet, "/explore", nil)
+	recExp := httptest.NewRecorder()
+	mux.ServeHTTP(recExp, reqExp)
+	if recExp.Code != http.StatusOK {
+		t.Fatalf("expected 200 /explore, got %d", recExp.Code)
+	}
+	expBody := recExp.Body.String()
+	if !strings.Contains(expBody, "每日便签") || !strings.Contains(expBody, "CollectionPage") || !strings.Contains(expBody, "BreadcrumbList") || !strings.Contains(expBody, "https://daily-notes.app.toolbay.kapukapu.cn/") {
+		t.Fatalf("unexpected /explore HTML: %s", expBody)
+	}
+	if strings.Contains(expBody, "secret-seo") || strings.Contains(expBody, "窥视") {
+		t.Fatalf("unexpected hidden or forbidden content in /explore: %s", expBody)
+	}
+
+	reqExpCat := httptest.NewRequest(http.MethodGet, "/explore/%E6%95%88%E7%8E%87%E5%B7%A5%E5%85%B7", nil)
+	recExpCat := httptest.NewRecorder()
+	mux.ServeHTTP(recExpCat, reqExpCat)
+	if recExpCat.Code != http.StatusOK || !strings.Contains(recExpCat.Body.String(), "每日便签") {
+		t.Fatalf("expected 200 /explore/效率工具 with 每日便签, got %d", recExpCat.Code)
+	}
+
+	reqExp404 := httptest.NewRequest(http.MethodGet, "/explore/nonexistent-cat", nil)
+	recExp404 := httptest.NewRecorder()
+	mux.ServeHTTP(recExp404, reqExp404)
+	if recExp404.Code != http.StatusNotFound || recExp404.Header().Get("X-Robots-Tag") != "noindex, nofollow" {
+		t.Fatalf("expected 404 + noindex for nonexistent category, got %d (%q)", recExp404.Code, recExp404.Header().Get("X-Robots-Tag"))
+	}
+
+	// 5. RenderStudioIndexHTML SSR check
+	rawIndex := []byte(`<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><title>兔贝 ToolBay</title></head><body><div id="root"></div></body></html>`)
+	renderedIndex := string(RenderStudioIndexHTML(rawIndex, svc, cfg, httptest.NewRequest(http.MethodGet, "/", nil)))
+	for _, want := range []string{
+		`<link rel="canonical" href="https://toolbay.kapukapu.cn/">`,
+		`<meta property="og:image" content="https://toolbay.kapukapu.cn/og-default.png">`,
+		`"@type":"WebSite"`,
+		`"@type":"ItemList"`,
+		`<div id="root"><noscript>`,
+		`https://toolbay.kapukapu.cn/explore`,
+		`https://daily-notes.app.toolbay.kapukapu.cn/`,
+	} {
+		if !strings.Contains(renderedIndex, want) {
+			t.Fatalf("expected rendered Studio index.html to contain %q, got:\n%s", want, renderedIndex)
+		}
+	}
+	if strings.Contains(renderedIndex, "secret-seo") || strings.Contains(renderedIndex, "窥视") {
+		t.Fatalf("unexpected secret or forbidden content in rendered Studio index.html: %s", renderedIndex)
 	}
 }

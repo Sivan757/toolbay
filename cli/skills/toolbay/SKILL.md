@@ -94,6 +94,10 @@ await ToolBay.feedback({
   - `sunsetting`: read-only grace period (default `7` days, configurable `1..30` days). Sandbox renders the Shadow DOM top banner with the `sunsetAt` countdown/deadline, migration `redirectUrl`, and `GET /_data/{slug}/backup` export. Deleting an active/un-sunsetted tool via `DELETE /api/toolbay/tools/{slug}` returns `409` (`requires_sunset: true`) unless sunsetting is complete or `?force=true` is used.
   - `offline`: sandbox serves a `410 Gone` notice page with optional `notice`, `redirectUrl`, and remix action (if `allow_remix` is `true`).
 - **Opt-In Remix (`allow_remix`)**: `allow_remix` defaults to `false`. Creators can opt in via `toolbay share <slug> --allow-remix true` or `toolbay lifecycle <slug> --allow-remix true`, enabling others to fork the bundle into a new tool via `toolbay remix`.
+- **Automatic SEO & Public Discovery**:
+  - Public, passcode-free, `active` tools with `allow_index: true` (default) are automatically included in `/sitemap.xml` and the server-rendered `/explore` topic hub, with `/robots.txt` guiding crawlers.
+  - Hosted HTML responses automatically inject missing `<meta name="description">`, `<link rel="canonical">`, Open Graph (`og:*`) + Twitter Card meta tags, `WebApplication` JSON-LD structured data, and dynamic social share cards at `/_sdk/og/<slug>.png`.
+  - Private, passcode-protected, preview (`?_tb_preview=1`), pinned version (`/v/<n>/`), `sunsetting`, and `offline` pages automatically receive `noindex` isolation (`X-Robots-Tag: noindex, nofollow` and `<meta name="robots" content="noindex, nofollow">`). Creators can also opt out anytime via `--allow-index false`.
 - **Custom Domains & Official Built-In Micro-Apps**: Instances configured with `TOOLBAY_CUSTOM_DOMAINS` expose `custom_domains` in `GET /api/toolbay/public/config` (`{ "<host>": "<slug>" }`). `toolbay` CLI (`deploy`, `ls`, `share`, `remix`) resolves custom domain URLs automatically. Official single-word micro-apps include:
   - `home`: pure-showcase official homepage (bound to `www.toolbay.kapukapu.cn` when custom domains are configured).
   - `lab`: all-in-one interactive capability showcase (`lab.app.<domain>`).
@@ -101,20 +105,25 @@ await ToolBay.feedback({
 
 > Tip for Agents: When generating interactive tools, wire `ToolBay.track('<action>')` on 2–3 key user actions (e.g. `submit`, `vote`, `export`) so creators can inspect usage funnels via `toolbay stats <slug>`.
 
+### SEO Best Practices for Public Tools
+
+- Always pass a concise, descriptive `--desc` (API `description`) when deploying public tools so search snippets, `/explore` cards, and Open Graph previews accurately summarize what the micro-app does.
+- Keep a semantic `<h1>` and meaningful visible text in the initial HTML document rather than rendering an empty skeleton, so search crawlers and social link previews understand the page immediately.
+
 ## 3. CLI Command Reference
 
 ```bash
 # Deploy a single HTML file or static directory (directories are zipped automatically)
-toolbay deploy ./index.html --slug team-lunch --name "团队午餐拼单" --category "团队协作" --json
-toolbay deploy ./dist --slug weekly-report --changelog "v2 polish" --visibility public --passcode 8899 --json
+toolbay deploy ./index.html --slug team-lunch --name "团队午餐拼单" --desc "多人在线午餐点单与 AA 统计工具" --category "团队协作" --allow-index true --json
+toolbay deploy ./dist --slug weekly-report --changelog "v2 polish" --visibility public --passcode 8899 --allow-index false --json
 
-# List tools, immutable versions, sharing & remix permissions
+# List tools, immutable versions, sharing, remix & search indexing permissions
 toolbay ls --json
 toolbay ls --mine --json
 toolbay versions team-lunch --json
 toolbay rollback team-lunch 1 --json
 toolbay share team-lunch --visibility private --passcode 8899 --json
-toolbay share team-lunch --visibility public --clear-passcode --readonly false --allow-remix true --json
+toolbay share team-lunch --visibility public --clear-passcode --readonly false --allow-remix true --allow-index true --json
 
 # Graceful Sunset lifecycle (active | archived | sunsetting | offline), remix & delete
 toolbay lifecycle team-lunch --status archived --notice "已归档为只读演示，可导出数据备份" --allow-remix true --json

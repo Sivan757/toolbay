@@ -69,13 +69,19 @@ func NewSandboxServer(addr string, svc *service.Service, signer *token.Signer, w
 			normalizedDomains[host] = slug
 		}
 	}
+	wScheme, wDomain := config.ParseWildcardDomain(wildcardDomain)
+	if wDomain != "" && !strings.Contains(strings.ToLower(wildcardDomain), "://") && strings.HasPrefix(strings.ToLower(strings.TrimSpace(studioURL)), "http://") {
+		wScheme = "http"
+	}
 	h := &sandboxHandler{
-		svc:           svc,
-		signer:        signer,
-		wildcardHost:  normalizeWildcardHost(wildcardDomain),
-		studioURL:     strings.TrimRight(strings.TrimSpace(studioURL), "/"),
-		customDomains: normalizedDomains,
-		limiter:       newRateLimiter(),
+		svc:                     svc,
+		signer:                  signer,
+		wildcardScheme:          wScheme,
+		wildcardCanonicalDomain: wDomain,
+		wildcardHost:            normalizeWildcardHost(wildcardDomain),
+		studioURL:               strings.TrimRight(strings.TrimSpace(studioURL), "/"),
+		customDomains:           normalizedDomains,
+		limiter:                 newRateLimiter(),
 	}
 
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
@@ -93,6 +99,18 @@ func NewSandboxServer(addr string, svc *service.Service, signer *token.Signer, w
 	mux.HandleFunc("GET /_sdk/logo.png", func(w http.ResponseWriter, r *http.Request) {
 		serveEmbeddedAsset(w, r, "image/png", logoHash, brandLogoPNG)
 	})
+
+	mux.HandleFunc("GET /_sdk/og/default.png", func(w http.ResponseWriter, r *http.Request) {
+		pngBytes, err := RenderDefaultOGPNG()
+		if err != nil {
+			http.Error(w, "failed to render og image", http.StatusInternalServerError)
+			return
+		}
+		serveGeneratedAsset(w, r, "image/png", computeSDKHash(pngBytes), pngBytes, "public, max-age=86400")
+	})
+
+	mux.HandleFunc("GET /_sdk/og/{file}", h.handleOGImage)
+	mux.HandleFunc("GET /robots.txt", h.handleRobotsTxt)
 
 	mux.HandleFunc("/_unlock", func(w http.ResponseWriter, r *http.Request) {
 		slug, _ := h.extractWildcardSlug(r.Host)
@@ -129,12 +147,14 @@ func NewSandboxServer(addr string, svc *service.Service, signer *token.Signer, w
 }
 
 type sandboxHandler struct {
-	svc           *service.Service
-	signer        *token.Signer
-	wildcardHost  string
-	studioURL     string
-	customDomains map[string]string
-	limiter       *rateLimiter
+	svc                     *service.Service
+	signer                  *token.Signer
+	wildcardScheme          string
+	wildcardCanonicalDomain string
+	wildcardHost            string
+	studioURL               string
+	customDomains           map[string]string
+	limiter                 *rateLimiter
 }
 
 func normalizeWildcardHost(raw string) string {
@@ -377,9 +397,11 @@ func (h *sandboxHandler) serveTool(w http.ResponseWriter, r *http.Request, slug,
 		}
 	}
 	isPreview := hasPreviewToken || r.URL.Query().Get("_tb_preview") == "1"
+	indexable := !isPreview && version == 0 && service.IsToolIndexable(toolRec)
 
 	effLifecycle := service.EffectiveLifecycle(toolRec)
 	if effLifecycle == service.LifecycleOffline && !hasPreviewToken {
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 		if isHTML {
 			w.Header().Set("Content-Security-Policy", scanner.BuildCSPForOrigin(true, false, selfOrigin))
 			w.Header().Set("Cache-Control", "no-store")
@@ -413,6 +435,7 @@ func (h *sandboxHandler) serveTool(w http.ResponseWriter, r *http.Request, slug,
 			}
 		}
 		if !unlocked {
+			w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 			if isHTML {
 				w.Header().Set("Content-Security-Policy", scanner.BuildCSPForOrigin(true, false, selfOrigin))
 				w.Header().Set("Cache-Control", "no-store")
@@ -435,6 +458,10 @@ func (h *sandboxHandler) serveTool(w http.ResponseWriter, r *http.Request, slug,
 				setPasscodeCookie(w, r, normSlug, cookieTok)
 			}
 		}
+	}
+
+	if !indexable {
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 	}
 
 	rawBytes, err := h.svc.CAS().GetBytes(fileEntry.Hash)
@@ -460,7 +487,17 @@ func (h *sandboxHandler) serveTool(w http.ResponseWriter, r *http.Request, slug,
 		if !isPreview && r.Method == http.MethodGet {
 			h.svc.RecordPageViewAsync(normSlug, verNum, dailyVisitorHash(normSlug, r))
 		}
-		rendered := injectSDKContext(rawBytes, selfOrigin, h.studioURL, toolRec, verNum, tok, isPreview)
+		canonicalURL := BuildToolCanonicalURL(
+			normSlug,
+			filepathRel,
+			h.studioURL,
+			"",
+			h.wildcardScheme,
+			h.wildcardCanonicalDomain,
+			h.customDomains,
+			selfOrigin,
+		)
+		rendered := injectSDKContext(rawBytes, selfOrigin, h.studioURL, canonicalURL, toolRec, verNum, tok, isPreview, indexable)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if r.Method == http.MethodHead {
 			return
@@ -492,24 +529,23 @@ func (h *sandboxHandler) serveTool(w http.ResponseWriter, r *http.Request, slug,
 	_, _ = w.Write(rawBytes)
 }
 
-func injectSDKContext(html []byte, selfOrigin, studioURL string, toolRec *core.Record, version int, tok string, isPreview bool) []byte {
+func injectSDKContext(html []byte, selfOrigin, studioURL, canonicalURL string, toolRec *core.Record, version int, tok string, isPreview, indexable bool) []byte {
 	slug := toolRec.GetString("slug")
 	toolName := toolRec.GetString("name")
-	toolDesc := toolRec.GetString("description")
 
 	iconSnippet := ""
 	if !iconLinkRe.Match(html) {
 		iconSnippet = fmt.Sprintf(`<link rel="icon" type="image/png" sizes="64x64" href="%s/_sdk/favicon.png?v=%s">`, selfOrigin, faviconHash)
 	}
 
-	ogSnippet := ""
-	if !ogTitleRe.Match(html) {
-		ogSnippet = fmt.Sprintf(
-			`<meta property="og:title" content="%s"><meta property="og:description" content="%s">`,
-			stdhtml.EscapeString(toolName),
-			stdhtml.EscapeString(toolDesc),
-		)
-	}
+	seoSnippet := BuildSandboxSEOHead(html, SandboxSEOOptions{
+		ToolRec:      toolRec,
+		CanonicalURL: canonicalURL,
+		SelfOrigin:   selfOrigin,
+		StudioURL:    studioURL,
+		Version:      version,
+		Indexable:    indexable,
+	})
 
 	effLifecycle := service.EffectiveLifecycle(toolRec)
 	ctxPayload := map[string]any{
@@ -534,7 +570,7 @@ func injectSDKContext(html []byte, selfOrigin, studioURL string, toolRec *core.R
 	snippet := fmt.Sprintf(
 		`%s%s<script>window.__TOOLBAY_CTX__=%s;</script><script src="%s/_sdk/toolbay.js?v=%s"></script>`,
 		iconSnippet,
-		ogSnippet,
+		seoSnippet,
 		string(ctxJSON),
 		selfOrigin,
 		sdkHash,
@@ -987,6 +1023,7 @@ func renderOfflinePageHTML(toolName, slug, notice, redirectURL string, allowRemi
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
 <link rel="icon" type="image/png" href="/_sdk/favicon.png">
 <title>「%s」已停止服务</title>
 <style>
@@ -1033,6 +1070,7 @@ func renderPasscodePromptHTML(toolName, unlockPath string) []byte {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
 <link rel="icon" type="image/png" href="/_sdk/favicon.png">
 <title>%s · 访问验证</title>
 <style>
@@ -1097,6 +1135,123 @@ button:disabled{opacity:.6;cursor:not-allowed}
 </body>
 </html>`, safeName, safeName, string(unlockJSON))
 	return []byte(page)
+}
+
+func (h *sandboxHandler) handleOGImage(w http.ResponseWriter, r *http.Request) {
+	if h.svc == nil {
+		http.NotFound(w, r)
+		return
+	}
+	file := strings.TrimSpace(r.PathValue("file"))
+	var (
+		slug  string
+		isSVG bool
+	)
+	switch {
+	case strings.HasSuffix(file, ".png"):
+		slug = strings.TrimSuffix(file, ".png")
+	case strings.HasSuffix(file, ".svg"):
+		slug = strings.TrimSuffix(file, ".svg")
+		isSVG = true
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	if slug == "" {
+		http.NotFound(w, r)
+		return
+	}
+
+	toolRec, err := h.svc.FindToolRecord(slug)
+	if err != nil || !service.IsToolIndexable(toolRec) {
+		http.NotFound(w, r)
+		return
+	}
+
+	if isSVG {
+		svgBytes := RenderOGCardSVG(
+			toolRec.GetString("name"),
+			toolRec.GetString("slug"),
+			toolRec.GetString("description"),
+			toolRec.GetString("category"),
+		)
+		serveGeneratedAsset(w, r, "image/svg+xml; charset=utf-8", computeSDKHash(svgBytes), svgBytes, "public, max-age=3600")
+		return
+	}
+
+	pngBytes, err := RenderOGCardPNG(
+		toolRec.GetString("slug"),
+		toolRec.GetString("name"),
+		toolRec.GetString("category"),
+	)
+	if err != nil {
+		http.Error(w, "failed to render og image", http.StatusInternalServerError)
+		return
+	}
+	serveGeneratedAsset(w, r, "image/png", computeSDKHash(pngBytes), pngBytes, "public, max-age=3600")
+}
+
+func (h *sandboxHandler) handleRobotsTxt(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "public, max-age=300")
+
+	if slug, ok := h.extractWildcardSlug(r.Host); ok {
+		if h.svc != nil {
+			if toolRec, err := h.svc.FindToolRecord(slug); err == nil && service.IsToolIndexable(toolRec) {
+				if _, verRec, vErr := h.svc.GetVersion(slug, 0); vErr == nil {
+					if manifest, mErr := service.ParseManifest(verRec); mErr == nil {
+						if entry, hasRobots := manifest["robots.txt"]; hasRobots {
+							if rawRobots, cErr := h.svc.CAS().GetBytes(entry.Hash); cErr == nil {
+								if r.Method != http.MethodHead {
+									_, _ = w.Write(rawRobots)
+								}
+								return
+							}
+						}
+					}
+				}
+				var b strings.Builder
+				b.WriteString("User-agent: *\nAllow: /\nDisallow: /_data/\nDisallow: /_unlock\nDisallow: /v/\n")
+				if h.studioURL != "" {
+					b.WriteString("Sitemap: " + h.studioURL + "/sitemap.xml\n")
+				}
+				if r.Method != http.MethodHead {
+					_, _ = w.Write([]byte(b.String()))
+				}
+				return
+			}
+		}
+		if r.Method != http.MethodHead {
+			_, _ = w.Write([]byte("User-agent: *\nDisallow: /\n"))
+		}
+		return
+	}
+
+	var b strings.Builder
+	b.WriteString("User-agent: *\nAllow: /\nDisallow: /_data/\nDisallow: /_unlock\nDisallow: /_sdk/\n")
+	if h.studioURL != "" {
+		b.WriteString("Sitemap: " + h.studioURL + "/sitemap.xml\n")
+	}
+	if r.Method != http.MethodHead {
+		_, _ = w.Write([]byte(b.String()))
+	}
+}
+
+func serveGeneratedAsset(w http.ResponseWriter, r *http.Request, contentType, hash string, payload []byte, cacheControl string) {
+	setSandboxCORS(w)
+	etag := `"` + hash + `"`
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("ETag", etag)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", cacheControl)
+	if r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	if r.Method == http.MethodHead {
+		return
+	}
+	_, _ = w.Write(payload)
 }
 
 func serveEmbeddedAsset(w http.ResponseWriter, r *http.Request, contentType, hash string, payload []byte) {

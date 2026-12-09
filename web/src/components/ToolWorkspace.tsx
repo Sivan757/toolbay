@@ -70,6 +70,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
   const [editCDN, setEditCDN] = useState(false);
   const [editReadOnly, setEditReadOnly] = useState(false);
   const [editAllowRemix, setEditAllowRemix] = useState(false);
+  const [editAllowIndex, setEditAllowIndex] = useState(true);
   const [editPinned, setEditPinned] = useState(false);
   const [editPasscode, setEditPasscode] = useState('');
   const [clearPasscode, setClearPasscode] = useState(false);
@@ -105,6 +106,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
         setEditCDN(res.tool.allow_external_cdn);
         setEditReadOnly(res.tool.data_readonly);
         setEditAllowRemix(Boolean(res.tool.allow_remix));
+        setEditAllowIndex(res.tool.allow_index ?? true);
         setEditPinned(Boolean(res.tool.pinned));
         setSunsetNotice(res.tool.sunset_notice || '');
         setRedirectUrl(res.tool.redirect_url || '');
@@ -188,6 +190,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
         allow_external_cdn: editCDN,
         data_readonly: editReadOnly,
         allow_remix: editAllowRemix,
+        allow_index: editAllowIndex,
       };
       if (isAdmin) {
         patch.strict_csp = editStrict;
@@ -216,6 +219,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
     setTool(nextTool);
     setEditReadOnly(nextTool.data_readonly);
     setEditAllowRemix(Boolean(nextTool.allow_remix));
+    setEditAllowIndex(nextTool.allow_index ?? true);
     setSunsetNotice(nextTool.sunset_notice || '');
     setRedirectUrl(nextTool.redirect_url || '');
     setSunsetAllowRemix(Boolean(nextTool.allow_remix));
@@ -817,6 +821,14 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
                   type="checkbox"
                   checked={editAllowRemix}
                   onChange={(e) => setEditAllowRemix(e.target.checked)}
+                />
+              </label>
+              <label className="t-body flex items-center justify-between gap-4">
+                <span>允许搜索引擎收录（仅对公开、无访问密码且正常运行中的应用生效）</span>
+                <input
+                  type="checkbox"
+                  checked={editAllowIndex}
+                  onChange={(e) => setEditAllowIndex(e.target.checked)}
                 />
               </label>
               {isAdmin && (

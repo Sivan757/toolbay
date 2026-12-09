@@ -787,6 +787,12 @@ function StudioShell() {
               </div>
               <div className="t-sm flex flex-wrap items-center gap-4 text-[var(--ink-secondary)]">
                 <a
+                  href="/explore"
+                  className="hover:text-[var(--ink-primary)] hover:underline"
+                >
+                  专题目录
+                </a>
+                <a
                   href={buildToolURL(config, 'home')}
                   target="_blank"
                   rel="noreferrer"

@@ -263,6 +263,7 @@ export class ToolBayClient {
     if (opts.passcode !== undefined) form.set('passcode', String(opts.passcode));
     if (opts.allowCdn) form.set('allow_external_cdn', 'true');
     if (opts.strictCsp === false) form.set('strict_csp', 'false');
+    if (opts.allowIndex !== undefined) form.append('allow_index', String(Boolean(opts.allowIndex)));
 
     if (stat.isDirectory()) {
       const zipBuf = await zipDirectory(absPath);

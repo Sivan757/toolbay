@@ -195,6 +195,7 @@ export const api = {
         | 'data_readonly'
         | 'pinned'
         | 'allow_remix'
+        | 'allow_index'
       >
     > & { passcode?: string }
   ) =>

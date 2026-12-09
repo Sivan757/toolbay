@@ -1089,6 +1089,10 @@ func parsePublishRequest(r *http.Request) (*service.PublishInput, error) {
 			b := parseOptBool(v, false)
 			in.AllowExternalCDN = &b
 		}
+		if v := strings.TrimSpace(r.FormValue("allow_index")); v != "" {
+			b := parseOptBool(v, true)
+			in.AllowIndex = &b
+		}
 		if r.MultipartForm != nil {
 			if vals, ok := r.MultipartForm.Value["passcode"]; ok && len(vals) > 0 {
 				p := vals[0]
@@ -1132,6 +1136,7 @@ func parsePublishRequest(r *http.Request) (*service.PublishInput, error) {
 		Passcode         *string `json:"passcode"`
 		StrictCSP        *bool   `json:"strict_csp"`
 		AllowExternalCDN *bool   `json:"allow_external_cdn"`
+		AllowIndex       *bool   `json:"allow_index"`
 		HTML             string  `json:"html"`
 		Activate         *bool   `json:"activate"`
 	}
@@ -1152,6 +1157,7 @@ func parsePublishRequest(r *http.Request) (*service.PublishInput, error) {
 		Passcode:         body.Passcode,
 		StrictCSP:        body.StrictCSP,
 		AllowExternalCDN: body.AllowExternalCDN,
+		AllowIndex:       body.AllowIndex,
 		SourceType:       "html",
 		HTMLBytes:        []byte(body.HTML),
 		Activate:         activate,

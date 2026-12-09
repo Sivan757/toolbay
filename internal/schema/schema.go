@@ -152,6 +152,10 @@ func ensureToolsCollection(app core.App) (*core.Collection, error) {
 			existing.Fields.Add(&core.BoolField{Name: "allow_remix"})
 			changed = true
 		}
+		if existing.Fields.GetByName("seo_noindex") == nil {
+			existing.Fields.Add(&core.BoolField{Name: "seo_noindex"})
+			changed = true
+		}
 		if ownerAdded {
 			existing.AddIndex("idx_tb_tools_owner", false, "owner_id", "")
 		}
@@ -185,6 +189,7 @@ func ensureToolsCollection(app core.App) (*core.Collection, error) {
 		&core.TextField{Name: "sunset_notice", Max: 500},
 		&core.TextField{Name: "redirect_url", Max: 500},
 		&core.BoolField{Name: "allow_remix"},
+		&core.BoolField{Name: "seo_noindex"},
 		&core.AutodateField{Name: "created", OnCreate: true},
 		&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
 	)

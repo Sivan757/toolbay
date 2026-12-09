@@ -62,6 +62,8 @@ func EnsureDemos(svc *service.Service) error {
 	strict := true
 	allowCDN := false
 	pinnedHome := true
+	allowTrue := true
+	allowFalse := false
 	fixtures := DefaultDemoData()
 
 	// 1. home (pure showcase official website hosted on ToolBay itself)
@@ -75,6 +77,7 @@ func EnsureDemos(svc *service.Service) error {
 		Pinned:           &pinnedHome,
 		StrictCSP:        &strict,
 		AllowExternalCDN: &allowCDN,
+		AllowIndex:       &allowTrue,
 		SourceType:       "seed",
 		HTMLBytes:        homeHTML,
 		Activate:         true,
@@ -92,6 +95,7 @@ func EnsureDemos(svc *service.Service) error {
 		Visibility:       "public",
 		StrictCSP:        &strict,
 		AllowExternalCDN: &allowCDN,
+		AllowIndex:       &allowTrue,
 		SourceType:       "seed",
 		HTMLBytes:        labHTML,
 		Activate:         true,
@@ -119,6 +123,7 @@ func EnsureDemos(svc *service.Service) error {
 		Visibility:       "private",
 		StrictCSP:        &strict,
 		AllowExternalCDN: &allowCDN,
+		AllowIndex:       &allowFalse,
 		SourceType:       "seed",
 		HTMLBytes:        termsHTML,
 		Activate:         true,
@@ -136,6 +141,7 @@ func EnsureDemos(svc *service.Service) error {
 		Visibility:       "private",
 		StrictCSP:        &strict,
 		AllowExternalCDN: &allowCDN,
+		AllowIndex:       &allowFalse,
 		SourceType:       "seed",
 		HTMLBytes:        privacyHTML,
 		Activate:         true,
