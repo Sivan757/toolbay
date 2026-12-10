@@ -40,7 +40,7 @@ RUN GOOS="${TARGETOS:-linux}" GOARCH="${TARGETARCH:-amd64}" \
     go build -trimpath -ldflags="-s -w -X github.com/Sivan757/toolbay/internal/config.AppVersion=${VERSION}" \
     -o /out/toolbay ./cmd/toolbay
 
-FROM alpine:3.21
+FROM alpine:3.25
 
 RUN apk add --no-cache ca-certificates tzdata wget \
     && mkdir -p /pb_data \
