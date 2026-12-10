@@ -16,6 +16,36 @@ Or directly from any running ToolBay instance (works in air-gapped intranets):
 npm install -g https://toolbay.kapukapu.cn/downloads/toolbay-cli.tgz
 ```
 
+## Self-Hosted Docker Stack (`toolbay stack`)
+
+Bootstrap and manage a local or intranet Docker Compose deployment (no login required):
+
+```bash
+# 1-command stack startup (PocketBase shared auth + ToolBay Studio/Sandbox)
+toolbay stack up --dir ./toolbay-stack
+
+# Generate .env + docker-compose.yml only (offline / review before starting)
+toolbay stack init --dir ./toolbay-stack --port 6080 --sandbox-port 6081 --pb-port 8090
+
+# Standalone ToolBay-only mode (uses built-in PocketBase users)
+toolbay stack up --dir ./toolbay-standalone --mode standalone
+
+# Intranet / private registry mirrors
+toolbay stack up --dir ./toolbay-stack \
+  --toolbay-image registry.corp.local/toolbay:latest \
+  --pb-image registry.corp.local/pocketbase:latest
+
+# Day-2 operations
+toolbay stack status --dir ./toolbay-stack --json
+toolbay stack logs --dir ./toolbay-stack -f
+toolbay stack stop --dir ./toolbay-stack
+toolbay stack restart --dir ./toolbay-stack
+toolbay stack upgrade --dir ./toolbay-stack
+toolbay stack down --dir ./toolbay-stack [--volumes]
+```
+
+Options: `--mode stack|standalone`, `--port <6080>`, `--sandbox-port <6081>`, `--pb-port <8090>`, `--email <admin@toolbay.local>`, `--password <pass>`, `--toolbay-image <img>`, `--pb-image <img>`, `--force-env`, `--no-pull`, `--volumes`, `-f|--follow`, `--dry-run`, `--json`.
+
 ## OAuth2 Login
 
 ```bash

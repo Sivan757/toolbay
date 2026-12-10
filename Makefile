@@ -3,7 +3,7 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X github.com/Sivan757/toolbay/internal/config.AppVersion=$(VERSION)
 
-.PHONY: help dev-backend dev-web sync-cli build-web build-bin build test lint docker-build
+.PHONY: help dev-backend dev-web sync-cli build-web build-bin build test lint docker-build up-stack down-stack status-stack
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*##"; printf "Usage: make <target>\n\nTargets:\n"} /^[a-zA-Z0-9_-]+:.*?##/ {printf "  %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -38,3 +38,12 @@ lint: ## Run go vet and web TypeScript check
 
 docker-build: ## Build local Docker image from root Dockerfile
 	docker build --build-arg VERSION=$(VERSION) -t toolbay:local .
+
+up-stack: ## Start PocketBase + ToolBay stack via docker-compose.pb.yml
+	docker compose -f docker-compose.pb.yml up -d
+
+down-stack: ## Stop and remove PocketBase + ToolBay stack containers
+	docker compose -f docker-compose.pb.yml down
+
+status-stack: ## Show status of PocketBase + ToolBay stack containers
+	docker compose -f docker-compose.pb.yml ps

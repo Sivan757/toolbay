@@ -49,9 +49,61 @@ All metadata, structured tables, analytics, and immutable static assets live ins
 
 ## Quick Start
 
-### Option 1: Docker Compose (Recommended)
+### Option 1: One-Click Launch (PocketBase + ToolBay) *(Recommended)*
 
-Run the official multi-arch image (`ghcr.io/sivan757/toolbay:latest`) using the root [`docker-compose.yml`](docker-compose.yml):
+Spin up the full dual-container stack (**PocketBase** auth backend + **ToolBay** Studio & Sandbox) with auto-generated secrets, health checks, and port conflict detection using any of the three methods below:
+
+**1. Zero-Clone One-Click Script** (macOS & Linux, no `git clone` required):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Sivan757/toolbay/main/scripts/up.sh | bash
+```
+
+Pass custom ports, standalone mode, or private/intranet registry mirror images with `-s --`:
+
+```bash
+# Override images for intranet mirrors and customize ports
+curl -fsSL https://raw.githubusercontent.com/Sivan757/toolbay/main/scripts/up.sh | bash -s -- \
+  --pb-image registry.example.com/mirror/pocketbase:latest \
+  --toolbay-image registry.example.com/mirror/toolbay:latest \
+  --port 6080 --sandbox-port 6081 --pb-port 8090
+
+# Manage lifecycle locally (status | logs | stop | restart | upgrade | down)
+./scripts/up.sh status --dir ./toolbay-stack
+./scripts/up.sh upgrade --dir ./toolbay-stack
+```
+
+**2. Via `toolbay` CLI**:
+
+```bash
+npm install -g toolbay-cli
+toolbay stack up
+# Also: toolbay stack status | logs | upgrade | stop | down
+```
+
+**3. Via `docker-compose.pb.yml` (Cloned Repository)**:
+
+```bash
+git clone https://github.com/Sivan757/toolbay.git
+cd toolbay
+
+cp deploy/.env.example .env
+# Edit .env and set a strong TOOLBAY_ADMIN_PASSWORD
+
+docker compose -f docker-compose.pb.yml up -d
+# Or using Makefile shortcuts: make up-stack / make status-stack / make down-stack
+```
+
+Once running, open:
+- **ToolBay Studio**: `http://localhost:6080`
+- **Built-in Showcase Apps (Sandbox)**: `http://localhost:6081/t/home/` and `http://localhost:6081/t/lab/`
+- **PocketBase Admin**: `http://localhost:8090/_/`
+
+> **Tip**: Prefer a single-container deployment without an external PocketBase container? Pass `--mode standalone` to `scripts/up.sh` / `toolbay stack up`, or use Option 2 below.
+
+### Option 2: Standalone Docker Compose / Docker Run
+
+Run ToolBay standalone with its built-in SQLite auth using the root [`docker-compose.yml`](docker-compose.yml):
 
 ```bash
 git clone https://github.com/Sivan757/toolbay.git
@@ -83,7 +135,7 @@ Once running, open:
 
 For production TLS and wildcard subdomain origin isolation (`https://{slug}.app.tools.example.com`), see [`deploy/Caddyfile.example`](deploy/Caddyfile.example) and [`deploy/docker-compose.yml`](deploy/docker-compose.yml).
 
-### Option 2: Prebuilt Binary
+### Option 3: Prebuilt Binary
 
 Download the prebuilt archive for your platform from [GitHub Releases](https://github.com/Sivan757/toolbay/releases), extract it, and run:
 
@@ -97,7 +149,7 @@ export TOOLBAY_DATA_DIR=./pb_data
 
 ToolBay starts the Control Plane on `:6080` and the Sandbox Runtime on `:6081` automatically.
 
-### Option 3: Build from Source
+### Option 4: Build from Source
 
 Requires Go (see [`go.mod`](go.mod)) and Node.js `>= 18`:
 
@@ -120,7 +172,7 @@ CGO_ENABLED=0 go build -ldflags="-s -w" -o build/toolbay ./cmd/toolbay
 ./build/toolbay
 ```
 
-### Option 4: AI Agent CLI & `/toolbay` Skill
+### Option 5: AI Agent CLI & `/toolbay` Skill
 
 Install `toolbay-cli` globally from npm or directly from your running ToolBay server (works in air-gapped intranets):
 

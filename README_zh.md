@@ -49,9 +49,61 @@ flowchart LR
 
 ## 快速开始
 
-### 方式一：Docker Compose（推荐）
+### 方式一：一键拉起 PB + ToolBay（推荐）
 
-使用官方多架构镜像 `ghcr.io/sivan757/toolbay:latest` 与根目录 [`docker-compose.yml`](docker-compose.yml) 一键启动：
+通过以下任意一种方式即可一键部署 **PocketBase（认证后端）+ ToolBay（Studio 与隔离沙箱）** 双容器栈，自动完成随机强密码与密钥生成、端口冲突检测及健康检查：
+
+**1. 零克隆一键脚本**（支持 macOS 与 Linux，无需先 `git clone`）：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Sivan757/toolbay/main/scripts/up.sh | bash
+```
+
+如需自定义端口、切换单容器模式或指定内网私有镜像加速地址，可通过 `-s --` 传入参数：
+
+```bash
+# 覆盖内网镜像源并自定义端口
+curl -fsSL https://raw.githubusercontent.com/Sivan757/toolbay/main/scripts/up.sh | bash -s -- \
+  --pb-image registry.example.com/mirror/pocketbase:latest \
+  --toolbay-image registry.example.com/mirror/toolbay:latest \
+  --port 6080 --sandbox-port 6081 --pb-port 8090
+
+# 本地日常运维（status | logs | stop | restart | upgrade | down）
+./scripts/up.sh status --dir ./toolbay-stack
+./scripts/up.sh upgrade --dir ./toolbay-stack
+```
+
+**2. 通过 `toolbay` CLI**：
+
+```bash
+npm install -g toolbay-cli
+toolbay stack up
+# 支持：toolbay stack status | logs | upgrade | stop | down
+```
+
+**3. 通过 `docker-compose.pb.yml`（克隆仓库后使用）**：
+
+```bash
+git clone https://github.com/Sivan757/toolbay.git
+cd toolbay
+
+cp deploy/.env.example .env
+# 编辑 .env，务必设置强密码 TOOLBAY_ADMIN_PASSWORD
+
+docker compose -f docker-compose.pb.yml up -d
+# 或使用 Makefile 快捷命令：make up-stack / make status-stack / make down-stack
+```
+
+启动后访问：
+- **兔贝 ToolBay Studio**：`http://localhost:6080`
+- **官方内置微应用（沙箱）**：`http://localhost:6081/t/home/` 与 `http://localhost:6081/t/lab/`
+- **PocketBase 管理台（认证库）**：`http://localhost:8090/_/`
+
+> **提示**：如果仅需单容器内置 SQLite 认证模式，可在 `scripts/up.sh` / `toolbay stack up` 中附加 `--mode standalone`，或使用下方方式二。
+
+### 方式二：单容器 Docker Compose / Docker Run
+
+使用内置本地用户表，通过根目录 [`docker-compose.yml`](docker-compose.yml) 启动单容器版 ToolBay：
 
 ```bash
 git clone https://github.com/Sivan757/toolbay.git
@@ -83,7 +135,7 @@ docker run -d \
 
 如需在生产环境配置 HTTPS 与泛域名 Origin 隔离（`https://{slug}.app.tools.example.com`），请参考 [`deploy/Caddyfile.example`](deploy/Caddyfile.example) 与 [`deploy/docker-compose.yml`](deploy/docker-compose.yml)。
 
-### 方式二：预编译二进制
+### 方式三：预编译二进制
 
 从 [GitHub Releases](https://github.com/Sivan757/toolbay/releases) 下载对应系统的压缩包并解压运行：
 
@@ -97,7 +149,7 @@ export TOOLBAY_DATA_DIR=./pb_data
 
 进程启动后会自动在 `:6080` 提供控制面，在 `:6081` 提供隔离沙箱运行面。
 
-### 方式三：从源码构建
+### 方式四：从源码构建
 
 需要 Go（见 [`go.mod`](go.mod)）与 Node.js `>= 18`：
 
@@ -120,7 +172,7 @@ CGO_ENABLED=0 go build -ldflags="-s -w" -o build/toolbay ./cmd/toolbay
 ./build/toolbay
 ```
 
-### 方式四：AI Agent CLI 与 `/toolbay` Skill
+### 方式五：AI Agent CLI 与 `/toolbay` Skill
 
 从 npm 或直接从你自建的 ToolBay 实例安装 `toolbay-cli`（支持内网离线环境）：
 

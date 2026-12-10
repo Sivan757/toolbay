@@ -156,6 +156,14 @@ toolbay skill install --agent claude   # all | claude | cursor | codex | antigra
 toolbay admin status --json                           # GET /api/toolbay/admin/system
 toolbay admin gc [--min-age-minutes 60] --json        # POST /api/toolbay/admin/gc
 toolbay admin backup [-o ./toolbay-backup.db] --json  # GET /api/toolbay/admin/backup
+
+# Self-hosted Docker Compose stack orchestration (no login required)
+toolbay stack up [--dir ./toolbay-stack] [--mode stack|standalone] [--port 6080] [--sandbox-port 6081] [--pb-port 8090] [--json]
+toolbay stack init --dir ./toolbay-stack [--email admin@toolbay.local] [--password <pass>] [--force-env] [--dry-run] [--json]
+toolbay stack up --toolbay-image registry.corp.local/toolbay:latest --pb-image registry.corp.local/pocketbase:latest
+toolbay stack status --dir ./toolbay-stack --json
+toolbay stack logs --dir ./toolbay-stack -f
+toolbay stack stop|restart|upgrade|down --dir ./toolbay-stack [--volumes] [--no-pull] [--json]
 ```
 
 ## 4. Recommended Agent Workflow

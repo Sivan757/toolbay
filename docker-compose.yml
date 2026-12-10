@@ -1,13 +1,13 @@
 services:
   toolbay:
-    image: ghcr.io/sivan757/toolbay:latest
+    image: ${TOOLBAY_IMAGE:-ghcr.io/sivan757/toolbay:latest}
     # Uncomment to build locally from source instead of pulling prebuilt image:
     # build: .
     container_name: toolbay
     restart: unless-stopped
     ports:
-      - "6080:6080"
-      - "6081:6081"
+      - "${TOOLBAY_PORT:-6080}:6080"
+      - "${TOOLBAY_SANDBOX_PORT:-6081}:6081"
     environment:
       TOOLBAY_PORT: "6080"
       TOOLBAY_SANDBOX_PORT: "6081"

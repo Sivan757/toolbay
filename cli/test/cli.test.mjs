@@ -8,6 +8,12 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildToolURL, ToolBayClient } from '../src/api.mjs';
 import { clearConfig, loadConfig, saveConfig } from '../src/config.mjs';
+import {
+  buildStackComposeYAML,
+  checkPortsAvailable,
+  parseDotEnv,
+  waitForHealth,
+} from '../src/stack.mjs';
 import { crc32, zipDirectory } from '../src/zip.mjs';
 
 const CLI_BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'toolbay.mjs');
@@ -685,4 +691,250 @@ test('CLI admin backup writes binary DB file using -o/--output or Content-Dispos
   const outFlagRes = await runCLI(['admin', 'backup', '--output', outFlagPath]);
   assert.equal(outFlagRes.code, 0, outFlagRes.stderr);
   assert.deepEqual(await fs.readFile(outFlagPath), fakeDb);
+});
+
+async function runStackCLI(args, opts = {}) {
+  return new Promise((resolve) => {
+    execFile(
+      process.execPath,
+      [CLI_BIN, ...args],
+      {
+        cwd: opts.cwd || process.cwd(),
+        env: {
+          ...process.env,
+          TOOLBAY_TOKEN: '',
+          TOOLBAY_CONFIG_PATH: path.join(os.tmpdir(), `tb-stack-noauth-${process.pid}.json`),
+        },
+      },
+      (error, stdout, stderr) => {
+        resolve({
+          code: error && typeof error.code === 'number' ? error.code : 0,
+          stdout,
+          stderr,
+        });
+      }
+    );
+  });
+}
+
+test('CLI stack init and up --dry-run in stack mode generate compose and .env without auth', async (t) => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tb-stack-init-'));
+  t.after(async () => {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  });
+
+  const stackDir = path.join(tmpDir, 'my-stack');
+  const initRes = await runStackCLI([
+    'stack',
+    'init',
+    '--dir',
+    stackDir,
+    '--port',
+    '7080',
+    '--sandbox-port',
+    '7081',
+    '--pb-port',
+    '8190',
+    '--email',
+    'ops@corp.local',
+    '--toolbay-image',
+    'registry.corp.local/toolbay:v0.4.2',
+    '--pb-image',
+    'registry.corp.local/pocketbase:0.25',
+    '--json',
+  ]);
+  assert.equal(initRes.code, 0, initRes.stderr);
+  const parsed = JSON.parse(initRes.stdout);
+  assert.equal(parsed.action, 'init');
+  assert.equal(parsed.mode, 'stack');
+  assert.equal(parsed.envCreated, true);
+  assert.deepEqual(parsed.ports, { studio: 7080, sandbox: 7081, pocketbase: 8190 });
+  assert.equal(parsed.images.toolbay, 'registry.corp.local/toolbay:v0.4.2');
+  assert.equal(parsed.images.pocketbase, 'registry.corp.local/pocketbase:0.25');
+  assert.equal(parsed.credentials.email, 'ops@corp.local');
+  assert.equal(parsed.credentials.password.length, 16);
+  assert.equal(parsed.urls.studio, 'http://127.0.0.1:7080');
+  assert.equal(parsed.urls.sandbox, 'http://127.0.0.1:7081');
+  assert.equal(parsed.urls.pocketbaseAdmin, 'http://127.0.0.1:8190/_/');
+
+  const composeRaw = await fs.readFile(path.join(stackDir, 'docker-compose.yml'), 'utf8');
+  assert.match(composeRaw, /pocketbase:/);
+  assert.match(composeRaw, /toolbay:/);
+  assert.match(composeRaw, /TOOLBAY_AUTH_PB_URL:\s*http:\/\/pocketbase:8090/);
+  assert.match(composeRaw, /PB_PORT:\s*"8090"/);
+  assert.match(composeRaw, /\$\{PB_IMAGE:-registry\.corp\.local\/pocketbase:0\.25\}/);
+  assert.match(composeRaw, /\$\{TOOLBAY_IMAGE:-registry\.corp\.local\/toolbay:v0\.4\.2\}/);
+  assert.match(composeRaw, /\/api\/health/);
+  assert.match(composeRaw, /\/api\/toolbay\/health/);
+  assert.equal(composeRaw.includes('container_name'), false);
+
+  const envRaw = await fs.readFile(path.join(stackDir, '.env'), 'utf8');
+  const envMap = parseDotEnv(envRaw);
+  assert.equal(envMap.TOOLBAY_PORT, '7080');
+  assert.equal(envMap.TOOLBAY_SANDBOX_PORT, '7081');
+  assert.equal(envMap.PB_PORT, '8190');
+  assert.equal(envMap.TOOLBAY_ADMIN_EMAIL, 'ops@corp.local');
+  assert.equal(envMap.PB_ADMIN_EMAIL, 'ops@corp.local');
+  assert.equal(envMap.TOOLBAY_ADMIN_PASSWORD, parsed.credentials.password);
+  assert.equal(envMap.PB_ADMIN_PASSWORD, parsed.credentials.password);
+  assert.match(envMap.TOOLBAY_SECRET, /^[0-9a-f]{64}$/);
+
+  const dryUpRes = await runStackCLI(['stack', 'up', '--dir', stackDir, '--dry-run', '--json']);
+  assert.equal(dryUpRes.code, 0, dryUpRes.stderr);
+  const upParsed = JSON.parse(dryUpRes.stdout);
+  assert.equal(upParsed.action, 'up');
+  assert.equal(upParsed.dryRun, true);
+  assert.equal(upParsed.envCreated, false);
+  assert.deepEqual(upParsed.ports, { studio: 7080, sandbox: 7081, pocketbase: 8190 });
+  assert.equal(upParsed.credentials.password, parsed.credentials.password);
+
+  const humanRes = await runStackCLI(['stack', 'up', '--dir', stackDir, '--dry-run']);
+  assert.equal(humanRes.code, 0, humanRes.stderr);
+  assert.match(humanRes.stdout, /\[dry-run\]/);
+  assert.match(humanRes.stdout, /http:\/\/127\.0\.0\.1:7080/);
+  assert.match(humanRes.stdout, /http:\/\/127\.0\.0\.1:7081/);
+  assert.match(humanRes.stdout, /http:\/\/127\.0\.0\.1:8190\/_\//);
+});
+
+test('CLI stack up --mode standalone --dry-run --json omits pocketbase service', async (t) => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tb-stack-standalone-'));
+  t.after(async () => {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  });
+
+  const stackDir = path.join(tmpDir, 'standalone');
+  const res = await runStackCLI([
+    'stack',
+    'up',
+    '--dir',
+    stackDir,
+    '--mode',
+    'standalone',
+    '--password',
+    'custom-pass-1234',
+    '--dry-run',
+    '--json',
+  ]);
+  assert.equal(res.code, 0, res.stderr);
+  const parsed = JSON.parse(res.stdout);
+  assert.equal(parsed.mode, 'standalone');
+  assert.equal(parsed.ports.pocketbase, null);
+  assert.equal(parsed.images.pocketbase, null);
+  assert.equal(parsed.urls.pocketbaseAdmin, null);
+  assert.equal(parsed.credentials.password, 'custom-pass-1234');
+
+  const composeRaw = await fs.readFile(path.join(stackDir, 'docker-compose.yml'), 'utf8');
+  assert.match(composeRaw, /toolbay:/);
+  assert.equal(composeRaw.includes('pocketbase'), false);
+  assert.equal(composeRaw.includes('TOOLBAY_AUTH_PB_URL'), false);
+  assert.equal(composeRaw.includes('container_name'), false);
+});
+
+test('CLI stack preserves .env unless --force-env is passed', async (t) => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tb-stack-env-'));
+  t.after(async () => {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  });
+
+  const stackDir = path.join(tmpDir, 'persist');
+  const first = JSON.parse(
+    (await runStackCLI(['stack', 'init', '--dir', stackDir, '--port', '7780', '--json'])).stdout
+  );
+  const firstEnv = parseDotEnv(await fs.readFile(path.join(stackDir, '.env'), 'utf8'));
+
+  // Second run without --force-env preserves .env and reflects existing config
+  const second = JSON.parse(
+    (await runStackCLI(['stack', 'up', '--dir', stackDir, '--port', '9999', '--dry-run', '--json'])).stdout
+  );
+  assert.equal(second.envCreated, false);
+  assert.equal(second.ports.studio, 7780);
+  const secondEnv = parseDotEnv(await fs.readFile(path.join(stackDir, '.env'), 'utf8'));
+  assert.equal(secondEnv.TOOLBAY_SECRET, firstEnv.TOOLBAY_SECRET);
+  assert.equal(secondEnv.TOOLBAY_ADMIN_PASSWORD, first.credentials.password);
+
+  // Third run with --force-env regenerates .env and secrets
+  const third = JSON.parse(
+    (await runStackCLI(['stack', 'init', '--dir', stackDir, '--port', '9080', '--force-env', '--json'])).stdout
+  );
+  assert.equal(third.envCreated, true);
+  assert.equal(third.ports.studio, 9080);
+  const thirdEnv = parseDotEnv(await fs.readFile(path.join(stackDir, '.env'), 'utf8'));
+  assert.notEqual(thirdEnv.TOOLBAY_SECRET, firstEnv.TOOLBAY_SECRET);
+  assert.match(thirdEnv.TOOLBAY_SECRET, /^[0-9a-f]{64}$/);
+});
+
+test('CLI stack validates mode, port ranges, duplicate ports, and subcommands', async (t) => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tb-stack-val-'));
+  t.after(async () => {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  });
+
+  const badMode = await runStackCLI(['stack', 'init', '--dir', tmpDir, '--mode', 'cluster']);
+  assert.equal(badMode.code, 1);
+  assert.match(badMode.stderr, /--mode must be one of/);
+
+  const badPortZero = await runStackCLI(['stack', 'init', '--dir', tmpDir, '--port', '0']);
+  assert.equal(badPortZero.code, 1);
+  assert.match(badPortZero.stderr, /1 and 65535/);
+
+  const badPortHigh = await runStackCLI(['stack', 'init', '--dir', tmpDir, '--pb-port', '70000']);
+  assert.equal(badPortHigh.code, 1);
+  assert.match(badPortHigh.stderr, /1 and 65535/);
+
+  const dupStudioPb = await runStackCLI(['stack', 'init', '--dir', tmpDir, '--port', '8090']);
+  assert.equal(dupStudioPb.code, 1);
+  assert.match(dupStudioPb.stderr, /must be different/);
+
+  const dupStudioSandbox = await runStackCLI(['stack', 'init', '--dir', tmpDir, '--port', '6081']);
+  assert.equal(dupStudioSandbox.code, 1);
+  assert.match(dupStudioSandbox.stderr, /must be different/);
+
+  const dupSandboxPb = await runStackCLI(['stack', 'init', '--dir', tmpDir, '--sandbox-port', '8090']);
+  assert.equal(dupSandboxPb.code, 1);
+  assert.match(dupSandboxPb.stderr, /must be different/);
+
+  const helpSub = await runStackCLI(['stack', 'help']);
+  assert.equal(helpSub.code, 0, helpSub.stderr);
+  assert.match(helpSub.stdout, /toolbay stack up/);
+
+  const helpFlag = await runStackCLI(['stack', '--help']);
+  assert.equal(helpFlag.code, 0, helpFlag.stderr);
+  assert.match(helpFlag.stdout, /toolbay stack up/);
+
+  const missingSub = await runStackCLI(['stack']);
+  assert.equal(missingSub.code, 1);
+  assert.match(missingSub.stderr, /Usage: toolbay stack/);
+
+  const invalidSub = await runStackCLI(['stack', 'bogus']);
+  assert.equal(invalidSub.code, 1);
+  assert.match(invalidSub.stderr, /Usage: toolbay stack/);
+});
+
+test('stack helpers: buildStackComposeYAML, waitForHealth, and checkPortsAvailable', async (t) => {
+  const defaultYaml = buildStackComposeYAML();
+  assert.match(defaultYaml, /\$\{PB_IMAGE:-ghcr\.io\/muchobien\/pocketbase:latest\}/);
+  assert.match(defaultYaml, /\$\{TOOLBAY_IMAGE:-ghcr\.io\/sivan757\/toolbay:latest\}/);
+  assert.throws(() => buildStackComposeYAML({ mode: 'invalid' }), /--mode/);
+
+  let hits = 0;
+  const srv = http.createServer((req, res) => {
+    hits++;
+    if (hits < 2) {
+      res.writeHead(503).end('starting');
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"ok":true}');
+  });
+  await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => srv.close(resolve)));
+  const port = srv.address().port;
+
+  const health = await waitForHealth(`http://127.0.0.1:${port}/api/toolbay/health`, 5000);
+  assert.equal(health.ok, true);
+  assert.ok(hits >= 2);
+
+  await assert.rejects(
+    () => checkPortsAvailable([port]),
+    /already in use/
+  );
 });

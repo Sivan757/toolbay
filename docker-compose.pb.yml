@@ -1,0 +1,64 @@
+services:
+  pocketbase:
+    image: ${PB_IMAGE:-ghcr.io/muchobien/pocketbase:latest}
+    restart: unless-stopped
+    ports:
+      - "${PB_PORT:-8090}:8090"
+    environment:
+      PB_PORT: "8090"
+      PB_ADMIN_EMAIL: ${TOOLBAY_ADMIN_EMAIL:-admin@toolbay.local}
+      PB_ADMIN_PASSWORD: ${TOOLBAY_ADMIN_PASSWORD:-change-me-strong-password}
+    volumes:
+      - pb_data:/pb_data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8090/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  toolbay:
+    image: ${TOOLBAY_IMAGE:-ghcr.io/sivan757/toolbay:latest}
+    restart: unless-stopped
+    depends_on:
+      pocketbase:
+        condition: service_healthy
+    ports:
+      - "${TOOLBAY_PORT:-6080}:6080"
+      - "${TOOLBAY_SANDBOX_PORT:-6081}:6081"
+    environment:
+      TOOLBAY_PORT: "6080"
+      TOOLBAY_SANDBOX_PORT: "6081"
+      TOOLBAY_DATA_DIR: /pb_data
+      TOOLBAY_AUTH_PB_URL: http://pocketbase:8090
+      TOOLBAY_ADMIN_EMAIL: ${TOOLBAY_ADMIN_EMAIL:-admin@toolbay.local}
+      TOOLBAY_ADMIN_PASSWORD: ${TOOLBAY_ADMIN_PASSWORD:-change-me-strong-password}
+      TOOLBAY_SECRET: ${TOOLBAY_SECRET:-}
+      TOOLBAY_SEED_DEMOS: ${TOOLBAY_SEED_DEMOS:-true}
+
+      # Optional: public origins & domain isolation
+      # TOOLBAY_STUDIO_URL: https://toolbay.example.com
+      # TOOLBAY_SANDBOX_BASE_URL: https://sandbox.example.com
+      # TOOLBAY_SANDBOX_WILDCARD_DOMAIN: app.example.com
+      # TOOLBAY_CUSTOM_DOMAINS: www.example.com=home
+
+      # Optional: per-user quotas & invite-only signup
+      # TOOLBAY_MAX_TOOLS_PER_USER: "5"
+      # TOOLBAY_MAX_VERSIONS_PER_TOOL: "3"
+      # TOOLBAY_REQUIRE_INVITE: "false"
+
+      # Optional: Cloudflare Turnstile anti-bot protection (built-in PoW used when empty)
+      # TOOLBAY_TURNSTILE_SITE_KEY: ""
+      # TOOLBAY_TURNSTILE_SECRET_KEY: ""
+    volumes:
+      - toolbay_data:/pb_data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:6080/api/toolbay/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  pb_data:
+  toolbay_data:

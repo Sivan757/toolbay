@@ -6,6 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [Unreleased]
+
+### English
+
+#### Added
+- **One-Click `PocketBase + ToolBay` Stack Launcher**:
+  - Added [`docker-compose.pb.yml`](docker-compose.pb.yml) for running a complete dual-container **PocketBase + ToolBay** stack (`pb_data` + `toolbay_data`, healthchecks, and parameterized image/port environment variables with no hardcoded `container_name`).
+  - Added self-contained [`scripts/up.sh`](scripts/up.sh) supporting zero-clone execution (`curl -fsSL https://raw.githubusercontent.com/Sivan757/toolbay/main/scripts/up.sh | bash`), macOS Bash 3.2 + Linux/Alpine compatibility, `stack` and `standalone` modes, lifecycle commands (`up`, `init`, `status`, `logs`, `stop`, `restart`, `upgrade`, `down`), automatic secret/password generation, port conflict checks, and HTTP health verification.
+  - Added `toolbay stack` CLI lifecycle support (`up`, `init`, `status`, `logs`, `stop`, `restart`, `upgrade`, `down`) for deploying and managing self-hosted stacks.
+  - Added `Makefile` targets `up-stack`, `down-stack`, and `status-stack`, and parameterized `TOOLBAY_IMAGE`, `TOOLBAY_PORT`, and `TOOLBAY_SANDBOX_PORT` in [`docker-compose.yml`](docker-compose.yml).
+
+### 中文
+
+#### 新增
+- **PocketBase + ToolBay 一键启动栈与部署脚本**：
+  - 新增 [`docker-compose.pb.yml`](docker-compose.pb.yml)，一键编排 **PocketBase + ToolBay** 双容器栈（独立 `pb_data` / `toolbay_data` 持久化卷、健康检查与参数化镜像/端口环境变量，且不硬编码 `container_name`）。
+  - 新增零克隆自包含一键脚本 [`scripts/up.sh`](scripts/up.sh)（支持 `curl -fsSL https://raw.githubusercontent.com/Sivan757/toolbay/main/scripts/up.sh | bash`），兼容 macOS Bash 3.2 与 Linux/Alpine，支持 `stack` / `standalone` 双模式、完整生命周期命令（`up`、`init`、`status`、`logs`、`stop`、`restart`、`upgrade`、`down`）、自动生成随机密码与密钥、端口冲突检测及启动健康检查。
+  - 集成 `toolbay stack` CLI 本地容器栈生命周期管理命令（`up`、`init`、`status`、`logs`、`stop`、`restart`、`upgrade`、`down`）。
+  - 在 [`Makefile`](Makefile) 中新增 `up-stack`、`down-stack`、`status-stack` 快捷目标，并在 [`docker-compose.yml`](docker-compose.yml) 中参数化 `TOOLBAY_IMAGE`、`TOOLBAY_PORT` 与 `TOOLBAY_SANDBOX_PORT`。
+
+---
+
 ## [0.4.1] - 2026-12-09
 
 ### English

@@ -6,8 +6,29 @@ import { buildToolURL, ToolBayClient } from '../src/api.mjs';
 import { clearConfig, loadConfig, normalizeServerURL, saveConfig } from '../src/config.mjs';
 import { loginWithDevice, loginWithPKCE } from '../src/oauth.mjs';
 import { installSkill, readSkillContent } from '../src/skill.mjs';
+import { runStackAction, VALID_STACK_ACTIONS } from '../src/stack.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+const BOOLEAN_FLAGS = new Set([
+  'version',
+  'v',
+  'help',
+  'h',
+  'device',
+  'no-browser',
+  'json',
+  'allow-cdn',
+  'mine',
+  'clear-passcode',
+  'force',
+  'force-env',
+  'no-pull',
+  'volumes',
+  'follow',
+  'f',
+  'dry-run',
+]);
 
 function parseArgs(argv) {
   const positionals = [];
@@ -20,6 +41,23 @@ function parseArgs(argv) {
         flags[a.slice(2, eq)] = a.slice(eq + 1);
       } else {
         const key = a.slice(2);
+        if (BOOLEAN_FLAGS.has(key)) {
+          flags[key] = true;
+        } else {
+          const next = argv[i + 1];
+          if (next !== undefined && !next.startsWith('-')) {
+            flags[key] = next;
+            i++;
+          } else {
+            flags[key] = true;
+          }
+        }
+      }
+    } else if (a.startsWith('-') && a.length === 2) {
+      const key = a.slice(1);
+      if (BOOLEAN_FLAGS.has(key)) {
+        flags[key] = true;
+      } else {
         const next = argv[i + 1];
         if (next !== undefined && !next.startsWith('-')) {
           flags[key] = next;
@@ -27,15 +65,6 @@ function parseArgs(argv) {
         } else {
           flags[key] = true;
         }
-      }
-    } else if (a.startsWith('-') && a.length === 2) {
-      const key = a.slice(1);
-      const next = argv[i + 1];
-      if (next !== undefined && !next.startsWith('-')) {
-        flags[key] = next;
-        i++;
-      } else {
-        flags[key] = true;
       }
     } else {
       positionals.push(a);
@@ -81,9 +110,49 @@ Usage:
   toolbay admin gc [--min-age-minutes <n>] [--json]
   toolbay admin backup [-o, --output <file>] [--json]
 
+  toolbay stack <up|init|status|logs|stop|restart|upgrade|down>
+                [--dir ./toolbay-stack] [--mode stack|standalone]
+                [--port 6080] [--sandbox-port 6081] [--pb-port 8090]
+                [--email <email>] [--password <pass>]
+                [--toolbay-image <img>] [--pb-image <img>]
+                [--force-env] [--no-pull] [--volumes] [-f|--follow] [--dry-run] [--json]
+
   toolbay sdk
   toolbay skill install [--agent all|claude|cursor|codex|antigravity] [--target <dir>]
   toolbay skill show
+`);
+}
+
+function printStackHelp() {
+  console.log(`ToolBay Stack (Self-Hosted Docker Compose Orchestrator)
+
+Usage:
+  toolbay stack up [options]       Initialize .env + docker-compose.yml, pull & start services
+  toolbay stack init [options]     Generate .env + docker-compose.yml without starting Docker
+  toolbay stack status [options]   Inspect container state and health endpoints
+  toolbay stack logs [options]     Tail compose service logs (-f/--follow, --tail <n>)
+  toolbay stack stop [options]     Stop running stack containers
+  toolbay stack restart [options]  Restart stack containers
+  toolbay stack upgrade [options]  Pull latest images, recreate containers, and wait for health
+  toolbay stack down [options]     Stop and remove stack containers (add --volumes to wipe data)
+
+Options:
+  --dir <path>             Target stack directory (default: ./toolbay-stack)
+  --mode <mode>            stack (PocketBase + ToolBay, default) | standalone (ToolBay only)
+  --port <n>               Studio / API port (default: 6080)
+  --sandbox-port <n>       Isolated sandbox port (default: 6081)
+  --pb-port <n>            PocketBase port in stack mode (default: 8090)
+  --email <email>          Initial admin email (default: admin@toolbay.local)
+  --password <pass>        Initial admin password (auto-generated if omitted)
+  --toolbay-image <image>  Custom ToolBay image (default: ghcr.io/sivan757/toolbay:latest)
+  --pb-image <image>       Custom PocketBase image (default: ghcr.io/muchobien/pocketbase:latest)
+  --force-env              Regenerate .env even if it already exists
+  --no-pull                Skip docker compose pull during "up"
+  --volumes                Remove named volumes during "down"
+  -f, --follow             Follow log output during "logs"
+  --tail <n>               Number of lines to show from the end of logs (default: 100)
+  --dry-run                Write .env and docker-compose.yml without invoking Docker
+  --json                   Output structured JSON
 `);
 }
 
@@ -141,7 +210,11 @@ async function main() {
     return;
   }
   if (!cmd || flags.help || flags.h) {
-    printHelp();
+    if (cmd === 'stack') {
+      printStackHelp();
+    } else {
+      printHelp();
+    }
     return;
   }
 
@@ -729,6 +802,136 @@ async function main() {
       }
 
       throw new Error('Usage: toolbay admin <status|gc|backup> [options]');
+    }
+
+    case 'stack': {
+      const sub = positionals[1];
+      if (sub === 'help') {
+        printStackHelp();
+        return;
+      }
+      if (!sub || !VALID_STACK_ACTIONS.includes(sub)) {
+        throw new Error('Usage: toolbay stack <up|init|status|logs|stop|restart|upgrade|down> [options]');
+      }
+
+      const stringFlags = [
+        ['dir', '--dir'],
+        ['mode', '--mode'],
+        ['email', '--email'],
+        ['password', '--password'],
+        ['toolbay-image', '--toolbay-image'],
+        ['pb-image', '--pb-image'],
+        ['tail', '--tail'],
+      ];
+      for (const [key, label] of stringFlags) {
+        if (flags[key] === true) {
+          throw new Error(`${label} requires a value`);
+        }
+      }
+
+      const stackOpts = {
+        dir: typeof flags.dir === 'string' ? flags.dir : undefined,
+        mode: typeof flags.mode === 'string' ? flags.mode : undefined,
+        port: flags.port,
+        sandboxPort: flags['sandbox-port'],
+        pbPort: flags['pb-port'],
+        email: typeof flags.email === 'string' ? flags.email : undefined,
+        password: typeof flags.password === 'string' ? flags.password : undefined,
+        toolbayImage: typeof flags['toolbay-image'] === 'string' ? flags['toolbay-image'] : undefined,
+        pbImage: typeof flags['pb-image'] === 'string' ? flags['pb-image'] : undefined,
+        forceEnv: Boolean(flags['force-env']),
+        noPull: Boolean(flags['no-pull']),
+        volumes: Boolean(flags.volumes),
+        follow: Boolean(flags.follow || flags.f),
+        tail: typeof flags.tail === 'string' ? flags.tail : undefined,
+        dryRun: Boolean(flags['dry-run']),
+        json: Boolean(flags.json),
+      };
+
+      const res = await runStackAction(sub, stackOpts);
+      if (flags.json) {
+        outJSON(res);
+        return;
+      }
+
+      if (sub === 'init' || sub === 'up') {
+        const prefix = res.dryRun ? '[dry-run] ' : '';
+        const verb = sub === 'init' || res.dryRun ? '配置已生成' : '服务已启动';
+        console.log(`${prefix}ToolBay (${res.mode}) ${verb}：`);
+        console.log(`  目录：          ${res.dir}`);
+        console.log(`  Compose 文件：  ${res.composePath}`);
+        console.log(`  环境文件 (.env)：${res.envPath} (${res.envCreated ? '新创建' : '已保留现有配置'})`);
+        console.log(`  Studio 地址：   ${res.urls.studio}`);
+        console.log(`  Sandbox 地址：  ${res.urls.sandbox}`);
+        console.log(`  示例首页 / Lab：${res.urls.sandboxHome}  |  ${res.urls.sandboxLab}`);
+        if (res.urls.pocketbaseAdmin) {
+          console.log(`  PocketBase 管理：${res.urls.pocketbaseAdmin}`);
+        }
+        if (res.credentials?.email) {
+          console.log(`  管理员邮箱：    ${res.credentials.email}`);
+        }
+        if (res.envCreated && res.credentials?.password) {
+          console.log(`  初始管理员密码：${res.credentials.password}`);
+        } else if (!res.envCreated) {
+          console.log('  管理员密码：    (沿用现有 .env 中的配置)');
+        }
+        if (sub === 'init' || res.dryRun) {
+          console.log(`\n下一步：toolbay stack up --dir ${JSON.stringify(res.dir)}`);
+        } else {
+          console.log(`\n下一步：toolbay login --server ${res.urls.studio}`);
+          console.log(`常用运维：toolbay stack status --dir ${JSON.stringify(res.dir)} | logs -f | down`);
+        }
+        return;
+      }
+
+      if (sub === 'status') {
+        console.log(`ToolBay Stack 状态 (${res.mode}) @ ${res.dir}`);
+        console.log(`  Studio 地址：    ${res.urls.studio}  [${res.health.studio?.ok ? 'healthy' : 'unreachable'}]`);
+        console.log(`  Sandbox 地址：   ${res.urls.sandbox}`);
+        if (res.urls.pocketbaseAdmin) {
+          console.log(
+            `  PocketBase 管理：${res.urls.pocketbaseAdmin}  [${res.health.pocketbase?.ok ? 'healthy' : 'unreachable'}]`
+          );
+        }
+        if (Array.isArray(res.containers) && res.containers.length > 0) {
+          console.log('\n容器列表：');
+          for (const c of res.containers) {
+            const name = c.Service || c.Name || 'service';
+            const state = c.State || c.Status || '-';
+            const health = c.Health ? ` (${c.Health})` : '';
+            console.log(`  ${String(name).padEnd(14)} ${state}${health}`);
+          }
+        } else if (res.raw) {
+          console.log(`\n${res.raw}`);
+        } else {
+          console.log('\n暂无运行中的容器。');
+        }
+        return;
+      }
+
+      if (sub === 'upgrade') {
+        console.log(`ToolBay (${res.mode}) 升级完成 @ ${res.dir}`);
+        console.log(`  Studio 地址：   ${res.urls.studio}`);
+        console.log(`  Sandbox 地址：  ${res.urls.sandbox}`);
+        return;
+      }
+
+      if (sub === 'stop') {
+        console.log(`已停止 ToolBay Stack：${res.dir}`);
+        return;
+      }
+
+      if (sub === 'restart') {
+        console.log(`已重启 ToolBay Stack：${res.dir}`);
+        return;
+      }
+
+      if (sub === 'down') {
+        console.log(`已关闭并移除 ToolBay Stack 容器${res.volumes ? '及数据卷' : ''}：${res.dir}`);
+        return;
+      }
+
+      return;
     }
 
     case 'sdk': {
