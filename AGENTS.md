@@ -12,7 +12,7 @@ All AI coding agents working on **兔贝 ToolBay** MUST follow this guide.
 | `skills/toolbay/SKILL.md` | **Canonical Agent Skill source.** Never edit `cli/skills/toolbay/SKILL.md` or `internal/skills/SKILL.md` directly — always edit `skills/toolbay/SKILL.md` and sync via `./scripts/sync-cli.sh`. |
 | `internal/skills/` | Go-embedded distribution copies (`SKILL.md`, `toolbay-cli.tgz`) served at `/skills/toolbay/SKILL.md` and `/downloads/toolbay-cli.tgz`. Synced ONLY via `./scripts/sync-cli.sh`. |
 | `scripts/sync-cli.sh` | Copies `skills/toolbay/SKILL.md` to `cli/skills/toolbay/SKILL.md` & `internal/skills/SKILL.md`, and packs `cli/` into `internal/skills/toolbay-cli.tgz`. |
-| `scripts/deploy-tencent.sh` | Runs `sync-cli.sh`, builds `web/`, cross-compiles `linux/amd64`, and deploys to `tencent-4c4g` while preserving remote `docker-compose.yml`. |
+| `scripts/extract-release-notes.sh` | Validates bilingual (`English` + `中文`) release entries in `CHANGELOG.md` and extracts release notes for GitHub Releases. |
 | `deploy/` | Dockerfiles, `.env.example`, `docker-compose.yml`, `Caddyfile.example`. |
 | `.notebook/` *(local-only)* | Private local engineering notebook (`decisions.md`, `memory.md`, `mistakes.md`) ignored by `.gitignore` and `.dockerignore`. Created locally on demand if absent (`README.md` describes format). |
 
@@ -56,8 +56,9 @@ Whenever you add, extend, or modify ANY user-facing or developer-facing capabili
      - Updated Agent workflow steps if AI coding agents should use the capability automatically (for example: storing assets via `ToolBay.storage`, logging traces, querying KB, or wiring `ToolBay.track()`).
 5. **Rebuild & Sync Embedded Distribution (`./scripts/sync-cli.sh`)**
    - Always run `./scripts/sync-cli.sh` before compiling Go or committing so `/skills/toolbay/SKILL.md` and `/downloads/toolbay-cli.tgz` inside the binary match `skills/` and `cli/`.
-6. **Repository Docs & Config Templates**
-   - Update `README.md` (feature overview, architecture/CLI/SDK notes) and `deploy/.env.example` when adding new environment variables or major capabilities.
+6. **Repository Docs, Config Templates & Bilingual Changelog**
+   - Update `README.md`, `README_zh.md`, and `deploy/.env.example` when adding new environment variables or major capabilities.
+   - Update `CHANGELOG.md` with **both `### English` and `### 中文`** subsections for any release or user-facing milestone (per `RELEASING.md`), and keep both languages parity-checked.
 
 ---
 
@@ -66,14 +67,16 @@ Whenever you add, extend, or modify ANY user-facing or developer-facing capabili
 Before committing, deploying, or reporting a task as complete, perform this whole-project consistency check:
 
 1. **Cross-Layer Contract & Enum Parity Check**:
-   - Verify URL paths, JSON request/response keys, query params, enums (e.g. `visibility`, `feedback.kind`, `lifecycle_status`, `quota`), and limits match identically across Go (`internal/api/`, `internal/service/`), Sandbox SDK (`internal/api/sdk.js`), Frontend (`web/src/types.ts`, `web/src/api.ts`), CLI (`cli/src/api.mjs`, `cli/bin/toolbay.mjs`), and Skill docs (`skills/toolbay/SKILL.md`).
+   - Verify URL paths, JSON request/response keys, query params, enums (e.g. `visibility`, `feedback.kind`, `lifecycle_status`, `quota`, `allow_index`), and limits match identically across Go (`internal/api/`, `internal/service/`), Sandbox SDK (`internal/api/sdk.js`), Frontend (`web/src/types.ts`, `web/src/api.ts`), CLI (`cli/src/api.mjs`, `cli/bin/toolbay.mjs`), and Skill docs (`skills/toolbay/SKILL.md`).
 2. **All Build & Test Gates Must Pass (`exit 0`)**:
    ```bash
    ./scripts/sync-cli.sh
+   ./scripts/extract-release-notes.sh --check
    (cd web && npm run build)
    git checkout -- internal/webui/dist/.gitkeep
    (cd cli && npm test)
-   go test -v -count=1 ./...
+   go vet ./...
+   go test -race -count=1 ./...
    ```
 3. **Clean Workspace Hygiene**:
    - Check `git status` before committing: confirm `.notebook/`, `.env`, credentials, private keys, and `*.tsbuildinfo` files are NOT tracked/staged, and confirm `internal/webui/dist/.gitkeep` was not deleted by Vite's build step.
@@ -85,5 +88,4 @@ Before committing, deploying, or reporting a task as complete, perform this whol
 - **Brand & Aesthetic System**: Brand identity is **兔贝 ToolBay** (`兔贝官方`). Follow the **Notion × Arc** warm porcelain palette (`#FAF8F5` canvas, `#FFFFFF` cards, `#E8E4DC` hairlines, `#171615` primary ink, `#2347E5` cobalt, `#F26430` coral, `#10B981` mint), minimum `13px` (`.t-sm`) typography, and verify desktop (`1440×900`) and mobile (`390×844`) layouts have zero horizontal overflow. Use the sculpted studio logo assets (`brand-logo.png` / `/_sdk/logo.png`, never crude hand-drawn SVG brand marks).
 - **User-First Public Copy**: Public pages (`home.html`, `terms.html`, `privacy.html`, auth/landing copy) must speak clearly from the user's perspective without exposing internal architecture/security jargon or using `"窥视"`.
 - **Official Demo Sandbox Invariants**: `internal/seed/demos/*.html` must contain zero literal `http://`/`https://` URLs and pass `internal/scanner` with `0` warnings.
-- **Deployment Safety**: Deploy via `./scripts/deploy-tencent.sh tencent-4c4g` (never overwrite remote `/opt/toolbay/docker-compose.yml` containing `extra_hosts`).
-- **Shared Auth & Gateway Isolation**: Never disturb shared `pb.kapukapu.cn` (`pocketbase.service`), `prototype.kapukapu.cn`, or unrelated hosts, and never expose `auth_pb_host`, API tokens, Turnstile secrets, or passwords in public responses or logs.
+- **Deployment & Host Isolation**: Preserve environment-specific remote compose overrides (`extra_hosts`) when deploying; keep private server/infrastructure specifics inside git-ignored `.notebook/memory.md` and never disturb unrelated co-hosted services or expose `auth_pb_host`, API tokens, Turnstile secrets, or passwords in public responses or logs.

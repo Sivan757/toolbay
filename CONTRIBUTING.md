@@ -1,6 +1,8 @@
 # Contributing to 兔贝 ToolBay
 
-Thank you for contributing to **兔贝 ToolBay**! This guide covers local development, cross-layer synchronization rules, and the verification checklist required before opening a pull request.
+Thank you for contributing to **兔贝 ToolBay**! This guide covers local development, commit & PR conventions, cross-layer synchronization rules, and the verification checklist required before opening a pull request.
+
+Please read and follow our [Code of Conduct](CODE_OF_CONDUCT.md) and [Release & Versioning Policy](RELEASING.md).
 
 ## Prerequisites
 
@@ -81,16 +83,35 @@ Please read [`AGENTS.md`](AGENTS.md) before modifying user-facing or developer-f
 4. **Canonical Agent Skill**: [`skills/toolbay/SKILL.md`](skills/toolbay/SKILL.md) followed by `./scripts/sync-cli.sh`
 5. **Documentation & Env Templates**: [`README.md`](README.md), [`README_zh.md`](README_zh.md), and [`deploy/.env.example`](deploy/.env.example)
 
+## Branching & Commit Conventions
+
+1. Fork or branch from `main` using descriptive branch names (e.g. `feat/custom-storage`, `fix/sandbox-csp`).
+2. Follow [Conventional Commits](https://www.conventionalcommits.org/):
+
+| Prefix | Usage |
+| :--- | :--- |
+| `feat:` | New feature or user-facing capability |
+| `fix:` | Bug fix |
+| `docs:` | Documentation changes (`README*`, `CHANGELOG`, guides) |
+| `refactor:` | Code restructuring without behavior changes |
+| `perf:` | Performance improvements |
+| `test:` | Adding or fixing tests |
+| `ci:` / `chore:` | Workflows, dependencies, or release maintenance |
+
+3. For user-facing changes or releases, add entries under **both `### English` and `### 中文`** in [`CHANGELOG.md`](CHANGELOG.md) per [`RELEASING.md`](RELEASING.md).
+
 ## Pre-PR Verification Checklist
 
 Run the full build and test suite before submitting a pull request:
 
 ```bash
 ./scripts/sync-cli.sh
+./scripts/extract-release-notes.sh --check
 (cd web && npm run build)
 git checkout -- internal/webui/dist/.gitkeep
 (cd cli && npm test)
-go test -v -count=1 ./...
+go vet ./...
+go test -race -count=1 ./...
 ```
 
 Also verify with `git status` that:

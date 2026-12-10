@@ -42,6 +42,7 @@ jobs:
       - name: Sync CLI tarball and Skill assets
         run: |
           ./scripts/sync-cli.sh
+          ./scripts/extract-release-notes.sh --check
           test -s internal/skills/SKILL.md
           test -s internal/skills/toolbay-cli.tgz
           tar -tzf internal/skills/toolbay-cli.tgz | grep -q 'package/bin/toolbay.mjs'

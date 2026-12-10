@@ -2,7 +2,13 @@
 
 **Open-source, self-hosted micro-app publishing platform, isolated sandbox runtime, and AI-native data cloud — packed into a single binary or single container.**
 
-[中文文档](README_zh.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [License](LICENSE)
+[![CI](https://github.com/Sivan757/toolbay/actions/workflows/ci.yml/badge.svg)](https://github.com/Sivan757/toolbay/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Sivan757/toolbay)](https://github.com/Sivan757/toolbay/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Go Version](https://img.shields.io/github/go-mod/go-version/Sivan757/toolbay)](go.mod)
+[![GHCR](https://img.shields.io/badge/GHCR-ghcr.io%2Fsivan757%2Ftoolbay-blue?logo=docker)](https://github.com/Sivan757/toolbay/pkgs/container/toolbay)
+
+[中文文档](README_zh.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Releasing](RELEASING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Security](SECURITY.md) · [License](LICENSE)
 
 ---
 
@@ -16,7 +22,8 @@
 - **Zero-Backend KV & Structured Tables**: Hosted apps persist state via `ToolBay.kv` and `ToolBay.table(name)` with automatic owner-scoped / tool-scoped HMAC tokens (`/_data/{slug}/*`), Studio Data Hub grid editing, and CSV/JSON/full-backup export.
 - **Controlled Sharing & Graceful Sunset**: Support `public` or `private` (link-only) visibility, `4–32` char passcodes, data read-only mode, opt-in remixing (`allow_remix`), and a 4-stage lifecycle (`active`, `archived`, `sunsetting`, `offline`) with Shadow DOM notices and `409` delete protection.
 - **Built-in Analytics & Versioned Feedback**: Automatic PV/UV tracking, custom `ToolBay.track(event)` funnels, and version-scoped `ToolBay.feedback()` workflows (`open` / `resolved`).
-- **AI-Native CLI, Agent Skill & MCP**: First-class `toolbay` CLI (`v0.4.0`) with browser OAuth2 PKCE / headless `--device` flow, canonical Agent `SKILL.md` for Claude Code / Cursor / Codex / Antigravity, and a built-in Streamable HTTP MCP server (`/mcp`).
+- **AI-Native CLI, Agent Skill & MCP**: First-class `toolbay` CLI (`v0.4.1`) with browser OAuth2 PKCE / headless `--device` flow, canonical Agent `SKILL.md` for Claude Code / Cursor / Codex / Antigravity, and a built-in Streamable HTTP MCP server (`/mcp`).
+- **Built-in SEO & Social Discovery**: Per-app `allow_index` controls, prioritized `canonical`, dynamic `1200×630` PNG/SVG Open Graph cards (`/_sdk/og/{slug}.png`), `/robots.txt`, dynamic `/sitemap.xml`, server-rendered `/explore` topic hub, and strict `noindex` isolation for private or sunsetting apps.
 - **Production Single-Node Ops**: Batched analytics writes, CAS orphan garbage collection, SQLite `VACUUM INTO` hot backups (`toolbay admin status|gc|backup` and Admin Web UI **系统存储与维护**), plus built-in PoW / Cloudflare Turnstile anti-spam and optional invite-only quotas.
 
 ---
@@ -213,7 +220,7 @@ All settings are configured via environment variables (see [`internal/config/con
 
 ## Backup & Maintenance
 
-ToolBay v0.4.0 ships built-in single-node storage inspection, orphan cleanup, and safe hot backups without stopping the server:
+ToolBay v0.4+ ships built-in single-node storage inspection, orphan cleanup, and safe hot backups without stopping the server:
 
 ```bash
 # Inspect SQLite size, CAS blob count/footprint, and pending analytics queue
@@ -234,9 +241,11 @@ Administrators can also trigger status checks, CAS GC, and hot backups directly 
 
 - [中文文档 (Chinese README)](README_zh.md)
 - [Contributing Guide](CONTRIBUTING.md)
+- [Code of Conduct](CODE_OF_CONDUCT.md)
+- [Release & Versioning Policy](RELEASING.md)
 - [Security Policy](SECURITY.md)
 - [Product Roadmap](ROADMAP.md)
-- [Changelog](CHANGELOG.md)
+- [Bilingual Changelog (English / 中文)](CHANGELOG.md)
 
 ## License
 
