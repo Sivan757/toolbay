@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/pocketbase/dbx"
@@ -11,16 +12,29 @@ import (
 	"github.com/Sivan757/toolbay/internal/token"
 )
 
+var validTokenScopes = map[string]struct{}{
+	"deploy":         {},
+	"publish":        {},
+	"read":           {},
+	"data":           {},
+	"data:read":      {},
+	"data:write":     {},
+	"analytics:read": {},
+	"delete":         {},
+	"*":              {},
+}
+
 // APITokenDTO represents a stored API token (never returns raw secret after creation).
 type APITokenDTO struct {
-	ID          string   `json:"id"`
-	Name        string   `json:"name"`
-	TokenPrefix string   `json:"token_prefix"`
-	OwnerID     string   `json:"owner_id,omitempty"`
-	OwnerName   string   `json:"owner_name,omitempty"`
-	Scopes      []string `json:"scopes"`
-	LastUsedAt  string   `json:"last_used_at"`
-	Created     string   `json:"created"`
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	TokenPrefix  string   `json:"token_prefix"`
+	OwnerID      string   `json:"owner_id,omitempty"`
+	OwnerName    string   `json:"owner_name,omitempty"`
+	Scopes       []string `json:"scopes"`
+	AllowedSlugs []string `json:"allowed_slugs"`
+	LastUsedAt   string   `json:"last_used_at"`
+	Created      string   `json:"created"`
 }
 
 // CreateAPITokenResult returns the newly minted token secret once.
@@ -31,7 +45,7 @@ type CreateAPITokenResult struct {
 
 // ListAPITokens lists API tokens visible to actor (admins see all, users see their own).
 func (s *Service) ListAPITokens(actor *auth.Actor) ([]APITokenDTO, error) {
-	if actor == nil {
+	if actor == nil || actor.IsScopedToken() {
 		return nil, ErrForbidden
 	}
 	var (
@@ -53,15 +67,21 @@ func (s *Service) ListAPITokens(actor *auth.Actor) ([]APITokenDTO, error) {
 		if scopes == nil {
 			scopes = []string{}
 		}
+		var allowedSlugs []string
+		_ = r.UnmarshalJSONField("allowed_slugs", &allowedSlugs)
+		if allowedSlugs == nil {
+			allowedSlugs = []string{}
+		}
 		out = append(out, APITokenDTO{
-			ID:          r.Id,
-			Name:        r.GetString("name"),
-			TokenPrefix: r.GetString("token_prefix"),
-			OwnerID:     r.GetString("owner_id"),
-			OwnerName:   r.GetString("owner_name"),
-			Scopes:      scopes,
-			LastUsedAt:  r.GetString("last_used_at"),
-			Created:     r.GetDateTime("created").String(),
+			ID:           r.Id,
+			Name:         r.GetString("name"),
+			TokenPrefix:  r.GetString("token_prefix"),
+			OwnerID:      r.GetString("owner_id"),
+			OwnerName:    r.GetString("owner_name"),
+			Scopes:       scopes,
+			AllowedSlugs: allowedSlugs,
+			LastUsedAt:   r.GetString("last_used_at"),
+			Created:      r.GetDateTime("created").String(),
 		})
 	}
 	return out, nil
@@ -69,15 +89,43 @@ func (s *Service) ListAPITokens(actor *auth.Actor) ([]APITokenDTO, error) {
 
 // CreateAPIToken generates and persists a hashed API token bound to actor.
 func (s *Service) CreateAPIToken(name string, scopes []string, actor *auth.Actor) (*CreateAPITokenResult, error) {
-	if actor == nil {
+	return s.CreateAPITokenWithOptions(name, scopes, nil, actor)
+}
+
+// CreateAPITokenWithOptions generates and persists a hashed API token with optional scope and slug restrictions.
+func (s *Service) CreateAPITokenWithOptions(name string, scopes, allowedSlugs []string, actor *auth.Actor) (*CreateAPITokenResult, error) {
+	if actor == nil || actor.IsScopedToken() {
 		return nil, ErrForbidden
 	}
 	trimmed := strings.TrimSpace(name)
 	if trimmed == "" {
 		return nil, errors.New("token name is required")
 	}
-	if len(scopes) == 0 {
-		scopes = []string{"publish", "read", "data"}
+
+	normSlugs := []string{}
+	seenSlugs := make(map[string]struct{})
+	for _, rawSlug := range allowedSlugs {
+		sTrim := strings.TrimSpace(rawSlug)
+		if sTrim == "" {
+			continue
+		}
+		norm, err := NormalizeSlug(sTrim)
+		if err != nil {
+			return nil, err
+		}
+		if _, exists := seenSlugs[norm]; exists {
+			continue
+		}
+		if _, err := s.RequireManage(norm, actor); err != nil {
+			return nil, err
+		}
+		seenSlugs[norm] = struct{}{}
+		normSlugs = append(normSlugs, norm)
+	}
+
+	normScopes, err := normalizeTokenScopes(scopes, len(normSlugs) > 0)
+	if err != nil {
+		return nil, err
 	}
 
 	raw, prefix, hash, err := token.GenerateAPIToken()
@@ -97,7 +145,8 @@ func (s *Service) CreateAPIToken(name string, scopes []string, actor *auth.Actor
 	rec.Set("owner_email", actor.Email)
 	rec.Set("owner_name", actor.Name)
 	rec.Set("owner_role", actor.Role)
-	rec.Set("scopes", scopes)
+	rec.Set("scopes", normScopes)
+	rec.Set("allowed_slugs", normSlugs)
 	if err := s.app.Save(rec); err != nil {
 		return nil, err
 	}
@@ -105,21 +154,48 @@ func (s *Service) CreateAPIToken(name string, scopes []string, actor *auth.Actor
 	return &CreateAPITokenResult{
 		RawToken: raw,
 		Token: APITokenDTO{
-			ID:          rec.Id,
-			Name:        rec.GetString("name"),
-			TokenPrefix: rec.GetString("token_prefix"),
-			OwnerID:     actor.ID,
-			OwnerName:   actor.Name,
-			Scopes:      scopes,
-			LastUsedAt:  "",
-			Created:     rec.GetDateTime("created").String(),
+			ID:           rec.Id,
+			Name:         rec.GetString("name"),
+			TokenPrefix:  rec.GetString("token_prefix"),
+			OwnerID:      actor.ID,
+			OwnerName:    actor.Name,
+			Scopes:       normScopes,
+			AllowedSlugs: normSlugs,
+			LastUsedAt:   "",
+			Created:      rec.GetDateTime("created").String(),
 		},
 	}, nil
 }
 
+func normalizeTokenScopes(rawScopes []string, isSlugScoped bool) ([]string, error) {
+	out := make([]string, 0, len(rawScopes))
+	seen := make(map[string]struct{}, len(rawScopes))
+	for _, raw := range rawScopes {
+		s := strings.ToLower(strings.TrimSpace(raw))
+		if s == "" {
+			continue
+		}
+		if _, ok := validTokenScopes[s]; !ok {
+			return nil, fmt.Errorf("unknown token scope %q (supported: deploy, publish, read, data, data:read, data:write, analytics:read, delete, *)", raw)
+		}
+		if _, dup := seen[s]; dup {
+			continue
+		}
+		seen[s] = struct{}{}
+		out = append(out, s)
+	}
+	if len(out) == 0 {
+		if isSlugScoped {
+			return []string{"deploy", "read", "data:read", "data:write", "analytics:read"}, nil
+		}
+		return []string{"publish", "read", "data"}, nil
+	}
+	return out, nil
+}
+
 // DeleteAPIToken revokes an API token if actor owns it or is admin.
 func (s *Service) DeleteAPIToken(id string, actor *auth.Actor) error {
-	if actor == nil {
+	if actor == nil || actor.IsScopedToken() {
 		return ErrForbidden
 	}
 	rec, err := s.app.FindRecordById(schema.ColAPITokens, id)
@@ -145,6 +221,17 @@ func (s *Service) ValidateAPIToken(raw string) (*auth.Actor, error) {
 	}
 	s.TouchTokenLastUsed(rec)
 
+	var scopes []string
+	_ = rec.UnmarshalJSONField("scopes", &scopes)
+	if scopes == nil {
+		scopes = []string{}
+	}
+	var allowedSlugs []string
+	_ = rec.UnmarshalJSONField("allowed_slugs", &allowedSlugs)
+	if allowedSlugs == nil {
+		allowedSlugs = []string{}
+	}
+
 	ownerID := rec.GetString("owner_id")
 	ownerRole := rec.GetString("owner_role")
 	if ownerID == "" {
@@ -153,11 +240,13 @@ func (s *Service) ValidateAPIToken(raw string) (*auth.Actor, error) {
 	}
 	isAdmin := ownerRole == "admin" || strings.HasPrefix(ownerID, "superuser:")
 	return &auth.Actor{
-		ID:       ownerID,
-		Email:    rec.GetString("owner_email"),
-		Name:     rec.GetString("owner_name"),
-		Role:     ownerRole,
-		IsAdmin:  isAdmin,
-		ViaToken: true,
+		ID:           ownerID,
+		Email:        rec.GetString("owner_email"),
+		Name:         rec.GetString("owner_name"),
+		Role:         ownerRole,
+		IsAdmin:      isAdmin,
+		ViaToken:     true,
+		TokenScopes:  scopes,
+		AllowedSlugs: allowedSlugs,
 	}, nil
 }

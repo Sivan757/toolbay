@@ -32,6 +32,41 @@ function parseContentDispositionFilename(header, fallback) {
   return clean || fallback;
 }
 
+function detectOGImageMime(buf, filename) {
+  const ext = path.extname(filename).toLowerCase();
+  if (ext === '.png') {
+    if (
+      buf.length >= 8 &&
+      buf[0] === 0x89 &&
+      buf[1] === 0x50 &&
+      buf[2] === 0x4e &&
+      buf[3] === 0x47 &&
+      buf[4] === 0x0d &&
+      buf[5] === 0x0a &&
+      buf[6] === 0x1a &&
+      buf[7] === 0x0a
+    ) {
+      return 'image/png';
+    }
+    throw new Error(`Invalid PNG file: ${filename}`);
+  }
+  if (ext === '.jpg' || ext === '.jpeg') {
+    if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+      return 'image/jpeg';
+    }
+    throw new Error(`Invalid JPEG file: ${filename}`);
+  }
+  throw new Error('OG image must be a .png, .jpg, or .jpeg file');
+}
+
+async function readOGImageBlob(filePath) {
+  const absPath = path.resolve(filePath);
+  const buf = await fs.readFile(absPath);
+  const filename = path.basename(absPath);
+  const mime = detectOGImageMime(buf, filename);
+  return { blob: new Blob([buf], { type: mime }), filename };
+}
+
 export function buildToolURL(cfg, slug, version = 0, fallbackServer = '') {
   if (cfg?.custom_domains && typeof cfg.custom_domains === 'object') {
     const target = String(slug || '').toLowerCase();
@@ -140,9 +175,26 @@ export class ToolBayClient {
     );
   }
 
-  analytics(slug, days = 7) {
+  analytics(slug, days = 7, opts = {}) {
+    const params = new URLSearchParams();
+    params.set('days', String(days));
+    if (opts && typeof opts === 'object') {
+      if (opts.event !== undefined && opts.event !== '') {
+        params.set('event', String(opts.event));
+      }
+      const gb = opts.groupBy ?? opts.group_by;
+      if (gb !== undefined && gb !== null) {
+        const val = Array.isArray(gb)
+          ? gb.map((s) => String(s).trim()).filter(Boolean).join(',')
+          : String(gb).trim();
+        if (val) params.set('group_by', val);
+      }
+      if (opts.limit !== undefined && opts.limit !== null && opts.limit !== '') {
+        params.set('limit', String(opts.limit));
+      }
+    }
     return this.request(
-      `/api/toolbay/tools/${encodeURIComponent(slug)}/analytics?days=${encodeURIComponent(days)}`
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/analytics?${params.toString()}`
     );
   }
 
@@ -197,6 +249,77 @@ export class ToolBayClient {
         body: JSON.stringify({ value }),
       }
     );
+  }
+
+  setTableACL(slug, table, mode) {
+    return this.request(`/api/toolbay/tools/${encodeURIComponent(slug)}/table-acl`, {
+      method: 'PUT',
+      body: JSON.stringify({ table, mode }),
+    });
+  }
+
+  addRow(slug, table, data) {
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/data/tables/${encodeURIComponent(table)}`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ data }),
+      }
+    );
+  }
+
+  updateRow(slug, table, id, data, replace = false) {
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/data/tables/${encodeURIComponent(table)}/${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ data, replace: Boolean(replace) }),
+      }
+    );
+  }
+
+  deleteRow(slug, table, id) {
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/data/tables/${encodeURIComponent(table)}/${encodeURIComponent(id)}`,
+      { method: 'DELETE' }
+    );
+  }
+
+  async uploadOGImage(slug, filePath) {
+    const form = new FormData();
+    const { blob, filename } = await readOGImageBlob(filePath);
+    form.append('file', blob, filename);
+    return this.request(`/api/toolbay/tools/${encodeURIComponent(slug)}/og-image`, {
+      method: 'PUT',
+      body: form,
+    });
+  }
+
+  deleteOGImage(slug) {
+    return this.request(`/api/toolbay/tools/${encodeURIComponent(slug)}/og-image`, {
+      method: 'DELETE',
+    });
+  }
+
+  listTokens() {
+    return this.request('/api/toolbay/tokens');
+  }
+
+  createToken({ name, scopes, slug, allowedSlugs } = {}) {
+    const payload = { name };
+    if (scopes !== undefined) payload.scopes = scopes;
+    if (slug) payload.slug = slug;
+    if (allowedSlugs !== undefined) payload.allowed_slugs = allowedSlugs;
+    return this.request('/api/toolbay/tokens', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  deleteToken(id) {
+    return this.request(`/api/toolbay/tokens/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
   }
 
   delKV(slug, key) {
@@ -264,6 +387,16 @@ export class ToolBayClient {
     if (opts.allowCdn) form.set('allow_external_cdn', 'true');
     if (opts.strictCsp === false) form.set('strict_csp', 'false');
     if (opts.allowIndex !== undefined) form.append('allow_index', String(Boolean(opts.allowIndex)));
+    if (opts.tableAcl !== undefined && opts.tableAcl !== '') {
+      form.append('table_acl', String(opts.tableAcl));
+    }
+    if (opts.kvReadOnly !== undefined) {
+      form.append('kv_readonly', String(Boolean(opts.kvReadOnly)));
+    }
+    if (opts.ogImage) {
+      const { blob, filename } = await readOGImageBlob(opts.ogImage);
+      form.append('og_image', blob, filename);
+    }
 
     if (stat.isDirectory()) {
       const zipBuf = await zipDirectory(absPath);

@@ -74,6 +74,20 @@ func (s *Service) CollectReferencedCASHashes() (map[string]struct{}, error) {
 			break
 		}
 	}
+	for offset := 0; ; offset += batchSize {
+		records, err := s.app.FindRecordsByFilter(schema.ColTools, "", "", batchSize, offset)
+		if err != nil {
+			return nil, err
+		}
+		for _, rec := range records {
+			if ogHash := strings.TrimSpace(rec.GetString("og_image_hash")); ogHash != "" {
+				referenced[ogHash] = struct{}{}
+			}
+		}
+		if len(records) < batchSize {
+			break
+		}
+	}
 	return referenced, nil
 }
 

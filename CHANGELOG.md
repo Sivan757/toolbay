@@ -6,25 +6,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
-## [Unreleased]
+## [0.5.0] - 2026-12-10
 
 ### English
 
 #### Added
+- **Fine-Grained Table & KV Access Controls (`table_acl` + `kv_readonly`)**:
+  - Added per-table sandbox ACLs (`read_write`, `append_only`, `read_only`) and app-level `kv_readonly` across Go backend, Studio `DataWorkspace` & `ToolWorkspace`, `window.ToolBay.info()` (`kvReadOnly`, `tableAcl`), and CLI (`toolbay table acl`, `deploy/share --table-acl --kv-readonly`).
+  - `append_only` tables allow public `POST` row creation while rejecting anonymous `PATCH`/`PUT`/`DELETE`/clear with `403`, preserving full CRUD moderation for creators via Studio and CLI (`toolbay data add|update|rm`).
+- **Structured Analytics Dimensions (`ToolBay.track(event, props)` + `--group-by`)**:
+  - Upgraded `window.ToolBay.track(event, props)` and `/_data/{slug}/track` to capture up to 5 sanitized scalar properties per event (aggregated in-memory and batch-flushed into `tb_analytics_props_daily` with daily cardinality protection).
+  - Extended `/api/toolbay/tools/{slug}/analytics`, Studio Analytics UI, and `toolbay stats --event --group-by --limit` with multi-dimensional breakdown counts.
+- **Single-App Scoped CI Tokens**:
+  - Added `allowed_slugs` and explicit scope enforcement (`deploy`, `read`, `data:read`, `data:write`, `analytics:read`, `delete`) to `tb_api_tokens`, Studio MCP/Token UI, and `toolbay token ls|create|revoke` + `toolbay kv set ... @file.json`.
+- **Custom Open Graph Cover Images**:
+  - Added `PUT/DELETE /api/toolbay/tools/{slug}/og-image` (validated PNG/JPEG up to 2 MiB stored in CAS and protected by `CollectReferencedCASHashes` against GC pruning), served preferentially at `/_sdk/og/{slug}.png`, with Studio UI and `--og-image` / `--clear-og-image` CLI flags.
 - **One-Click `PocketBase + ToolBay` Stack Launcher**:
-  - Added [`docker-compose.pb.yml`](docker-compose.pb.yml) for running a complete dual-container **PocketBase + ToolBay** stack (`pb_data` + `toolbay_data`, healthchecks, and parameterized image/port environment variables with no hardcoded `container_name`).
-  - Added self-contained [`scripts/up.sh`](scripts/up.sh) supporting zero-clone execution (`curl -fsSL https://raw.githubusercontent.com/Sivan757/toolbay/main/scripts/up.sh | bash`), macOS Bash 3.2 + Linux/Alpine compatibility, `stack` and `standalone` modes, lifecycle commands (`up`, `init`, `status`, `logs`, `stop`, `restart`, `upgrade`, `down`), automatic secret/password generation, port conflict checks, and HTTP health verification.
-  - Added `toolbay stack` CLI lifecycle support (`up`, `init`, `status`, `logs`, `stop`, `restart`, `upgrade`, `down`) for deploying and managing self-hosted stacks.
-  - Added `Makefile` targets `up-stack`, `down-stack`, and `status-stack`, and parameterized `TOOLBAY_IMAGE`, `TOOLBAY_PORT`, and `TOOLBAY_SANDBOX_PORT` in [`docker-compose.yml`](docker-compose.yml).
+  - Added [`docker-compose.pb.yml`](docker-compose.pb.yml), self-contained zero-clone [`scripts/up.sh`](scripts/up.sh) (`stack` and `standalone` modes, macOS Bash 3.2 + Linux/Alpine compatible), `toolbay stack` CLI (`up`, `init`, `status`, `logs`, `stop`, `restart`, `upgrade`, `down`), and `Makefile` targets (`up-stack`, `down-stack`, `status-stack`).
 
 ### 中文
 
 #### 新增
+- **表级与 KV 只读精细权限（`table_acl` + `kv_readonly`）**：
+  - 在后端、`DataWorkspace` / `ToolWorkspace`、`ToolBay.info()`（`kvReadOnly`、`tableAcl`）与 CLI（`toolbay table acl`、`deploy/share --table-acl --kv-readonly`）全链路支持单表访问控制（`read_write` / `append_only` / `read_only`）与 KV 只读开关。
+  - 设为 `append_only` 的表允许公开访客提交新增（`POST`），并严格拦截匿名修改、删除与清空（返回 `403`）；创作者仍可通过控制台与 `toolbay data add|update|rm` 完成审核管理。
+- **结构化事件属性与多维分组统计（`ToolBay.track(event, props)` + `--group-by`）**：
+  - 升级 `window.ToolBay.track(event, props)` 与 `/_data/{slug}/track`，支持每次最多 5 个扁平标量属性（随 5 秒内存聚合批处理落盘至 `tb_analytics_props_daily`，带每日基数保护）。
+  - 管理端分析接口、Studio 统计看板与 `toolbay stats --event --group-by --limit` 支持按事件与多维度分组聚合计数。
+- **单应用作用域 CI 令牌（Scoped CI Token）**：
+  - 为 `tb_api_tokens` 与鉴权中间件新增 `allowed_slugs` 与细粒度权限校验（`deploy`、`read`、`data:read`、`data:write`、`analytics:read`、`delete`），并在控制台与 CLI 新增 `toolbay token ls|create|revoke` 及 `toolbay kv set ... @file.json` 零版本热更新工作流。
+- **自定义 OG 社交分享封面图**：
+  - 新增 `PUT/DELETE /api/toolbay/tools/{slug}/og-image`（校验不超过 2 MiB 的 PNG/JPEG 存入 CAS 并纳入垃圾回收引用保护），在 `/_sdk/og/{slug}.png` 优先返回自定义封面，并在控制台与 CLI 提供 `--og-image` / `--clear-og-image`。
 - **PocketBase + ToolBay 一键启动栈与部署脚本**：
-  - 新增 [`docker-compose.pb.yml`](docker-compose.pb.yml)，一键编排 **PocketBase + ToolBay** 双容器栈（独立 `pb_data` / `toolbay_data` 持久化卷、健康检查与参数化镜像/端口环境变量，且不硬编码 `container_name`）。
-  - 新增零克隆自包含一键脚本 [`scripts/up.sh`](scripts/up.sh)（支持 `curl -fsSL https://raw.githubusercontent.com/Sivan757/toolbay/main/scripts/up.sh | bash`），兼容 macOS Bash 3.2 与 Linux/Alpine，支持 `stack` / `standalone` 双模式、完整生命周期命令（`up`、`init`、`status`、`logs`、`stop`、`restart`、`upgrade`、`down`）、自动生成随机密码与密钥、端口冲突检测及启动健康检查。
-  - 集成 `toolbay stack` CLI 本地容器栈生命周期管理命令（`up`、`init`、`status`、`logs`、`stop`、`restart`、`upgrade`、`down`）。
-  - 在 [`Makefile`](Makefile) 中新增 `up-stack`、`down-stack`、`status-stack` 快捷目标，并在 [`docker-compose.yml`](docker-compose.yml) 中参数化 `TOOLBAY_IMAGE`、`TOOLBAY_PORT` 与 `TOOLBAY_SANDBOX_PORT`。
+  - 新增 [`docker-compose.pb.yml`](docker-compose.pb.yml)、零克隆自包含脚本 [`scripts/up.sh`](scripts/up.sh)（兼容 macOS Bash 3.2 与 Linux/Alpine）、`toolbay stack` 编排命令与 `Makefile` 快捷目标，并在 [`docker-compose.yml`](docker-compose.yml) 中参数化镜像与端口配置。
 
 ---
 

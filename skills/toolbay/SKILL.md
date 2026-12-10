@@ -46,10 +46,10 @@ Rules for generated micro-apps:
 4. Use `window.ToolBay` for all persistence:
 
 ```js
-// Inspect runtime context (includes lifecycle metadata)
+// Inspect runtime context (includes ACL & lifecycle metadata)
 const info = ToolBay.info();
 // {
-//   slug, toolName, version, readOnly, preview, apiBase,
+//   slug, toolName, version, readOnly, kvReadOnly, tableAcl, preview, apiBase,
 //   lifecycle: { status, sunsetAt, notice, redirectUrl, allowRemix, backupUrl }
 // }
 
@@ -70,9 +70,9 @@ await orders.remove(created.id);
 const csvUrl = orders.exportUrl('csv'); // or 'json'
 const backupUrl = info.lifecycle?.backupUrl; // GET /_data/{slug}/backup
 
-// Custom analytics events (wire 2-3 key user actions such as 'submit', 'vote', 'export')
+// Custom analytics events (wire 2-3 key user actions with optional props for --group-by funnels)
 ToolBay.track('submit');
-ToolBay.track('export');
+ToolBay.track('one_click_import', { plugin: 'eslint', mode: 'auto' });
 
 // Built-in user feedback submission (optional in-app trigger; sandbox also provides feedback widget)
 await ToolBay.feedback({
@@ -94,16 +94,19 @@ await ToolBay.feedback({
   - `sunsetting`: read-only grace period (default `7` days, configurable `1..30` days). Sandbox renders the Shadow DOM top banner with the `sunsetAt` countdown/deadline, migration `redirectUrl`, and `GET /_data/{slug}/backup` export. Deleting an active/un-sunsetted tool via `DELETE /api/toolbay/tools/{slug}` returns `409` (`requires_sunset: true`) unless sunsetting is complete or `?force=true` is used.
   - `offline`: sandbox serves a `410 Gone` notice page with optional `notice`, `redirectUrl`, and remix action (if `allow_remix` is `true`).
 - **Opt-In Remix (`allow_remix`)**: `allow_remix` defaults to `false`. Creators can opt in via `toolbay share <slug> --allow-remix true` or `toolbay lifecycle <slug> --allow-remix true`, enabling others to fork the bundle into a new tool via `toolbay remix`.
+- **Fine-Grained Data ACLs (`tableAcl` & `kvReadOnly`) & Zero-Version CI Updates**:
+  - Per-table ACL modes: `read_write` (default), `append_only` (sandbox visitors can insert rows, e.g. community `submissions`, without modifying/deleting existing rows), and `read_only` (sandbox read-only; creator/CI manages rows via Management API / `toolbay data add|update|rm`).
+  - `kv_readonly` (`--kv-readonly true`): freezes sandbox `ToolBay.kv` writes so public visitors can read catalogs/configs safely while creators or CI pipelines push zero-version updates via `toolbay kv set <slug> catalog @catalog.json --json` without redeploying HTML bundles.
 - **Automatic SEO & Public Discovery**:
   - Public, passcode-free, `active` tools with `allow_index: true` (default) are automatically included in `/sitemap.xml` and the server-rendered `/explore` topic hub, with `/robots.txt` guiding crawlers.
-  - Hosted HTML responses automatically inject missing `<meta name="description">`, `<link rel="canonical">`, Open Graph (`og:*`) + Twitter Card meta tags, `WebApplication` JSON-LD structured data, and dynamic social share cards at `/_sdk/og/<slug>.png`.
+  - Hosted HTML responses automatically inject missing `<meta name="description">`, `<link rel="canonical">`, Open Graph (`og:*`) + Twitter Card meta tags, `WebApplication` JSON-LD structured data, and custom or dynamic social share cards (`--og-image <file.png|jpg>` or auto-generated `/_sdk/og/<slug>.png`).
   - Private, passcode-protected, preview (`?_tb_preview=1`), pinned version (`/v/<n>/`), `sunsetting`, and `offline` pages automatically receive `noindex` isolation (`X-Robots-Tag: noindex, nofollow` and `<meta name="robots" content="noindex, nofollow">`). Creators can also opt out anytime via `--allow-index false`.
 - **Custom Domains & Official Built-In Micro-Apps**: Instances configured with `TOOLBAY_CUSTOM_DOMAINS` expose `custom_domains` in `GET /api/toolbay/public/config` (`{ "<host>": "<slug>" }`). `toolbay` CLI (`deploy`, `ls`, `share`, `remix`) resolves custom domain URLs automatically. Official single-word micro-apps include:
   - `home`: pure-showcase official homepage (bound to `www.toolbay.kapukapu.cn` when custom domains are configured).
   - `lab`: all-in-one interactive capability showcase (`lab.app.<domain>`).
   - `terms` & `privacy`: hosted legal/terms and privacy policy micro-apps.
 
-> Tip for Agents: When generating interactive tools, wire `ToolBay.track('<action>')` on 2–3 key user actions (e.g. `submit`, `vote`, `export`) so creators can inspect usage funnels via `toolbay stats <slug>`.
+> Tip for Agents: When generating interactive tools, wire `ToolBay.track('<action>', { ...props })` on 2–3 key user actions (e.g. `submit`, `vote`, `one_click_import`) so creators can inspect multi-dimensional funnels via `toolbay stats <slug> --event <action> --group-by <keys>`. For community catalogs or marketplaces, pair `--kv-readonly true` (for CI-updated `catalog` KV via `toolbay kv set ... @catalog.json`) with `--table-acl submissions:append_only` (for visitor submissions).
 
 ### SEO Best Practices for Public Tools
 
@@ -115,15 +118,18 @@ await ToolBay.feedback({
 ```bash
 # Deploy a single HTML file or static directory (directories are zipped automatically)
 toolbay deploy ./index.html --slug team-lunch --name "团队午餐拼单" --desc "多人在线午餐点单与 AA 统计工具" --category "团队协作" --allow-index true --json
+toolbay deploy ./dist --slug plugin-market --table-acl "submissions:append_only" --kv-readonly true --og-image ./og.png --json
 toolbay deploy ./dist --slug weekly-report --changelog "v2 polish" --visibility public --passcode 8899 --allow-index false --json
 
-# List tools, immutable versions, sharing, remix & search indexing permissions
+# List tools, immutable versions, sharing, remix, custom OG image & search indexing permissions
 toolbay ls --json
 toolbay ls --mine --json
 toolbay versions team-lunch --json
 toolbay rollback team-lunch 1 --json
 toolbay share team-lunch --visibility private --passcode 8899 --json
-toolbay share team-lunch --visibility public --clear-passcode --readonly false --allow-remix true --allow-index true --json
+toolbay share team-lunch --visibility public --clear-passcode --readonly false --kv-readonly true --allow-remix true --allow-index true --json
+toolbay share team-lunch --og-image ./cover.jpg --json
+toolbay share team-lunch --clear-og-image --json
 
 # Graceful Sunset lifecycle (active | archived | sunsetting | offline), remix & delete
 toolbay lifecycle team-lunch --status archived --notice "已归档为只读演示，可导出数据备份" --allow-remix true --json
@@ -134,19 +140,31 @@ toolbay remix team-lunch --slug team-lunch-v2 --name "团队午餐 2.0" --visibi
 toolbay rm team-lunch --json              # returns 409 with sunset hint if delete guard triggers
 toolbay rm team-lunch --force --json      # force immediate deletion
 
-# Analytics & user feedback management
+# Analytics (with optional event & group-by property breakdown) & user feedback management
 toolbay stats team-lunch --days 7 --json
+toolbay stats plugin-market --days 7 --event one_click_import --group-by plugin,mode --limit 50 --json
 toolbay feedback team-lunch --status open --json
 toolbay feedback team-lunch --version 2 --status all --json
 toolbay feedback resolve team-lunch <id> --json
 toolbay feedback reopen team-lunch <id> --json
 
-# Inspect & export online tool data
+# Table ACLs & online tool data CRUD (supports inline JSON or @file.json)
+toolbay table acl plugin-market --json
+toolbay table acl plugin-market submissions append_only --json
 toolbay data summary team-lunch --json
 toolbay data query team-lunch orders --limit 100 --json
+toolbay data add plugin-market plugins @row.json --json
+toolbay data update plugin-market plugins <id> '{"status":"approved"}' [--replace] --json
+toolbay data rm plugin-market plugins <id> --json
 toolbay data export team-lunch orders --format csv -o orders.csv
 toolbay kv get team-lunch notice
 toolbay kv set team-lunch notice '{"text":"11:45 cutoff"}'
+toolbay kv set plugin-market catalog @catalog.json --json
+
+# Scoped Personal API Tokens (recommended for CI/CD)
+toolbay token ls --json
+toolbay token create --slug plugin-market --scope deploy,data:read --json
+toolbay token revoke <id> --json
 
 # Print SDK quick reference or install local skill
 toolbay sdk

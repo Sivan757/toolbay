@@ -13,7 +13,8 @@ import type {
   QuotaSummary,
   RowItem,
   SystemHealthStats,
-  ToolAnalytics,
+  TableACLMode,
+  ToolAnalyticsResponse,
   ToolItem,
   ToolLifecycleStatus,
   UserActor,
@@ -193,6 +194,8 @@ export const api = {
         | 'strict_csp'
         | 'allow_external_cdn'
         | 'data_readonly'
+        | 'kv_readonly'
+        | 'table_acl'
         | 'pinned'
         | 'allow_remix'
         | 'allow_index'
@@ -207,10 +210,46 @@ export const api = {
   getConsoleOverview: (days = 7) =>
     req<ConsoleOverview>(`/api/toolbay/console/overview?days=${days}`),
 
-  getToolAnalytics: (slug: string, days: 7 | 30 = 7) =>
-    req<ToolAnalytics>(
-      `/api/toolbay/tools/${encodeURIComponent(slug)}/analytics?days=${days}`
-    ),
+  getToolAnalytics: (
+    slug: string,
+    days = 7,
+    opts?: { event?: string; groupBy?: string[]; limit?: number }
+  ) => {
+    const params = new URLSearchParams();
+    params.set('days', String(days));
+    if (opts?.event) {
+      params.set('event', opts.event);
+    }
+    if (opts?.groupBy?.length) {
+      params.set('group_by', opts.groupBy.join(','));
+    }
+    if (typeof opts?.limit === 'number' && opts.limit > 0) {
+      params.set('limit', String(opts.limit));
+    }
+    return req<ToolAnalyticsResponse>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/analytics?${params.toString()}`
+    );
+  },
+
+  setTableACL: (slug: string, table: string, mode: TableACLMode) =>
+    req<{ tool: ToolItem }>(`/api/toolbay/tools/${encodeURIComponent(slug)}/table-acl`, {
+      method: 'PUT',
+      body: JSON.stringify({ table, mode }),
+    }),
+
+  uploadToolOGImage: async (slug: string, file: File): Promise<{ tool: ToolItem }> => {
+    const form = new FormData();
+    form.append('file', file);
+    return req<{ tool: ToolItem }>(`/api/toolbay/tools/${encodeURIComponent(slug)}/og-image`, {
+      method: 'PUT',
+      body: form,
+    });
+  },
+
+  deleteToolOGImage: (slug: string) =>
+    req<{ tool: ToolItem }>(`/api/toolbay/tools/${encodeURIComponent(slug)}/og-image`, {
+      method: 'DELETE',
+    }),
 
   listFeedback: (
     slug: string,
@@ -337,10 +376,18 @@ export const api = {
     }),
 
   listTokens: () => req<{ items: APITokenItem[] }>('/api/toolbay/tokens'),
-  createToken: (name: string) =>
+  createToken: (
+    name: string,
+    opts?: { scopes?: string[]; slug?: string; allowedSlugs?: string[] }
+  ) =>
     req<{ token: APITokenItem; raw_token: string }>('/api/toolbay/tokens', {
       method: 'POST',
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({
+        name,
+        ...(opts?.scopes?.length ? { scopes: opts.scopes } : {}),
+        ...(opts?.slug ? { slug: opts.slug } : {}),
+        ...(opts?.allowedSlugs?.length ? { allowed_slugs: opts.allowedSlugs } : {}),
+      }),
     }),
   deleteToken: (id: string) =>
     req<{ deleted: boolean }>(`/api/toolbay/tokens/${encodeURIComponent(id)}`, {

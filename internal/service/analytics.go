@@ -1,13 +1,19 @@
 package service
 
 import (
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
@@ -15,11 +21,16 @@ import (
 	"github.com/Sivan757/toolbay/internal/schema"
 )
 
-const maxCustomEventsPerSlugDay = 50
+const (
+	maxCustomEventsPerSlugDay = 50
+	maxPropCombosPerSlugDay   = 200
+	overflowPropHash          = "__other__"
+)
 
 var (
 	shanghaiTZ     = time.FixedZone("CST", 8*3600)
 	eventNameRegex = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,47}$`)
+	propKeyRegex   = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,31}$`)
 )
 
 // AnalyticsTotals aggregates metrics across the queried window.
@@ -55,14 +66,33 @@ type EventCountDTO struct {
 	Count     int    `json:"count"`
 }
 
+// ToolAnalyticsQuery controls filtering and grouping for tool analytics queries.
+type ToolAnalyticsQuery struct {
+	Days    int
+	Event   string
+	GroupBy []string
+	Limit   int
+}
+
+// EventBreakdownDTO captures event counts grouped by structured event property dimensions.
+type EventBreakdownDTO struct {
+	EventName  string            `json:"event_name"`
+	Dimensions map[string]string `json:"dimensions"`
+	Count      int               `json:"count"`
+}
+
 // ToolAnalyticsResponse is returned by GET /api/toolbay/tools/{slug}/analytics.
 type ToolAnalyticsResponse struct {
-	Slug     string                    `json:"slug"`
-	Days     int                       `json:"days"`
-	Totals   AnalyticsTotals           `json:"totals"`
-	Daily    []DailyAnalyticsPoint     `json:"daily"`
-	Versions []VersionAnalyticsSummary `json:"versions"`
-	Events   []EventCountDTO           `json:"events"`
+	Slug              string                    `json:"slug"`
+	Days              int                       `json:"days"`
+	Event             string                    `json:"event,omitempty"`
+	GroupBy           []string                  `json:"group_by,omitempty"`
+	AvailablePropKeys []string                  `json:"available_prop_keys,omitempty"`
+	Totals            AnalyticsTotals           `json:"totals"`
+	Daily             []DailyAnalyticsPoint     `json:"daily"`
+	Versions          []VersionAnalyticsSummary `json:"versions"`
+	Events            []EventCountDTO           `json:"events"`
+	Breakdown         []EventBreakdownDTO       `json:"breakdown,omitempty"`
 }
 
 // OverviewTotals summarizes all manageable tools for a creator.
@@ -96,6 +126,113 @@ func ValidateEventName(eventName string) error {
 		return errors.New("事件名称不能使用保留字 view")
 	}
 	return nil
+}
+
+// SanitizeEventProps normalizes structured analytics event properties:
+// max 5 alphabetically first valid keys, scalar values only, trimmed and truncated to 64 runes.
+func SanitizeEventProps(raw map[string]any) map[string]string {
+	if len(raw) == 0 {
+		return nil
+	}
+	cleaned := make(map[string]string)
+	keys := make([]string, 0, len(raw))
+	for rawKey, rawVal := range raw {
+		k := strings.TrimSpace(rawKey)
+		if !propKeyRegex.MatchString(k) {
+			continue
+		}
+		strVal, ok := scalarPropString(rawVal)
+		if !ok {
+			continue
+		}
+		strVal = strings.TrimSpace(strVal)
+		if strVal == "" {
+			continue
+		}
+		strVal = truncatePropRunes(strVal, 64)
+		if _, exists := cleaned[k]; !exists {
+			keys = append(keys, k)
+		}
+		cleaned[k] = strVal
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	sort.Strings(keys)
+	if len(keys) > 5 {
+		keys = keys[:5]
+	}
+	out := make(map[string]string, len(keys))
+	for _, k := range keys {
+		out[k] = cleaned[k]
+	}
+	return out
+}
+
+func scalarPropString(v any) (string, bool) {
+	if v == nil {
+		return "", false
+	}
+	switch t := v.(type) {
+	case string:
+		return t, true
+	case bool:
+		if t {
+			return "true", true
+		}
+		return "false", true
+	case int:
+		return strconv.Itoa(t), true
+	case int8:
+		return strconv.FormatInt(int64(t), 10), true
+	case int16:
+		return strconv.FormatInt(int64(t), 10), true
+	case int32:
+		return strconv.FormatInt(int64(t), 10), true
+	case int64:
+		return strconv.FormatInt(t, 10), true
+	case uint:
+		return strconv.FormatUint(uint64(t), 10), true
+	case uint8:
+		return strconv.FormatUint(uint64(t), 10), true
+	case uint16:
+		return strconv.FormatUint(uint64(t), 10), true
+	case uint32:
+		return strconv.FormatUint(uint64(t), 10), true
+	case uint64:
+		return strconv.FormatUint(t, 10), true
+	case float32:
+		f := float64(t)
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			return "", false
+		}
+		return strconv.FormatFloat(f, 'f', -1, 32), true
+	case float64:
+		if math.IsNaN(t) || math.IsInf(t, 0) {
+			return "", false
+		}
+		return strconv.FormatFloat(t, 'f', -1, 64), true
+	case json.Number:
+		return t.String(), true
+	default:
+		return "", false
+	}
+}
+
+func truncatePropRunes(s string, maxRunes int) string {
+	if utf8.RuneCountInString(s) <= maxRunes {
+		return s
+	}
+	var b strings.Builder
+	count := 0
+	for _, r := range s {
+		if count >= maxRunes {
+			break
+		}
+		b.WriteRune(r)
+		count++
+	}
+	return b.String()
 }
 
 // TodayShanghai returns the current YYYY-MM-DD date string in Asia/Shanghai (UTC+8).
@@ -137,10 +274,21 @@ type analyticsSlugDayKey struct {
 	day  string
 }
 
+type analyticsPropKey struct {
+	slug      string
+	version   int
+	day       string
+	eventName string
+	propsHash string
+	propsJSON string
+}
+
 type analyticsBuffer struct {
 	counters     map[analyticsCounterKey]int
 	visitors     map[analyticsVisitorKey]struct{}
 	customEvents map[analyticsSlugDayKey]map[string]struct{}
+	propCounts   map[analyticsPropKey]int
+	propCombos   map[analyticsSlugDayKey]map[string]struct{}
 }
 
 func newAnalyticsBuffer() *analyticsBuffer {
@@ -148,6 +296,8 @@ func newAnalyticsBuffer() *analyticsBuffer {
 		counters:     make(map[analyticsCounterKey]int),
 		visitors:     make(map[analyticsVisitorKey]struct{}),
 		customEvents: make(map[analyticsSlugDayKey]map[string]struct{}),
+		propCounts:   make(map[analyticsPropKey]int),
+		propCombos:   make(map[analyticsSlugDayKey]map[string]struct{}),
 	}
 }
 
@@ -164,7 +314,7 @@ func (s *Service) PendingAnalyticsCount() int {
 	if s.analyticsBuf == nil {
 		return 0
 	}
-	return len(s.analyticsBuf.counters) + len(s.analyticsBuf.visitors)
+	return len(s.analyticsBuf.counters) + len(s.analyticsBuf.visitors) + len(s.analyticsBuf.propCounts)
 }
 
 // RecordPageViewAsync buffers a page view and unique visitor in memory for batched persistence.
@@ -197,19 +347,25 @@ func (s *Service) RecordPageViewAsync(slug string, version int, visitorHash stri
 
 // RecordEventAsync buffers an interaction event (e.g. data_write or custom event) in memory for batched persistence.
 func (s *Service) RecordEventAsync(slug string, version int, eventName string) {
+	s.RecordEventWithPropsAsync(slug, version, eventName, nil)
+}
+
+// RecordEventWithPropsAsync buffers an interaction event and optional sanitized structured props for batched persistence.
+func (s *Service) RecordEventWithPropsAsync(slug string, version int, eventName string, rawProps map[string]any) {
 	norm := strings.ToLower(strings.TrimSpace(slug))
 	ev := strings.TrimSpace(eventName)
 	if norm == "" || ValidateEventName(ev) != nil {
 		return
 	}
 	day := TodayShanghai()
+	sanitized := SanitizeEventProps(rawProps)
 
 	s.analyticsBufMu.Lock()
 	defer s.analyticsBufMu.Unlock()
 	s.ensureAnalyticsBufferLocked()
 
+	sdKey := analyticsSlugDayKey{slug: norm, day: day}
 	if ev != "data_write" {
-		sdKey := analyticsSlugDayKey{slug: norm, day: day}
 		distinct := s.analyticsBuf.customEvents[sdKey]
 		if distinct == nil {
 			distinct = make(map[string]struct{})
@@ -227,6 +383,40 @@ func (s *Service) RecordEventAsync(slug string, version int, eventName string) {
 		day:       day,
 		eventName: ev,
 	}]++
+
+	if len(sanitized) > 0 {
+		rawJSON, err := json.Marshal(sanitized)
+		if err != nil {
+			return
+		}
+		sum := sha256.Sum256(rawJSON)
+		propsHash := hex.EncodeToString(sum[:])
+		propsJSON := string(rawJSON)
+
+		combos := s.analyticsBuf.propCombos[sdKey]
+		if combos == nil {
+			combos = make(map[string]struct{})
+			s.analyticsBuf.propCombos[sdKey] = combos
+		}
+		comboID := ev + "\x00" + propsHash
+		if _, exists := combos[comboID]; !exists {
+			if len(combos) >= maxPropCombosPerSlugDay {
+				propsHash = overflowPropHash
+				propsJSON = `{"_overflow":"other"}`
+			} else {
+				combos[comboID] = struct{}{}
+			}
+		}
+
+		s.analyticsBuf.propCounts[analyticsPropKey{
+			slug:      norm,
+			version:   version,
+			day:       day,
+			eventName: ev,
+			propsHash: propsHash,
+			propsJSON: propsJSON,
+		}]++
+	}
 }
 
 // FlushAnalytics atomically swaps the pending in-memory analytics buffer and writes aggregated deltas to SQLite.
@@ -236,7 +426,7 @@ func (s *Service) FlushAnalytics() error {
 	}
 
 	s.analyticsBufMu.Lock()
-	if s.analyticsBuf == nil || (len(s.analyticsBuf.counters) == 0 && len(s.analyticsBuf.visitors) == 0) {
+	if s.analyticsBuf == nil || (len(s.analyticsBuf.counters) == 0 && len(s.analyticsBuf.visitors) == 0 && len(s.analyticsBuf.propCounts) == 0) {
 		s.analyticsBufMu.Unlock()
 		return nil
 	}
@@ -260,8 +450,13 @@ func (s *Service) FlushAnalytics() error {
 		if err != nil {
 			return err
 		}
+		propsCol, err := txApp.FindCollectionByNameOrId(schema.ColAnalyticsProps)
+		if err != nil {
+			return err
+		}
 
 		existingCustomBySlugDay := make(map[analyticsSlugDayKey]map[string]struct{})
+		existingPropsBySlugDay := make(map[analyticsSlugDayKey]map[string]struct{})
 
 		for ck, delta := range pending.counters {
 			if delta <= 0 {
@@ -339,6 +534,78 @@ func (s *Service) FlushAnalytics() error {
 			rec.Set("day", vk.day)
 			rec.Set("visitor_hash", vk.visitorHash)
 			if err := txApp.Save(rec); err != nil {
+				return err
+			}
+		}
+
+		for pk, delta := range pending.propCounts {
+			if delta <= 0 {
+				continue
+			}
+			targetHash := pk.propsHash
+			targetJSON := pk.propsJSON
+			if targetHash != overflowPropHash {
+				sdKey := analyticsSlugDayKey{slug: pk.slug, day: pk.day}
+				distinct := existingPropsBySlugDay[sdKey]
+				if distinct == nil {
+					existing, listErr := txApp.FindRecordsByFilter(
+						schema.ColAnalyticsProps,
+						"tool_slug = {:slug} && day = {:day} && props_hash != {:ov}",
+						"",
+						500,
+						0,
+						dbx.Params{"slug": pk.slug, "day": pk.day, "ov": overflowPropHash},
+					)
+					if listErr != nil {
+						return listErr
+					}
+					distinct = make(map[string]struct{}, len(existing))
+					for _, r := range existing {
+						distinct[r.GetString("event_name")+"\x00"+r.GetString("props_hash")] = struct{}{}
+					}
+					existingPropsBySlugDay[sdKey] = distinct
+				}
+				comboID := pk.eventName + "\x00" + targetHash
+				if _, exists := distinct[comboID]; !exists {
+					if len(distinct) >= maxPropCombosPerSlugDay {
+						targetHash = overflowPropHash
+						targetJSON = `{"_overflow":"other"}`
+					} else {
+						distinct[comboID] = struct{}{}
+					}
+				}
+			}
+
+			rec, err := txApp.FindFirstRecordByFilter(
+				schema.ColAnalyticsProps,
+				"tool_slug = {:slug} && version = {:ver} && day = {:day} && event_name = {:ev} && props_hash = {:ph}",
+				dbx.Params{"slug": pk.slug, "ver": pk.version, "day": pk.day, "ev": pk.eventName, "ph": targetHash},
+			)
+			if err == nil && rec != nil {
+				rec.Set("count", rec.GetInt("count")+delta)
+				if err := txApp.Save(rec); err != nil {
+					return err
+				}
+				continue
+			}
+			if !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+
+			var propsMap map[string]string
+			_ = json.Unmarshal([]byte(targetJSON), &propsMap)
+			if propsMap == nil {
+				propsMap = map[string]string{}
+			}
+			newRec := core.NewRecord(propsCol)
+			newRec.Set("tool_slug", pk.slug)
+			newRec.Set("version", pk.version)
+			newRec.Set("day", pk.day)
+			newRec.Set("event_name", pk.eventName)
+			newRec.Set("props_hash", targetHash)
+			newRec.Set("props", propsMap)
+			newRec.Set("count", delta)
+			if err := txApp.Save(newRec); err != nil {
 				return err
 			}
 		}
@@ -436,6 +703,11 @@ func (s *Service) versionStatsMap(slug string) (viewsByVer map[int]int, openFeed
 
 // GetToolAnalytics aggregates daily trends, per-version stats, and event breakdown for a tool.
 func (s *Service) GetToolAnalytics(slug string, days int) (*ToolAnalyticsResponse, error) {
+	return s.GetToolAnalyticsWithOptions(slug, ToolAnalyticsQuery{Days: days})
+}
+
+// GetToolAnalyticsWithOptions aggregates daily trends, per-version stats, and optional grouped property breakdowns.
+func (s *Service) GetToolAnalyticsWithOptions(slug string, q ToolAnalyticsQuery) (*ToolAnalyticsResponse, error) {
 	_ = s.FlushAnalytics()
 
 	toolRec, err := s.FindToolRecord(slug)
@@ -443,7 +715,7 @@ func (s *Service) GetToolAnalytics(slug string, days int) (*ToolAnalyticsRespons
 		return nil, err
 	}
 	normSlug := toolRec.GetString("slug")
-	days, dayList, startDay := dateRangeShanghai(days)
+	days, dayList, startDay := dateRangeShanghai(q.Days)
 
 	dailyMap := make(map[string]*DailyAnalyticsPoint, len(dayList))
 	daily := make([]DailyAnalyticsPoint, len(dayList))
@@ -609,13 +881,136 @@ func (s *Service) GetToolAnalytics(slug string, days int) (*ToolAnalyticsRespons
 		return events[i].EventName < events[j].EventName
 	})
 
+	eventFilter := strings.TrimSpace(q.Event)
+	propFilter := "tool_slug = {:slug} && day >= {:start}"
+	propParams := dbx.Params{"slug": normSlug, "start": startDay}
+	if eventFilter != "" {
+		propFilter += " && event_name = {:ev}"
+		propParams["ev"] = eventFilter
+	}
+	propRecords, err := s.app.FindRecordsByFilter(
+		schema.ColAnalyticsProps,
+		propFilter,
+		"",
+		10000,
+		0,
+		propParams,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	availableKeySet := make(map[string]struct{})
+	parsedProps := make([]map[string]string, len(propRecords))
+	for i, pr := range propRecords {
+		var pm map[string]string
+		_ = pr.UnmarshalJSONField("props", &pm)
+		parsedProps[i] = pm
+		for k := range pm {
+			if k == "_overflow" {
+				continue
+			}
+			availableKeySet[k] = struct{}{}
+		}
+	}
+	availablePropKeys := make([]string, 0, len(availableKeySet))
+	for k := range availableKeySet {
+		availablePropKeys = append(availablePropKeys, k)
+	}
+	sort.Strings(availablePropKeys)
+
+	groupBy := make([]string, 0, len(q.GroupBy))
+	seenGroup := make(map[string]struct{})
+	for _, rawKey := range q.GroupBy {
+		k := strings.TrimSpace(rawKey)
+		if k == "" {
+			continue
+		}
+		if _, dup := seenGroup[k]; dup {
+			continue
+		}
+		seenGroup[k] = struct{}{}
+		groupBy = append(groupBy, k)
+	}
+
+	var breakdown []EventBreakdownDTO
+	if len(groupBy) > 0 {
+		limit := q.Limit
+		if limit <= 0 {
+			limit = 50
+		} else if limit > 200 {
+			limit = 200
+		}
+		type aggBucket struct {
+			eventName string
+			dims      map[string]string
+			dimTuple  string
+			count     int
+		}
+		buckets := make(map[string]*aggBucket)
+		for i, pr := range propRecords {
+			evName := pr.GetString("event_name")
+			pm := parsedProps[i]
+			dims := make(map[string]string, len(groupBy))
+			tupleParts := make([]string, len(groupBy)+1)
+			tupleParts[0] = evName
+			for idx, dimKey := range groupBy {
+				val := pm[dimKey]
+				if val == "" {
+					val = "(none)"
+				}
+				dims[dimKey] = val
+				tupleParts[idx+1] = val
+			}
+			bKey := strings.Join(tupleParts, "\x00")
+			b := buckets[bKey]
+			if b == nil {
+				b = &aggBucket{
+					eventName: evName,
+					dims:      dims,
+					dimTuple:  bKey,
+				}
+				buckets[bKey] = b
+			}
+			b.count += pr.GetInt("count")
+		}
+		ordered := make([]*aggBucket, 0, len(buckets))
+		for _, b := range buckets {
+			ordered = append(ordered, b)
+		}
+		sort.Slice(ordered, func(i, j int) bool {
+			if ordered[i].count != ordered[j].count {
+				return ordered[i].count > ordered[j].count
+			}
+			if ordered[i].eventName != ordered[j].eventName {
+				return ordered[i].eventName < ordered[j].eventName
+			}
+			return ordered[i].dimTuple < ordered[j].dimTuple
+		})
+		if len(ordered) > limit {
+			ordered = ordered[:limit]
+		}
+		breakdown = make([]EventBreakdownDTO, 0, len(ordered))
+		for _, b := range ordered {
+			breakdown = append(breakdown, EventBreakdownDTO{
+				EventName:  b.eventName,
+				Dimensions: b.dims,
+				Count:      b.count,
+			})
+		}
+	}
+
 	return &ToolAnalyticsResponse{
-		Slug:     normSlug,
-		Days:     days,
-		Totals:   totals,
-		Daily:    daily,
-		Versions: versions,
-		Events:   events,
+		Slug:              normSlug,
+		Days:              days,
+		Event:             eventFilter,
+		GroupBy:           groupBy,
+		AvailablePropKeys: availablePropKeys,
+		Totals:            totals,
+		Daily:             daily,
+		Versions:          versions,
+		Events:            events,
+		Breakdown:         breakdown,
 	}, nil
 }
 
@@ -648,6 +1043,9 @@ func (s *Service) GetConsoleOverview(actor *auth.Actor, days int) (*ConsoleOverv
 	uniqVisitors := make(map[string]struct{})
 
 	for _, rec := range records {
+		if actor.IsScopedToken() && !actor.AllowsSlug(rec.GetString("slug")) {
+			continue
+		}
 		dto := s.recordToToolDTO(rec, true, actor.IsAdmin)
 		slug := dto.Slug
 		toolNames[slug] = dto.Name

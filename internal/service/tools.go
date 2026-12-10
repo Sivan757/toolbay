@@ -1,10 +1,15 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
 	"regexp"
 	"strings"
 	"sync"
@@ -18,6 +23,13 @@ import (
 	"github.com/Sivan757/toolbay/internal/scanner"
 	"github.com/Sivan757/toolbay/internal/schema"
 	"github.com/Sivan757/toolbay/internal/token"
+)
+
+const (
+	TableACLReadWrite  = "read_write"
+	TableACLAppendOnly = "append_only"
+	TableACLReadOnly   = "read_only"
+	MaxOGImageBytes    = 2 * 1024 * 1024
 )
 
 var (
@@ -44,6 +56,10 @@ type ToolDTO struct {
 	StrictCSP            bool                      `json:"strict_csp"`
 	AllowExternalCDN     bool                      `json:"allow_external_cdn"`
 	DataReadOnly         bool                      `json:"data_readonly"`
+	KVReadOnly           bool                      `json:"kv_readonly"`
+	TableACL             map[string]string         `json:"table_acl,omitempty"`
+	HasCustomOGImage     bool                      `json:"has_custom_og_image"`
+	OGImageTag           string                    `json:"og_image_tag,omitempty"`
 	LifecycleStatus      string                    `json:"lifecycle_status"`
 	SunsetAt             string                    `json:"sunset_at,omitempty"`
 	SunsetNotice         string                    `json:"sunset_notice,omitempty"`
@@ -99,6 +115,9 @@ type PublishInput struct {
 	StrictCSP        *bool
 	AllowExternalCDN *bool
 	AllowIndex       *bool
+	KVReadOnly       *bool
+	TableACL         map[string]string
+	OGImageBytes     []byte
 	SourceType       string
 	HTMLBytes        []byte
 	ZIPBytes         []byte
@@ -107,17 +126,19 @@ type PublishInput struct {
 
 // UpdateToolInput captures partial settings updates for a tool.
 type UpdateToolInput struct {
-	Name             *string `json:"name"`
-	Description      *string `json:"description"`
-	Category         *string `json:"category"`
-	Visibility       *string `json:"visibility"`
-	Passcode         *string `json:"passcode"`
-	Pinned           *bool   `json:"pinned"`
-	StrictCSP        *bool   `json:"strict_csp"`
-	AllowExternalCDN *bool   `json:"allow_external_cdn"`
-	DataReadOnly     *bool   `json:"data_readonly"`
-	AllowRemix       *bool   `json:"allow_remix"`
-	AllowIndex       *bool   `json:"allow_index"`
+	Name             *string           `json:"name"`
+	Description      *string           `json:"description"`
+	Category         *string           `json:"category"`
+	Visibility       *string           `json:"visibility"`
+	Passcode         *string           `json:"passcode"`
+	Pinned           *bool             `json:"pinned"`
+	StrictCSP        *bool             `json:"strict_csp"`
+	AllowExternalCDN *bool             `json:"allow_external_cdn"`
+	DataReadOnly     *bool             `json:"data_readonly"`
+	KVReadOnly       *bool             `json:"kv_readonly"`
+	TableACL         map[string]string `json:"table_acl"`
+	AllowRemix       *bool             `json:"allow_remix"`
+	AllowIndex       *bool             `json:"allow_index"`
 }
 
 // Service coordinates ToolBay tools, immutable versions, data tables, and tokens.
@@ -187,11 +208,101 @@ func CanManage(actor *auth.Actor, toolRec *core.Record) bool {
 	if actor == nil || toolRec == nil {
 		return false
 	}
+	if !actor.AllowsSlug(toolRec.GetString("slug")) {
+		return false
+	}
 	if actor.IsAdmin {
 		return true
 	}
 	ownerID := toolRec.GetString("owner_id")
 	return ownerID != "" && ownerID == actor.ID
+}
+
+// NormalizeTableACL validates and normalizes per-table access control modes.
+// Entries set to read_write are omitted to keep the persisted ACL map minimal.
+func NormalizeTableACL(in map[string]string) (map[string]string, error) {
+	out := make(map[string]string)
+	for rawKey, rawMode := range in {
+		key := strings.TrimSpace(rawKey)
+		if key != "*" {
+			validated, err := validateName(key, "table")
+			if err != nil {
+				return nil, err
+			}
+			key = validated
+		}
+		mode := strings.ToLower(strings.TrimSpace(rawMode))
+		switch mode {
+		case TableACLReadWrite:
+			continue
+		case TableACLAppendOnly, TableACLReadOnly:
+			out[key] = mode
+		default:
+			return nil, fmt.Errorf("invalid table_acl mode %q for table %q (supported: read_write, append_only, read_only)", rawMode, key)
+		}
+	}
+	return out, nil
+}
+
+// ParseTableACLString parses a JSON object or comma-separated `table:mode` / `table=mode` specification.
+func ParseTableACLString(raw string) (map[string]string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return map[string]string{}, nil
+	}
+	parsed := make(map[string]string)
+	if strings.HasPrefix(trimmed, "{") {
+		if err := json.Unmarshal([]byte(trimmed), &parsed); err != nil {
+			return nil, fmt.Errorf("invalid table_acl JSON: %w", err)
+		}
+		return NormalizeTableACL(parsed)
+	}
+	for _, part := range strings.Split(trimmed, ",") {
+		item := strings.TrimSpace(part)
+		if item == "" {
+			continue
+		}
+		sepIdx := strings.IndexAny(item, ":=")
+		if sepIdx <= 0 || sepIdx >= len(item)-1 {
+			return nil, fmt.Errorf("invalid table_acl entry %q (expected table:mode)", item)
+		}
+		tbl := strings.TrimSpace(item[:sepIdx])
+		mode := strings.TrimSpace(item[sepIdx+1:])
+		parsed[tbl] = mode
+	}
+	return NormalizeTableACL(parsed)
+}
+
+// ResolveTableACL returns the effective ACL mode for tableName from acl (defaulting to read_write).
+func ResolveTableACL(acl map[string]string, tableName string) string {
+	if len(acl) == 0 {
+		return TableACLReadWrite
+	}
+	tbl := strings.TrimSpace(tableName)
+	if mode, ok := acl[tbl]; ok && mode != "" {
+		return mode
+	}
+	if mode, ok := acl["*"]; ok && mode != "" {
+		return mode
+	}
+	return TableACLReadWrite
+}
+
+// ParseRecordTableACL reads and normalizes the table_acl JSON field from a tool record.
+func ParseRecordTableACL(rec *core.Record) map[string]string {
+	if rec == nil {
+		return map[string]string{}
+	}
+	var raw map[string]string
+	_ = rec.UnmarshalJSONField("table_acl", &raw)
+	if len(raw) == 0 {
+		return map[string]string{}
+	}
+	norm, err := NormalizeTableACL(raw)
+	if err != nil {
+		return map[string]string{}
+	}
+	return norm
 }
 
 // CanView reports whether actor (possibly nil for guests) can view the tool.
@@ -271,6 +382,9 @@ func (s *Service) ListTools(actor *auth.Actor, scope string) ([]ToolDTO, error) 
 
 	out := make([]ToolDTO, 0, len(records))
 	for _, rec := range records {
+		if actor != nil && actor.IsScopedToken() && scope == "mine" && !actor.AllowsSlug(rec.GetString("slug")) {
+			continue
+		}
 		canManage := CanManage(actor, rec)
 		out = append(out, s.recordToToolDTO(rec, canManage, actor != nil && actor.IsAdmin))
 	}
@@ -313,6 +427,29 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 	slug, err := NormalizeSlug(in.Slug)
 	if err != nil {
 		return nil, nil, err
+	}
+	if actor != nil && !actor.AllowsSlug(slug) {
+		return nil, nil, fmt.Errorf("%w: 当前 API Token 仅限访问指定应用，无权发布 %s", ErrForbidden, slug)
+	}
+
+	var normTableACL map[string]string
+	if in.TableACL != nil {
+		normTableACL, err = NormalizeTableACL(in.TableACL)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+
+	var ogHash, ogMime string
+	if len(in.OGImageBytes) > 0 {
+		ogMime, err = validateAndDetectOGImage(in.OGImageBytes)
+		if err != nil {
+			return nil, nil, err
+		}
+		ogHash, err = s.cas.PutBytes(in.OGImageBytes)
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 
 	var ingest *cas.IngestResult
@@ -407,6 +544,18 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 		}
 		toolRec.Set("allow_external_cdn", allowCDN)
 		toolRec.Set("data_readonly", false)
+		kvRO := false
+		if in.KVReadOnly != nil {
+			kvRO = *in.KVReadOnly
+		}
+		toolRec.Set("kv_readonly", kvRO)
+		if normTableACL != nil {
+			toolRec.Set("table_acl", normTableACL)
+		}
+		if ogHash != "" {
+			toolRec.Set("og_image_hash", ogHash)
+			toolRec.Set("og_image_mime", ogMime)
+		}
 		toolRec.Set("lifecycle_status", LifecycleActive)
 		toolRec.Set("allow_remix", false)
 		seoNoIndex := false
@@ -459,6 +608,16 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 		}
 		if in.AllowIndex != nil {
 			toolRec.Set("seo_noindex", !*in.AllowIndex)
+		}
+		if in.KVReadOnly != nil {
+			toolRec.Set("kv_readonly", *in.KVReadOnly)
+		}
+		if normTableACL != nil {
+			toolRec.Set("table_acl", normTableACL)
+		}
+		if ogHash != "" {
+			toolRec.Set("og_image_hash", ogHash)
+			toolRec.Set("og_image_mime", ogMime)
 		}
 		if in.Pinned != nil && (actor == nil || actor.IsAdmin) {
 			toolRec.Set("pinned", *in.Pinned)
@@ -610,6 +769,16 @@ func (s *Service) UpdateTool(slug string, in UpdateToolInput, actor *auth.Actor)
 	if in.DataReadOnly != nil {
 		toolRec.Set("data_readonly", *in.DataReadOnly)
 	}
+	if in.KVReadOnly != nil {
+		toolRec.Set("kv_readonly", *in.KVReadOnly)
+	}
+	if in.TableACL != nil {
+		normACL, aclErr := NormalizeTableACL(in.TableACL)
+		if aclErr != nil {
+			return nil, aclErr
+		}
+		toolRec.Set("table_acl", normACL)
+	}
 	if in.AllowRemix != nil {
 		toolRec.Set("allow_remix", *in.AllowRemix)
 	}
@@ -625,6 +794,98 @@ func (s *Service) UpdateTool(slug string, in UpdateToolInput, actor *auth.Actor)
 	if err := applyPasscode(toolRec, toolRec.GetString("slug"), in.Passcode); err != nil {
 		return nil, err
 	}
+	if err := s.app.Save(toolRec); err != nil {
+		return nil, err
+	}
+	dto := s.recordToToolDTO(toolRec, true, actor != nil && actor.IsAdmin)
+	return &dto, nil
+}
+
+// SetTableACL updates a single table's (or `*` wildcard's) access control mode on a tool.
+func (s *Service) SetTableACL(slug, table, mode string, actor *auth.Actor) (*ToolDTO, error) {
+	toolRec, err := s.RequireManage(slug, actor)
+	if err != nil {
+		return nil, err
+	}
+	tbl := strings.TrimSpace(table)
+	if tbl != "*" {
+		validated, vErr := validateName(tbl, "table")
+		if vErr != nil {
+			return nil, vErr
+		}
+		tbl = validated
+	}
+	acl := ParseRecordTableACL(toolRec)
+	acl[tbl] = mode
+	normACL, err := NormalizeTableACL(acl)
+	if err != nil {
+		return nil, err
+	}
+	toolRec.Set("table_acl", normACL)
+	if err := s.app.Save(toolRec); err != nil {
+		return nil, err
+	}
+	dto := s.recordToToolDTO(toolRec, true, actor != nil && actor.IsAdmin)
+	return &dto, nil
+}
+
+func validateAndDetectOGImage(data []byte) (string, error) {
+	if len(data) == 0 {
+		return "", errors.New("封面图片不能为空")
+	}
+	if len(data) > MaxOGImageBytes {
+		return "", fmt.Errorf("封面图片大小不能超过 %d 字节（2MB）", MaxOGImageBytes)
+	}
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return "", errors.New("无法解析封面图片，仅支持有效的 PNG 或 JPEG 图片")
+	}
+	var mimeType string
+	switch format {
+	case "png":
+		mimeType = "image/png"
+	case "jpeg":
+		mimeType = "image/jpeg"
+	default:
+		return "", fmt.Errorf("不支持的图片格式 %q，仅支持 PNG 或 JPEG", format)
+	}
+	if cfg.Width < 1 || cfg.Width > 4096 || cfg.Height < 1 || cfg.Height > 4096 {
+		return "", errors.New("封面图片宽高需在 1 到 4096 像素之间")
+	}
+	return mimeType, nil
+}
+
+// SetToolOGImage validates, stores in CAS, and attaches a custom OG cover image to a tool.
+func (s *Service) SetToolOGImage(slug string, data []byte, actor *auth.Actor) (*ToolDTO, error) {
+	toolRec, err := s.RequireManage(slug, actor)
+	if err != nil {
+		return nil, err
+	}
+	mimeType, err := validateAndDetectOGImage(data)
+	if err != nil {
+		return nil, err
+	}
+	h, err := s.cas.PutBytes(data)
+	if err != nil {
+		return nil, err
+	}
+	toolRec.Set("og_image_hash", h)
+	toolRec.Set("og_image_mime", mimeType)
+	if err := s.app.Save(toolRec); err != nil {
+		return nil, err
+	}
+	dto := s.recordToToolDTO(toolRec, true, actor != nil && actor.IsAdmin)
+	return &dto, nil
+}
+
+// ClearToolOGImage removes the custom OG cover image from a tool so it falls back to the generated card.
+func (s *Service) ClearToolOGImage(slug string, actor *auth.Actor) (*ToolDTO, error) {
+	toolRec, err := s.RequireManage(slug, actor)
+	if err != nil {
+		return nil, err
+	}
+	toolRec.Set("og_image_hash", "")
+	toolRec.Set("og_image_mime", "")
 	if err := s.app.Save(toolRec); err != nil {
 		return nil, err
 	}
@@ -660,6 +921,13 @@ func (s *Service) deleteRecordsByToolSlug(collectionName, normSlug string) {
 			_ = s.app.Delete(r)
 		}
 	}
+	if collectionName == schema.ColAnalyticsDaily {
+		if rows, err := s.app.FindRecordsByFilter(schema.ColAnalyticsProps, "tool_slug = {:slug}", "", 10000, 0, dbx.Params{"slug": normSlug}); err == nil {
+			for _, r := range rows {
+				_ = s.app.Delete(r)
+			}
+		}
+	}
 }
 
 func (s *Service) recordToToolDTO(rec *core.Record, canManage bool, includeOwnerEmail bool) ToolDTO {
@@ -686,6 +954,7 @@ func (s *Service) recordToToolDTO(rec *core.Record, canManage bool, includeOwner
 		StrictCSP:        rec.GetBool("strict_csp"),
 		AllowExternalCDN: rec.GetBool("allow_external_cdn"),
 		DataReadOnly:     rec.GetBool("data_readonly"),
+		KVReadOnly:       rec.GetBool("kv_readonly"),
 		LifecycleStatus:  EffectiveLifecycle(rec),
 		SunsetAt:         rec.GetString("sunset_at"),
 		SunsetNotice:     rec.GetString("sunset_notice"),
@@ -697,6 +966,17 @@ func (s *Service) recordToToolDTO(rec *core.Record, canManage bool, includeOwner
 	}
 	if includeOwnerEmail {
 		dto.OwnerEmail = rec.GetString("owner_email")
+	}
+	if acl := ParseRecordTableACL(rec); len(acl) > 0 {
+		dto.TableACL = acl
+	}
+	if ogHash := strings.TrimSpace(rec.GetString("og_image_hash")); ogHash != "" {
+		dto.HasCustomOGImage = true
+		if len(ogHash) > 8 {
+			dto.OGImageTag = ogHash[:8]
+		} else {
+			dto.OGImageTag = ogHash
+		}
 	}
 
 	if activeVer > 0 {

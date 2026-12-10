@@ -21,6 +21,8 @@ const BOOLEAN_FLAGS = new Set([
   'allow-cdn',
   'mine',
   'clear-passcode',
+  'clear-og-image',
+  'replace',
   'force',
   'force-env',
   'no-pull',
@@ -83,28 +85,40 @@ Usage:
 
   toolbay deploy <file-or-dir> --slug <slug> [--name <title>] [--desc <text>]
                  [--category <cat>] [--changelog <text>] [--visibility public|private]
-                 [--passcode <code>] [--allow-cdn] [--allow-index true|false] [--json]
+                 [--passcode <code>] [--allow-cdn] [--allow-index true|false]
+                 [--table-acl <table:mode,...>] [--kv-readonly true|false] [--og-image <file>] [--json]
   toolbay ls [--mine] [--json]
   toolbay versions <slug> [--json]
   toolbay rollback <slug> <version> [--json]
   toolbay share <slug> [--visibility public|private] [--passcode <code>]
-                [--clear-passcode] [--readonly true|false] [--allow-remix true|false]
-                [--allow-index true|false] [--json]
+                [--clear-passcode] [--readonly true|false] [--kv-readonly true|false]
+                [--allow-remix true|false] [--allow-index true|false]
+                [--og-image <file>] [--clear-og-image] [--json]
   toolbay lifecycle <slug> --status active|archived|sunsetting|offline
                     [--days 7] [--notice "..."] [--redirect "https://..."]
                     [--allow-remix true|false] [--json]
   toolbay remix <source-slug> --slug <new-slug> [--name "..."] [--visibility private|public] [--json]
   toolbay rm <slug> [--force] [--json]
 
-  toolbay stats <slug> [--days 7|30] [--json]
+  toolbay stats <slug> [--days 7|30] [--event <name>] [--group-by <k1,k2>] [--limit <n>] [--json]
   toolbay feedback <slug> [--version <n>] [--status open|resolved|all] [--json]
   toolbay feedback resolve <slug> <id> [--json]
   toolbay feedback reopen <slug> <id> [--json]
 
+  toolbay table acl <slug> [--json]
+  toolbay table acl <slug> <table> <read_write|append_only|read_only> [--json]
+
   toolbay data summary <slug> [--json]
   toolbay data query <slug> <table> [--limit 100] [--json]
+  toolbay data add <slug> <table> <json|@file.json> [--json]
+  toolbay data update <slug> <table> <id> <json|@file.json> [--replace] [--json]
+  toolbay data rm <slug> <table> <id> [--json]
   toolbay data export <slug> <table> [--format csv|json] [-o <file>]
-  toolbay kv get|set|del <slug> <key> [value] [--json]
+  toolbay kv get|set|del <slug> <key> [value|@file.json] [--json]
+
+  toolbay token ls [--json]
+  toolbay token create [--name "..."] [--slug <slug>] [--scope <s1,s2>] [--json]
+  toolbay token revoke <id> [--json]
 
   toolbay admin status [--json]
   toolbay admin gc [--min-age-minutes <n>] [--json]
@@ -159,7 +173,7 @@ Options:
 function printSDKGuide() {
   console.log(`window.ToolBay SDK (auto-injected into hosted HTML pages):
 
-  ToolBay.info()                                             -> { slug, toolName, version, readOnly, preview, apiBase, lifecycle }
+  ToolBay.info()                                             -> { slug, toolName, version, readOnly, kvReadOnly, tableAcl, preview, apiBase, lifecycle }
     lifecycle: { status, sunsetAt, notice, redirectUrl, allowRemix, backupUrl }
     Backup export (archived/sunsetting): GET /_data/{slug}/backup (also ToolBay.info().lifecycle.backupUrl)
   await ToolBay.kv.get(key)                                  -> any | null
@@ -171,9 +185,78 @@ function printSDKGuide() {
   await ToolBay.table(name).update(id, patch)                -> { id, ... }
   await ToolBay.table(name).remove(id)                       -> { deleted: true }
   ToolBay.table(name).exportUrl('csv'|'json')                -> URL string
-  ToolBay.track(event)                                       -> send custom analytics event
+  ToolBay.track(event, props?)                               -> send custom analytics event (with optional props)
   await ToolBay.feedback({ kind, rating, content, contact }) -> kind: 'bug'|'idea'|'praise'|'other'
 `);
+}
+
+const VALID_TABLE_ACL_MODES = ['read_write', 'append_only', 'read_only'];
+
+function validateTableAclFlag(raw) {
+  if (typeof raw !== 'string' || !raw.trim()) {
+    throw new Error('--table-acl requires a value like table:append_only');
+  }
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('{')) {
+    let parsed;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch (err) {
+      throw new Error(`Invalid --table-acl JSON: ${err.message}`);
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('--table-acl JSON must be an object mapping table names to modes');
+    }
+    for (const [tbl, mode] of Object.entries(parsed)) {
+      if (!tbl || !VALID_TABLE_ACL_MODES.includes(mode)) {
+        throw new Error(
+          `Invalid table ACL mode "${mode}" for "${tbl}". Must be one of: ${VALID_TABLE_ACL_MODES.join(', ')}`
+        );
+      }
+    }
+    return trimmed;
+  }
+  for (const part of trimmed.split(',')) {
+    const entry = part.trim();
+    if (!entry) continue;
+    const colon = entry.indexOf(':');
+    if (colon <= 0 || colon === entry.length - 1) {
+      throw new Error(
+        `Invalid --table-acl entry "${entry}". Expected <table:mode> where mode is ${VALID_TABLE_ACL_MODES.join('|')}`
+      );
+    }
+    const mode = entry.slice(colon + 1).trim();
+    if (!VALID_TABLE_ACL_MODES.includes(mode)) {
+      throw new Error(
+        `Invalid table ACL mode "${mode}". Must be one of: ${VALID_TABLE_ACL_MODES.join(', ')}`
+      );
+    }
+  }
+  return trimmed;
+}
+
+async function parseJSONArg(raw, { requireObject = false, fallbackString = false } = {}) {
+  let text = raw;
+  if (typeof raw === 'string' && raw.startsWith('@')) {
+    const filePath = raw.slice(1);
+    if (!filePath) {
+      throw new Error('File path after "@" cannot be empty');
+    }
+    text = await fs.readFile(path.resolve(filePath), 'utf8');
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch (err) {
+    if (fallbackString) {
+      return text;
+    }
+    throw new Error(`Invalid JSON payload: ${err.message}`);
+  }
+  if (requireObject && (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed))) {
+    throw new Error('JSON payload must be an object');
+  }
+  return parsed;
 }
 
 function requireToken(cfg) {
@@ -294,6 +377,18 @@ async function main() {
       if (flags['allow-index'] !== undefined) {
         deployOpts.allowIndex = parseBoolFlag(flags['allow-index'], '--allow-index');
       }
+      if (flags['table-acl'] !== undefined) {
+        deployOpts.tableAcl = validateTableAclFlag(flags['table-acl']);
+      }
+      if (flags['kv-readonly'] !== undefined) {
+        deployOpts.kvReadOnly = parseBoolFlag(flags['kv-readonly'], '--kv-readonly');
+      }
+      if (flags['og-image'] !== undefined) {
+        if (typeof flags['og-image'] !== 'string' || !flags['og-image'].trim()) {
+          throw new Error('--og-image requires a file path');
+        }
+        deployOpts.ogImage = flags['og-image'];
+      }
       const [pubCfg, deployed] = await Promise.all([
         client.getPublicConfig().catch(() => null),
         client.deploy(targetPath, deployOpts),
@@ -369,11 +464,14 @@ async function main() {
       const slug = positionals[1];
       if (!slug) {
         throw new Error(
-          'Usage: toolbay share <slug> [--visibility public|private] [--passcode <code>] [--clear-passcode] [--readonly true|false] [--allow-remix true|false] [--allow-index true|false] [--json]'
+          'Usage: toolbay share <slug> [--visibility public|private] [--passcode <code>] [--clear-passcode] [--readonly true|false] [--kv-readonly true|false] [--allow-remix true|false] [--allow-index true|false] [--og-image <file>] [--clear-og-image] [--json]'
         );
       }
       if (flags.passcode !== undefined && flags['clear-passcode']) {
         throw new Error('Cannot combine --passcode and --clear-passcode');
+      }
+      if (flags['og-image'] !== undefined && flags['clear-og-image']) {
+        throw new Error('Cannot combine --og-image and --clear-og-image');
       }
       const patch = {};
       if (flags.visibility !== undefined) {
@@ -393,26 +491,54 @@ async function main() {
       if (flags.readonly !== undefined) {
         patch.data_readonly = parseBoolFlag(flags.readonly, '--readonly');
       }
+      if (flags['kv-readonly'] !== undefined) {
+        patch.kv_readonly = parseBoolFlag(flags['kv-readonly'], '--kv-readonly');
+      }
       if (flags['allow-remix'] !== undefined) {
         patch.allow_remix = parseBoolFlag(flags['allow-remix'], '--allow-remix');
       }
       if (flags['allow-index'] !== undefined) {
         patch.allow_index = parseBoolFlag(flags['allow-index'], '--allow-index');
       }
-      if (Object.keys(patch).length === 0) {
+      let ogImagePath = '';
+      if (flags['og-image'] !== undefined) {
+        if (typeof flags['og-image'] !== 'string' || !flags['og-image'].trim()) {
+          throw new Error('--og-image requires a file path');
+        }
+        ogImagePath = flags['og-image'];
+      }
+      const clearOgImage = Boolean(flags['clear-og-image']);
+      const hasPatch = Object.keys(patch).length > 0;
+      if (!hasPatch && !ogImagePath && !clearOgImage) {
         throw new Error(
-          'Specify at least one option: --visibility, --passcode, --clear-passcode, --readonly, --allow-remix, or --allow-index'
+          'Specify at least one option: --visibility, --passcode, --clear-passcode, --readonly, --kv-readonly, --allow-remix, --allow-index, --og-image, or --clear-og-image'
         );
       }
       const client = new ToolBayClient(server, cfg.token);
-      const [pubCfg, res] = await Promise.all([
-        client.getPublicConfig().catch(() => null),
-        client.updateTool(slug, patch),
-      ]);
-      const tool = res?.tool || res || {};
+      const pubCfgPromise = client.getPublicConfig().catch(() => null);
+      let res = null;
+      let ogRes = null;
+      if (hasPatch) {
+        res = await client.updateTool(slug, patch);
+      }
+      if (ogImagePath) {
+        ogRes = await client.uploadOGImage(slug, ogImagePath);
+      } else if (clearOgImage) {
+        ogRes = await client.deleteOGImage(slug);
+      }
+      const pubCfg = await pubCfgPromise;
+      const tool = ogRes?.tool || res?.tool || res || ogRes || {};
       const sandboxURL = buildToolURL(pubCfg, tool.slug || slug, 0, server);
       if (flags.json) {
-        outJSON({ ...res, sandbox_url: sandboxURL });
+        const out = {
+          ...(res && typeof res === 'object' ? res : {}),
+          ...(ogRes && typeof ogRes === 'object' ? ogRes : {}),
+          sandbox_url: sandboxURL,
+        };
+        if (res?.tool && ogRes?.tool) {
+          out.tool = { ...res.tool, ...ogRes.tool };
+        }
+        outJSON(out);
       } else {
         const hasPasscode =
           typeof tool.has_passcode === 'boolean'
@@ -422,8 +548,15 @@ async function main() {
               : false;
         console.log(`分享设置已更新：${tool.name || slug} (${tool.slug || slug})`);
         if (tool.visibility !== undefined) console.log(`可见性：${tool.visibility}`);
-        console.log(`访问口令：${hasPasscode ? '已开启' : '未设置'}`);
+        if (hasPatch || typeof tool.has_passcode === 'boolean') {
+          console.log(`访问口令：${hasPasscode ? '已开启' : '未设置'}`);
+        }
         if (tool.data_readonly !== undefined) console.log(`数据只读：${tool.data_readonly ? '是' : '否'}`);
+        if (patch.kv_readonly !== undefined || tool.kv_readonly !== undefined) {
+          const kvReadOnly =
+            tool.kv_readonly !== undefined ? Boolean(tool.kv_readonly) : Boolean(patch.kv_readonly);
+          console.log(`KV 只读 (kv_readonly)：${kvReadOnly ? '是' : '否'}`);
+        }
         if (patch.allow_remix !== undefined || tool.allow_remix !== undefined) {
           const allowRemix =
             tool.allow_remix !== undefined ? Boolean(tool.allow_remix) : Boolean(patch.allow_remix);
@@ -433,6 +566,11 @@ async function main() {
           const allowIndex =
             tool.allow_index !== undefined ? Boolean(tool.allow_index) : Boolean(patch.allow_index);
           console.log(`搜索引擎收录 (allow_index)：${allowIndex ? '是' : '否'}`);
+        }
+        if (ogImagePath) {
+          console.log(`分享封面图 (og_image)：已上传 (${path.basename(ogImagePath)})`);
+        } else if (clearOgImage) {
+          console.log('分享封面图 (og_image)：已清除');
         }
         console.log(`访问地址：${sandboxURL}`);
       }
@@ -568,7 +706,9 @@ async function main() {
       requireToken(cfg);
       const slug = positionals[1];
       if (!slug) {
-        throw new Error('Usage: toolbay stats <slug> [--days 7|30] [--json]');
+        throw new Error(
+          'Usage: toolbay stats <slug> [--days 7|30] [--event <name>] [--group-by <k1,k2>] [--limit <n>] [--json]'
+        );
       }
       let days = 7;
       if (flags.days !== undefined) {
@@ -577,8 +717,31 @@ async function main() {
           throw new Error('--days must be 7 or 30');
         }
       }
+      const analyticsOpts = {};
+      if (flags.event !== undefined) {
+        if (typeof flags.event !== 'string' || !flags.event.trim()) {
+          throw new Error('--event requires an event name');
+        }
+        analyticsOpts.event = flags.event.trim();
+      }
+      if (flags['group-by'] !== undefined) {
+        if (typeof flags['group-by'] !== 'string' || !flags['group-by'].trim()) {
+          throw new Error('--group-by requires comma-separated property keys');
+        }
+        analyticsOpts.groupBy = flags['group-by'].trim();
+      }
+      if (flags.limit !== undefined) {
+        if (flags.limit === true || flags.limit === '') {
+          throw new Error('--limit must be a positive integer');
+        }
+        const limitNum = Number(flags.limit);
+        if (!Number.isInteger(limitNum) || limitNum <= 0) {
+          throw new Error('--limit must be a positive integer');
+        }
+        analyticsOpts.limit = limitNum;
+      }
       const client = new ToolBayClient(server, cfg.token);
-      const res = await client.analytics(slug, days);
+      const res = await client.analytics(slug, days, analyticsOpts);
       if (flags.json) {
         outJSON(res);
         return;
@@ -602,6 +765,30 @@ async function main() {
         console.log('\n热门自定义事件：');
         for (const ev of res.events) {
           console.log(`  ${String(ev.event_name).padEnd(24)} ${ev.count ?? 0}`);
+        }
+      }
+      if (Array.isArray(res.available_prop_keys) && res.available_prop_keys.length > 0) {
+        console.log(`\n可用属性维度：${res.available_prop_keys.join(', ')}`);
+      }
+      if (Array.isArray(res.breakdown) && res.breakdown.length > 0) {
+        console.log('\n维度拆解 (breakdown)：');
+        for (const row of res.breakdown) {
+          const dimsObj = row.dims || row.dimensions || row.props || row.values;
+          let label;
+          if (dimsObj && typeof dimsObj === 'object') {
+            label = Object.entries(dimsObj)
+              .map(([k, v]) => `${k}=${v}`)
+              .join(', ');
+          } else if (row.key !== undefined) {
+            label = String(row.key);
+          } else {
+            label = Object.entries(row)
+              .filter(([k]) => k !== 'count' && k !== 'uv')
+              .map(([k, v]) => `${k}=${v}`)
+              .join(', ');
+          }
+          const uvPart = row.uv !== undefined ? ` (UV ${row.uv})` : '';
+          console.log(`  ${(label || '(empty)').padEnd(32)} ${row.count ?? 0}${uvPart}`);
         }
       }
       return;
@@ -670,6 +857,55 @@ async function main() {
       return;
     }
 
+    case 'table': {
+      requireToken(cfg);
+      const sub = positionals[1];
+      const slug = positionals[2];
+      if (sub !== 'acl' || !slug) {
+        throw new Error('Usage: toolbay table acl <slug> [table read_write|append_only|read_only] [--json]');
+      }
+      const table = positionals[3];
+      const mode = positionals[4];
+      const client = new ToolBayClient(server, cfg.token);
+      if (!table && !mode) {
+        const res = await client.getTool(slug);
+        const tool = res?.tool || res || {};
+        const tableAcl = tool.table_acl || {};
+        const kvReadOnly = Boolean(tool.kv_readonly);
+        if (flags.json) {
+          outJSON({ slug: tool.slug || slug, kv_readonly: kvReadOnly, table_acl: tableAcl });
+        } else {
+          console.log(`数据权限配置：${tool.name || slug} (${tool.slug || slug})`);
+          console.log(`  kv_readonly: ${kvReadOnly ? 'true' : 'false'}`);
+          const entries = Object.entries(tableAcl);
+          if (entries.length === 0) {
+            console.log('  table_acl:   (默认 read_write)');
+          } else {
+            console.log('  table_acl:');
+            for (const [tbl, m] of entries) {
+              console.log(`    ${tbl.padEnd(20)} ${m}`);
+            }
+          }
+        }
+        return;
+      }
+      if (!table || !mode) {
+        throw new Error('Usage: toolbay table acl <slug> <table> <read_write|append_only|read_only> [--json]');
+      }
+      if (!VALID_TABLE_ACL_MODES.includes(mode)) {
+        throw new Error(
+          `Invalid table ACL mode "${mode}". Must be one of: ${VALID_TABLE_ACL_MODES.join(', ')}`
+        );
+      }
+      const res = await client.setTableACL(slug, table, mode);
+      if (flags.json) {
+        outJSON(res);
+      } else {
+        console.log(`已更新表权限：${slug}.${table} -> ${mode}`);
+      }
+      return;
+    }
+
     case 'data': {
       requireToken(cfg);
       const sub = positionals[1];
@@ -686,6 +922,29 @@ async function main() {
         outJSON(res);
         return;
       }
+      if (sub === 'add' && slug && positionals[3] && positionals[4] !== undefined) {
+        const data = await parseJSONArg(positionals[4], { requireObject: true });
+        const res = await client.addRow(slug, positionals[3], data);
+        outJSON(res);
+        return;
+      }
+      if (sub === 'update' && slug && positionals[3] && positionals[4] && positionals[5] !== undefined) {
+        const data = await parseJSONArg(positionals[5], { requireObject: true });
+        const res = await client.updateRow(
+          slug,
+          positionals[3],
+          positionals[4],
+          data,
+          Boolean(flags.replace)
+        );
+        outJSON(res);
+        return;
+      }
+      if (sub === 'rm' && slug && positionals[3] && positionals[4]) {
+        const res = await client.deleteRow(slug, positionals[3], positionals[4]);
+        outJSON(res);
+        return;
+      }
       if (sub === 'export' && slug && positionals[3]) {
         const fmt = flags.format === 'json' ? 'json' : 'csv';
         const buf = await client.exportTable(slug, positionals[3], fmt);
@@ -697,7 +956,7 @@ async function main() {
         }
         return;
       }
-      throw new Error('Usage: toolbay data <summary|query|export> <slug> [table]');
+      throw new Error('Usage: toolbay data <summary|query|add|update|rm|export> <slug> [table] [options]');
     }
 
     case 'kv': {
@@ -713,12 +972,7 @@ async function main() {
         return;
       }
       if (sub === 'set' && slug && key && positionals[4] !== undefined) {
-        let val = positionals[4];
-        try {
-          val = JSON.parse(val);
-        } catch {
-          // keep plain string
-        }
+        const val = await parseJSONArg(positionals[4], { fallbackString: true });
         const res = await client.setKV(slug, key, val);
         outJSON(res);
         return;
@@ -728,7 +982,101 @@ async function main() {
         outJSON(res);
         return;
       }
-      throw new Error('Usage: toolbay kv <get|set|del> <slug> <key> [value]');
+      throw new Error('Usage: toolbay kv <get|set|del> <slug> <key> [value|@file.json]');
+    }
+
+    case 'token': {
+      requireToken(cfg);
+      const sub = positionals[1];
+      const client = new ToolBayClient(server, cfg.token);
+      if (sub === 'ls') {
+        const res = await client.listTokens();
+        if (flags.json) {
+          outJSON(res);
+          return;
+        }
+        const items = res.items || [];
+        if (items.length === 0) {
+          console.log('暂无 API Token');
+          return;
+        }
+        for (const tok of items) {
+          const scopes = Array.isArray(tok.scopes) && tok.scopes.length > 0 ? tok.scopes.join(',') : '-';
+          const slugInfo = tok.slug
+            ? ` slug=${tok.slug}`
+            : Array.isArray(tok.allowed_slugs) && tok.allowed_slugs.length > 0
+              ? ` slugs=${tok.allowed_slugs.join(',')}`
+              : '';
+          const lastUsed = tok.last_used_at ? `  最近使用: ${tok.last_used_at}` : '';
+          console.log(`${tok.id}  ${tok.token_prefix || '-'}  ${tok.name}  [${scopes}]${slugInfo}${lastUsed}`);
+        }
+        return;
+      }
+      if (sub === 'create') {
+        if (flags.name === true) throw new Error('--name requires a token name');
+        if (flags.slug === true) throw new Error('--slug requires a tool slug');
+        if (flags.scope === true || flags.scopes === true) {
+          throw new Error('--scope requires comma-separated scopes');
+        }
+        const slugVal = typeof flags.slug === 'string' ? flags.slug.trim() : '';
+        let name = typeof flags.name === 'string' ? flags.name.trim() : '';
+        if (!name) {
+          if (slugVal) {
+            name = `ci-${slugVal}`;
+          } else {
+            throw new Error('--name is required (or provide --slug <slug> to default to ci-<slug>)');
+          }
+        }
+        const rawScope =
+          typeof flags.scope === 'string'
+            ? flags.scope
+            : typeof flags.scopes === 'string'
+              ? flags.scopes
+              : '';
+        const scopes = rawScope
+          ? rawScope
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean)
+          : undefined;
+        const tokenOpts = { name };
+        if (scopes && scopes.length > 0) tokenOpts.scopes = scopes;
+        if (slugVal) {
+          tokenOpts.slug = slugVal;
+          tokenOpts.allowedSlugs = [slugVal];
+        }
+        const res = await client.createToken(tokenOpts);
+        if (flags.json) {
+          outJSON(res);
+          return;
+        }
+        const tok = res.token || {};
+        console.log(`已创建 API Token：${tok.name || name} (id: ${tok.id || '-'})`);
+        if (Array.isArray(tok.scopes)) {
+          console.log(`权限范围 (scopes)：${tok.scopes.join(', ')}`);
+        }
+        if (tok.slug || (Array.isArray(tok.allowed_slugs) && tok.allowed_slugs.length > 0)) {
+          console.log(`限定应用 (slug)：${tok.slug || tok.allowed_slugs.join(', ')}`);
+        }
+        console.log('');
+        console.log(`TOKEN: ${res.raw_token}`);
+        console.log('警告：此完整 Token 仅在创建时显示这一次，请立即妥善保存，之后将无法再次查看！');
+        return;
+      }
+      if (sub === 'revoke') {
+        const id = positionals[2];
+        if (!id) {
+          throw new Error('Usage: toolbay token revoke <id> [--json]');
+        }
+        const res = await client.deleteToken(id);
+        if (flags.json) {
+          outJSON(res);
+        } else {
+          console.log(`已吊销 API Token：${id}`);
+        }
+        return;
+      }
+      throw new Error('Usage: toolbay token <ls|create|revoke> [options]');
     }
 
     case 'admin': {

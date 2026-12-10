@@ -23,13 +23,86 @@ var handleRegex = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,31}$`)
 
 // Actor represents an authenticated ToolBay user or superuser.
 type Actor struct {
-	ID       string `json:"id"`
-	Email    string `json:"email"`
-	Name     string `json:"name"`
-	Handle   string `json:"handle,omitempty"`
-	Role     string `json:"role"`
-	IsAdmin  bool   `json:"is_admin"`
-	ViaToken bool   `json:"via_token,omitempty"`
+	ID           string   `json:"id"`
+	Email        string   `json:"email"`
+	Name         string   `json:"name"`
+	Handle       string   `json:"handle,omitempty"`
+	Role         string   `json:"role"`
+	IsAdmin      bool     `json:"is_admin"`
+	ViaToken     bool     `json:"via_token,omitempty"`
+	TokenScopes  []string `json:"token_scopes,omitempty"`
+	AllowedSlugs []string `json:"allowed_slugs,omitempty"`
+}
+
+// IsScopedToken reports whether the actor authenticated with an API token restricted to specific slugs.
+func (a *Actor) IsScopedToken() bool {
+	return a != nil && a.ViaToken && len(a.AllowedSlugs) > 0
+}
+
+// AllowsSlug reports whether actor is permitted to operate on the given tool slug.
+func (a *Actor) AllowsSlug(slug string) bool {
+	if a == nil {
+		return false
+	}
+	if len(a.AllowedSlugs) == 0 {
+		return true
+	}
+	norm := strings.ToLower(strings.TrimSpace(slug))
+	if norm == "" {
+		return false
+	}
+	for _, allowed := range a.AllowedSlugs {
+		if strings.ToLower(strings.TrimSpace(allowed)) == norm {
+			return true
+		}
+	}
+	return false
+}
+
+// HasScope reports whether actor holds the requested permission scope.
+func (a *Actor) HasScope(required string) bool {
+	if a == nil {
+		return false
+	}
+	if !a.ViaToken || len(a.TokenScopes) == 0 {
+		return true
+	}
+	req := strings.ToLower(strings.TrimSpace(required))
+	if req == "" {
+		return true
+	}
+
+	hasExact := func(name string) bool {
+		for _, s := range a.TokenScopes {
+			if strings.ToLower(strings.TrimSpace(s)) == name {
+				return true
+			}
+		}
+		return false
+	}
+
+	if hasExact("*") {
+		return true
+	}
+
+	switch req {
+	case "delete":
+		return hasExact("delete") || (!a.IsScopedToken() && hasExact("publish"))
+	case "deploy", "publish":
+		return hasExact("deploy") || hasExact("publish")
+	case "data":
+		return hasExact("data") || (hasExact("data:read") && hasExact("data:write"))
+	case "data:read":
+		return hasExact("data:read") || hasExact("data") || hasExact("read")
+	case "data:write":
+		return hasExact("data:write") || hasExact("data")
+	case "analytics:read":
+		return hasExact("analytics:read") || hasExact("read")
+	case "read":
+		return hasExact("read")
+	default:
+		return hasExact(req)
+	}
 }
 
 // RegisterInput contains self-registration fields.

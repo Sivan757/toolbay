@@ -22,7 +22,7 @@
 - **免后端 KV 与结构化数据表**：通过 `ToolBay.kv` 与 `ToolBay.table(name)` 持久化业务数据，由 Tool-Scoped HMAC Token（`/_data/{slug}/*`）严格隔离跨应用访问，支持 Studio 可视化表格编辑与 CSV / JSON / 全量备份导出。
 - **精细权限控制与优雅日落（Graceful Sunset）**：支持 `public` / `private`（仅限链接）可见性、4–32 位访问口令、数据只读模式、按需开启的二创复用（`allow_remix` / `toolbay remix`），以及 `active` / `archived` / `sunsetting` / `offline` 四态生命周期与 `409` 删除保护。
 - **内置 PV/UV 统计与版本化反馈**：自动统计访问量与独立访客，支持 `ToolBay.track(event)` 自定义事件埋点与 `ToolBay.feedback()` 分版本用户反馈流转（`open` / `resolved`）。
-- **AI 原生 CLI、Agent Skill 与 MCP**：提供零依赖 `toolbay` CLI（`v0.4.1`，支持浏览器 OAuth2 PKCE 与无头 `--device` 授权）、面向 Claude Code / Cursor / Codex / Antigravity 的标准 `SKILL.md`，以及 Streamable HTTP MCP 服务（`/mcp`）。
+- **AI 原生 CLI、Agent Skill 与 MCP**：提供零依赖 `toolbay` CLI（`v0.5.0`，支持浏览器 OAuth2 PKCE 与无头 `--device` 授权）、面向 Claude Code / Cursor / Codex / Antigravity 的标准 `SKILL.md`，以及 Streamable HTTP MCP 服务（`/mcp`）。
 - **全栈 SEO 与专题发现**：支持应用级 `allow_index` 收录开关、自动归一化 `canonical`、纯 Go 生成的 `1200×630` 动态 OG 分享卡片（`/_sdk/og/{slug}.png`）、`/robots.txt`、动态 `/sitemap.xml`、服务端渲染专题目录页 `/explore`，以及私有/退场页面的 `noindex` 严格隔离。
 - **单节点运维套件**：支持批量合并刷盘统计、CAS 孤儿文件垃圾回收、SQLite `VACUUM INTO` 在线热备份（`toolbay admin status|gc|backup` 与管理台 **系统存储与维护** 面板），以及内置 PoW / Cloudflare Turnstile 防刷与邀请码配额体系。
 

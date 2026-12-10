@@ -1,14 +1,34 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Download, Plus, Search, Table2, Trash2, X } from 'lucide-react';
+import { Download, Plus, Search, Shield, Table2, Trash2, X } from 'lucide-react';
 import { api } from '../api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { SpringTabs } from './motion';
 import { useToast } from './Toast';
-import type { DataSummary, KVEntry, RowItem } from '../types';
+import type { DataSummary, KVEntry, RowItem, TableACLMode, ToolItem } from '../types';
 
 interface DataWorkspaceProps {
   slug: string;
+  tableAcl?: Record<string, TableACLMode>;
+  onToolUpdated?: (tool: ToolItem) => void;
 }
+
+const ACL_LABELS: Record<TableACLMode, { short: string; full: string; badgeClass: string }> = {
+  read_write: {
+    short: '公开读写',
+    full: '公开读写',
+    badgeClass: 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)]',
+  },
+  append_only: {
+    short: '仅追加',
+    full: '仅追加 (append_only)',
+    badgeClass: 'bg-[var(--accent-soft)] text-[var(--accent)]',
+  },
+  read_only: {
+    short: '公开只读',
+    full: '公开只读 (read_only)',
+    badgeClass: 'bg-[var(--amber-soft)] text-[var(--warn)]',
+  },
+};
 
 interface FieldDraft {
   key: string;
@@ -16,13 +36,22 @@ interface FieldDraft {
   kind: 'text' | 'number' | 'boolean';
 }
 
-export const DataWorkspace: React.FC<DataWorkspaceProps> = ({ slug }) => {
+export const DataWorkspace: React.FC<DataWorkspaceProps> = ({
+  slug,
+  tableAcl,
+  onToolUpdated,
+}) => {
   const { notify } = useToast();
   const [summary, setSummary] = useState<DataSummary>({ tables: [], kv: [] });
+  const [aclMap, setAclMap] = useState<Record<string, TableACLMode>>(tableAcl || {});
   const [selectedTable, setSelectedTable] = useState('');
   const [rows, setRows] = useState<RowItem[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [aclSavingTable, setAclSavingTable] = useState('');
+  const [ruleTableName, setRuleTableName] = useState('');
+  const [ruleMode, setRuleMode] = useState<TableACLMode>('append_only');
+  const [ruleSaving, setRuleSaving] = useState(false);
 
   // Visual row drawer/modal
   const [rowModalOpen, setRowModalOpen] = useState(false);
@@ -45,12 +74,26 @@ export const DataWorkspace: React.FC<DataWorkspaceProps> = ({ slug }) => {
     onConfirm: () => Promise<void>;
   } | null>(null);
 
+  useEffect(() => {
+    if (tableAcl !== undefined) {
+      setAclMap(tableAcl);
+    }
+  }, [tableAcl]);
+
   const loadSummary = async (keepTable?: string) => {
     setLoading(true);
     try {
-      const s = await api.getDataSummary(slug);
+      const [s, toolRes] = await Promise.all([
+        api.getDataSummary(slug),
+        tableAcl === undefined ? api.getTool(slug).catch(() => null) : Promise.resolve(null),
+      ]);
       setSummary(s);
-      const nextTable = keepTable || selectedTable || s.tables[0]?.name || '';
+      const latestAcl = toolRes ? toolRes.tool.table_acl || {} : aclMap;
+      if (toolRes) {
+        setAclMap(latestAcl);
+      }
+      const nextTable =
+        keepTable || selectedTable || s.tables[0]?.name || Object.keys(latestAcl)[0] || '';
       if (nextTable) {
         setSelectedTable(nextTable);
         const r = await api.listRows(slug, nextTable);
@@ -69,6 +112,66 @@ export const DataWorkspace: React.FC<DataWorkspaceProps> = ({ slug }) => {
   useEffect(() => {
     void loadSummary();
   }, [slug]);
+
+  const allTables = useMemo(() => {
+    const map = new Map<string, { name: string; row_count: number; mode: TableACLMode }>();
+    for (const t of summary.tables) {
+      map.set(t.name, {
+        name: t.name,
+        row_count: t.row_count,
+        mode: aclMap[t.name] || 'read_write',
+      });
+    }
+    for (const [name, mode] of Object.entries(aclMap)) {
+      if (!map.has(name)) {
+        map.set(name, { name, row_count: 0, mode });
+      }
+    }
+    return Array.from(map.values());
+  }, [summary.tables, aclMap]);
+
+  const currentTableMode: TableACLMode = selectedTable
+    ? aclMap[selectedTable] || 'read_write'
+    : 'read_write';
+
+  const handleChangeTableACL = async (tableName: string, mode: TableACLMode) => {
+    const clean = tableName.trim();
+    if (!clean) return;
+    setAclSavingTable(clean);
+    try {
+      const res = await api.setTableACL(slug, clean, mode);
+      setAclMap(res.tool.table_acl || {});
+      onToolUpdated?.(res.tool);
+      notify(`已将 ${clean} 设为${ACL_LABELS[mode].full}`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '设置表权限失败', 'error');
+    } finally {
+      setAclSavingTable('');
+    }
+  };
+
+  const handleCreateRule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = ruleTableName.trim();
+    if (!clean) return;
+    setRuleSaving(true);
+    try {
+      const res = await api.setTableACL(slug, clean, ruleMode);
+      setAclMap(res.tool.table_acl || {});
+      onToolUpdated?.(res.tool);
+      setRuleTableName('');
+      notify(`已配置 ${clean} 的权限规则：${ACL_LABELS[ruleMode].full}`, 'success');
+      if (!selectedTable) {
+        setSelectedTable(clean);
+        const r = await api.listRows(slug, clean);
+        setRows(r.items);
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '设置表权限失败', 'error');
+    } finally {
+      setRuleSaving(false);
+    }
+  };
 
   const columns = useMemo(() => {
     const keys = new Set<string>();
@@ -194,35 +297,83 @@ export const DataWorkspace: React.FC<DataWorkspaceProps> = ({ slug }) => {
             </div>
 
             <div className="mt-2.5 space-y-1">
-              {summary.tables.length === 0 ? (
+              {allTables.length === 0 ? (
                 <p className="t-sm py-3 text-[var(--ink-muted)]">
                   尚无数据表
                 </p>
               ) : (
-                summary.tables.map((t) => (
-                  <button
-                    key={t.name}
-                    type="button"
-                    onClick={async () => {
-                      setSelectedTable(t.name);
-                      const r = await api.listRows(slug, t.name);
-                      setRows(r.items);
-                    }}
-                    className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left transition-colors ease-studio ${
-                      selectedTable === t.name
-                        ? 'bg-[var(--bg-surface)] font-medium text-[var(--ink-primary)] shadow-xs'
-                        : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]'
-                    }`}
-                  >
-                    <span className="t-sm flex items-center gap-2 truncate">
-                      <Table2 className="h-4 w-4 shrink-0 text-[var(--ink-muted)]" />
-                      {t.name}
-                    </span>
-                    <span className="t-sm t-num text-[var(--ink-muted)]">{t.row_count}</span>
-                  </button>
-                ))
+                allTables.map((t) => {
+                  const aclMeta = ACL_LABELS[t.mode];
+                  return (
+                    <button
+                      key={t.name}
+                      type="button"
+                      onClick={async () => {
+                        setSelectedTable(t.name);
+                        try {
+                          const r = await api.listRows(slug, t.name);
+                          setRows(r.items);
+                        } catch (err) {
+                          notify(err instanceof Error ? err.message : '加载表记录失败', 'error');
+                        }
+                      }}
+                      className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left transition-colors ease-studio ${
+                        selectedTable === t.name
+                          ? 'bg-[var(--bg-surface)] font-medium text-[var(--ink-primary)] shadow-xs'
+                          : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]'
+                      }`}
+                    >
+                      <span className="t-sm flex min-w-0 items-center gap-2 truncate">
+                        <Table2 className="h-4 w-4 shrink-0 text-[var(--ink-muted)]" />
+                        <span className="truncate">{t.name}</span>
+                      </span>
+                      <span className="flex shrink-0 items-center gap-1.5">
+                        <span className={`t-sm rounded px-1.5 py-0.5 font-medium ${aclMeta.badgeClass}`}>
+                          {aclMeta.short}
+                        </span>
+                        <span className="t-sm t-num text-[var(--ink-muted)]">{t.row_count}</span>
+                      </span>
+                    </button>
+                  );
+                })
               )}
             </div>
+
+            {/* Pre-configure table ACL rule before rows exist */}
+            <form
+              onSubmit={handleCreateRule}
+              className="mt-4 space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3"
+            >
+              <div className="t-sm flex items-center gap-1.5 font-medium text-[var(--ink-primary)]">
+                <Shield className="h-3.5 w-3.5 text-[var(--accent)]" />
+                <span>预置表权限规则</span>
+              </div>
+              <input
+                value={ruleTableName}
+                onChange={(e) => setRuleTableName(e.target.value)}
+                placeholder="输入表名，如 submissions"
+                className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:bg-[var(--bg-surface)] focus:outline-none"
+              />
+              <div className="flex items-center gap-1.5">
+                <select
+                  aria-label="预置权限模式"
+                  value={ruleMode}
+                  onChange={(e) => setRuleMode(e.target.value as TableACLMode)}
+                  className="t-sm min-w-0 flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-1.5 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
+                >
+                  <option value="read_write">公开读写</option>
+                  <option value="append_only">仅追加 (append_only)</option>
+                  <option value="read_only">公开只读 (read_only)</option>
+                </select>
+                <button
+                  type="submit"
+                  disabled={ruleSaving || !ruleTableName.trim()}
+                  className="t-sm shrink-0 rounded-lg bg-[var(--ink-primary)] px-2.5 py-1.5 font-medium text-white transition-opacity ease-studio hover:opacity-90 disabled:opacity-45"
+                >
+                  {ruleSaving ? '保存中' : '设置'}
+                </button>
+              </div>
+            </form>
 
             <div className="mt-6 border-t border-[var(--border-hairline)] pt-4">
               <div className="flex items-center justify-between">
@@ -303,11 +454,29 @@ export const DataWorkspace: React.FC<DataWorkspaceProps> = ({ slug }) => {
             {selectedTable ? (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] px-5 py-3.5">
-                  <div className="flex items-baseline gap-2.5">
+                  <div className="flex flex-wrap items-center gap-2.5">
                     <h3 className="t-heading">{selectedTable}</h3>
                     <span className="t-sm t-num text-[var(--ink-muted)]">
                       {filteredRows.length} 条记录
                     </span>
+                    <span
+                      className={`t-sm rounded-md px-2 py-0.5 font-medium ${ACL_LABELS[currentTableMode].badgeClass}`}
+                    >
+                      {ACL_LABELS[currentTableMode].full}
+                    </span>
+                    <select
+                      aria-label="数据表公开权限"
+                      disabled={aclSavingTable === selectedTable}
+                      value={currentTableMode}
+                      onChange={(e) =>
+                        void handleChangeTableACL(selectedTable, e.target.value as TableACLMode)
+                      }
+                      className="t-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 font-medium text-[var(--ink-primary)] focus:border-[var(--accent)] focus:bg-[var(--bg-surface)] focus:outline-none disabled:opacity-60"
+                    >
+                      <option value="read_write">公开读写</option>
+                      <option value="append_only">仅追加 (append_only)</option>
+                      <option value="read_only">公开只读 (read_only)</option>
+                    </select>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">

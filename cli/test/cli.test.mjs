@@ -24,7 +24,8 @@ async function withMockCLI(t, handler) {
     const chunks = [];
     req.on('data', (c) => chunks.push(c));
     req.on('end', () => {
-      const rawBody = Buffer.concat(chunks).toString('utf8');
+      const rawBuf = Buffer.concat(chunks);
+      const rawBody = rawBuf.toString('utf8');
       let json = null;
       if (rawBody) {
         try {
@@ -33,7 +34,7 @@ async function withMockCLI(t, handler) {
           json = null;
         }
       }
-      const entry = { method: req.method, url: req.url, headers: req.headers, rawBody, json };
+      const entry = { method: req.method, url: req.url, headers: req.headers, rawBody, rawBuf, json };
       requests.push(entry);
       handler(entry, res);
     });
@@ -937,4 +938,415 @@ test('stack helpers: buildStackComposeYAML, waitForHealth, and checkPortsAvailab
     () => checkPortsAvailable([port]),
     /already in use/
   );
+});
+
+const TINY_PNG = Buffer.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+  0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+]);
+const TINY_JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+
+test('ToolBayClient new methods: tableAcl, rows CRUD, OG image, tokens, and analytics opts', async (t) => {
+  const origFetch = globalThis.fetch;
+  const calls = [];
+  t.after(() => {
+    globalThis.fetch = origFetch;
+  });
+
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({ url, init });
+    return new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tb-api-new-'));
+  t.after(async () => {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  });
+  const jpgPath = path.join(tmpDir, 'cover.jpeg');
+  const badPngPath = path.join(tmpDir, 'broken.png');
+  await fs.writeFile(jpgPath, TINY_JPEG);
+  await fs.writeFile(badPngPath, Buffer.from('not-a-png'));
+
+  const client = new ToolBayClient('https://toolbay.example.com', 'tb_tok');
+
+  await client.setTableACL('market', 'submissions', 'append_only');
+  await client.addRow('market', 'plugins', { name: 'foo' });
+  await client.updateRow('market', 'plugins', 'row_1', { name: 'bar' }, true);
+  await client.deleteRow('market', 'plugins', 'row_1');
+  await client.uploadOGImage('market', jpgPath);
+  await client.deleteOGImage('market');
+  await client.listTokens();
+  await client.createToken({ name: 'ci-market', scopes: ['deploy', 'data:read'], slug: 'market', allowedSlugs: ['market'] });
+  await client.deleteToken('tok_123');
+  await client.analytics('market', 7, { event: 'one_click_import', groupBy: ['plugin', 'mode'], limit: 20 });
+
+  assert.equal(calls[0].url, 'https://toolbay.example.com/api/toolbay/tools/market/table-acl');
+  assert.equal(calls[0].init.method, 'PUT');
+  assert.deepEqual(JSON.parse(calls[0].init.body), { table: 'submissions', mode: 'append_only' });
+
+  assert.equal(calls[1].url, 'https://toolbay.example.com/api/toolbay/tools/market/data/tables/plugins');
+  assert.equal(calls[1].init.method, 'POST');
+  assert.deepEqual(JSON.parse(calls[1].init.body), { data: { name: 'foo' } });
+
+  assert.equal(calls[2].url, 'https://toolbay.example.com/api/toolbay/tools/market/data/tables/plugins/row_1');
+  assert.equal(calls[2].init.method, 'PATCH');
+  assert.deepEqual(JSON.parse(calls[2].init.body), { data: { name: 'bar' }, replace: true });
+
+  assert.equal(calls[3].url, 'https://toolbay.example.com/api/toolbay/tools/market/data/tables/plugins/row_1');
+  assert.equal(calls[3].init.method, 'DELETE');
+
+  assert.equal(calls[4].url, 'https://toolbay.example.com/api/toolbay/tools/market/og-image');
+  assert.equal(calls[4].init.method, 'PUT');
+  assert.ok(calls[4].init.body instanceof FormData);
+  assert.equal(new Headers(calls[4].init.headers).has('Content-Type'), false);
+  const uploadedFile = calls[4].init.body.get('file');
+  assert.equal(uploadedFile.name, 'cover.jpeg');
+  assert.equal(uploadedFile.type, 'image/jpeg');
+
+  assert.equal(calls[5].url, 'https://toolbay.example.com/api/toolbay/tools/market/og-image');
+  assert.equal(calls[5].init.method, 'DELETE');
+
+  assert.equal(calls[6].url, 'https://toolbay.example.com/api/toolbay/tokens');
+  assert.equal(calls[7].url, 'https://toolbay.example.com/api/toolbay/tokens');
+  assert.equal(calls[7].init.method, 'POST');
+  assert.deepEqual(JSON.parse(calls[7].init.body), {
+    name: 'ci-market',
+    scopes: ['deploy', 'data:read'],
+    slug: 'market',
+    allowed_slugs: ['market'],
+  });
+  assert.equal(calls[8].url, 'https://toolbay.example.com/api/toolbay/tokens/tok_123');
+  assert.equal(calls[8].init.method, 'DELETE');
+
+  const statsUrl = new URL(calls[9].url);
+  assert.equal(statsUrl.pathname, '/api/toolbay/tools/market/analytics');
+  assert.equal(statsUrl.searchParams.get('days'), '7');
+  assert.equal(statsUrl.searchParams.get('event'), 'one_click_import');
+  assert.equal(statsUrl.searchParams.get('group_by'), 'plugin,mode');
+  assert.equal(statsUrl.searchParams.get('limit'), '20');
+
+  await assert.rejects(() => client.uploadOGImage('market', badPngPath), /Invalid PNG file/);
+});
+
+test('CLI table acl lists permissions, updates mode, and rejects invalid mode', async (t) => {
+  const { requests, runCLI } = await withMockCLI(t, (req, res) => {
+    if (req.method === 'GET' && req.url === '/api/toolbay/tools/market') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          tool: {
+            slug: 'market',
+            name: 'Plugin Market',
+            kv_readonly: true,
+            table_acl: { submissions: 'append_only', catalog: 'read_only' },
+          },
+        })
+      );
+      return;
+    }
+    if (req.method === 'PUT' && req.url === '/api/toolbay/tools/market/table-acl') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          slug: 'market',
+          table_acl: { [req.json.table]: req.json.mode },
+        })
+      );
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  const listText = await runCLI(['table', 'acl', 'market']);
+  assert.equal(listText.code, 0, listText.stderr);
+  assert.match(listText.stdout, /kv_readonly:\s*true/);
+  assert.match(listText.stdout, /submissions\s+append_only/);
+  assert.match(listText.stdout, /catalog\s+read_only/);
+
+  const listJson = await runCLI(['table', 'acl', 'market', '--json']);
+  assert.equal(listJson.code, 0, listJson.stderr);
+  assert.deepEqual(JSON.parse(listJson.stdout), {
+    slug: 'market',
+    kv_readonly: true,
+    table_acl: { submissions: 'append_only', catalog: 'read_only' },
+  });
+
+  const setRes = await runCLI(['table', 'acl', 'market', 'submissions', 'append_only', '--json']);
+  assert.equal(setRes.code, 0, setRes.stderr);
+  assert.deepEqual(JSON.parse(setRes.stdout), {
+    slug: 'market',
+    table_acl: { submissions: 'append_only' },
+  });
+  const putReq = requests.find((r) => r.method === 'PUT');
+  assert.deepEqual(putReq.json, { table: 'submissions', mode: 'append_only' });
+
+  const badMode = await runCLI(['table', 'acl', 'market', 'submissions', 'write_only']);
+  assert.equal(badMode.code, 1);
+  assert.match(badMode.stderr, /Invalid table ACL mode/);
+});
+
+test('CLI data add, update --replace, rm, and kv set @file.json', async (t) => {
+  const { requests, runCLI } = await withMockCLI(t, (req, res) => {
+    if (req.method === 'POST' && req.url === '/api/toolbay/tools/market/data/tables/plugins') {
+      res.writeHead(201, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ id: 'row_1', table_name: 'plugins', data: req.json.data }));
+      return;
+    }
+    if (req.method === 'PATCH' && req.url === '/api/toolbay/tools/market/data/tables/plugins/row_1') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          id: 'row_1',
+          table_name: 'plugins',
+          data: req.json.data,
+          replace: req.json.replace,
+        })
+      );
+      return;
+    }
+    if (req.method === 'DELETE' && req.url === '/api/toolbay/tools/market/data/tables/plugins/row_1') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ deleted: true }));
+      return;
+    }
+    if (req.method === 'PUT' && req.url === '/api/toolbay/tools/market/data/kv/catalog') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ key: 'catalog', value: req.json.value }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tb-data-cli-'));
+  t.after(async () => {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  });
+  const rowFile = path.join(tmpDir, 'row.json');
+  const catalogFile = path.join(tmpDir, 'catalog.json');
+  await fs.writeFile(rowFile, JSON.stringify({ name: 'lint-helper', version: '1.0.0' }), 'utf8');
+  await fs.writeFile(catalogFile, JSON.stringify([{ id: 'p1', title: 'Plugin 1' }]), 'utf8');
+
+  const addRes = await runCLI(['data', 'add', 'market', 'plugins', `@${rowFile}`, '--json']);
+  assert.equal(addRes.code, 0, addRes.stderr);
+  assert.deepEqual(JSON.parse(addRes.stdout).data, { name: 'lint-helper', version: '1.0.0' });
+
+  const updRes = await runCLI([
+    'data',
+    'update',
+    'market',
+    'plugins',
+    'row_1',
+    '{"name":"lint-helper","version":"2.0.0"}',
+    '--replace',
+    '--json',
+  ]);
+  assert.equal(updRes.code, 0, updRes.stderr);
+  assert.equal(JSON.parse(updRes.stdout).replace, true);
+  const patchReq = requests.find((r) => r.method === 'PATCH');
+  assert.deepEqual(patchReq.json, { data: { name: 'lint-helper', version: '2.0.0' }, replace: true });
+
+  const rmRes = await runCLI(['data', 'rm', 'market', 'plugins', 'row_1', '--json']);
+  assert.equal(rmRes.code, 0, rmRes.stderr);
+  assert.deepEqual(JSON.parse(rmRes.stdout), { deleted: true });
+
+  const kvRes = await runCLI(['kv', 'set', 'market', 'catalog', `@${catalogFile}`, '--json']);
+  assert.equal(kvRes.code, 0, kvRes.stderr);
+  assert.deepEqual(JSON.parse(kvRes.stdout).value, [{ id: 'p1', title: 'Plugin 1' }]);
+});
+
+test('CLI stats supports --event, --group-by, --limit and prints breakdown & available_prop_keys', async (t) => {
+  const { requests, runCLI } = await withMockCLI(t, (req, res) => {
+    if (req.method === 'GET' && req.url.startsWith('/api/toolbay/tools/market/analytics')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          slug: 'market',
+          days: 7,
+          totals: { views: 100, uv: 42, interactions: 20, data_writes: 5, custom_events: 18 },
+          available_prop_keys: ['plugin', 'mode', 'source'],
+          breakdown: [
+            { dims: { plugin: 'eslint', mode: 'auto' }, count: 12, uv: 9 },
+            { dims: { plugin: 'prettier', mode: 'manual' }, count: 6 },
+          ],
+        })
+      );
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  const textRes = await runCLI([
+    'stats',
+    'market',
+    '--event',
+    'one_click_import',
+    '--group-by',
+    'plugin,mode',
+    '--limit',
+    '20',
+  ]);
+  assert.equal(textRes.code, 0, textRes.stderr);
+  assert.match(textRes.stdout, /plugin, mode, source/);
+  assert.match(textRes.stdout, /plugin=eslint, mode=auto\s+12 \(UV 9\)/);
+  assert.match(textRes.stdout, /plugin=prettier, mode=manual\s+6/);
+
+  const parsedUrl = new URL(`http://127.0.0.1${requests[0].url}`);
+  assert.equal(parsedUrl.searchParams.get('days'), '7');
+  assert.equal(parsedUrl.searchParams.get('event'), 'one_click_import');
+  assert.equal(parsedUrl.searchParams.get('group_by'), 'plugin,mode');
+  assert.equal(parsedUrl.searchParams.get('limit'), '20');
+});
+
+test('CLI token ls, create --slug --scope, and revoke', async (t) => {
+  const { requests, runCLI } = await withMockCLI(t, (req, res) => {
+    if (req.method === 'GET' && req.url === '/api/toolbay/tokens') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          items: [
+            {
+              id: 'tok_1',
+              name: 'ci-market',
+              token_prefix: 'tb_abc',
+              scopes: ['deploy', 'data:read'],
+              allowed_slugs: ['market'],
+              last_used_at: '2026-12-10T01:00:00Z',
+            },
+          ],
+        })
+      );
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/toolbay/tokens') {
+      res.writeHead(201, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          raw_token: 'tb_secret_once_999',
+          token: {
+            id: 'tok_2',
+            name: req.json.name,
+            token_prefix: 'tb_sec',
+            scopes: req.json.scopes,
+            slug: req.json.slug,
+            allowed_slugs: req.json.allowed_slugs,
+          },
+        })
+      );
+      return;
+    }
+    if (req.method === 'DELETE' && req.url === '/api/toolbay/tokens/tok_2') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ deleted: true }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  const lsRes = await runCLI(['token', 'ls']);
+  assert.equal(lsRes.code, 0, lsRes.stderr);
+  assert.match(lsRes.stdout, /tok_1\s+tb_abc\s+ci-market\s+\[deploy,data:read\]\s+slugs=market/);
+
+  const createRes = await runCLI(['token', 'create', '--slug', 'market', '--scope', 'deploy,data:read']);
+  assert.equal(createRes.code, 0, createRes.stderr);
+  assert.match(createRes.stdout, /ci-market/);
+  assert.match(createRes.stdout, /tb_secret_once_999/);
+  assert.match(createRes.stdout, /仅在创建时显示这一次/);
+  const postReq = requests.find((r) => r.method === 'POST');
+  assert.deepEqual(postReq.json, {
+    name: 'ci-market',
+    scopes: ['deploy', 'data:read'],
+    slug: 'market',
+    allowed_slugs: ['market'],
+  });
+
+  const revokeRes = await runCLI(['token', 'revoke', 'tok_2', '--json']);
+  assert.equal(revokeRes.code, 0, revokeRes.stderr);
+  assert.deepEqual(JSON.parse(revokeRes.stdout), { deleted: true });
+});
+
+test('CLI deploy and share support --table-acl, --kv-readonly, --og-image, and --clear-og-image', async (t) => {
+  const { requests, runCLI } = await withMockCLI(t, (req, res) => {
+    if (req.url === '/api/toolbay/public/config') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ sandbox_wildcard_domain: 'app.toolbay.kapukapu.cn', sandbox_wildcard_scheme: 'https' }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/toolbay/tools/publish') {
+      res.writeHead(201, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ tool: { slug: 'market', name: 'Market' }, version: { version: 1 } }));
+      return;
+    }
+    if (req.method === 'PATCH' && req.url === '/api/toolbay/tools/market') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ tool: { slug: 'market', name: 'Market', kv_readonly: req.json.kv_readonly } }));
+      return;
+    }
+    if (req.method === 'PUT' && req.url === '/api/toolbay/tools/market/og-image') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ tool: { slug: 'market', name: 'Market', has_custom_og_image: true } }));
+      return;
+    }
+    if (req.method === 'DELETE' && req.url === '/api/toolbay/tools/market/og-image') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ deleted: true }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tb-og-cli-'));
+  t.after(async () => {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  });
+  const htmlPath = path.join(tmpDir, 'index.html');
+  const pngPath = path.join(tmpDir, 'og.png');
+  await fs.writeFile(htmlPath, '<h1>Market</h1>', 'utf8');
+  await fs.writeFile(pngPath, TINY_PNG);
+
+  const deployRes = await runCLI([
+    'deploy',
+    htmlPath,
+    '--slug',
+    'market',
+    '--table-acl',
+    'submissions:append_only',
+    '--kv-readonly',
+    'true',
+    '--og-image',
+    pngPath,
+    '--json',
+  ]);
+  assert.equal(deployRes.code, 0, deployRes.stderr);
+  const pubReq = requests.find((r) => r.url === '/api/toolbay/tools/publish');
+  assert.match(pubReq.rawBody, /name="table_acl"[\s\S]*submissions:append_only/);
+  assert.match(pubReq.rawBody, /name="kv_readonly"[\s\S]*true/);
+  assert.match(pubReq.rawBody, /name="og_image"; filename="og\.png"/);
+  assert.match(pubReq.rawBody, /Content-Type: image\/png/);
+
+  requests.length = 0;
+  const shareUpRes = await runCLI([
+    'share',
+    'market',
+    '--kv-readonly',
+    'true',
+    '--og-image',
+    pngPath,
+  ]);
+  assert.equal(shareUpRes.code, 0, shareUpRes.stderr);
+  assert.match(shareUpRes.stdout, /KV 只读 \(kv_readonly\)：是/);
+  assert.match(shareUpRes.stdout, /分享封面图 \(og_image\)：已上传 \(og\.png\)/);
+  const patchReq = requests.find((r) => r.method === 'PATCH');
+  assert.deepEqual(patchReq.json, { kv_readonly: true });
+  const ogPutReq = requests.find((r) => r.method === 'PUT' && r.url === '/api/toolbay/tools/market/og-image');
+  assert.ok(ogPutReq);
+  assert.match(ogPutReq.rawBody, /name="file"; filename="og\.png"/);
+
+  requests.length = 0;
+  const shareClearRes = await runCLI(['share', 'market', '--clear-og-image', '--json']);
+  assert.equal(shareClearRes.code, 0, shareClearRes.stderr);
+  assert.equal(JSON.parse(shareClearRes.stdout).deleted, true);
+  assert.ok(requests.some((r) => r.method === 'DELETE' && r.url === '/api/toolbay/tools/market/og-image'));
 });

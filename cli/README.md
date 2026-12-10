@@ -57,15 +57,18 @@ toolbay login --server https://toolbay.kapukapu.cn --device
 ## Deploy & Manage Micro-Apps
 
 ```bash
-# Deploy (optionally protect with a 4-32 char passcode or configure search indexing)
+# Deploy (optionally protect with a 4-32 char passcode, ACLs, custom OG image, or search indexing)
 toolbay deploy ./index.html --slug team-lunch --name "团队午餐拼单" --allow-index true
+toolbay deploy ./dist --slug plugin-market --table-acl "submissions:append_only" --kv-readonly true --og-image ./og.png
 toolbay deploy ./dist --slug weekly-report --visibility private --passcode 8899 --allow-index false
 
-# List, inspect versions, rollback, and configure sharing, remix & search indexing opt-in
+# List, inspect versions, rollback, and configure sharing, remix, OG card & search indexing opt-in
 toolbay ls --json
 toolbay versions team-lunch
 toolbay rollback team-lunch 1
-toolbay share team-lunch --visibility public --clear-passcode --readonly false --allow-remix true --allow-index true
+toolbay share team-lunch --visibility public --clear-passcode --readonly false --kv-readonly true --allow-remix true --allow-index true
+toolbay share team-lunch --og-image ./cover.jpg
+toolbay share team-lunch --clear-og-image
 
 # Graceful Sunset lifecycle, Remix & Delete
 toolbay lifecycle team-lunch --status archived --notice "已归档只读，欢迎导出备份" --allow-remix true
@@ -76,17 +79,29 @@ toolbay remix team-lunch --slug team-lunch-v2 --name "团队午餐 2.0" --visibi
 toolbay rm team-lunch                  # triggers 409 sunset guard if active; suggests sunsetting or --force
 toolbay rm team-lunch --force          # immediate deletion
 
-# Analytics & feedback loop
+# Analytics (with optional event/group-by breakdown) & feedback loop
 toolbay stats team-lunch --days 7
+toolbay stats plugin-market --days 7 --event one_click_import --group-by plugin,mode --limit 50
 toolbay feedback team-lunch --status open --json
 toolbay feedback resolve team-lunch <id>
 toolbay feedback reopen team-lunch <id>
 
-# Online KV / table data & Agent skill
+# Table ACLs, Online KV / table CRUD (@file.json supported) & Agent skill
+toolbay table acl plugin-market --json
+toolbay table acl plugin-market submissions append_only --json
 toolbay data summary team-lunch --json
 toolbay data query team-lunch orders --json
+toolbay data add plugin-market plugins @row.json --json
+toolbay data update plugin-market plugins <id> '{"status":"approved"}' [--replace] --json
+toolbay data rm plugin-market plugins <id> --json
+toolbay kv set plugin-market catalog @catalog.json --json
 toolbay sdk
 toolbay skill install --agent all
+
+# Scoped Personal API Tokens for CI/CD
+toolbay token ls --json
+toolbay token create --name "ci-market" --slug plugin-market --scope deploy,data:read --json
+toolbay token revoke <id> --json
 
 # Admin system health, storage GC & SQLite backup (admin role required)
 toolbay admin status --json
@@ -96,10 +111,10 @@ toolbay admin backup -o ./toolbay-backup.db --json
 
 ## `window.ToolBay` Key SDK Additions
 
-- `ToolBay.info()` — returns `{ slug, toolName, version, readOnly, preview, apiBase, lifecycle }`, where `lifecycle` is `{ status, sunsetAt, notice, redirectUrl, allowRemix, backupUrl }`.
+- `ToolBay.info()` — returns `{ slug, toolName, version, readOnly, kvReadOnly, tableAcl, preview, apiBase, lifecycle }`, where `lifecycle` is `{ status, sunsetAt, notice, redirectUrl, allowRemix, backupUrl }`.
 - Graceful Sunset & Backup: during `archived` / `sunsetting`, the sandbox enforces read-only mode, automatically renders a Shadow DOM top banner with notice / migration `redirectUrl` / export button, and exposes `GET /_data/{slug}/backup` (`ToolBay.info().lifecycle.backupUrl`). During `offline`, the sandbox serves a `410 Gone` notice page.
 - Custom Domains: `custom_domains` from `/api/toolbay/public/config` (configured via `TOOLBAY_CUSTOM_DOMAINS`) is automatically honored by `toolbay ls`, `deploy`, `share`, and `remix`.
-- `ToolBay.track(event)` — record 2–3 key interaction events (e.g. `submit`, `vote`, `export`) for `toolbay stats`.
+- `ToolBay.track(event, props?)` — record 2–3 key interaction events with optional structured dimension properties (e.g. `ToolBay.track('one_click_import', { plugin, mode })`) for multi-dimensional `toolbay stats --group-by` funnels.
 - `await ToolBay.feedback({ kind, rating, content, contact })` — submit versioned user feedback viewable via `toolbay feedback`.
 
 ## Agent 反馈闭环迭代流

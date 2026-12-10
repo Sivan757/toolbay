@@ -299,6 +299,9 @@ func RegisterManagementRoutes(
 
 	authGroup.POST("/oauth/authorize", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
+		if actor != nil && actor.IsScopedToken() {
+			return e.ForbiddenError("受限 API Token 无权进行 OAuth 授权", nil)
+		}
 		var body struct {
 			ClientID            string `json:"client_id"`
 			RedirectURI         string `json:"redirect_uri"`
@@ -352,6 +355,9 @@ func RegisterManagementRoutes(
 
 	authGroup.POST("/oauth/device/approve", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
+		if actor != nil && actor.IsScopedToken() {
+			return e.ForbiddenError("受限 API Token 无权审批设备授权", nil)
+		}
 		var body struct {
 			UserCode string `json:"user_code"`
 			Action   string `json:"action"`
@@ -436,12 +442,30 @@ func RegisterManagementRoutes(
 
 	authGroup.GET("/tools/{slug}/analytics", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("analytics:read") {
+			return e.ForbiddenError("当前 API Token 缺少 analytics:read 权限", nil)
+		}
 		slug := e.Request.PathValue("slug")
 		if _, err := svc.RequireManage(slug, actor); err != nil {
 			return handleServiceError(e, err, "tool not found")
 		}
-		days, _ := strconv.Atoi(e.Request.URL.Query().Get("days"))
-		res, err := svc.GetToolAnalytics(slug, days)
+		q := e.Request.URL.Query()
+		days, _ := strconv.Atoi(q.Get("days"))
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		var groupBy []string
+		for _, raw := range q["group_by"] {
+			for _, part := range strings.Split(raw, ",") {
+				if trimmed := strings.TrimSpace(part); trimmed != "" {
+					groupBy = append(groupBy, trimmed)
+				}
+			}
+		}
+		res, err := svc.GetToolAnalyticsWithOptions(slug, service.ToolAnalyticsQuery{
+			Days:    days,
+			Event:   strings.TrimSpace(q.Get("event")),
+			GroupBy: groupBy,
+			Limit:   limit,
+		})
 		if err != nil {
 			return handleServiceError(e, err, "tool not found")
 		}
@@ -450,6 +474,9 @@ func RegisterManagementRoutes(
 
 	authGroup.GET("/tools/{slug}/feedback", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("data:read") {
+			return e.ForbiddenError("当前 API Token 缺少 data:read 权限", nil)
+		}
 		slug := e.Request.PathValue("slug")
 		if _, err := svc.RequireManage(slug, actor); err != nil {
 			return handleServiceError(e, err, "tool not found")
@@ -468,6 +495,9 @@ func RegisterManagementRoutes(
 
 	authGroup.PATCH("/tools/{slug}/feedback/{id}", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("data:write") {
+			return e.ForbiddenError("当前 API Token 缺少 data:write 权限", nil)
+		}
 		slug := e.Request.PathValue("slug")
 		if _, err := svc.RequireManage(slug, actor); err != nil {
 			return handleServiceError(e, err, "tool not found")
@@ -488,6 +518,9 @@ func RegisterManagementRoutes(
 
 	authGroup.DELETE("/tools/{slug}/feedback/{id}", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("data:write") {
+			return e.ForbiddenError("当前 API Token 缺少 data:write 权限", nil)
+		}
 		slug := e.Request.PathValue("slug")
 		if _, err := svc.RequireManage(slug, actor); err != nil {
 			return handleServiceError(e, err, "tool not found")
@@ -501,6 +534,9 @@ func RegisterManagementRoutes(
 
 	authGroup.POST("/tools/publish", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("deploy") {
+			return e.ForbiddenError("当前 API Token 缺少 deploy 权限", nil)
+		}
 		if !actor.IsAdmin {
 			actorKey := actor.ID
 			if actorKey == "" {
@@ -529,6 +565,9 @@ func RegisterManagementRoutes(
 
 	authGroup.PATCH("/tools/{slug}", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("deploy") {
+			return e.ForbiddenError("当前 API Token 缺少 deploy 权限", nil)
+		}
 		slug := e.Request.PathValue("slug")
 		var in service.UpdateToolInput
 		if err := json.NewDecoder(io.LimitReader(e.Request.Body, 1<<20)).Decode(&in); err != nil {
@@ -541,8 +580,64 @@ func RegisterManagementRoutes(
 		return e.JSON(http.StatusOK, map[string]any{"tool": tool})
 	})
 
+	authGroup.PUT("/tools/{slug}/table-acl", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("deploy") {
+			return e.ForbiddenError("当前 API Token 缺少 deploy 权限", nil)
+		}
+		slug := e.Request.PathValue("slug")
+		var body struct {
+			Table string `json:"table"`
+			Mode  string `json:"mode"`
+		}
+		if err := json.NewDecoder(io.LimitReader(e.Request.Body, 16*1024)).Decode(&body); err != nil {
+			return e.BadRequestError("invalid JSON payload", err)
+		}
+		tool, err := svc.SetTableACL(slug, body.Table, body.Mode, actor)
+		if err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		return e.JSON(http.StatusOK, map[string]any{"tool": tool})
+	})
+
+	authGroup.PUT("/tools/{slug}/og-image", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("deploy") {
+			return e.ForbiddenError("当前 API Token 缺少 deploy 权限", nil)
+		}
+		slug := e.Request.PathValue("slug")
+		if _, err := svc.RequireManage(slug, actor); err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		data, err := readOGImageUpload(e.Request)
+		if err != nil {
+			return e.BadRequestError(err.Error(), err)
+		}
+		tool, err := svc.SetToolOGImage(slug, data, actor)
+		if err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		return e.JSON(http.StatusOK, map[string]any{"tool": tool})
+	})
+
+	authGroup.DELETE("/tools/{slug}/og-image", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("deploy") {
+			return e.ForbiddenError("当前 API Token 缺少 deploy 权限", nil)
+		}
+		slug := e.Request.PathValue("slug")
+		tool, err := svc.ClearToolOGImage(slug, actor)
+		if err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		return e.JSON(http.StatusOK, map[string]any{"tool": tool})
+	})
+
 	authGroup.DELETE("/tools/{slug}", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("delete") {
+			return e.ForbiddenError("当前 API Token 缺少 delete 权限", nil)
+		}
 		slug := e.Request.PathValue("slug")
 		force := parseOptBool(e.Request.URL.Query().Get("force"), false) && actor != nil && actor.IsAdmin
 		if err := svc.DeleteToolWithOptions(slug, actor, force); err != nil {
@@ -561,6 +656,9 @@ func RegisterManagementRoutes(
 
 	authGroup.POST("/tools/{slug}/lifecycle", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("deploy") {
+			return e.ForbiddenError("当前 API Token 缺少 deploy 权限", nil)
+		}
 		slug := e.Request.PathValue("slug")
 		var in service.SetLifecycleInput
 		if err := json.NewDecoder(io.LimitReader(e.Request.Body, 64*1024)).Decode(&in); err != nil {
@@ -583,6 +681,9 @@ func RegisterManagementRoutes(
 
 	authGroup.POST("/tools/{slug}/remix", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("deploy") {
+			return e.ForbiddenError("当前 API Token 缺少 deploy 权限", nil)
+		}
 		if !actor.IsAdmin {
 			actorKey := actor.ID
 			if actorKey == "" {
@@ -596,6 +697,9 @@ func RegisterManagementRoutes(
 		var in service.RemixInput
 		if err := json.NewDecoder(io.LimitReader(e.Request.Body, 32*1024)).Decode(&in); err != nil {
 			return e.BadRequestError("invalid JSON payload", err)
+		}
+		if actor.IsScopedToken() && !actor.AllowsSlug(in.NewSlug) {
+			return e.ForbiddenError("受限 API Token 无权复刻到其他应用路径", nil)
 		}
 		tool, ver, err := svc.RemixTool(slug, in, actor)
 		if err != nil {
@@ -619,6 +723,9 @@ func RegisterManagementRoutes(
 
 	authGroup.POST("/tools/{slug}/versions/{version}/activate", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("deploy") {
+			return e.ForbiddenError("当前 API Token 缺少 deploy 权限", nil)
+		}
 		slug := e.Request.PathValue("slug")
 		ver, err := strconv.Atoi(e.Request.PathValue("version"))
 		if err != nil || ver <= 0 {
@@ -634,6 +741,9 @@ func RegisterManagementRoutes(
 	// Online Data Management routes (owner or admin only)
 	authGroup.GET("/tools/{slug}/data/summary", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("data:read") {
+			return e.ForbiddenError("当前 API Token 缺少 data:read 权限", nil)
+		}
 		slug := e.Request.PathValue("slug")
 		if _, err := svc.RequireManage(slug, actor); err != nil {
 			return handleServiceError(e, err, "tool not found")
@@ -647,6 +757,9 @@ func RegisterManagementRoutes(
 
 	authGroup.GET("/tools/{slug}/data/tables/{table}", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("data:read") {
+			return e.ForbiddenError("当前 API Token 缺少 data:read 权限", nil)
+		}
 		slug := e.Request.PathValue("slug")
 		if _, err := svc.RequireManage(slug, actor); err != nil {
 			return handleServiceError(e, err, "tool not found")
@@ -662,6 +775,9 @@ func RegisterManagementRoutes(
 
 	authGroup.POST("/tools/{slug}/data/tables/{table}", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("data:write") {
+			return e.ForbiddenError("当前 API Token 缺少 data:write 权限", nil)
+		}
 		slug := e.Request.PathValue("slug")
 		if _, err := svc.RequireManage(slug, actor); err != nil {
 			return handleServiceError(e, err, "tool not found")
@@ -682,6 +798,9 @@ func RegisterManagementRoutes(
 
 	authGroup.PATCH("/tools/{slug}/data/tables/{table}/{id}", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("data:write") {
+			return e.ForbiddenError("当前 API Token 缺少 data:write 权限", nil)
+		}
 		slug := e.Request.PathValue("slug")
 		if _, err := svc.RequireManage(slug, actor); err != nil {
 			return handleServiceError(e, err, "tool not found")
@@ -704,6 +823,9 @@ func RegisterManagementRoutes(
 
 	authGroup.DELETE("/tools/{slug}/data/tables/{table}/{id}", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("data:write") {
+			return e.ForbiddenError("当前 API Token 缺少 data:write 权限", nil)
+		}
 		slug := e.Request.PathValue("slug")
 		if _, err := svc.RequireManage(slug, actor); err != nil {
 			return handleServiceError(e, err, "tool not found")
@@ -718,6 +840,9 @@ func RegisterManagementRoutes(
 
 	authGroup.GET("/tools/{slug}/data/export/{table}", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("data:read") {
+			return e.ForbiddenError("当前 API Token 缺少 data:read 权限", nil)
+		}
 		slug := e.Request.PathValue("slug")
 		if _, err := svc.RequireManage(slug, actor); err != nil {
 			return handleServiceError(e, err, "tool not found")
@@ -746,6 +871,9 @@ func RegisterManagementRoutes(
 
 	authGroup.PUT("/tools/{slug}/data/kv/{key}", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("data:write") {
+			return e.ForbiddenError("当前 API Token 缺少 data:write 权限", nil)
+		}
 		slug := e.Request.PathValue("slug")
 		if _, err := svc.RequireManage(slug, actor); err != nil {
 			return handleServiceError(e, err, "tool not found")
@@ -766,6 +894,9 @@ func RegisterManagementRoutes(
 
 	authGroup.DELETE("/tools/{slug}/data/kv/{key}", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("data:write") {
+			return e.ForbiddenError("当前 API Token 缺少 data:write 权限", nil)
+		}
 		slug := e.Request.PathValue("slug")
 		if _, err := svc.RequireManage(slug, actor); err != nil {
 			return handleServiceError(e, err, "tool not found")
@@ -780,31 +911,46 @@ func RegisterManagementRoutes(
 	// Personal API Tokens management (scoped per user; admins see all)
 	authGroup.GET("/tokens", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
+		if actor == nil || actor.IsScopedToken() {
+			return e.ForbiddenError("受限 API Token 无权查看或管理 API Token", nil)
+		}
 		items, err := svc.ListAPITokens(actor)
 		if err != nil {
-			return e.InternalServerError("failed to list tokens", err)
+			return handleServiceError(e, err, "failed to list tokens")
 		}
 		return e.JSON(http.StatusOK, map[string]any{"items": items})
 	})
 
 	authGroup.POST("/tokens", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
+		if actor == nil || actor.IsScopedToken() {
+			return e.ForbiddenError("受限 API Token 无权创建新的 API Token", nil)
+		}
 		var body struct {
-			Name   string   `json:"name"`
-			Scopes []string `json:"scopes"`
+			Name         string   `json:"name"`
+			Scopes       []string `json:"scopes"`
+			Slug         string   `json:"slug"`
+			AllowedSlugs []string `json:"allowed_slugs"`
 		}
 		if err := json.NewDecoder(io.LimitReader(e.Request.Body, 64*1024)).Decode(&body); err != nil {
 			return e.BadRequestError("invalid JSON payload", err)
 		}
-		res, err := svc.CreateAPIToken(body.Name, body.Scopes, actor)
+		allowedSlugs := append([]string(nil), body.AllowedSlugs...)
+		if strings.TrimSpace(body.Slug) != "" {
+			allowedSlugs = append(allowedSlugs, body.Slug)
+		}
+		res, err := svc.CreateAPITokenWithOptions(body.Name, body.Scopes, allowedSlugs, actor)
 		if err != nil {
-			return e.BadRequestError(err.Error(), err)
+			return handleServiceError(e, err, "tool not found")
 		}
 		return e.JSON(http.StatusCreated, res)
 	})
 
 	authGroup.DELETE("/tokens/{id}", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
+		if actor == nil || actor.IsScopedToken() {
+			return e.ForbiddenError("受限 API Token 无权吊销 API Token", nil)
+		}
 		id := e.Request.PathValue("id")
 		if err := svc.DeleteAPIToken(id, actor); err != nil {
 			return handleServiceError(e, err, "token not found")
@@ -816,7 +962,7 @@ func RegisterManagementRoutes(
 	adminGroup := authGroup.Group("/admin")
 	adminGroup.BindFunc(func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
-		if actor == nil || !actor.IsAdmin {
+		if actor == nil || !actor.IsAdmin || actor.IsScopedToken() {
 			return e.ForbiddenError("需要管理员权限", nil)
 		}
 		return e.Next()
@@ -1066,10 +1212,29 @@ func actorLabel(actor *auth.Actor) string {
 	return actor.ID
 }
 
+func readOGImageUpload(r *http.Request) ([]byte, error) {
+	ct := strings.ToLower(r.Header.Get("Content-Type"))
+	if strings.HasPrefix(ct, "multipart/form-data") {
+		if err := r.ParseMultipartForm(service.MaxOGImageBytes + 1024*1024); err != nil {
+			return nil, fmt.Errorf("invalid multipart upload: %w", err)
+		}
+		f, _, err := r.FormFile("file")
+		if err != nil {
+			f, _, err = r.FormFile("og_image")
+		}
+		if err != nil {
+			return nil, errors.New("missing file or og_image multipart field")
+		}
+		defer f.Close()
+		return io.ReadAll(io.LimitReader(f, service.MaxOGImageBytes+1))
+	}
+	return io.ReadAll(io.LimitReader(r.Body, service.MaxOGImageBytes+1))
+}
+
 func parsePublishRequest(r *http.Request) (*service.PublishInput, error) {
 	ct := strings.ToLower(r.Header.Get("Content-Type"))
 	if strings.HasPrefix(ct, "multipart/form-data") {
-		if err := r.ParseMultipartForm(cas.MaxZipTotalBytes + 2*1024*1024); err != nil {
+		if err := r.ParseMultipartForm(cas.MaxZipTotalBytes + service.MaxOGImageBytes + 2*1024*1024); err != nil {
 			return nil, fmt.Errorf("invalid multipart upload: %w", err)
 		}
 		in := &service.PublishInput{
@@ -1092,6 +1257,25 @@ func parsePublishRequest(r *http.Request) (*service.PublishInput, error) {
 		if v := strings.TrimSpace(r.FormValue("allow_index")); v != "" {
 			b := parseOptBool(v, true)
 			in.AllowIndex = &b
+		}
+		if v := strings.TrimSpace(r.FormValue("kv_readonly")); v != "" {
+			b := parseOptBool(v, false)
+			in.KVReadOnly = &b
+		}
+		if v := strings.TrimSpace(r.FormValue("table_acl")); v != "" {
+			acl, err := service.ParseTableACLString(v)
+			if err != nil {
+				return nil, err
+			}
+			in.TableACL = acl
+		}
+		if ogFile, _, ogErr := r.FormFile("og_image"); ogErr == nil {
+			ogData, readErr := io.ReadAll(io.LimitReader(ogFile, service.MaxOGImageBytes+1))
+			_ = ogFile.Close()
+			if readErr != nil {
+				return nil, readErr
+			}
+			in.OGImageBytes = ogData
 		}
 		if r.MultipartForm != nil {
 			if vals, ok := r.MultipartForm.Value["passcode"]; ok && len(vals) > 0 {
@@ -1127,18 +1311,20 @@ func parsePublishRequest(r *http.Request) (*service.PublishInput, error) {
 	}
 
 	var body struct {
-		Slug             string  `json:"slug"`
-		Name             string  `json:"name"`
-		Description      string  `json:"description"`
-		Category         string  `json:"category"`
-		Changelog        string  `json:"changelog"`
-		Visibility       string  `json:"visibility"`
-		Passcode         *string `json:"passcode"`
-		StrictCSP        *bool   `json:"strict_csp"`
-		AllowExternalCDN *bool   `json:"allow_external_cdn"`
-		AllowIndex       *bool   `json:"allow_index"`
-		HTML             string  `json:"html"`
-		Activate         *bool   `json:"activate"`
+		Slug             string            `json:"slug"`
+		Name             string            `json:"name"`
+		Description      string            `json:"description"`
+		Category         string            `json:"category"`
+		Changelog        string            `json:"changelog"`
+		Visibility       string            `json:"visibility"`
+		Passcode         *string           `json:"passcode"`
+		StrictCSP        *bool             `json:"strict_csp"`
+		AllowExternalCDN *bool             `json:"allow_external_cdn"`
+		AllowIndex       *bool             `json:"allow_index"`
+		KVReadOnly       *bool             `json:"kv_readonly"`
+		TableACL         map[string]string `json:"table_acl"`
+		HTML             string            `json:"html"`
+		Activate         *bool             `json:"activate"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, cas.MaxHTMLBytes+1024*1024)).Decode(&body); err != nil {
 		return nil, errors.New("invalid JSON publish body")
@@ -1158,6 +1344,8 @@ func parsePublishRequest(r *http.Request) (*service.PublishInput, error) {
 		StrictCSP:        body.StrictCSP,
 		AllowExternalCDN: body.AllowExternalCDN,
 		AllowIndex:       body.AllowIndex,
+		KVReadOnly:       body.KVReadOnly,
+		TableACL:         body.TableACL,
 		SourceType:       "html",
 		HTMLBytes:        []byte(body.HTML),
 		Activate:         activate,

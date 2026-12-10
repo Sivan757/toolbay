@@ -191,6 +191,13 @@ func BuildSandboxSEOHead(html []byte, opts SandboxSEOOptions) string {
 	ogImageURL := fmt.Sprintf("%s/_sdk/og/default.png", opts.SelfOrigin)
 	if opts.Indexable {
 		ogImageURL = fmt.Sprintf("%s/_sdk/og/%s.png?v=%d", opts.SelfOrigin, url.PathEscape(slug), opts.Version)
+		if ogHash := strings.TrimSpace(opts.ToolRec.GetString("og_image_hash")); ogHash != "" {
+			short := ogHash
+			if len(short) > 8 {
+				short = short[:8]
+			}
+			ogImageURL += "&t=" + url.QueryEscape(short)
+		}
 	}
 
 	escName := stdhtml.EscapeString(toolName)

@@ -549,11 +549,13 @@ func injectSDKContext(html []byte, selfOrigin, studioURL, canonicalURL string, t
 
 	effLifecycle := service.EffectiveLifecycle(toolRec)
 	ctxPayload := map[string]any{
-		"slug":      slug,
-		"toolName":  toolName,
-		"version":   version,
-		"readOnly":  toolRec.GetBool("data_readonly") || effLifecycle == service.LifecycleArchived,
-		"preview":   isPreview,
+		"slug":       slug,
+		"toolName":   toolName,
+		"version":    version,
+		"readOnly":   toolRec.GetBool("data_readonly") || effLifecycle == service.LifecycleArchived,
+		"kvReadOnly": toolRec.GetBool("kv_readonly"),
+		"tableAcl":   service.ParseRecordTableACL(toolRec),
+		"preview":    isPreview,
 		"studioUrl": studioURL,
 		"apiBase":   selfOrigin + "/_data/" + slug,
 		"token":     tok,
@@ -662,6 +664,24 @@ func (h *sandboxHandler) handleData(w http.ResponseWriter, r *http.Request) {
 				writeJSONError(w, http.StatusForbidden, "此应用已归档或设为只读模式，当前不可写入数据")
 				return
 			}
+			if resource == "kv" && toolRec.GetBool("kv_readonly") {
+				writeJSONError(w, http.StatusForbidden, "此应用的在线键值配置当前为只读模式，仅管理者可修改")
+				return
+			}
+			if resource == "tables" && len(parts) > 2 {
+				tail := parts[2:]
+				tableName := tail[0]
+				acl := service.ParseRecordTableACL(toolRec)
+				mode := service.ResolveTableACL(acl, tableName)
+				if mode == service.TableACLReadOnly {
+					writeJSONError(w, http.StatusForbidden, "该数据表当前为公开只读模式，不可写入或修改")
+					return
+				}
+				if mode == service.TableACLAppendOnly && !(len(tail) == 1 && r.Method == http.MethodPost) {
+					writeJSONError(w, http.StatusForbidden, "该数据表当前为仅追加模式，访客不可修改或删除已有记录")
+					return
+				}
+			}
 		}
 		var mutated bool
 		if resource == "kv" {
@@ -706,8 +726,10 @@ func (h *sandboxHandler) handleDataTrack(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	var body struct {
-		Event   string `json:"event"`
-		Version int    `json:"version"`
+		Event   string         `json:"event"`
+		Version int            `json:"version"`
+		Props   map[string]any `json:"props"`
+		Meta    map[string]any `json:"meta"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16*1024)).Decode(&body); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid JSON payload")
@@ -721,7 +743,11 @@ func (h *sandboxHandler) handleDataTrack(w http.ResponseWriter, r *http.Request,
 	if ver <= 0 {
 		ver = activeVer
 	}
-	h.svc.RecordEventAsync(slug, ver, body.Event)
+	props := body.Props
+	if len(props) == 0 {
+		props = body.Meta
+	}
+	h.svc.RecordEventWithPropsAsync(slug, ver, body.Event, props)
 	writeJSON(w, http.StatusAccepted, map[string]bool{"ok": true})
 }
 
@@ -1177,6 +1203,17 @@ func (h *sandboxHandler) handleOGImage(w http.ResponseWriter, r *http.Request) {
 		)
 		serveGeneratedAsset(w, r, "image/svg+xml; charset=utf-8", computeSDKHash(svgBytes), svgBytes, "public, max-age=3600")
 		return
+	}
+
+	if ogHash := strings.TrimSpace(toolRec.GetString("og_image_hash")); ogHash != "" {
+		if rawOG, gErr := h.svc.CAS().GetBytes(ogHash); gErr == nil {
+			ogMime := strings.TrimSpace(toolRec.GetString("og_image_mime"))
+			if ogMime == "" {
+				ogMime = "image/png"
+			}
+			serveGeneratedAsset(w, r, ogMime, ogHash, rawOG, "public, max-age=3600")
+			return
+		}
 	}
 
 	pngBytes, err := RenderOGCardPNG(

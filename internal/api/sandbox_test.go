@@ -5,7 +5,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"encoding/xml"
+	"image"
+	"image/color"
+	"image/jpeg"
 	"image/png"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -1557,5 +1561,475 @@ func TestStudioSEORoutesSSRAndPublishAllowIndex(t *testing.T) {
 	}
 	if strings.Contains(renderedIndex, "secret-seo") || strings.Contains(renderedIndex, "窥视") {
 		t.Fatalf("unexpected secret or forbidden content in rendered Studio index.html: %s", renderedIndex)
+	}
+}
+
+func makeAPITestEnv(t *testing.T) (*service.Service, *auth.Provider, *token.Signer, http.Handler, *http.Server) {
+	t.Helper()
+	dir := t.TempDir()
+	app := pocketbase.NewWithConfig(pocketbase.Config{DefaultDataDir: dir})
+	if err := app.Bootstrap(); err != nil {
+		t.Fatalf("bootstrap app: %v", err)
+	}
+	t.Cleanup(func() { _ = app.ResetBootstrapState() })
+
+	cfg := &config.Config{
+		DataDir:            dir,
+		AdminEmail:         "admin@toolbay.local",
+		AdminPassword:      "test-password-123",
+		Secret:             "0123456789abcdef0123456789abcdef",
+		MaxToolsPerUser:    10,
+		MaxVersionsPerTool: 5,
+		StudioURL:          "https://toolbay.kapukapu.cn",
+		SandboxWildcardDomain: "app.toolbay.kapukapu.cn",
+		SandboxWildcardScheme: "https",
+	}
+	if err := schema.EnsureSchema(app, cfg); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+	casStore, err := cas.New(filepath.Join(dir, "cas"))
+	if err != nil {
+		t.Fatalf("cas new: %v", err)
+	}
+	svc := service.New(app, casStore)
+	svc.ConfigureQuotas(cfg.MaxToolsPerUser, cfg.MaxVersionsPerTool, cfg.RequireInviteCode)
+	authProvider := auth.NewProvider(app, "")
+	signer := token.NewSigner(cfg.Secret)
+
+	r, err := apis.NewRouter(app)
+	if err != nil {
+		t.Fatalf("new router: %v", err)
+	}
+	RegisterManagementRoutes(r, svc, authProvider, signer, cfg)
+	mux, err := r.BuildMux()
+	if err != nil {
+		t.Fatalf("build mux: %v", err)
+	}
+	sandboxSrv := NewSandboxServer(":0", svc, signer, cfg.SandboxWildcardDomain, cfg.StudioURL, nil)
+	return svc, authProvider, signer, mux, sandboxSrv
+}
+
+func TestManagementScopedCITokensAndEndpoints(t *testing.T) {
+	svc, authProvider, _, mux, _ := makeAPITestEnv(t)
+
+	regOwner, err := authProvider.Register(t.Context(), auth.RegisterInput{
+		Email:           "ci-owner@example.com",
+		Password:        "password123",
+		PasswordConfirm: "password123",
+		Name:            "CIOwner",
+	})
+	if err != nil {
+		t.Fatalf("register owner: %v", err)
+	}
+	adminLogin, err := authProvider.Login(t.Context(), "admin@toolbay.local", "test-password-123")
+	if err != nil {
+		t.Fatalf("admin login: %v", err)
+	}
+
+	doJSON := func(method, path, bearer string, body any) *httptest.ResponseRecorder {
+		var rdr io.Reader
+		if body != nil {
+			raw, _ := json.Marshal(body)
+			rdr = bytes.NewReader(raw)
+		}
+		req := httptest.NewRequest(method, path, rdr)
+		req.Header.Set("Content-Type", "application/json")
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Publish two apps as owner and one as admin
+	for _, slug := range []string{"ci-app", "other-app"} {
+		rec := doJSON(http.MethodPost, "/api/toolbay/tools/publish", regOwner.Token, map[string]any{
+			"slug":       slug,
+			"name":       slug,
+			"visibility": "public",
+			"html":       "<html><body>" + slug + "</body></html>",
+		})
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("publish %s: %d %s", slug, rec.Code, rec.Body.String())
+		}
+	}
+	if _, _, err := svc.Publish(service.PublishInput{
+		Slug:       "admin-ci-app",
+		Name:       "Admin CI App",
+		Visibility: "public",
+		HTMLBytes:  []byte(`<html><body>admin</body></html>`),
+		Activate:   true,
+	}, &adminLogin.User); err != nil {
+		t.Fatalf("publish admin-ci-app: %v", err)
+	}
+
+	// Mint single-app scoped token with deploy + data:read only
+	recMint := doJSON(http.MethodPost, "/api/toolbay/tokens", regOwner.Token, map[string]any{
+		"name":   "GitHub Actions CI",
+		"slug":   "ci-app",
+		"scopes": []string{"deploy", "data:read"},
+	})
+	if recMint.Code != http.StatusCreated {
+		t.Fatalf("mint scoped token: %d %s", recMint.Code, recMint.Body.String())
+	}
+	var mintResp service.CreateAPITokenResult
+	if err := json.Unmarshal(recMint.Body.Bytes(), &mintResp); err != nil {
+		t.Fatalf("decode mint response: %v", err)
+	}
+	if len(mintResp.Token.AllowedSlugs) != 1 || mintResp.Token.AllowedSlugs[0] != "ci-app" {
+		t.Fatalf("unexpected allowed_slugs: %+v", mintResp.Token.AllowedSlugs)
+	}
+	scopedTok := mintResp.RawToken
+
+	// Allowed: deploy ci-app, patch ci-app, read data summary
+	if rec := doJSON(http.MethodPost, "/api/toolbay/tools/publish", scopedTok, map[string]any{
+		"slug": "ci-app",
+		"html": "<html><body>v2</body></html>",
+	}); rec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 publishing ci-app with scoped token, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if rec := doJSON(http.MethodPatch, "/api/toolbay/tools/ci-app", scopedTok, map[string]any{
+		"description": "Updated from CI",
+	}); rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 patching ci-app, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if rec := doJSON(http.MethodGet, "/api/toolbay/tools/ci-app/data/summary", scopedTok, nil); rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 reading data summary, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// Forbidden: other-app publish, data write, analytics read, delete, tokens list
+	if rec := doJSON(http.MethodPost, "/api/toolbay/tools/publish", scopedTok, map[string]any{
+		"slug": "other-app",
+		"html": "<html><body>nope</body></html>",
+	}); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 publishing other-app with scoped token, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if rec := doJSON(http.MethodPut, "/api/toolbay/tools/ci-app/data/kv/k1", scopedTok, map[string]any{"value": "v1"}); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 writing KV without data:write scope, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if rec := doJSON(http.MethodGet, "/api/toolbay/tools/ci-app/analytics", scopedTok, nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 reading analytics without analytics:read scope, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if rec := doJSON(http.MethodDelete, "/api/toolbay/tools/ci-app", scopedTok, nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 deleting ci-app without delete scope, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if rec := doJSON(http.MethodGet, "/api/toolbay/tokens", scopedTok, nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 listing tokens with scoped token, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// Admin scoped token MUST still be rejected on /admin/*
+	recAdminMint := doJSON(http.MethodPost, "/api/toolbay/tokens", adminLogin.Token, map[string]any{
+		"name":   "Admin Scoped",
+		"slug":   "admin-ci-app",
+		"scopes": []string{"*"},
+	})
+	if recAdminMint.Code != http.StatusCreated {
+		t.Fatalf("mint admin scoped token: %d %s", recAdminMint.Code, recAdminMint.Body.String())
+	}
+	var adminMintResp service.CreateAPITokenResult
+	_ = json.Unmarshal(recAdminMint.Body.Bytes(), &adminMintResp)
+	if rec := doJSON(http.MethodGet, "/api/toolbay/admin/system", adminMintResp.RawToken, nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 on /admin/system for scoped admin token, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// Legacy full-account personal token preserves full access including delete
+	recFullMint := doJSON(http.MethodPost, "/api/toolbay/tokens", regOwner.Token, map[string]any{
+		"name": "Full CLI",
+	})
+	if recFullMint.Code != http.StatusCreated {
+		t.Fatalf("mint full token: %d %s", recFullMint.Code, recFullMint.Body.String())
+	}
+	var fullMintResp service.CreateAPITokenResult
+	_ = json.Unmarshal(recFullMint.Body.Bytes(), &fullMintResp)
+	if rec := doJSON(http.MethodDelete, "/api/toolbay/tools/other-app", fullMintResp.RawToken, nil); rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 deleting other-app with legacy full token, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestSandboxTableAndKVACLEnforcement(t *testing.T) {
+	svc, authProvider, signer, mux, sandboxSrv := makeAPITestEnv(t)
+
+	regOwner, err := authProvider.Register(t.Context(), auth.RegisterInput{
+		Email:           "acl-owner@example.com",
+		Password:        "password123",
+		PasswordConfirm: "password123",
+		Name:            "ACLOwner",
+	})
+	if err != nil {
+		t.Fatalf("register owner: %v", err)
+	}
+
+	// Publish with kv_readonly=true and table_acl via management API
+	pubBody := map[string]any{
+		"slug":        "acl-sandbox",
+		"name":        "ACL Sandbox",
+		"visibility":  "public",
+		"kv_readonly": true,
+		"table_acl": map[string]string{
+			"votes":   service.TableACLAppendOnly,
+			"catalog": service.TableACLReadOnly,
+		},
+		"html": "<html><body><h1>ACL</h1></body></html>",
+	}
+	rawPub, _ := json.Marshal(pubBody)
+	reqPub := httptest.NewRequest(http.MethodPost, "/api/toolbay/tools/publish", bytes.NewReader(rawPub))
+	reqPub.Header.Set("Content-Type", "application/json")
+	reqPub.Header.Set("Authorization", "Bearer "+regOwner.Token)
+	recPub := httptest.NewRecorder()
+	mux.ServeHTTP(recPub, reqPub)
+	if recPub.Code != http.StatusCreated {
+		t.Fatalf("publish acl-sandbox: %d %s", recPub.Code, recPub.Body.String())
+	}
+
+	// Creator can still write KV and seed catalog via management API / service
+	if _, err := svc.SetKV("acl-sandbox", "config", map[string]any{"theme": "warm"}, "owner"); err != nil {
+		t.Fatalf("owner set kv: %v", err)
+	}
+	catRow, err := svc.AddRow("acl-sandbox", "catalog", map[string]any{"name": "Item 1"}, "owner")
+	if err != nil {
+		t.Fatalf("owner add catalog row: %v", err)
+	}
+
+	// Verify HTML injects kvReadOnly & tableAcl in __TOOLBAY_CTX__ and sdk.js exposes them
+	reqHTML := httptest.NewRequest(http.MethodGet, "https://acl-sandbox.app.toolbay.kapukapu.cn/", nil)
+	recHTML := httptest.NewRecorder()
+	sandboxSrv.Handler.ServeHTTP(recHTML, reqHTML)
+	if recHTML.Code != http.StatusOK {
+		t.Fatalf("get sandbox html: %d", recHTML.Code)
+	}
+	htmlBody := recHTML.Body.String()
+	if !strings.Contains(htmlBody, `"kvReadOnly":true`) || !strings.Contains(htmlBody, `"votes":"append_only"`) || !strings.Contains(htmlBody, `"catalog":"read_only"`) {
+		t.Fatalf("expected kvReadOnly & tableAcl in injected context, got:\n%s", htmlBody)
+	}
+
+	reqSDK := httptest.NewRequest(http.MethodGet, "https://acl-sandbox.app.toolbay.kapukapu.cn/_sdk/toolbay.js", nil)
+	recSDK := httptest.NewRecorder()
+	sandboxSrv.Handler.ServeHTTP(recSDK, reqSDK)
+	if recSDK.Code != http.StatusOK || !strings.Contains(recSDK.Body.String(), "kvReadOnly:") || !strings.Contains(recSDK.Body.String(), "tableAcl:") || !strings.Contains(recSDK.Body.String(), "payload.props") {
+		t.Fatalf("expected updated sdk.js helpers, got %d", recSDK.Code)
+	}
+
+	tok, _ := signer.IssueSandboxToken("acl-sandbox", time.Hour)
+	doData := func(method, path string, body string) *httptest.ResponseRecorder {
+		var rdr io.Reader
+		if body != "" {
+			rdr = strings.NewReader(body)
+		}
+		req := httptest.NewRequest(method, path, rdr)
+		req.Header.Set("X-ToolBay-Token", tok)
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		rec := httptest.NewRecorder()
+		sandboxSrv.Handler.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// KV: GET allowed (200), PUT & DELETE blocked (403)
+	if rec := doData(http.MethodGet, "/_data/acl-sandbox/kv/config", ""); rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 GET kv when kv_readonly=true, got %d", rec.Code)
+	}
+	if rec := doData(http.MethodPut, "/_data/acl-sandbox/kv/config", `{"value":"x"}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 PUT kv when kv_readonly=true, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if rec := doData(http.MethodDelete, "/_data/acl-sandbox/kv/config", ""); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 DELETE kv when kv_readonly=true, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// catalog (read_only): GET 200, POST/PATCH/DELETE 403
+	if rec := doData(http.MethodGet, "/_data/acl-sandbox/tables/catalog", ""); rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 GET read_only table, got %d", rec.Code)
+	}
+	if rec := doData(http.MethodPost, "/_data/acl-sandbox/tables/catalog", `{"data":{"name":"hack"}}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 POST read_only table, got %d", rec.Code)
+	}
+	if rec := doData(http.MethodPatch, "/_data/acl-sandbox/tables/catalog/"+catRow.ID, `{"data":{"name":"hack"}}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 PATCH read_only table, got %d", rec.Code)
+	}
+
+	// votes (append_only): POST 201, GET 200, PATCH/PUT/DELETE row & DELETE table clear -> 403
+	recVote := doData(http.MethodPost, "/_data/acl-sandbox/tables/votes", `{"data":{"choice":"A"}}`)
+	if recVote.Code != http.StatusCreated {
+		t.Fatalf("expected 201 POST append_only table, got %d: %s", recVote.Code, recVote.Body.String())
+	}
+	var voteRow service.RowDTO
+	_ = json.Unmarshal(recVote.Body.Bytes(), &voteRow)
+	if rec := doData(http.MethodPatch, "/_data/acl-sandbox/tables/votes/"+voteRow.ID, `{"data":{"choice":"B"}}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 PATCH append_only row, got %d", rec.Code)
+	}
+	if rec := doData(http.MethodDelete, "/_data/acl-sandbox/tables/votes/"+voteRow.ID, ""); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 DELETE append_only row, got %d", rec.Code)
+	}
+	if rec := doData(http.MethodDelete, "/_data/acl-sandbox/tables/votes", ""); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 DELETE append_only clear table, got %d", rec.Code)
+	}
+
+	// Update table ACL via PUT /api/toolbay/tools/{slug}/table-acl to set wildcard read_only
+	reqSetACL := httptest.NewRequest(http.MethodPut, "/api/toolbay/tools/acl-sandbox/table-acl", strings.NewReader(`{"table":"*","mode":"read_only"}`))
+	reqSetACL.Header.Set("Content-Type", "application/json")
+	reqSetACL.Header.Set("Authorization", "Bearer "+regOwner.Token)
+	recSetACL := httptest.NewRecorder()
+	mux.ServeHTTP(recSetACL, reqSetACL)
+	if recSetACL.Code != http.StatusOK {
+		t.Fatalf("PUT table-acl: %d %s", recSetACL.Code, recSetACL.Body.String())
+	}
+	if rec := doData(http.MethodPost, "/_data/acl-sandbox/tables/unlisted", `{"data":{"x":1}}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 POST unlisted table under *:read_only, got %d", rec.Code)
+	}
+}
+
+func TestSandboxTrackPropsAndAnalyticsGroupBy(t *testing.T) {
+	_, authProvider, signer, mux, sandboxSrv := makeAPITestEnv(t)
+
+	regOwner, err := authProvider.Register(t.Context(), auth.RegisterInput{
+		Email:           "an-owner@example.com",
+		Password:        "password123",
+		PasswordConfirm: "password123",
+		Name:            "AnOwner",
+	})
+	if err != nil {
+		t.Fatalf("register owner: %v", err)
+	}
+
+	reqPub := httptest.NewRequest(http.MethodPost, "/api/toolbay/tools/publish", strings.NewReader(`{"slug":"props-http","name":"Props HTTP","visibility":"public","html":"<html><body>ok</body></html>"}`))
+	reqPub.Header.Set("Content-Type", "application/json")
+	reqPub.Header.Set("Authorization", "Bearer "+regOwner.Token)
+	recPub := httptest.NewRecorder()
+	mux.ServeHTTP(recPub, reqPub)
+	if recPub.Code != http.StatusCreated {
+		t.Fatalf("publish props-http: %d %s", recPub.Code, recPub.Body.String())
+	}
+
+	tok, _ := signer.IssueSandboxToken("props-http", time.Hour)
+	for _, payload := range []string{
+		`{"event":"share","props":{"channel":"wechat","step":1}}`,
+		`{"event":"share","props":{"channel":"wechat","step":1}}`,
+		`{"event":"share","props":{"channel":"link","step":2}}`,
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/_data/props-http/track", strings.NewReader(payload))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-ToolBay-Token", tok)
+		rec := httptest.NewRecorder()
+		sandboxSrv.Handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusAccepted {
+			t.Fatalf("track event: %d %s", rec.Code, rec.Body.String())
+		}
+	}
+
+	reqAnalytics := httptest.NewRequest(http.MethodGet, "/api/toolbay/tools/props-http/analytics?days=7&event=share&group_by=channel,step&limit=10", nil)
+	reqAnalytics.Header.Set("Authorization", "Bearer "+regOwner.Token)
+	recAnalytics := httptest.NewRecorder()
+	mux.ServeHTTP(recAnalytics, reqAnalytics)
+	if recAnalytics.Code != http.StatusOK {
+		t.Fatalf("GET analytics: %d %s", recAnalytics.Code, recAnalytics.Body.String())
+	}
+	var resp service.ToolAnalyticsResponse
+	if err := json.Unmarshal(recAnalytics.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode analytics response: %v", err)
+	}
+	if len(resp.AvailablePropKeys) != 2 || len(resp.Breakdown) != 2 {
+		t.Fatalf("unexpected analytics breakdown response: %+v", resp)
+	}
+	if resp.Breakdown[0].Count != 2 || resp.Breakdown[0].Dimensions["channel"] != "wechat" || resp.Breakdown[0].Dimensions["step"] != "1" {
+		t.Fatalf("unexpected top breakdown item: %+v", resp.Breakdown[0])
+	}
+}
+
+func TestManagementOGImageUploadAndSandboxServing(t *testing.T) {
+	_, authProvider, _, mux, sandboxSrv := makeAPITestEnv(t)
+
+	regOwner, err := authProvider.Register(t.Context(), auth.RegisterInput{
+		Email:           "og-owner@example.com",
+		Password:        "password123",
+		PasswordConfirm: "password123",
+		Name:            "OGOwner",
+	})
+	if err != nil {
+		t.Fatalf("register owner: %v", err)
+	}
+
+	reqPub := httptest.NewRequest(http.MethodPost, "/api/toolbay/tools/publish", strings.NewReader(`{"slug":"og-http","name":"OG HTTP","visibility":"public","html":"<html><head><title>OG</title></head><body>hi</body></html>"}`))
+	reqPub.Header.Set("Content-Type", "application/json")
+	reqPub.Header.Set("Authorization", "Bearer "+regOwner.Token)
+	recPub := httptest.NewRecorder()
+	mux.ServeHTTP(recPub, reqPub)
+	if recPub.Code != http.StatusCreated {
+		t.Fatalf("publish og-http: %d %s", recPub.Code, recPub.Body.String())
+	}
+
+	// Build a valid JPEG cover image
+	img := image.NewRGBA(image.Rect(0, 0, 120, 63))
+	img.Set(0, 0, color.RGBA{R: 0xF2, G: 0x64, B: 0x30, A: 0xFF})
+	var jpegBuf bytes.Buffer
+	if err := jpeg.Encode(&jpegBuf, img, nil); err != nil {
+		t.Fatalf("encode jpeg: %v", err)
+	}
+	jpegBytes := jpegBuf.Bytes()
+
+	// Upload via multipart PUT /api/toolbay/tools/og-http/og-image
+	var mpBuf bytes.Buffer
+	mw := multipart.NewWriter(&mpBuf)
+	fw, _ := mw.CreateFormFile("file", "cover.jpg")
+	_, _ = fw.Write(jpegBytes)
+	_ = mw.Close()
+
+	reqPut := httptest.NewRequest(http.MethodPut, "/api/toolbay/tools/og-http/og-image", &mpBuf)
+	reqPut.Header.Set("Content-Type", mw.FormDataContentType())
+	reqPut.Header.Set("Authorization", "Bearer "+regOwner.Token)
+	recPut := httptest.NewRecorder()
+	mux.ServeHTTP(recPut, reqPut)
+	if recPut.Code != http.StatusOK {
+		t.Fatalf("PUT og-image: %d %s", recPut.Code, recPut.Body.String())
+	}
+	var putResp struct {
+		Tool service.ToolDTO `json:"tool"`
+	}
+	_ = json.Unmarshal(recPut.Body.Bytes(), &putResp)
+	if !putResp.Tool.HasCustomOGImage || len(putResp.Tool.OGImageTag) != 8 {
+		t.Fatalf("expected has_custom_og_image=true & 8-char og_image_tag, got %+v", putResp.Tool)
+	}
+
+	// HTML includes ?v=1&t=<og_image_tag> in og:image meta tag
+	reqHTML := httptest.NewRequest(http.MethodGet, "https://og-http.app.toolbay.kapukapu.cn/", nil)
+	recHTML := httptest.NewRecorder()
+	sandboxSrv.Handler.ServeHTTP(recHTML, reqHTML)
+	if recHTML.Code != http.StatusOK {
+		t.Fatalf("GET sandbox html: %d", recHTML.Code)
+	}
+	wantOGMeta := "/_sdk/og/og-http.png?v=1&amp;t=" + putResp.Tool.OGImageTag
+	if !strings.Contains(recHTML.Body.String(), wantOGMeta) {
+		t.Fatalf("expected og:image meta URL to contain %q, got:\n%s", wantOGMeta, recHTML.Body.String())
+	}
+
+	// GET /_sdk/og/og-http.png serves the uploaded custom JPEG bytes & mime type
+	reqOG := httptest.NewRequest(http.MethodGet, "https://og-http.app.toolbay.kapukapu.cn/_sdk/og/og-http.png?v=1&t="+putResp.Tool.OGImageTag, nil)
+	recOG := httptest.NewRecorder()
+	sandboxSrv.Handler.ServeHTTP(recOG, reqOG)
+	if recOG.Code != http.StatusOK || recOG.Header().Get("Content-Type") != "image/jpeg" {
+		t.Fatalf("expected 200 image/jpeg for custom OG image, got %d (%q)", recOG.Code, recOG.Header().Get("Content-Type"))
+	}
+	if !bytes.Equal(recOG.Body.Bytes(), jpegBytes) {
+		t.Fatalf("expected custom OG image bytes to match uploaded JPEG")
+	}
+
+	// DELETE /api/toolbay/tools/og-http/og-image restores default generated PNG
+	reqDel := httptest.NewRequest(http.MethodDelete, "/api/toolbay/tools/og-http/og-image", nil)
+	reqDel.Header.Set("Authorization", "Bearer "+regOwner.Token)
+	recDel := httptest.NewRecorder()
+	mux.ServeHTTP(recDel, reqDel)
+	if recDel.Code != http.StatusOK {
+		t.Fatalf("DELETE og-image: %d %s", recDel.Code, recDel.Body.String())
+	}
+
+	reqOGFallback := httptest.NewRequest(http.MethodGet, "https://og-http.app.toolbay.kapukapu.cn/_sdk/og/og-http.png", nil)
+	recOGFallback := httptest.NewRecorder()
+	sandboxSrv.Handler.ServeHTTP(recOGFallback, reqOGFallback)
+	if recOGFallback.Code != http.StatusOK || recOGFallback.Header().Get("Content-Type") != "image/png" {
+		t.Fatalf("expected fallback 200 image/png after deleting custom OG image, got %d (%q)", recOGFallback.Code, recOGFallback.Header().Get("Content-Type"))
+	}
+	cfgPNG, err := png.DecodeConfig(bytes.NewReader(recOGFallback.Body.Bytes()))
+	if err != nil || cfgPNG.Width != 1200 || cfgPNG.Height != 630 {
+		t.Fatalf("expected 1200x630 fallback OG PNG, got %+v err=%v", cfgPNG, err)
 	}
 }

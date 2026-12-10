@@ -5,14 +5,17 @@ import {
   Archive,
   ArrowLeft,
   Clock,
+  Image as ImageIcon,
   Lock,
   Monitor,
   Plus,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
+  SlidersHorizontal,
   Smartphone,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import { ApiError, api, buildPreviewURL, buildToolURL } from '../api';
 import type { WorkspaceTab } from '../feedbackHelpers';
@@ -23,7 +26,13 @@ import { SharePopover } from './SharePopover';
 import { useToast } from './Toast';
 import { ToolAnalyticsPanel } from './ToolAnalyticsPanel';
 import { ToolFeedbackPanel } from './ToolFeedbackPanel';
-import type { PublicConfig, ToolItem, ToolLifecycleStatus, VersionItem } from '../types';
+import type {
+  PublicConfig,
+  ToolAnalyticsResponse,
+  ToolItem,
+  ToolLifecycleStatus,
+  VersionItem,
+} from '../types';
 
 export type { WorkspaceTab };
 
@@ -69,7 +78,17 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
   const [editStrict, setEditStrict] = useState(true);
   const [editCDN, setEditCDN] = useState(false);
   const [editReadOnly, setEditReadOnly] = useState(false);
+  const [editKVReadOnly, setEditKVReadOnly] = useState(false);
   const [editAllowRemix, setEditAllowRemix] = useState(false);
+  const [ogUploading, setOgUploading] = useState(false);
+  const [ogDeleting, setOgDeleting] = useState(false);
+
+  // Analytics breakdown state
+  const [analyticsDays, setAnalyticsDays] = useState<7 | 30>(7);
+  const [analyticsEvent, setAnalyticsEvent] = useState('');
+  const [analyticsGroupBy, setAnalyticsGroupBy] = useState<string[]>([]);
+  const [analytics, setAnalytics] = useState<ToolAnalyticsResponse | null>(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
   const [editAllowIndex, setEditAllowIndex] = useState(true);
   const [editPinned, setEditPinned] = useState(false);
   const [editPasscode, setEditPasscode] = useState('');
@@ -105,6 +124,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
         setEditStrict(res.tool.strict_csp);
         setEditCDN(res.tool.allow_external_cdn);
         setEditReadOnly(res.tool.data_readonly);
+        setEditKVReadOnly(Boolean(res.tool.kv_readonly));
         setEditAllowRemix(Boolean(res.tool.allow_remix));
         setEditAllowIndex(res.tool.allow_index ?? true);
         setEditPinned(Boolean(res.tool.pinned));
@@ -136,10 +156,36 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
 
   useEffect(() => {
     setFeedbackVersionFilter(0);
+    setAnalyticsEvent('');
+    setAnalyticsGroupBy([]);
+    setAnalytics(null);
     void loadTool(true);
   }, [slug, isLoggedIn]);
 
   const canManage = Boolean(tool?.can_manage);
+
+  useEffect(() => {
+    if (tab !== 'analytics' || !canManage) return;
+    let active = true;
+    setAnalyticsLoading(true);
+    api
+      .getToolAnalytics(slug, analyticsDays, {
+        event: analyticsEvent || undefined,
+        groupBy: analyticsGroupBy.length > 0 ? analyticsGroupBy : undefined,
+      })
+      .then((res) => {
+        if (active) setAnalytics(res);
+      })
+      .catch(() => {
+        if (active) setAnalytics(null);
+      })
+      .finally(() => {
+        if (active) setAnalyticsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [slug, tab, canManage, analyticsDays, analyticsEvent, analyticsGroupBy]);
 
   const liveUrl = useMemo(() => buildToolURL(config, slug), [config, slug]);
   const viewingHistorical = Boolean(
@@ -189,6 +235,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
         visibility: editVis,
         allow_external_cdn: editCDN,
         data_readonly: editReadOnly,
+        kv_readonly: editKVReadOnly,
         allow_remix: editAllowRemix,
         allow_index: editAllowIndex,
       };
@@ -218,6 +265,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
   const syncToolLifecycleFields = (nextTool: ToolItem) => {
     setTool(nextTool);
     setEditReadOnly(nextTool.data_readonly);
+    setEditKVReadOnly(Boolean(nextTool.kv_readonly));
     setEditAllowRemix(Boolean(nextTool.allow_remix));
     setEditAllowIndex(nextTool.allow_index ?? true);
     setSunsetNotice(nextTool.sunset_notice || '');
@@ -264,6 +312,44 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
       notify(err instanceof Error ? err.message : '开启下线冷静期失败', 'error');
     } finally {
       setLifecycleSaving(false);
+    }
+  };
+
+  const handleUploadOGImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const validType = file.type === 'image/png' || file.type === 'image/jpeg';
+    if (!validType) {
+      notify('仅支持 PNG 或 JPG 格式的图片', 'error');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      notify('封面图片大小不能超过 2 MB', 'error');
+      return;
+    }
+    setOgUploading(true);
+    try {
+      const res = await api.uploadToolOGImage(slug, file);
+      setTool(res.tool);
+      notify('社交分享封面图已更新', 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '上传封面图失败', 'error');
+    } finally {
+      setOgUploading(false);
+    }
+  };
+
+  const handleDeleteOGImage = async () => {
+    setOgDeleting(true);
+    try {
+      const res = await api.deleteToolOGImage(slug);
+      setTool(res.tool);
+      notify('已恢复默认社交分享封面图', 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '重置封面图失败', 'error');
+    } finally {
+      setOgDeleting(false);
     }
   };
 
@@ -525,6 +611,139 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
                 setTab('feedback');
               }}
             />
+            {analytics?.available_prop_keys && analytics.available_prop_keys.length > 0 && (
+              <div className="mx-auto max-w-5xl px-4 pb-10 sm:px-6">
+                <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="t-heading flex items-center gap-2">
+                        <SlidersHorizontal className="h-4 w-4 text-[var(--accent)]" />
+                        事件属性维度拆解
+                      </h3>
+                      <p className="t-sm mt-0.5 text-[var(--ink-secondary)]">
+                        选择要分组统计的属性维度与事件类型，查看自定义埋点的明细分布
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        aria-label="筛选自定义事件"
+                        value={analyticsEvent}
+                        onChange={(e) => setAnalyticsEvent(e.target.value)}
+                        className="t-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-medium text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
+                      >
+                        <option value="">全部事件</option>
+                        {(analytics.events || []).map((ev) => (
+                          <option key={ev.event_name} value={ev.event_name}>
+                            {ev.event_name} ({ev.count})
+                          </option>
+                        ))}
+                      </select>
+
+                      <SpringTabs
+                        layoutId="analytics-breakdown-period"
+                        size="sm"
+                        value={String(analyticsDays)}
+                        onChange={(v) => setAnalyticsDays(Number(v) as 7 | 30)}
+                        options={[
+                          { value: '7', label: '近 7 天' },
+                          { value: '30', label: '近 30 天' },
+                        ]}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap items-center gap-2">
+                    <span className="t-sm text-[var(--ink-muted)]">分组维度：</span>
+                    {analytics.available_prop_keys.map((key) => {
+                      const active = analyticsGroupBy.includes(key);
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() =>
+                            setAnalyticsGroupBy((prev) =>
+                              prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+                            )
+                          }
+                          className={`t-sm t-mono rounded-full border px-3 py-1 font-medium transition-colors ease-studio ${
+                            active
+                              ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                              : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]'
+                          }`}
+                        >
+                          {key}
+                        </button>
+                      );
+                    })}
+                    {analyticsGroupBy.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setAnalyticsGroupBy([])}
+                        className="t-sm px-2 py-1 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                      >
+                        清空
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="mt-4 overflow-x-auto">
+                    {analyticsLoading ? (
+                      <div className="t-sm py-8 text-center text-[var(--ink-muted)]">
+                        正在汇总维度数据...
+                      </div>
+                    ) : analytics.breakdown && analytics.breakdown.length > 0 ? (
+                      <table className="w-full border-collapse text-left">
+                        <thead>
+                          <tr className="t-sm border-b border-[var(--border-hairline)] text-[var(--ink-muted)]">
+                            <th className="py-2 pr-3 font-medium">事件名</th>
+                            <th className="py-2 px-3 font-medium">维度值</th>
+                            <th className="py-2 pl-3 text-right font-medium">次数</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[var(--border-hairline)]">
+                          {analytics.breakdown.map((row, idx) => {
+                            const entries = Object.entries(row.dimensions || {});
+                            return (
+                              <tr key={`${row.event_name}-${idx}`} className="t-sm">
+                                <td className="t-mono py-2.5 pr-3 font-medium text-[var(--ink-primary)]">
+                                  {row.event_name}
+                                </td>
+                                <td className="py-2.5 px-3">
+                                  {entries.length > 0 ? (
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {entries.map(([k, v]) => (
+                                        <span
+                                          key={k}
+                                          className="t-sm t-mono rounded-md bg-[var(--bg-canvas)] px-2 py-0.5 text-[var(--ink-secondary)]"
+                                        >
+                                          {k}={v || '-'}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  ) : (
+                                    <span className="text-[var(--ink-muted)]">-</span>
+                                  )}
+                                </td>
+                                <td className="t-num py-2.5 pl-3 text-right font-semibold text-[var(--ink-primary)]">
+                                  {row.count.toLocaleString()}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    ) : (
+                      <div className="t-sm py-8 text-center text-[var(--ink-muted)]">
+                        {analyticsGroupBy.length === 0
+                          ? '点击上方属性维度标签，即可按维度拆解查看事件统计'
+                          : '当前筛选条件下暂无拆解数据'}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
           </motion.div>
         )}
 
@@ -554,7 +773,11 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
           >
-            <DataWorkspace slug={slug} />
+            <DataWorkspace
+              slug={slug}
+              tableAcl={tool.table_acl}
+              onToolUpdated={(nextTool) => setTool(nextTool)}
+            />
           </motion.div>
         )}
 
@@ -816,6 +1039,14 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
                 />
               </label>
               <label className="t-body flex items-center justify-between gap-4">
+                <span>公开访问时 KV 设为只读（访客只读，仅作者管理台或授权令牌可更新）</span>
+                <input
+                  type="checkbox"
+                  checked={editKVReadOnly}
+                  onChange={(e) => setEditKVReadOnly(e.target.checked)}
+                />
+              </label>
+              <label className="t-body flex items-center justify-between gap-4">
                 <span>允许其他用户复刻此应用源码（默认关闭，仅公开或退场阶段可复刻）</span>
                 <input
                   type="checkbox"
@@ -853,6 +1084,55 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
           </form>
 
           <div className="space-y-4">
+            <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="t-heading flex items-center gap-2">
+                  <ImageIcon className="h-4 w-4 text-[var(--accent)]" />
+                  社交分享封面图
+                </h3>
+                <span
+                  className={`t-sm rounded-md px-2 py-0.5 font-medium ${
+                    tool.has_custom_og_image
+                      ? 'bg-[var(--mint-soft)] text-[var(--ok)]'
+                      : 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)]'
+                  }`}
+                >
+                  {tool.has_custom_og_image ? '已自定义封面' : '默认自动封面'}
+                </span>
+              </div>
+              <p className="t-sm mt-1.5 text-[var(--ink-secondary)]">
+                用于微信、飞书、Slack 等链接分享卡片预览（支持 PNG / JPG，大小不超过 2 MB）。
+              </p>
+              {tool.has_custom_og_image && tool.og_image_tag && (
+                <p className="t-sm t-mono mt-1.5 text-[var(--ink-muted)]">
+                  封面标识：{tool.og_image_tag}
+                </p>
+              )}
+              <div className="mt-4 flex flex-wrap items-center gap-2">
+                <label className="t-sm inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]">
+                  <Upload className="h-4 w-4 text-[var(--ink-secondary)]" />
+                  {ogUploading ? '上传中...' : tool.has_custom_og_image ? '更换封面图' : '上传封面图'}
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,.png,.jpg,.jpeg"
+                    disabled={ogUploading || ogDeleting}
+                    onChange={(e) => void handleUploadOGImage(e)}
+                    className="sr-only"
+                  />
+                </label>
+                {tool.has_custom_og_image && (
+                  <button
+                    type="button"
+                    disabled={ogUploading || ogDeleting}
+                    onClick={() => void handleDeleteOGImage()}
+                    className="t-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)] disabled:opacity-50"
+                  >
+                    {ogDeleting ? '重置中...' : '恢复默认'}
+                  </button>
+                )}
+              </div>
+            </div>
+
             <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
               <h3 className="t-heading">内网外链检查</h3>
               {tool.external_urls && tool.external_urls.length > 0 ? (

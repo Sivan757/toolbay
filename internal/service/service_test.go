@@ -6,8 +6,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -1036,6 +1040,381 @@ func TestSEOAllowIndexAndListIndexableToolRecords(t *testing.T) {
 	}
 	if !remixed.AllowIndex {
 		t.Fatal("expected remixed tool to reset allow_index=true")
+	}
+}
+
+func makeTestPNG(t *testing.T, w, h int) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	img.Set(0, 0, color.RGBA{R: 0x23, G: 0x47, B: 0xE5, A: 0xFF})
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatalf("encode test png: %v", err)
+	}
+	return buf.Bytes()
+}
+
+func TestScopedTokensAndScopePermissions(t *testing.T) {
+	svc := newTestService(t)
+	owner := &auth.Actor{ID: "u_tok_1", Email: "tok1@example.com", Name: "Owner", Role: "user"}
+	other := &auth.Actor{ID: "u_tok_2", Email: "tok2@example.com", Name: "Other", Role: "user"}
+
+	if _, _, err := svc.Publish(PublishInput{
+		Slug:       "tok-app-a",
+		Name:       "App A",
+		Visibility: "public",
+		HTMLBytes:  []byte(`<html><body>A</body></html>`),
+		Activate:   true,
+	}, owner); err != nil {
+		t.Fatalf("publish app-a: %v", err)
+	}
+	if _, _, err := svc.Publish(PublishInput{
+		Slug:       "tok-app-b",
+		Name:       "App B",
+		Visibility: "private",
+		HTMLBytes:  []byte(`<html><body>B</body></html>`),
+		Activate:   true,
+	}, owner); err != nil {
+		t.Fatalf("publish app-b: %v", err)
+	}
+	if _, _, err := svc.Publish(PublishInput{
+		Slug:       "other-user-app",
+		Name:       "Other App",
+		Visibility: "public",
+		HTMLBytes:  []byte(`<html><body>Other</body></html>`),
+		Activate:   true,
+	}, other); err != nil {
+		t.Fatalf("publish other-user-app: %v", err)
+	}
+
+	// 1. Default legacy full-account token preserves full permissions including delete
+	fullRes, err := svc.CreateAPIToken("Legacy CLI", nil, owner)
+	if err != nil {
+		t.Fatalf("create full token: %v", err)
+	}
+	if len(fullRes.Token.AllowedSlugs) != 0 {
+		t.Fatalf("expected empty allowed_slugs for full token, got %v", fullRes.Token.AllowedSlugs)
+	}
+	fullActor, err := svc.ValidateAPIToken(fullRes.RawToken)
+	if err != nil {
+		t.Fatalf("validate full token: %v", err)
+	}
+	if fullActor.IsScopedToken() {
+		t.Fatal("expected full token IsScopedToken() == false")
+	}
+	for _, sc := range []string{"deploy", "publish", "read", "data", "data:read", "data:write", "analytics:read", "delete"} {
+		if !fullActor.HasScope(sc) {
+			t.Fatalf("expected legacy full token to have scope %q", sc)
+		}
+	}
+
+	// 2. Reject unknown scopes & reject minting scoped token for another user's slug
+	if _, err := svc.CreateAPITokenWithOptions("Bad Scope", []string{"deploy", "bogus"}, []string{"tok-app-a"}, owner); err == nil {
+		t.Fatal("expected unknown scope to be rejected")
+	}
+	if _, err := svc.CreateAPITokenWithOptions("Steal Slug", []string{"deploy"}, []string{"other-user-app"}, owner); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected ErrForbidden when scoping to another user's app, got %v", err)
+	}
+
+	// 3. Single-app scoped token with default scopes excludes delete
+	ciRes, err := svc.CreateAPITokenWithOptions("CI App A", nil, []string{"tok-app-a", "TOK-APP-A"}, owner)
+	if err != nil {
+		t.Fatalf("create scoped token: %v", err)
+	}
+	if len(ciRes.Token.AllowedSlugs) != 1 || ciRes.Token.AllowedSlugs[0] != "tok-app-a" {
+		t.Fatalf("expected deduplicated allowed_slugs [tok-app-a], got %v", ciRes.Token.AllowedSlugs)
+	}
+	ciActor, err := svc.ValidateAPIToken(ciRes.RawToken)
+	if err != nil {
+		t.Fatalf("validate scoped token: %v", err)
+	}
+	if !ciActor.IsScopedToken() {
+		t.Fatal("expected IsScopedToken() == true")
+	}
+	if !ciActor.AllowsSlug("tok-app-a") || ciActor.AllowsSlug("tok-app-b") {
+		t.Fatal("unexpected AllowsSlug behavior on scoped token")
+	}
+	if !ciActor.HasScope("deploy") || !ciActor.HasScope("publish") || !ciActor.HasScope("data:read") || !ciActor.HasScope("data:write") || !ciActor.HasScope("analytics:read") {
+		t.Fatalf("expected default scoped CI token to allow deploy/data/analytics, got scopes=%v", ciActor.TokenScopes)
+	}
+	if ciActor.HasScope("delete") {
+		t.Fatal("expected default scoped CI token to NOT have delete scope")
+	}
+
+	// Scoped token cannot mint/list/delete API tokens
+	if _, err := svc.CreateAPITokenWithOptions("SubToken", nil, nil, ciActor); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected ErrForbidden creating token from scoped token, got %v", err)
+	}
+	if _, err := svc.ListAPITokens(ciActor); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected ErrForbidden listing tokens from scoped token, got %v", err)
+	}
+	if err := svc.DeleteAPIToken(fullRes.Token.ID, ciActor); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected ErrForbidden deleting token from scoped token, got %v", err)
+	}
+
+	// Scoped token can manage/publish tok-app-a, cannot manage/publish tok-app-b
+	if _, err := svc.RequireManage("tok-app-a", ciActor); err != nil {
+		t.Fatalf("RequireManage tok-app-a: %v", err)
+	}
+	if _, err := svc.RequireManage("tok-app-b", ciActor); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected ErrForbidden for tok-app-b, got %v", err)
+	}
+	if _, _, err := svc.Publish(PublishInput{
+		Slug:       "tok-app-b",
+		HTMLBytes:  []byte(`<html><body>hack</body></html>`),
+		Activate:   true,
+	}, ciActor); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected ErrForbidden publishing tok-app-b with scoped token, got %v", err)
+	}
+
+	// ListTools(scope=mine) filters to allowed_slugs only
+	mineTools, err := svc.ListTools(ciActor, "mine")
+	if err != nil {
+		t.Fatalf("ListTools mine: %v", err)
+	}
+	if len(mineTools) != 1 || mineTools[0].Slug != "tok-app-a" {
+		t.Fatalf("expected ListTools(mine) to return only tok-app-a, got %+v", mineTools)
+	}
+
+	// Explicit delete scope on scoped token grants delete
+	delRes, err := svc.CreateAPITokenWithOptions("CI Delete", []string{"deploy", "delete"}, []string{"tok-app-a"}, owner)
+	if err != nil {
+		t.Fatalf("create scoped delete token: %v", err)
+	}
+	delActor, err := svc.ValidateAPIToken(delRes.RawToken)
+	if err != nil {
+		t.Fatalf("validate scoped delete token: %v", err)
+	}
+	if !delActor.HasScope("delete") || delActor.HasScope("data:write") {
+		t.Fatalf("unexpected scope resolution on explicit delete token: %v", delActor.TokenScopes)
+	}
+}
+
+func TestTableAndKVACLValidation(t *testing.T) {
+	svc := newTestService(t)
+	user := &auth.Actor{ID: "u_acl", Email: "acl@example.com", Name: "ACLUser", Role: "user"}
+
+	parsed, err := ParseTableACLString("votes:append_only, config=read_only, logs:read_write, *:read_only")
+	if err != nil {
+		t.Fatalf("ParseTableACLString: %v", err)
+	}
+	if _, hasLogs := parsed["logs"]; hasLogs {
+		t.Fatal("expected read_write entry to be omitted during normalization")
+	}
+	if parsed["votes"] != TableACLAppendOnly || parsed["config"] != TableACLReadOnly || parsed["*"] != TableACLReadOnly {
+		t.Fatalf("unexpected parsed table ACL: %+v", parsed)
+	}
+	if ResolveTableACL(parsed, "votes") != TableACLAppendOnly || ResolveTableACL(parsed, "unknown") != TableACLReadOnly {
+		t.Fatal("unexpected ResolveTableACL wildcard/exact behavior")
+	}
+	if ResolveTableACL(nil, "any") != TableACLReadWrite {
+		t.Fatal("expected empty ACL to default to read_write")
+	}
+
+	if _, err := ParseTableACLString("bad table:read_only"); err == nil {
+		t.Fatal("expected invalid table identifier to fail")
+	}
+	if _, err := ParseTableACLString("votes:write_only"); err == nil {
+		t.Fatal("expected invalid ACL mode to fail")
+	}
+
+	kvRO := true
+	tool, _, err := svc.Publish(PublishInput{
+		Slug:       "acl-app",
+		Name:       "ACL App",
+		Visibility: "public",
+		KVReadOnly: &kvRO,
+		TableACL:   map[string]string{"votes": TableACLAppendOnly},
+		HTMLBytes:  []byte(`<html><body>ACL</body></html>`),
+		Activate:   true,
+	}, user)
+	if err != nil {
+		t.Fatalf("publish acl-app: %v", err)
+	}
+	if !tool.KVReadOnly || tool.TableACL["votes"] != TableACLAppendOnly {
+		t.Fatalf("unexpected published ACL fields: %+v", tool)
+	}
+
+	updated, err := svc.SetTableACL("acl-app", "catalog", TableACLReadOnly, user)
+	if err != nil {
+		t.Fatalf("SetTableACL: %v", err)
+	}
+	if updated.TableACL["catalog"] != TableACLReadOnly || updated.TableACL["votes"] != TableACLAppendOnly {
+		t.Fatalf("unexpected TableACL after SetTableACL: %+v", updated.TableACL)
+	}
+
+	// Clearing a table back to read_write removes it from the stored map
+	cleared, err := svc.SetTableACL("acl-app", "votes", TableACLReadWrite, user)
+	if err != nil {
+		t.Fatalf("SetTableACL read_write: %v", err)
+	}
+	if _, exists := cleared.TableACL["votes"]; exists || cleared.TableACL["catalog"] != TableACLReadOnly {
+		t.Fatalf("expected votes omitted after setting read_write, got %+v", cleared.TableACL)
+	}
+}
+
+func TestAnalyticsPropsSanitizationGroupingAndOverflow(t *testing.T) {
+	svc := newTestService(t)
+	user := &auth.Actor{ID: "u_props", Email: "props@example.com", Name: "PropsUser", Role: "user"}
+
+	if _, _, err := svc.Publish(PublishInput{
+		Slug:       "props-app",
+		Name:       "Props App",
+		Visibility: "public",
+		HTMLBytes:  []byte(`<html><body>Props</body></html>`),
+		Activate:   true,
+	}, user); err != nil {
+		t.Fatalf("publish props-app: %v", err)
+	}
+
+	// Verify SanitizeEventProps rules
+	sanitized := SanitizeEventProps(map[string]any{
+		"z_last":   "ignore_6th",
+		"plan":     "  pro  ",
+		"step":     2,
+		"ratio":    1.5,
+		"active":   true,
+		"country":  strings.Repeat("中", 80),
+		"bad key!": "drop",
+		"empty":    "   ",
+		"nil_val":  nil,
+		"nested":   map[string]any{"a": 1},
+		"arr":      []string{"x"},
+	})
+	// Alphabetical first 5 valid keys: active, country, plan, ratio, step (z_last dropped)
+	if len(sanitized) != 5 {
+		t.Fatalf("expected 5 sanitized keys, got %d: %+v", len(sanitized), sanitized)
+	}
+	if _, hasZ := sanitized["z_last"]; hasZ {
+		t.Fatal("expected z_last to be truncated beyond 5 keys")
+	}
+	if sanitized["plan"] != "pro" || sanitized["step"] != "2" || sanitized["ratio"] != "1.5" || sanitized["active"] != "true" {
+		t.Fatalf("unexpected scalar sanitization: %+v", sanitized)
+	}
+	if len([]rune(sanitized["country"])) != 64 {
+		t.Fatalf("expected rune truncation to 64, got %d", len([]rune(sanitized["country"])))
+	}
+
+	// Record structured events
+	svc.RecordEventWithPropsAsync("props-app", 1, "checkout", map[string]any{"plan": "pro", "channel": "web"})
+	svc.RecordEventWithPropsAsync("props-app", 1, "checkout", map[string]any{"plan": "pro", "channel": "web"})
+	svc.RecordEventWithPropsAsync("props-app", 1, "checkout", map[string]any{"plan": "free"})
+	svc.RecordEventWithPropsAsync("props-app", 1, "share", map[string]any{"channel": "wechat"})
+
+	res, err := svc.GetToolAnalyticsWithOptions("props-app", ToolAnalyticsQuery{
+		Days:    7,
+		Event:   "checkout",
+		GroupBy: []string{"plan", "channel"},
+	})
+	if err != nil {
+		t.Fatalf("GetToolAnalyticsWithOptions: %v", err)
+	}
+	if len(res.AvailablePropKeys) != 2 || res.AvailablePropKeys[0] != "channel" || res.AvailablePropKeys[1] != "plan" {
+		t.Fatalf("unexpected available_prop_keys: %v", res.AvailablePropKeys)
+	}
+	if len(res.Breakdown) != 2 {
+		t.Fatalf("expected 2 breakdown rows, got %+v", res.Breakdown)
+	}
+	if res.Breakdown[0].Count != 2 || res.Breakdown[0].Dimensions["plan"] != "pro" || res.Breakdown[0].Dimensions["channel"] != "web" {
+		t.Fatalf("unexpected first breakdown row: %+v", res.Breakdown[0])
+	}
+	if res.Breakdown[1].Count != 1 || res.Breakdown[1].Dimensions["plan"] != "free" || res.Breakdown[1].Dimensions["channel"] != "(none)" {
+		t.Fatalf("unexpected second breakdown row: %+v", res.Breakdown[1])
+	}
+
+	// Verify 200 distinct prop combos cap per (slug, day) -> overflow into __other__
+	for i := 0; i < maxPropCombosPerSlugDay+10; i++ {
+		svc.RecordEventWithPropsAsync("props-app", 1, "checkout", map[string]any{"bucket": fmt.Sprintf("b_%03d", i)})
+	}
+	if err := svc.FlushAnalytics(); err != nil {
+		t.Fatalf("flush overflow props: %v", err)
+	}
+	overflowRec, err := svc.App().FindFirstRecordByFilter(
+		schema.ColAnalyticsProps,
+		"tool_slug = 'props-app' && props_hash = '__other__'",
+	)
+	if err != nil || overflowRec == nil || overflowRec.GetInt("count") == 0 {
+		t.Fatalf("expected overflow record with props_hash='__other__', got rec=%v err=%v", overflowRec, err)
+	}
+
+	// Verify DeleteTool cleans up ColAnalyticsProps too
+	if err := svc.DeleteToolWithOptions("props-app", user, true); err != nil {
+		t.Fatalf("delete props-app: %v", err)
+	}
+	if cnt, _ := svc.App().CountRecords(schema.ColAnalyticsProps); cnt != 0 {
+		t.Fatalf("expected 0 remaining ColAnalyticsProps after delete, got %d", cnt)
+	}
+}
+
+func TestCustomOGImageAndCASGCProtection(t *testing.T) {
+	svc := newTestService(t)
+	user := &auth.Actor{ID: "u_og", Email: "og@example.com", Name: "OGUser", Role: "user"}
+
+	if _, _, err := svc.Publish(PublishInput{
+		Slug:       "og-app",
+		Name:       "OG App",
+		Visibility: "public",
+		HTMLBytes:  []byte(`<html><body>OG</body></html>`),
+		Activate:   true,
+	}, user); err != nil {
+		t.Fatalf("publish og-app: %v", err)
+	}
+
+	// Reject invalid/empty/oversized OG image
+	if _, err := svc.SetToolOGImage("og-app", nil, user); err == nil {
+		t.Fatal("expected empty OG image to fail")
+	}
+	if _, err := svc.SetToolOGImage("og-app", []byte(`<svg></svg>`), user); err == nil {
+		t.Fatal("expected SVG to be rejected for OG image")
+	}
+	if _, err := svc.SetToolOGImage("og-app", make([]byte, MaxOGImageBytes+1), user); err == nil {
+		t.Fatal("expected oversized OG image to fail")
+	}
+
+	pngBytes := makeTestPNG(t, 120, 63)
+	dto, err := svc.SetToolOGImage("og-app", pngBytes, user)
+	if err != nil {
+		t.Fatalf("SetToolOGImage: %v", err)
+	}
+	if !dto.HasCustomOGImage || len(dto.OGImageTag) != 8 {
+		t.Fatalf("expected custom OG image metadata on ToolDTO, got %+v", dto)
+	}
+
+	rec, err := svc.FindToolRecord("og-app")
+	if err != nil {
+		t.Fatalf("find og-app: %v", err)
+	}
+	ogHash := rec.GetString("og_image_hash")
+	if ogHash == "" || rec.GetString("og_image_mime") != "image/png" {
+		t.Fatalf("unexpected og_image fields: hash=%q mime=%q", ogHash, rec.GetString("og_image_mime"))
+	}
+
+	// RunCASGC(0) MUST retain custom OG image blob
+	gcRes, err := svc.RunCASGC(0)
+	if err != nil {
+		t.Fatalf("RunCASGC: %v", err)
+	}
+	if gcRes.Deleted != 0 {
+		t.Fatalf("expected 0 deleted blobs while OG image is referenced, got %+v", gcRes)
+	}
+	if _, err := svc.CAS().GetBytes(ogHash); err != nil {
+		t.Fatalf("expected custom OG blob to survive CAS GC: %v", err)
+	}
+
+	// Clearing OG image allows subsequent CAS GC to reclaim it
+	cleared, err := svc.ClearToolOGImage("og-app", user)
+	if err != nil {
+		t.Fatalf("ClearToolOGImage: %v", err)
+	}
+	if cleared.HasCustomOGImage || cleared.OGImageTag != "" {
+		t.Fatalf("expected custom OG image metadata cleared, got %+v", cleared)
+	}
+	gcAfter, err := svc.RunCASGC(0)
+	if err != nil {
+		t.Fatalf("RunCASGC after clear: %v", err)
+	}
+	if gcAfter.Deleted != 1 {
+		t.Fatalf("expected 1 deleted blob after clearing OG image, got %+v", gcAfter)
 	}
 }
 

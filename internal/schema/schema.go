@@ -15,9 +15,10 @@ const (
 	ColKV                = "tb_kv"
 	ColRows              = "tb_rows"
 	ColAPITokens         = "tb_api_tokens"
-	ColAnalyticsDaily    = "tb_analytics_daily"
-	ColAnalyticsVisitors = "tb_analytics_visitors"
-	ColFeedback          = "tb_feedback"
+	ColAnalyticsDaily      = "tb_analytics_daily"
+	ColAnalyticsVisitors   = "tb_analytics_visitors"
+	ColAnalyticsProps      = "tb_analytics_props_daily"
+	ColFeedback            = "tb_feedback"
 	ColUserProfiles      = "tb_user_profiles"
 	ColInviteCodes       = "tb_invite_codes"
 	ColSettings          = "tb_settings"
@@ -49,6 +50,9 @@ func EnsureSchema(app core.App, cfg *config.Config) error {
 		return err
 	}
 	if err := ensureAnalyticsVisitorsCollection(app); err != nil {
+		return err
+	}
+	if err := ensureAnalyticsPropsCollection(app); err != nil {
 		return err
 	}
 	if err := ensureFeedbackCollection(app); err != nil {
@@ -156,6 +160,22 @@ func ensureToolsCollection(app core.App) (*core.Collection, error) {
 			existing.Fields.Add(&core.BoolField{Name: "seo_noindex"})
 			changed = true
 		}
+		if existing.Fields.GetByName("table_acl") == nil {
+			existing.Fields.Add(&core.JSONField{Name: "table_acl", MaxSize: 65536})
+			changed = true
+		}
+		if existing.Fields.GetByName("kv_readonly") == nil {
+			existing.Fields.Add(&core.BoolField{Name: "kv_readonly"})
+			changed = true
+		}
+		if existing.Fields.GetByName("og_image_hash") == nil {
+			existing.Fields.Add(&core.TextField{Name: "og_image_hash", Max: 128})
+			changed = true
+		}
+		if existing.Fields.GetByName("og_image_mime") == nil {
+			existing.Fields.Add(&core.TextField{Name: "og_image_mime", Max: 64})
+			changed = true
+		}
 		if ownerAdded {
 			existing.AddIndex("idx_tb_tools_owner", false, "owner_id", "")
 		}
@@ -190,6 +210,10 @@ func ensureToolsCollection(app core.App) (*core.Collection, error) {
 		&core.TextField{Name: "redirect_url", Max: 500},
 		&core.BoolField{Name: "allow_remix"},
 		&core.BoolField{Name: "seo_noindex"},
+		&core.JSONField{Name: "table_acl", MaxSize: 65536},
+		&core.BoolField{Name: "kv_readonly"},
+		&core.TextField{Name: "og_image_hash", Max: 128},
+		&core.TextField{Name: "og_image_mime", Max: 64},
 		&core.AutodateField{Name: "created", OnCreate: true},
 		&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
 	)
@@ -293,9 +317,11 @@ func ensureRowsCollection(app core.App) error {
 func ensureAPITokensCollection(app core.App) error {
 	if existing, err := app.FindCollectionByNameOrId(ColAPITokens); err == nil {
 		changed := false
+		ownerAdded := false
 		if existing.Fields.GetByName("owner_id") == nil {
 			existing.Fields.Add(&core.TextField{Name: "owner_id", Max: 80})
 			changed = true
+			ownerAdded = true
 		}
 		if existing.Fields.GetByName("owner_email") == nil {
 			existing.Fields.Add(&core.TextField{Name: "owner_email", Max: 160})
@@ -309,8 +335,14 @@ func ensureAPITokensCollection(app core.App) error {
 			existing.Fields.Add(&core.TextField{Name: "owner_role", Max: 32})
 			changed = true
 		}
-		if changed {
+		if existing.Fields.GetByName("allowed_slugs") == nil {
+			existing.Fields.Add(&core.JSONField{Name: "allowed_slugs", MaxSize: 32768})
+			changed = true
+		}
+		if ownerAdded {
 			existing.AddIndex("idx_tb_api_tokens_owner", false, "owner_id", "")
+		}
+		if changed {
 			return app.Save(existing)
 		}
 		return nil
@@ -326,6 +358,7 @@ func ensureAPITokensCollection(app core.App) error {
 		&core.TextField{Name: "owner_name", Max: 120},
 		&core.TextField{Name: "owner_role", Max: 32},
 		&core.JSONField{Name: "scopes", MaxSize: 65536},
+		&core.JSONField{Name: "allowed_slugs", MaxSize: 32768},
 		&core.TextField{Name: "last_used_at", Max: 64},
 		&core.AutodateField{Name: "created", OnCreate: true},
 	)
@@ -364,6 +397,26 @@ func ensureAnalyticsVisitorsCollection(app core.App) error {
 		&core.TextField{Name: "visitor_hash", Required: true, Max: 64},
 	)
 	col.AddIndex("idx_tb_analytics_uv_key", true, "tool_slug, version, day, visitor_hash", "")
+	return app.Save(col)
+}
+
+func ensureAnalyticsPropsCollection(app core.App) error {
+	if _, err := app.FindCollectionByNameOrId(ColAnalyticsProps); err == nil {
+		return nil
+	}
+
+	col := core.NewBaseCollection(ColAnalyticsProps)
+	col.Fields.Add(
+		&core.TextField{Name: "tool_slug", Required: true, Max: 80},
+		&core.NumberField{Name: "version", OnlyInt: true},
+		&core.TextField{Name: "day", Required: true, Max: 16},
+		&core.TextField{Name: "event_name", Required: true, Max: 64},
+		&core.TextField{Name: "props_hash", Required: true, Max: 64},
+		&core.JSONField{Name: "props", MaxSize: 4096},
+		&core.NumberField{Name: "count", OnlyInt: true},
+	)
+	col.AddIndex("idx_tb_analytics_props_uniq", true, "tool_slug, version, day, event_name, props_hash", "")
+	col.AddIndex("idx_tb_analytics_props_lookup", false, "tool_slug, day, event_name", "")
 	return app.Save(col)
 }
 

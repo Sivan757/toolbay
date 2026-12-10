@@ -79,6 +79,8 @@ export interface AdminUserProfile {
 
 export type ToolLifecycleStatus = 'active' | 'archived' | 'sunsetting' | 'offline';
 
+export type TableACLMode = 'read_write' | 'append_only' | 'read_only';
+
 export interface SecurityWarning {
   code: string;
   severity: 'high' | 'medium';
@@ -102,7 +104,11 @@ export interface ToolItem {
   strict_csp: boolean;
   allow_external_cdn: boolean;
   data_readonly: boolean;
+  kv_readonly?: boolean;
+  table_acl?: Record<string, TableACLMode>;
   has_passcode: boolean;
+  has_custom_og_image?: boolean;
+  og_image_tag?: string;
   pinned?: boolean;
   lifecycle_status?: ToolLifecycleStatus;
   sunset_at?: string;
@@ -168,9 +174,18 @@ export interface FeedbackListResponse {
   counts: FeedbackCounts;
 }
 
-export interface ToolAnalytics {
+export interface AnalyticsBreakdownItem {
+  event_name: string;
+  dimensions: Record<string, string>;
+  count: number;
+}
+
+export interface ToolAnalyticsResponse {
   slug: string;
   days: number;
+  event?: string;
+  group_by?: string[];
+  available_prop_keys?: string[];
   totals: {
     views: number;
     uv: number;
@@ -196,7 +211,10 @@ export interface ToolAnalytics {
     event_name: string;
     count: number;
   }[];
+  breakdown?: AnalyticsBreakdownItem[];
 }
+
+export type ToolAnalytics = ToolAnalyticsResponse;
 
 export interface ConsoleOverview {
   days: number;
@@ -249,6 +267,7 @@ export interface APITokenItem {
   owner_id?: string;
   owner_name?: string;
   scopes: string[];
+  allowed_slugs?: string[];
   last_used_at: string;
   created: string;
 }

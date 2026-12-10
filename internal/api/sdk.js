@@ -34,19 +34,21 @@
         toolName: ctx.toolName || slug,
         version: ctx.version || 0,
         readOnly: Boolean(ctx.readOnly),
+        kvReadOnly: Boolean(ctx.kvReadOnly),
+        tableAcl: ctx.tableAcl || {},
         preview: Boolean(ctx.preview),
         apiBase: apiBase,
         lifecycle: ctx.lifecycle || { status: 'active' }
       };
     },
 
-    track: async function (eventName, meta) {
+    track: async function (eventName, props) {
       var payload = {
         event: String(eventName || '').trim(),
         version: ctx.version || 0
       };
-      if (meta && typeof meta === 'object') {
-        payload.meta = meta;
+      if (props && typeof props === 'object' && !Array.isArray(props)) {
+        payload.props = props;
       }
       return request('/track', {
         method: 'POST',
