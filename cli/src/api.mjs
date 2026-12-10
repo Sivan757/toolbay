@@ -301,6 +301,17 @@ export class ToolBayClient {
     });
   }
 
+  listBlobs(slug) {
+    return this.request(`/api/toolbay/tools/${encodeURIComponent(slug)}/blobs`);
+  }
+
+  deleteBlob(slug, packageId, version) {
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/blobs/${encodeURIComponent(packageId)}/${encodeURIComponent(version)}`,
+      { method: 'DELETE' }
+    );
+  }
+
   listTokens() {
     return this.request('/api/toolbay/tokens');
   }
@@ -392,6 +403,9 @@ export class ToolBayClient {
     }
     if (opts.kvReadOnly !== undefined) {
       form.append('kv_readonly', String(Boolean(opts.kvReadOnly)));
+    }
+    if (opts.proxyAllow !== undefined && opts.proxyAllow !== null && opts.proxyAllow !== '') {
+      form.append('proxy_allow', String(opts.proxyAllow));
     }
     if (opts.ogImage) {
       const { blob, filename } = await readOGImageBlob(opts.ogImage);

@@ -375,13 +375,16 @@ function StudioShell() {
     { value: 'mcp', label: 'AI 接入' },
   ];
   const avatarInitial = (user?.name || user?.email || 'U').slice(0, 1).toUpperCase();
-  const isOAuthRoute = routePath === '/oauth/authorize' || routePath === '/device';
+  const isOAuthRoute =
+    routePath === '/oauth/authorize' ||
+    routePath === '/device' ||
+    routePath === '/oauth/sandbox';
 
   if (isOAuthRoute) {
     return (
       <>
         <OAuthAuthorizeView
-          mode={routePath === '/device' ? 'device' : 'pkce'}
+          mode={routePath === '/device' ? 'device' : routePath === '/oauth/sandbox' ? 'sandbox' : 'pkce'}
           user={user}
           onNeedLogin={() => setAuthModalMode('login')}
           onBackHome={() => {

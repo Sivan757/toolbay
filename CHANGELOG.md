@@ -6,6 +6,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.6.0] - 2026-12-10
+
+### English
+
+#### Added
+- **Sandbox User Authentication (`ToolBay.auth`)**:
+  - Added `ToolBay.auth.getUser()`, `ToolBay.auth.login(redirectPath?)`, and `ToolBay.auth.logout()` so hosted micro-apps can authenticate ToolBay users cleanly inside isolated sandboxes without exposing Studio session cookies.
+- **Versioned Blob & Asset Hosting (`ToolBay.blobs`)**:
+  - Added owner-bound immutable `.zip`, `.tar.gz`, and `.tgz` package release hosting via `ToolBay.blobs` (`upload`, `versions`, `list`, `remove`), public version manifests at `GET /_blobs/{slug}/{pkg}/versions.json`, configurable size limits (`TOOLBAY_MAX_BLOB_BYTES`, `TOOLBAY_MAX_BLOB_TOTAL_BYTES`), and CLI management (`toolbay blobs ls|rm`).
+- **Safe Cached GitHub Proxy (`ToolBay.proxy.githubRepo` + `--proxy-allow`)**:
+  - Added `GET /_proxy/github/repos/{owner}/{repo}` and `ToolBay.proxy.githubRepo(owner, repo)` backed by server-side caching and optional `TOOLBAY_GITHUB_TOKEN` authentication, gated by per-app `proxy_allow` allowlists via CLI `deploy` / `share --proxy-allow <patterns|none>`.
+
+### 中文
+
+#### 新增
+- **沙箱用户身份认证（`ToolBay.auth`）**：
+  - 新增 `ToolBay.auth.getUser()`、`ToolBay.auth.login(redirectPath?)` 与 `ToolBay.auth.logout()`，让隔离沙箱内的微应用在不暴露 Studio 登录态 Cookie 的前提下安全完成用户身份鉴权。
+- **版本化资产与发布包托管（`ToolBay.blobs`）**：
+  - 新增作者绑定的不可变 `.zip` / `.tar.gz` / `.tgz` 发布包托管能力（`ToolBay.blobs` 的 `upload`、`versions`、`list`、`remove`），公开版本清单 `GET /_blobs/{slug}/{pkg}/versions.json`，可配置容量限制（`TOOLBAY_MAX_BLOB_BYTES`、`TOOLBAY_MAX_BLOB_TOTAL_BYTES`），以及 CLI 管理命令 `toolbay blobs ls|rm`。
+- **安全缓存 GitHub 代理（`ToolBay.proxy.githubRepo` + `--proxy-allow`）**：
+  - 新增 `GET /_proxy/github/repos/{owner}/{repo}` 与 `ToolBay.proxy.githubRepo(owner, repo)`，支持服务端响应缓存与可选 `TOOLBAY_GITHUB_TOKEN` 鉴权，默认关闭并受应用级 `proxy_allow` 白名单严格控制（支持 `deploy` / `share --proxy-allow <patterns|none>`）。
+
+---
+
 ## [0.5.0] - 2026-12-10
 
 ### English

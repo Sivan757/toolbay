@@ -80,6 +80,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
   const [editReadOnly, setEditReadOnly] = useState(false);
   const [editKVReadOnly, setEditKVReadOnly] = useState(false);
   const [editAllowRemix, setEditAllowRemix] = useState(false);
+  const [editProxyAllowGitHub, setEditProxyAllowGitHub] = useState(false);
   const [ogUploading, setOgUploading] = useState(false);
   const [ogDeleting, setOgDeleting] = useState(false);
 
@@ -127,6 +128,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
         setEditKVReadOnly(Boolean(res.tool.kv_readonly));
         setEditAllowRemix(Boolean(res.tool.allow_remix));
         setEditAllowIndex(res.tool.allow_index ?? true);
+        setEditProxyAllowGitHub((res.tool.proxy_allow || []).includes('api.github.com/repos/*'));
         setEditPinned(Boolean(res.tool.pinned));
         setSunsetNotice(res.tool.sunset_notice || '');
         setRedirectUrl(res.tool.redirect_url || '');
@@ -238,6 +240,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
         kv_readonly: editKVReadOnly,
         allow_remix: editAllowRemix,
         allow_index: editAllowIndex,
+        proxy_allow: editProxyAllowGitHub ? ['api.github.com/repos/*'] : [],
       };
       if (isAdmin) {
         patch.strict_csp = editStrict;
@@ -1060,6 +1063,14 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
                   type="checkbox"
                   checked={editAllowIndex}
                   onChange={(e) => setEditAllowIndex(e.target.checked)}
+                />
+              </label>
+              <label className="t-body flex items-center justify-between gap-4">
+                <span>允许 GitHub 公开仓库元数据缓存代理（仅放行 api.github.com/repos/* 只读查询）</span>
+                <input
+                  type="checkbox"
+                  checked={editProxyAllowGitHub}
+                  onChange={(e) => setEditProxyAllowGitHub(e.target.checked)}
                 />
               </label>
               {isAdmin && (

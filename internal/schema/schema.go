@@ -22,6 +22,8 @@ const (
 	ColUserProfiles      = "tb_user_profiles"
 	ColInviteCodes       = "tb_invite_codes"
 	ColSettings          = "tb_settings"
+	ColBlobPackages      = "tb_blob_packages"
+	ColBlobReleases      = "tb_blob_releases"
 )
 
 // EnsureSchema creates the ToolBay collections and initial superuser idempotently.
@@ -65,6 +67,9 @@ func EnsureSchema(app core.App, cfg *config.Config) error {
 		return err
 	}
 	if err := ensureSettingsCollection(app); err != nil {
+		return err
+	}
+	if err := ensureBlobCollections(app); err != nil {
 		return err
 	}
 	if cfg.AuthPBURL == "" {
@@ -176,6 +181,10 @@ func ensureToolsCollection(app core.App) (*core.Collection, error) {
 			existing.Fields.Add(&core.TextField{Name: "og_image_mime", Max: 64})
 			changed = true
 		}
+		if existing.Fields.GetByName("proxy_allow") == nil {
+			existing.Fields.Add(&core.JSONField{Name: "proxy_allow", MaxSize: 8192})
+			changed = true
+		}
 		if ownerAdded {
 			existing.AddIndex("idx_tb_tools_owner", false, "owner_id", "")
 		}
@@ -214,6 +223,7 @@ func ensureToolsCollection(app core.App) (*core.Collection, error) {
 		&core.BoolField{Name: "kv_readonly"},
 		&core.TextField{Name: "og_image_hash", Max: 128},
 		&core.TextField{Name: "og_image_mime", Max: 64},
+		&core.JSONField{Name: "proxy_allow", MaxSize: 8192},
 		&core.AutodateField{Name: "created", OnCreate: true},
 		&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
 	)
@@ -510,4 +520,48 @@ func ensureSettingsCollection(app core.App) error {
 	)
 	col.AddIndex("idx_tb_settings_key", true, "key", "")
 	return app.Save(col)
+}
+
+func ensureBlobCollections(app core.App) error {
+	if _, err := app.FindCollectionByNameOrId(ColBlobPackages); err != nil {
+		col := core.NewBaseCollection(ColBlobPackages)
+		col.Fields.Add(
+			&core.TextField{Name: "tool_slug", Required: true, Max: 80},
+			&core.TextField{Name: "package_id", Required: true, Max: 80},
+			&core.TextField{Name: "owner_id", Required: true, Max: 80},
+			&core.TextField{Name: "owner_name", Max: 120},
+			&core.TextField{Name: "description", Max: 500},
+			&core.TextField{Name: "latest_version", Max: 64},
+			&core.AutodateField{Name: "created", OnCreate: true},
+			&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
+		)
+		col.AddIndex("idx_tb_blob_pkg_uniq", true, "tool_slug, package_id", "")
+		col.AddIndex("idx_tb_blob_pkg_owner", false, "owner_id", "")
+		if err := app.Save(col); err != nil {
+			return err
+		}
+	}
+
+	if _, err := app.FindCollectionByNameOrId(ColBlobReleases); err != nil {
+		col := core.NewBaseCollection(ColBlobReleases)
+		col.Fields.Add(
+			&core.TextField{Name: "tool_slug", Required: true, Max: 80},
+			&core.TextField{Name: "package_id", Required: true, Max: 80},
+			&core.TextField{Name: "version", Required: true, Max: 64},
+			&core.TextField{Name: "filename", Required: true, Max: 120},
+			&core.TextField{Name: "sha256", Required: true, Max: 64},
+			&core.NumberField{Name: "size", OnlyInt: true},
+			&core.TextField{Name: "mime", Required: true, Max: 80},
+			&core.TextField{Name: "changelog", Max: 1000},
+			&core.TextField{Name: "owner_id", Required: true, Max: 80},
+			&core.TextField{Name: "owner_name", Max: 120},
+			&core.AutodateField{Name: "created", OnCreate: true},
+		)
+		col.AddIndex("idx_tb_blob_rel_uniq", true, "tool_slug, package_id, version", "")
+		col.AddIndex("idx_tb_blob_rel_pkg", false, "tool_slug, package_id", "")
+		if err := app.Save(col); err != nil {
+			return err
+		}
+	}
+	return nil
 }

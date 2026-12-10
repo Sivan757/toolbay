@@ -2,17 +2,24 @@
   var ctx = global.__TOOLBAY_CTX__ || {};
   var slug = ctx.slug || '';
   var apiBase = ctx.apiBase || ('/_data/' + encodeURIComponent(slug));
+  var blobsBase = ctx.blobsBase || ('/_blobs/' + encodeURIComponent(slug));
+  var proxyBase = ctx.proxyBase || ('/_proxy/' + encodeURIComponent(slug));
+  var studioUrl = String(ctx.studioUrl || '').replace(/\/+$/, '');
   var token = ctx.token || '';
+
+  function isFormDataBody(body) {
+    return typeof global.FormData !== 'undefined' && body instanceof global.FormData;
+  }
 
   async function request(path, options) {
     var opts = options || {};
     var headers = Object.assign({}, opts.headers || {}, {
       'X-ToolBay-Token': token
     });
-    if (opts.body !== undefined && !headers['Content-Type']) {
+    if (opts.body !== undefined && !isFormDataBody(opts.body) && !headers['Content-Type']) {
       headers['Content-Type'] = 'application/json';
     }
-    var res = await fetch(apiBase + path, Object.assign({}, opts, { headers: headers }));
+    var res = await fetch(apiBase + path, Object.assign({ credentials: 'same-origin' }, opts, { headers: headers }));
     if (!res.ok) {
       var errText = '';
       try {
@@ -27,6 +34,54 @@
     return res.json();
   }
 
+  var pendingHashExchange = null;
+  (function initHashAuthExchange() {
+    try {
+      if (!global.location || !global.location.hash) return;
+      var rawHash = global.location.hash.replace(/^#/, '');
+      if (!rawHash || rawHash.indexOf('tb_auth_code=') === -1) return;
+      var params = new URLSearchParams(rawHash);
+      var code = params.get('tb_auth_code');
+      if (!code) return;
+      params.delete('tb_auth_code');
+      var remaining = params.toString();
+      var nextUrl = global.location.pathname + global.location.search + (remaining ? ('#' + remaining) : '');
+      if (global.history && typeof global.history.replaceState === 'function') {
+        global.history.replaceState(null, '', nextUrl);
+      } else {
+        global.location.hash = remaining;
+      }
+      pendingHashExchange = request('/auth/exchange', {
+        method: 'POST',
+        body: JSON.stringify({ code: code })
+      }).catch(function () {
+        return null;
+      });
+    } catch (_) {}
+  })();
+
+  function randomAuthNonce() {
+    if (global.crypto && typeof global.crypto.getRandomValues === 'function') {
+      var buf = new Uint8Array(16);
+      global.crypto.getRandomValues(buf);
+      var hex = '';
+      for (var i = 0; i < buf.length; i++) {
+        hex += buf[i].toString(16).padStart(2, '0');
+      }
+      return hex;
+    }
+    return Math.random().toString(36).slice(2) + Date.now().toString(36);
+  }
+
+  function resolveStudioOrigin() {
+    if (!studioUrl) return '';
+    try {
+      return new URL(studioUrl, global.location ? global.location.origin : undefined).origin;
+    } catch (_) {
+      return studioUrl;
+    }
+  }
+
   var ToolBay = {
     info: function () {
       return {
@@ -38,6 +93,9 @@
         tableAcl: ctx.tableAcl || {},
         preview: Boolean(ctx.preview),
         apiBase: apiBase,
+        blobsBase: blobsBase,
+        proxyBase: proxyBase,
+        proxyAllow: ctx.proxyAllow || [],
         lifecycle: ctx.lifecycle || { status: 'active' }
       };
     },
@@ -125,6 +183,165 @@
           return apiBase + '/export/' + encoded + '?format=' + fmt + '&token=' + encodeURIComponent(token);
         }
       };
+    },
+
+    auth: {
+      getUser: async function () {
+        if (pendingHashExchange) {
+          await pendingHashExchange;
+          pendingHashExchange = null;
+        }
+        var res = await request('/auth/me');
+        return (res && res.user) ? res.user : null;
+      },
+      login: function () {
+        if (!studioUrl) {
+          return Promise.reject(new Error('ToolBay SDK: studioUrl is not configured for visitor login'));
+        }
+        var nonce = randomAuthNonce();
+        var currentOrigin = (global.location && global.location.origin) ? global.location.origin : '';
+        var authUrl = studioUrl + '/oauth/sandbox?slug=' + encodeURIComponent(slug) +
+          '&origin=' + encodeURIComponent(currentOrigin) +
+          '&state=' + encodeURIComponent(nonce);
+
+        var w = 480;
+        var h = 640;
+        var left = Math.max(0, Math.round(((global.screenX || 0) + ((global.outerWidth || 1024) - w) / 2)));
+        var top = Math.max(0, Math.round(((global.screenY || 0) + ((global.outerHeight || 768) - h) / 2)));
+        var popup = null;
+        try {
+          popup = global.open(authUrl, 'toolbay_sandbox_auth', 'width=' + w + ',height=' + h + ',left=' + left + ',top=' + top + ',resizable=yes,scrollbars=yes');
+        } catch (_) {
+          popup = null;
+        }
+        if (!popup || popup.closed || typeof popup.closed === 'undefined') {
+          if (global.location) {
+            global.location.href = authUrl + '&return_url=' + encodeURIComponent(global.location.href);
+          }
+          return new Promise(function () {});
+        }
+
+        var expectedOrigin = resolveStudioOrigin();
+        return new Promise(function (resolve, reject) {
+          var settled = false;
+          var timeoutId = null;
+          var pollId = null;
+
+          function cleanup() {
+            global.removeEventListener('message', onMessage);
+            if (timeoutId !== null) {
+              global.clearTimeout(timeoutId);
+              timeoutId = null;
+            }
+            if (pollId !== null) {
+              global.clearInterval(pollId);
+              pollId = null;
+            }
+          }
+
+          function onMessage(ev) {
+            if (!ev || ev.origin !== expectedOrigin) return;
+            var d = ev.data;
+            if (!d || d.type !== 'toolbay:auth-code' || d.state !== nonce || !d.code) return;
+            if (settled) return;
+            settled = true;
+            cleanup();
+            try {
+              if (popup && !popup.closed) popup.close();
+            } catch (_) {}
+            request('/auth/exchange', {
+              method: 'POST',
+              body: JSON.stringify({ code: String(d.code) })
+            }).then(function (res) {
+              resolve((res && res.user) ? res.user : null);
+            }).catch(reject);
+          }
+
+          global.addEventListener('message', onMessage);
+
+          timeoutId = global.setTimeout(function () {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            try {
+              if (popup && !popup.closed) popup.close();
+            } catch (_) {}
+            reject(new Error('ToolBay login timed out'));
+          }, 180000);
+
+          pollId = global.setInterval(function () {
+            try {
+              if (popup && popup.closed && !settled) {
+                settled = true;
+                cleanup();
+                reject(new Error('ToolBay login cancelled'));
+              }
+            } catch (_) {}
+          }, 500);
+        });
+      },
+      logout: async function () {
+        return request('/auth/logout', { method: 'POST' });
+      }
+    },
+
+    blobs: {
+      upload: async function (file, opts) {
+        var o = opts || {};
+        var fd = new global.FormData();
+        fd.append('file', file);
+        fd.append('package_id', o.packageId || o.package_id || '');
+        fd.append('version', o.version || '');
+        if (o.changelog !== undefined && o.changelog !== null) {
+          fd.append('changelog', String(o.changelog));
+        }
+        if (o.description !== undefined && o.description !== null) {
+          fd.append('description', String(o.description));
+        }
+        return request('/blobs', {
+          method: 'POST',
+          body: fd
+        });
+      },
+      list: async function () {
+        var res = await request('/blobs');
+        return (res && res.items) ? res.items : [];
+      },
+      versions: async function (packageId) {
+        var url = blobsBase + '/' + encodeURIComponent(packageId) + '/versions.json';
+        var res = await fetch(url, { credentials: 'same-origin' });
+        if (!res.ok) {
+          throw new Error('ToolBay SDK (' + res.status + '): failed to load versions');
+        }
+        return res.json();
+      },
+      remove: async function (packageId, version) {
+        return request('/blobs/' + encodeURIComponent(packageId) + '/' + encodeURIComponent(version), {
+          method: 'DELETE'
+        });
+      }
+    },
+
+    proxy: {
+      githubRepo: async function (owner, repo, subPath) {
+        var target = proxyBase + '/github/repos/' + encodeURIComponent(owner) + '/' + encodeURIComponent(repo);
+        if (subPath) {
+          var segs = String(subPath).replace(/^\/+/, '').split('/').filter(Boolean);
+          if (segs.length > 0) {
+            target += '/' + segs.map(encodeURIComponent).join('/');
+          }
+        }
+        var res = await fetch(target, { credentials: 'same-origin' });
+        if (!res.ok) {
+          var errMsg = res.statusText;
+          try {
+            var errJson = await res.json();
+            errMsg = errJson.error || errJson.message || errMsg;
+          } catch (_) {}
+          throw new Error('ToolBay SDK (' + res.status + '): ' + errMsg);
+        }
+        return res.json();
+      }
     }
   };
 

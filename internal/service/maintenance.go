@@ -88,6 +88,20 @@ func (s *Service) CollectReferencedCASHashes() (map[string]struct{}, error) {
 			break
 		}
 	}
+	for offset := 0; ; offset += batchSize {
+		records, err := s.app.FindRecordsByFilter(schema.ColBlobReleases, "", "", batchSize, offset)
+		if err != nil {
+			return nil, err
+		}
+		for _, rec := range records {
+			if h := strings.TrimSpace(rec.GetString("sha256")); h != "" {
+				referenced[h] = struct{}{}
+			}
+		}
+		if len(records) < batchSize {
+			break
+		}
+	}
 	return referenced, nil
 }
 

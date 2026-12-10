@@ -376,6 +376,52 @@ func RegisterManagementRoutes(
 		})
 	})
 
+	authGroup.POST("/oauth/sandbox-authorize", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || actor.IsScopedToken() {
+			return e.ForbiddenError("受限 API Token 无权进行沙盒访客授权", nil)
+		}
+		var body struct {
+			Slug   string `json:"slug"`
+			Origin string `json:"origin"`
+		}
+		if err := json.NewDecoder(io.LimitReader(e.Request.Body, 16*1024)).Decode(&body); err != nil {
+			return e.BadRequestError("invalid JSON payload", err)
+		}
+		toolRec, err := svc.FindToolRecord(body.Slug)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return e.NotFoundError("tool not found", err)
+			}
+			return e.InternalServerError("failed to look up tool", err)
+		}
+		normSlug := toolRec.GetString("slug")
+		if service.EffectiveLifecycle(toolRec) == service.LifecycleOffline {
+			return e.JSON(http.StatusGone, map[string]string{"error": "此应用已下线"})
+		}
+		if !isAllowedSandboxOrigin(body.Origin, normSlug, cfg) {
+			return e.BadRequestError("origin is not an allowed sandbox origin for this tool", nil)
+		}
+		if signer == nil {
+			return e.InternalServerError("token signer is unavailable", nil)
+		}
+		code, err := signer.IssueVisitorCode(normSlug, actor.ID, actor.Name, actor.Handle, 2*time.Minute)
+		if err != nil {
+			return e.InternalServerError("failed to issue visitor auth code", err)
+		}
+		return e.JSON(http.StatusOK, map[string]any{
+			"code":      code,
+			"slug":      normSlug,
+			"tool_name": toolRec.GetString("name"),
+			"user": service.VisitorIdentity{
+				ID:     actor.ID,
+				Name:   actor.Name,
+				Handle: actor.Handle,
+				Avatar: "",
+			},
+		})
+	})
+
 	authGroup.GET("/me", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
 		_, _ = svc.EnsureUserProfile(actor, "")
@@ -908,6 +954,38 @@ func RegisterManagementRoutes(
 		return e.JSON(http.StatusOK, map[string]bool{"deleted": true})
 	})
 
+	authGroup.GET("/tools/{slug}/blobs", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("data:read") {
+			return e.ForbiddenError("当前 API Token 缺少 data:read 权限", nil)
+		}
+		slug := e.Request.PathValue("slug")
+		toolRec, err := svc.RequireManage(slug, actor)
+		if err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		normSlug := toolRec.GetString("slug")
+		items, err := svc.ListToolBlobs(normSlug, sandboxOriginForTool(cfg, normSlug))
+		if err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		return e.JSON(http.StatusOK, map[string]any{"items": items})
+	})
+
+	authGroup.DELETE("/tools/{slug}/blobs/{packageId}/{version}", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("data:write") {
+			return e.ForbiddenError("当前 API Token 缺少 data:write 权限", nil)
+		}
+		slug := e.Request.PathValue("slug")
+		pkgID := e.Request.PathValue("packageId")
+		version := e.Request.PathValue("version")
+		if err := svc.DeleteBlobRelease(slug, pkgID, version, actor, nil); err != nil {
+			return handleServiceError(e, err, "blob release not found")
+		}
+		return e.JSON(http.StatusOK, map[string]bool{"deleted": true})
+	})
+
 	// Personal API Tokens management (scoped per user; admins see all)
 	authGroup.GET("/tokens", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
@@ -1282,6 +1360,19 @@ func parsePublishRequest(r *http.Request) (*service.PublishInput, error) {
 				p := vals[0]
 				in.Passcode = &p
 			}
+			if vals, ok := r.MultipartForm.Value["proxy_allow"]; ok && len(vals) > 0 {
+				var parsed []string
+				var pErr error
+				if len(vals) == 1 {
+					parsed, pErr = service.ParseProxyAllowString(vals[0])
+				} else {
+					parsed, pErr = service.NormalizeProxyAllow(vals)
+				}
+				if pErr != nil {
+					return nil, pErr
+				}
+				in.ProxyAllow = parsed
+			}
 		}
 
 		file, header, err := r.FormFile("file")
@@ -1323,6 +1414,7 @@ func parsePublishRequest(r *http.Request) (*service.PublishInput, error) {
 		AllowIndex       *bool             `json:"allow_index"`
 		KVReadOnly       *bool             `json:"kv_readonly"`
 		TableACL         map[string]string `json:"table_acl"`
+		ProxyAllow       []string          `json:"proxy_allow"`
 		HTML             string            `json:"html"`
 		Activate         *bool             `json:"activate"`
 	}
@@ -1346,6 +1438,7 @@ func parsePublishRequest(r *http.Request) (*service.PublishInput, error) {
 		AllowIndex:       body.AllowIndex,
 		KVReadOnly:       body.KVReadOnly,
 		TableACL:         body.TableACL,
+		ProxyAllow:       body.ProxyAllow,
 		SourceType:       "html",
 		HTMLBytes:        []byte(body.HTML),
 		Activate:         activate,
@@ -1358,6 +1451,72 @@ func parseOptBool(raw string, fallback bool) bool {
 		return fallback
 	}
 	return v == "1" || v == "true" || v == "yes" || v == "on"
+}
+
+func isAllowedSandboxOrigin(rawOrigin, normSlug string, cfg *config.Config) bool {
+	trimmed := strings.TrimSpace(rawOrigin)
+	if trimmed == "" {
+		return false
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return false
+	}
+	if !strings.EqualFold(u.Scheme, "http") && !strings.EqualFold(u.Scheme, "https") {
+		return false
+	}
+	if strings.TrimSpace(u.Host) == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	if u.Path != "" && u.Path != "/" {
+		return false
+	}
+
+	hostOnly := stripHostPort(u.Host)
+	if hostOnly == "localhost" || hostOnly == "127.0.0.1" || hostOnly == "::1" {
+		return true
+	}
+	if cfg == nil {
+		return false
+	}
+	if cfg.SandboxWildcardDomain != "" {
+		wildcardHost := stripHostPort(cfg.SandboxWildcardDomain)
+		if wildcardHost != "" && hostOnly == normSlug+"."+wildcardHost {
+			if cfg.SandboxWildcardScheme == "" || strings.EqualFold(u.Scheme, cfg.SandboxWildcardScheme) || strings.EqualFold(u.Scheme, "https") {
+				return true
+			}
+		}
+	}
+	for rawDomain, mappedSlug := range cfg.CustomDomains {
+		if stripHostPort(rawDomain) == hostOnly && strings.EqualFold(strings.TrimSpace(mappedSlug), normSlug) {
+			return true
+		}
+	}
+	if cfg.SandboxBaseURL != "" {
+		if baseU, err := url.Parse(cfg.SandboxBaseURL); err == nil {
+			if strings.EqualFold(u.Scheme, baseU.Scheme) && strings.EqualFold(u.Host, baseU.Host) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func sandboxOriginForTool(cfg *config.Config, normSlug string) string {
+	if cfg == nil {
+		return ""
+	}
+	if cfg.SandboxWildcardDomain != "" {
+		scheme := cfg.SandboxWildcardScheme
+		if scheme == "" {
+			scheme = "https"
+		}
+		return scheme + "://" + normSlug + "." + cfg.SandboxWildcardDomain
+	}
+	if cfg.SandboxBaseURL != "" {
+		return strings.TrimRight(cfg.SandboxBaseURL, "/")
+	}
+	return ""
 }
 
 type oauthTokenParams struct {

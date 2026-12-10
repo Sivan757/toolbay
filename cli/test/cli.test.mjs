@@ -1350,3 +1350,231 @@ test('CLI deploy and share support --table-acl, --kv-readonly, --og-image, and -
   assert.equal(JSON.parse(shareClearRes.stdout).deleted, true);
   assert.ok(requests.some((r) => r.method === 'DELETE' && r.url === '/api/toolbay/tools/market/og-image'));
 });
+
+test('ToolBayClient listBlobs, deleteBlob, and deploy with proxyAllow send expected requests', async (t) => {
+  const origFetch = globalThis.fetch;
+  const calls = [];
+  t.after(() => {
+    globalThis.fetch = origFetch;
+  });
+
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({ url, init });
+    return new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tb-blobs-api-'));
+  t.after(async () => {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  });
+  const htmlPath = path.join(tmpDir, 'index.html');
+  await fs.writeFile(htmlPath, '<h1>Market</h1>', 'utf8');
+
+  const client = new ToolBayClient('https://toolbay.example.com', 'tb_blob_tok');
+
+  await client.listBlobs('plugin-market');
+  await client.deleteBlob('plugin-market', '@acme/lint', '1.2.0');
+  await client.deploy(htmlPath, { slug: 'plugin-market', proxyAllow: 'api.github.com/repos/*' });
+  await client.deploy(htmlPath, { slug: 'plain-app' });
+
+  assert.equal(calls.length, 4);
+  assert.equal(calls[0].url, 'https://toolbay.example.com/api/toolbay/tools/plugin-market/blobs');
+  assert.equal(calls[0].init.method, undefined);
+
+  assert.equal(
+    calls[1].url,
+    'https://toolbay.example.com/api/toolbay/tools/plugin-market/blobs/%40acme%2Flint/1.2.0'
+  );
+  assert.equal(calls[1].init.method, 'DELETE');
+
+  assert.equal(calls[2].url, 'https://toolbay.example.com/api/toolbay/tools/publish');
+  assert.equal(calls[2].init.body.get('proxy_allow'), 'api.github.com/repos/*');
+
+  assert.equal(calls[3].init.body.has('proxy_allow'), false);
+});
+
+test('CLI blobs ls and blobs rm print package details, support --json, and validate args', async (t) => {
+  const blobsPayload = {
+    total_bytes: 3072,
+    items: [
+      {
+        package_id: 'eslint-helper',
+        owner_id: 'usr_1',
+        owner_name: 'Alice',
+        latest: '1.2.0',
+        release_count: 2,
+        total_bytes: 3072,
+        versions: [
+          {
+            version: '1.2.0',
+            size: 2048,
+            url: 'https://plugin-market.app.toolbay.kapukapu.cn/_blobs/plugin-market/eslint-helper/1.2.0.zip',
+          },
+          {
+            version: '1.0.0',
+            size: 1024,
+            url: 'https://plugin-market.app.toolbay.kapukapu.cn/_blobs/plugin-market/eslint-helper/1.0.0.tar.gz',
+          },
+        ],
+      },
+    ],
+  };
+
+  const { requests, runCLI } = await withMockCLI(t, (req, res) => {
+    if (req.method === 'GET' && req.url === '/api/toolbay/tools/plugin-market/blobs') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(blobsPayload));
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/api/toolbay/tools/empty-app/blobs') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ total_bytes: 0, items: [] }));
+      return;
+    }
+    if (
+      req.method === 'DELETE' &&
+      req.url === '/api/toolbay/tools/plugin-market/blobs/eslint-helper/1.0.0'
+    ) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ deleted: true, package_id: 'eslint-helper', version: '1.0.0' }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  const lsRes = await runCLI(['blobs', 'ls', 'plugin-market']);
+  assert.equal(lsRes.code, 0, lsRes.stderr);
+  assert.match(lsRes.stdout, /总计 3\.0 KB/);
+  assert.match(lsRes.stdout, /eslint-helper/);
+  assert.match(lsRes.stdout, /owner=Alice/);
+  assert.match(lsRes.stdout, /latest=1\.2\.0/);
+  assert.match(lsRes.stdout, /releases=2/);
+  assert.match(lsRes.stdout, /size=3\.0 KB/);
+  assert.match(lsRes.stdout, /1\.2\.0 \(2\.0 KB\)/);
+  assert.match(lsRes.stdout, /_blobs\/plugin-market\/eslint-helper\/1\.2\.0\.zip/);
+  assert.match(lsRes.stdout, /_blobs\/plugin-market\/eslint-helper\/1\.0\.0\.tar\.gz/);
+
+  const lsJsonRes = await runCLI(['blobs', 'ls', 'plugin-market', '--json']);
+  assert.equal(lsJsonRes.code, 0, lsJsonRes.stderr);
+  assert.deepEqual(JSON.parse(lsJsonRes.stdout), blobsPayload);
+
+  const emptyRes = await runCLI(['blobs', 'ls', 'empty-app']);
+  assert.equal(emptyRes.code, 0, emptyRes.stderr);
+  assert.match(emptyRes.stdout, /暂无发布包/);
+
+  const rmRes = await runCLI(['blobs', 'rm', 'plugin-market', 'eslint-helper', '1.0.0']);
+  assert.equal(rmRes.code, 0, rmRes.stderr);
+  assert.match(rmRes.stdout, /plugin-market\/eslint-helper@1\.0\.0/);
+
+  const rmJsonRes = await runCLI(['blobs', 'rm', 'plugin-market', 'eslint-helper', '1.0.0', '--json']);
+  assert.equal(rmJsonRes.code, 0, rmJsonRes.stderr);
+  assert.deepEqual(JSON.parse(rmJsonRes.stdout), {
+    deleted: true,
+    package_id: 'eslint-helper',
+    version: '1.0.0',
+  });
+
+  const badUsage = await runCLI(['blobs', 'rm', 'plugin-market', 'eslint-helper']);
+  assert.equal(badUsage.code, 1);
+  assert.match(badUsage.stderr, /Usage:/);
+  assert.equal(
+    requests.filter((r) => r.method === 'DELETE').length,
+    2
+  );
+});
+
+test('CLI deploy and share support --proxy-allow patterns and none', async (t) => {
+  const { requests, runCLI } = await withMockCLI(t, (req, res) => {
+    if (req.url === '/api/toolbay/public/config') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          sandbox_wildcard_domain: 'app.toolbay.kapukapu.cn',
+          sandbox_wildcard_scheme: 'https',
+        })
+      );
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/toolbay/tools/publish') {
+      res.writeHead(201, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ tool: { slug: 'gh-explorer', name: 'GH Explorer' }, version: { version: 1 } }));
+      return;
+    }
+    if (req.method === 'PATCH' && req.url === '/api/toolbay/tools/gh-explorer') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          tool: { slug: 'gh-explorer', name: 'GH Explorer', proxy_allow: req.json.proxy_allow },
+        })
+      );
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tb-proxy-cli-'));
+  t.after(async () => {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  });
+  const htmlPath = path.join(tmpDir, 'index.html');
+  await fs.writeFile(htmlPath, '<h1>GH Explorer</h1>', 'utf8');
+
+  const deployRes = await runCLI([
+    'deploy',
+    htmlPath,
+    '--slug',
+    'gh-explorer',
+    '--proxy-allow',
+    'api.github.com/repos/*',
+    '--json',
+  ]);
+  assert.equal(deployRes.code, 0, deployRes.stderr);
+  const pubReq = requests.find((r) => r.url === '/api/toolbay/tools/publish');
+  assert.match(pubReq.rawBody, /name="proxy_allow"[\s\S]*api\.github\.com\/repos\/\*/);
+
+  requests.length = 0;
+  const shareSetRes = await runCLI([
+    'share',
+    'gh-explorer',
+    '--proxy-allow',
+    'api.github.com/repos/*',
+  ]);
+  assert.equal(shareSetRes.code, 0, shareSetRes.stderr);
+  assert.match(shareSetRes.stdout, /代理白名单 \(proxy_allow\)：api\.github\.com\/repos\/\*/);
+  const patchSet = requests.find((r) => r.method === 'PATCH');
+  assert.deepEqual(patchSet.json, { proxy_allow: ['api.github.com/repos/*'] });
+
+  requests.length = 0;
+  const shareMultiRes = await runCLI([
+    'share',
+    'gh-explorer',
+    '--proxy-allow',
+    'api.github.com/repos/foo/*, api.github.com/repos/bar/*',
+    '--json',
+  ]);
+  assert.equal(shareMultiRes.code, 0, shareMultiRes.stderr);
+  const patchMulti = requests.find((r) => r.method === 'PATCH');
+  assert.deepEqual(patchMulti.json, {
+    proxy_allow: ['api.github.com/repos/foo/*', 'api.github.com/repos/bar/*'],
+  });
+
+  requests.length = 0;
+  const shareNoneRes = await runCLI(['share', 'gh-explorer', '--proxy-allow', 'none', '--json']);
+  assert.equal(shareNoneRes.code, 0, shareNoneRes.stderr);
+  assert.deepEqual(JSON.parse(shareNoneRes.stdout).tool.proxy_allow, []);
+  const patchNone = requests.find((r) => r.method === 'PATCH');
+  assert.deepEqual(patchNone.json, { proxy_allow: [] });
+
+  requests.length = 0;
+  const shareOffRes = await runCLI(['share', 'gh-explorer', '--proxy-allow', 'off']);
+  assert.equal(shareOffRes.code, 0, shareOffRes.stderr);
+  assert.match(shareOffRes.stdout, /\(已清空\)/);
+  assert.deepEqual(requests.find((r) => r.method === 'PATCH').json, { proxy_allow: [] });
+
+  const invalidRes = await runCLI(['share', 'gh-explorer', '--proxy-allow']);
+  assert.equal(invalidRes.code, 1);
+  assert.match(invalidRes.stderr, /--proxy-allow requires/);
+});

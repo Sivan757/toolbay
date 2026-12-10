@@ -20,6 +20,16 @@ type SandboxClaims struct {
 	Exp  int64  `json:"exp"`
 }
 
+// VisitorClaims binds a signed visitor auth code or session token to a tool slug and user identity.
+type VisitorClaims struct {
+	Slug   string `json:"slug"`
+	UserID string `json:"uid"`
+	Name   string `json:"name,omitempty"`
+	Handle string `json:"handle,omitempty"`
+	Kind   string `json:"kind"`
+	Exp    int64  `json:"exp"`
+}
+
 // Signer signs and verifies tool-scoped HMAC-SHA256 tokens.
 type Signer struct {
 	secret []byte
@@ -95,6 +105,88 @@ func (s *Signer) VerifyPreviewToken(tok, slug string) (*SandboxClaims, error) {
 		return nil, errors.New("invalid token kind")
 	}
 	return claims, nil
+}
+
+// IssueVisitorCode produces a short-lived visitor auth exchange code bound to slug and user identity.
+func (s *Signer) IssueVisitorCode(slug string, userID, name, handle string, ttl time.Duration) (string, error) {
+	return s.issueVisitorClaims(VisitorClaims{
+		Slug:   slug,
+		UserID: userID,
+		Name:   name,
+		Handle: handle,
+		Kind:   "vcode",
+		Exp:    time.Now().Add(ttl).Unix(),
+	})
+}
+
+// VerifyVisitorCode validates a visitor auth exchange code against exact slug and kind.
+func (s *Signer) VerifyVisitorCode(tok, expectedSlug string) (*VisitorClaims, error) {
+	return s.verifyVisitorToken(tok, expectedSlug, "vcode")
+}
+
+// IssueVisitorSession produces a visitor session token bound to slug and user identity.
+func (s *Signer) IssueVisitorSession(slug string, userID, name, handle string, ttl time.Duration) (string, error) {
+	return s.issueVisitorClaims(VisitorClaims{
+		Slug:   slug,
+		UserID: userID,
+		Name:   name,
+		Handle: handle,
+		Kind:   "vsess",
+		Exp:    time.Now().Add(ttl).Unix(),
+	})
+}
+
+// VerifyVisitorSession validates a visitor session token against exact slug and kind.
+func (s *Signer) VerifyVisitorSession(tok, expectedSlug string) (*VisitorClaims, error) {
+	return s.verifyVisitorToken(tok, expectedSlug, "vsess")
+}
+
+func (s *Signer) issueVisitorClaims(claims VisitorClaims) (string, error) {
+	if strings.TrimSpace(claims.Slug) == "" {
+		return "", errors.New("missing slug")
+	}
+	if strings.TrimSpace(claims.UserID) == "" {
+		return "", errors.New("missing user id")
+	}
+	payload, err := json.Marshal(claims)
+	if err != nil {
+		return "", err
+	}
+	encodedPayload := base64.RawURLEncoding.EncodeToString(payload)
+	sig := s.sign(encodedPayload)
+	return encodedPayload + "." + sig, nil
+}
+
+func (s *Signer) verifyVisitorToken(tok, expectedSlug, expectedKind string) (*VisitorClaims, error) {
+	parts := strings.Split(tok, ".")
+	if len(parts) != 2 {
+		return nil, errors.New("malformed visitor token")
+	}
+	expectedSig := s.sign(parts[0])
+	if !hmac.Equal([]byte(parts[1]), []byte(expectedSig)) {
+		return nil, errors.New("invalid token signature")
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		return nil, errors.New("invalid token encoding")
+	}
+	var claims VisitorClaims
+	if err := json.Unmarshal(raw, &claims); err != nil {
+		return nil, errors.New("invalid token payload")
+	}
+	if time.Now().Unix() > claims.Exp {
+		return nil, errors.New("visitor token expired")
+	}
+	if claims.Kind != expectedKind {
+		return nil, errors.New("invalid token kind")
+	}
+	if claims.Slug == "" || claims.Slug != expectedSlug {
+		return nil, errors.New("token does not match target tool")
+	}
+	if strings.TrimSpace(claims.UserID) == "" {
+		return nil, errors.New("invalid visitor identity")
+	}
+	return &claims, nil
 }
 
 // HashPasscode computes the deterministic SHA-256 hex digest for a tool's access passcode.

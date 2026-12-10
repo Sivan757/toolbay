@@ -1,9 +1,12 @@
 package service
 
 import (
+	"archive/tar"
 	"archive/zip"
 	"bytes"
+	"compress/gzip"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"image"
@@ -1438,4 +1441,313 @@ func indexStr(s, sub string) int {
 		}
 	}
 	return -1
+}
+
+func makeBlobZip(t *testing.T, files map[string]string, modeOverrides map[string]os.FileMode) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for name, body := range files {
+		hdr := &zip.FileHeader{
+			Name:   name,
+			Method: zip.Deflate,
+		}
+		if m, ok := modeOverrides[name]; ok {
+			hdr.SetMode(m)
+		} else {
+			hdr.SetMode(0o644)
+		}
+		w, err := zw.CreateHeader(hdr)
+		if err != nil {
+			t.Fatalf("zip create %s: %v", name, err)
+		}
+		if _, err := w.Write([]byte(body)); err != nil {
+			t.Fatalf("zip write %s: %v", name, err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatalf("zip close: %v", err)
+	}
+	return buf.Bytes()
+}
+
+func makeBlobTarGz(t *testing.T, entries []struct {
+	name     string
+	body     string
+	typeflag byte
+}) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	gw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gw)
+	for _, e := range entries {
+		tf := e.typeflag
+		if tf == 0 {
+			tf = tar.TypeReg
+		}
+		hdr := &tar.Header{
+			Name:     e.name,
+			Mode:     0o644,
+			Size:     int64(len(e.body)),
+			Typeflag: tf,
+		}
+		if tf == tar.TypeSymlink {
+			hdr.Linkname = "/etc/passwd"
+			hdr.Size = 0
+		}
+		if err := tw.WriteHeader(hdr); err != nil {
+			t.Fatalf("tar write header %s: %v", e.name, err)
+		}
+		if tf == tar.TypeReg && len(e.body) > 0 {
+			if _, err := tw.Write([]byte(e.body)); err != nil {
+				t.Fatalf("tar write body %s: %v", e.name, err)
+			}
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatalf("tar close: %v", err)
+	}
+	if err := gw.Close(); err != nil {
+		t.Fatalf("gzip close: %v", err)
+	}
+	return buf.Bytes()
+}
+
+func TestBlobValidationSecurityAndLifecycle(t *testing.T) {
+	svc := newTestService(t)
+	owner := &auth.Actor{ID: "u_owner", Email: "owner@example.com", Name: "Owner", Role: "user"}
+	if _, _, err := svc.Publish(PublishInput{
+		Slug:       "plugin-market",
+		Name:       "Plugin Market",
+		Visibility: "public",
+		HTMLBytes:  []byte(`<html><body>market</body></html>`),
+		Activate:   true,
+	}, owner); err != nil {
+		t.Fatalf("publish tool: %v", err)
+	}
+
+	// ID & version validation
+	for _, badPkg := range []string{"", "a", "BadCase", "../evil", "pkg.name"} {
+		if _, err := ValidateBlobPackageID(badPkg); err == nil {
+			t.Fatalf("expected invalid package_id %q to fail", badPkg)
+		}
+	}
+	for _, badVer := range []string{"", "versions.json", "latest", "LATEST", "v1/2", "../1"} {
+		if _, err := ValidateBlobVersion(badVer); err == nil {
+			t.Fatalf("expected invalid version %q to fail", badVer)
+		}
+	}
+
+	// Reject plain text / non-archive
+	if _, _, err := ValidateBlobArchive("plugin.zip", []byte("not a zip"), DefaultMaxBlobBytes); err == nil {
+		t.Fatal("expected non-archive bytes to be rejected")
+	}
+
+	// Reject zip traversal, backslash, leading slash, symlink, and entry count > 500
+	badZipTraversal := makeBlobZip(t, map[string]string{"../evil.txt": "bad"}, nil)
+	if _, _, err := ValidateBlobArchive("evil.zip", badZipTraversal, DefaultMaxBlobBytes); err == nil {
+		t.Fatal("expected zip traversal to be rejected")
+	}
+	badZipAbs := makeBlobZip(t, map[string]string{"/etc/passwd": "bad"}, nil)
+	if _, _, err := ValidateBlobArchive("abs.zip", badZipAbs, DefaultMaxBlobBytes); err == nil {
+		t.Fatal("expected zip leading slash to be rejected")
+	}
+	badZipBackslash := makeBlobZip(t, map[string]string{`a\b.txt`: "bad"}, nil)
+	if _, _, err := ValidateBlobArchive("bs.zip", badZipBackslash, DefaultMaxBlobBytes); err == nil {
+		t.Fatal("expected zip backslash to be rejected")
+	}
+	badZipSymlink := makeBlobZip(t, map[string]string{"sym": "/etc/passwd"}, map[string]os.FileMode{"sym": os.ModeSymlink | 0o777})
+	if _, _, err := ValidateBlobArchive("sym.zip", badZipSymlink, DefaultMaxBlobBytes); err == nil {
+		t.Fatal("expected zip symlink to be rejected")
+	}
+	manyEntries := make(map[string]string, MaxBlobArchiveEntries+1)
+	for i := 0; i <= MaxBlobArchiveEntries; i++ {
+		manyEntries[fmt.Sprintf("f_%03d.txt", i)] = "x"
+	}
+	if _, _, err := ValidateBlobArchive("many.zip", makeBlobZip(t, manyEntries, nil), DefaultMaxBlobBytes); err == nil {
+		t.Fatal("expected >500 entries zip to be rejected")
+	}
+
+	// Zip bomb check (>60MB uncompressed even when compressed small)
+	zeros := strings.Repeat("A", 31*1024*1024)
+	bombZip := makeBlobZip(t, map[string]string{"a.txt": zeros, "b.txt": zeros}, nil)
+	if _, _, err := ValidateBlobArchive("bomb.zip", bombZip, DefaultMaxBlobBytes); err == nil {
+		t.Fatal("expected >60MB uncompressed zip bomb to be rejected")
+	}
+
+	// Tar.gz security checks (symlink, traversal, fifo)
+	badTarSymlink := makeBlobTarGz(t, []struct {
+		name     string
+		body     string
+		typeflag byte
+	}{{name: "link", typeflag: tar.TypeSymlink}})
+	if _, _, err := ValidateBlobArchive("sym.tgz", badTarSymlink, DefaultMaxBlobBytes); err == nil {
+		t.Fatal("expected tar symlink to be rejected")
+	}
+	badTarTraversal := makeBlobTarGz(t, []struct {
+		name     string
+		body     string
+		typeflag byte
+	}{{name: "../escape", body: "x", typeflag: tar.TypeReg}})
+	if _, _, err := ValidateBlobArchive("trav.tgz", badTarTraversal, DefaultMaxBlobBytes); err == nil {
+		t.Fatal("expected tar traversal to be rejected")
+	}
+
+	// Valid zip & tgz filename normalization
+	validZip := makeBlobZip(t, map[string]string{"manifest.json": `{"name":"demo"}`}, nil)
+	fnZip, mimeZip, err := ValidateBlobArchive("../my plugin.bin", validZip, DefaultMaxBlobBytes)
+	if err != nil || fnZip != "my-plugin.zip" || mimeZip != "application/zip" {
+		t.Fatalf("unexpected valid zip normalization: fn=%q mime=%q err=%v", fnZip, mimeZip, err)
+	}
+	validTgz := makeBlobTarGz(t, []struct {
+		name     string
+		body     string
+		typeflag byte
+	}{{name: "./manifest.json", body: `{"name":"demo"}`, typeflag: tar.TypeReg}})
+	fnTgz, mimeTgz, err := ValidateBlobArchive("demo.tar.gz", validTgz, DefaultMaxBlobBytes)
+	if err != nil || fnTgz != "demo.tar.gz" || mimeTgz != "application/gzip" {
+		t.Fatalf("unexpected valid tgz normalization: fn=%q mime=%q err=%v", fnTgz, mimeTgz, err)
+	}
+
+	// UploadBlobRelease requires non-nil visitor
+	if _, err := svc.UploadBlobRelease("plugin-market", "demo-plugin", "1.0.0", "demo.zip", validZip, "init", "desc", nil, "https://plugin-market.app.example.com"); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("expected ErrUnauthorized for nil visitor, got %v", err)
+	}
+
+	visitorA := &VisitorIdentity{ID: "v_a", Name: "Alice", Handle: "alice"}
+	visitorB := &VisitorIdentity{ID: "v_b", Name: "Bob", Handle: "bob"}
+
+	rel1, err := svc.UploadBlobRelease("plugin-market", "demo-plugin", "1.0.0", "demo.zip", validZip, "Initial release", "My Demo Plugin", visitorA, "https://plugin-market.app.example.com")
+	if err != nil {
+		t.Fatalf("upload v1.0.0: %v", err)
+	}
+	if rel1.PackageID != "demo-plugin" || rel1.Version != "1.0.0" || rel1.MIME != "application/zip" || rel1.OwnerID != "v_a" {
+		t.Fatalf("unexpected rel1: %+v", rel1)
+	}
+
+	// Duplicate version conflict
+	if _, err := svc.UploadBlobRelease("plugin-market", "demo-plugin", "1.0.0", "demo.zip", validZip, "dup", "", visitorA, "https://plugin-market.app.example.com"); !errors.Is(err, ErrVersionConflict) {
+		t.Fatalf("expected ErrVersionConflict, got %v", err)
+	}
+
+	// Visitor B cannot publish to Visitor A's package
+	if _, err := svc.UploadBlobRelease("plugin-market", "demo-plugin", "1.1.0", "demo.tgz", validTgz, "hijack", "", visitorB, "https://plugin-market.app.example.com"); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected ErrForbidden when non-owner uploads to package, got %v", err)
+	}
+
+	// Visitor A uploads v1.1.0 -> updates latest_version
+	rel2, err := svc.UploadBlobRelease("plugin-market", "demo-plugin", "1.1.0", "demo.tgz", validTgz, "Second release", "", visitorA, "https://plugin-market.app.example.com")
+	if err != nil {
+		t.Fatalf("upload v1.1.0: %v", err)
+	}
+	if rel2.MIME != "application/gzip" {
+		t.Fatalf("expected application/gzip, got %q", rel2.MIME)
+	}
+
+	// CAS GC must retain both blob hashes!
+	gcRes, err := svc.RunCASGC(0)
+	if err != nil {
+		t.Fatalf("RunCASGC: %v", err)
+	}
+	if gcRes.Deleted != 0 {
+		t.Fatalf("expected 0 deleted blobs while blob releases exist, got %+v", gcRes)
+	}
+
+	versResp, err := svc.GetBlobPackageVersions("plugin-market", "demo-plugin", "https://plugin-market.app.example.com")
+	if err != nil {
+		t.Fatalf("GetBlobPackageVersions: %v", err)
+	}
+	if versResp.Latest != "1.1.0" || len(versResp.Versions) != 2 {
+		t.Fatalf("unexpected versions.json: %+v", versResp)
+	}
+
+	// Total blob quota enforcement
+	svc.ConfigureBlobLimits(1024*1024, int64(len(validZip)+len(validTgz)+5))
+	if _, err := svc.UploadBlobRelease("plugin-market", "demo-plugin", "1.2.0", "demo.zip", validZip, "over quota", "", visitorA, ""); !errors.Is(err, ErrQuotaExceeded) {
+		t.Fatalf("expected ErrQuotaExceeded, got %v", err)
+	}
+	svc.ConfigureBlobLimits(DefaultMaxBlobBytes, DefaultMaxBlobTotalBytes)
+
+	// DeleteBlobRelease ownership and latest rollback
+	if err := svc.DeleteBlobRelease("plugin-market", "demo-plugin", "1.1.0", nil, visitorB); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected ErrForbidden for visitorB delete, got %v", err)
+	}
+	if err := svc.DeleteBlobRelease("plugin-market", "demo-plugin", "1.1.0", nil, visitorA); err != nil {
+		t.Fatalf("delete v1.1.0 by owner: %v", err)
+	}
+	versAfterDel, err := svc.GetBlobPackageVersions("plugin-market", "demo-plugin", "")
+	if err != nil {
+		t.Fatalf("GetBlobPackageVersions after delete: %v", err)
+	}
+	if versAfterDel.Latest != "1.0.0" || len(versAfterDel.Versions) != 1 {
+		t.Fatalf("expected latest rolled back to 1.0.0, got %+v", versAfterDel)
+	}
+
+	// Deleting last release removes package record & allows CAS GC to reclaim
+	if err := svc.DeleteBlobRelease("plugin-market", "demo-plugin", "1.0.0", owner, nil); err != nil {
+		t.Fatalf("delete last release as tool owner: %v", err)
+	}
+	if _, err := svc.GetBlobPackageVersions("plugin-market", "demo-plugin", ""); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("expected sql.ErrNoRows after deleting last release, got %v", err)
+	}
+	gcAfterDel, err := svc.RunCASGC(0)
+	if err != nil {
+		t.Fatalf("RunCASGC after deleting releases: %v", err)
+	}
+	if gcAfterDel.Deleted < 2 {
+		t.Fatalf("expected deleted >= 2 orphaned blob files, got %+v", gcAfterDel)
+	}
+
+	// Cascade delete via DeleteToolWithOptions
+	if _, err := svc.UploadBlobRelease("plugin-market", "cascade-pkg", "0.1.0", "c.zip", validZip, "", "", visitorA, ""); err != nil {
+		t.Fatalf("upload cascade-pkg: %v", err)
+	}
+	if err := svc.DeleteToolWithOptions("plugin-market", owner, true); err != nil {
+		t.Fatalf("DeleteToolWithOptions: %v", err)
+	}
+	pkgCount, _ := svc.App().CountRecords(schema.ColBlobPackages)
+	relCount, _ := svc.App().CountRecords(schema.ColBlobReleases)
+	if pkgCount != 0 || relCount != 0 {
+		t.Fatalf("expected cascade delete of blob packages/releases, remaining pkg=%d rel=%d", pkgCount, relCount)
+	}
+}
+
+func TestProxyAllowNormalizationAndToolWiring(t *testing.T) {
+	svc := newTestService(t)
+	owner := &auth.Actor{ID: "u_pa", Email: "pa@example.com", Name: "PA", Role: "user"}
+
+	if _, err := NormalizeProxyAllow([]string{"evil.com"}); err == nil {
+		t.Fatal("expected arbitrary domain in proxy_allow to be rejected")
+	}
+	norm, err := ParseProxyAllowString("github, none, api.github.com/repos/*")
+	if err != nil || len(norm) != 1 || norm[0] != ProxyAllowGitHubRepos {
+		t.Fatalf("unexpected ParseProxyAllowString result: %v err=%v", norm, err)
+	}
+	normJSON, err := ParseProxyAllowString(`["github:repos"]`)
+	if err != nil || len(normJSON) != 1 || normJSON[0] != ProxyAllowGitHubRepos {
+		t.Fatalf("unexpected ParseProxyAllowString JSON result: %v err=%v", normJSON, err)
+	}
+
+	tool, _, err := svc.Publish(PublishInput{
+		Slug:       "proxy-tool",
+		Name:       "Proxy Tool",
+		Visibility: "public",
+		ProxyAllow: []string{"github"},
+		HTMLBytes:  []byte(`<html><body>ok</body></html>`),
+		Activate:   true,
+	}, owner)
+	if err != nil {
+		t.Fatalf("publish with proxy_allow: %v", err)
+	}
+	if len(tool.ProxyAllow) != 1 || tool.ProxyAllow[0] != ProxyAllowGitHubRepos {
+		t.Fatalf("expected normalized proxy_allow on ToolDTO, got %+v", tool.ProxyAllow)
+	}
+
+	updated, err := svc.UpdateTool("proxy-tool", UpdateToolInput{ProxyAllow: []string{}}, owner)
+	if err != nil {
+		t.Fatalf("clear proxy_allow: %v", err)
+	}
+	if len(updated.ProxyAllow) != 0 {
+		t.Fatalf("expected empty proxy_allow after clear, got %+v", updated.ProxyAllow)
+	}
 }

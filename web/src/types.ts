@@ -116,6 +116,7 @@ export interface ToolItem {
   redirect_url?: string;
   allow_remix?: boolean;
   allow_index?: boolean;
+  proxy_allow?: string[];
   external_urls?: string[];
   external_url_count: number;
   security_warnings?: SecurityWarning[];
@@ -293,4 +294,37 @@ export interface SystemHealthStats {
   version_count: number;
   user_count: number;
   last_gc?: CASGCReport;
+}
+
+export interface BlobReleaseItem {
+  package_id: string;
+  version: string;
+  filename: string;
+  sha256: string;
+  size: number;
+  mime: string;
+  changelog: string;
+  owner_id: string;
+  owner_name: string;
+  released_at: string;
+  url?: string;
+  latest_url?: string;
+}
+
+export interface BlobPackageSummary {
+  package_id: string;
+  owner_id: string;
+  owner_name: string;
+  description: string;
+  latest: string;
+  latest_url?: string;
+  release_count: number;
+  total_bytes: number;
+  updated: string;
+  versions: BlobReleaseItem[];
+}
+
+export interface BlobListResponse {
+  items: BlobPackageSummary[];
+  total_bytes: number;
 }

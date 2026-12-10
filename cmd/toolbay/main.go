@@ -55,6 +55,7 @@ func main() {
 
 	svc := service.New(app, casStore)
 	svc.ConfigureQuotas(cfg.MaxToolsPerUser, cfg.MaxVersionsPerTool, cfg.RequireInviteCode)
+	svc.ConfigureBlobLimits(cfg.MaxBlobBytes, cfg.MaxBlobTotalBytes)
 	authProvider := auth.NewProvider(app, cfg.AuthPBURL)
 	signer := token.NewSigner(cfg.Secret)
 
@@ -110,7 +111,12 @@ func main() {
 		if wildcardArg != "" && cfg.SandboxWildcardScheme != "" {
 			wildcardArg = cfg.SandboxWildcardScheme + "://" + wildcardArg
 		}
-		sandboxSrv = api.NewSandboxServer(sandboxAddr, svc, signer, wildcardArg, cfg.StudioURL, cfg.CustomDomains)
+		sandboxSrv = api.NewSandboxServerWithOptions(sandboxAddr, svc, signer, api.SandboxOptions{
+			WildcardDomain: wildcardArg,
+			StudioURL:      cfg.StudioURL,
+			CustomDomains:  cfg.CustomDomains,
+			GitHubToken:    cfg.GitHubToken,
+		})
 		go func() {
 			log.Printf("ToolBay Sandbox listening on http://%s", sandboxAddr)
 			if err := sandboxSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {

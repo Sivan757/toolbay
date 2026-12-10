@@ -81,6 +81,20 @@ await ToolBay.feedback({
   content: '导出 CSV 按钮很顺手，希望能支持筛选日期',
   contact: 'alice@example.com', // optional
 });
+
+// Sandbox user auth (cookieless-safe identity for personalized or owner-bound flows)
+const user = await ToolBay.auth.getUser(); // -> { id, email, name, ... } | null
+if (!user) ToolBay.auth.login();           // or ToolBay.auth.login('/?tab=publish')
+await ToolBay.auth.logout();
+
+// Owner-bound immutable package / asset releases (.zip / .tar.gz / .tgz)
+await ToolBay.blobs.upload('eslint-helper', '1.2.0', archiveFile);
+const manifest = await ToolBay.blobs.versions('eslint-helper'); // public GET /_blobs/{slug}/{pkg}/versions.json
+const packages = await ToolBay.blobs.list();
+await ToolBay.blobs.remove('eslint-helper', '1.0.0');
+
+// Safe cached GitHub repo metadata proxy (requires --proxy-allow opt-in, e.g. api.github.com/repos/*)
+const repo = await ToolBay.proxy.githubRepo('owner', 'repo'); // GET /_proxy/github/repos/{owner}/{repo}
 ```
 
 ### Runtime Quotas, Lifecycle & Custom Domains
@@ -97,6 +111,10 @@ await ToolBay.feedback({
 - **Fine-Grained Data ACLs (`tableAcl` & `kvReadOnly`) & Zero-Version CI Updates**:
   - Per-table ACL modes: `read_write` (default), `append_only` (sandbox visitors can insert rows, e.g. community `submissions`, without modifying/deleting existing rows), and `read_only` (sandbox read-only; creator/CI manages rows via Management API / `toolbay data add|update|rm`).
   - `kv_readonly` (`--kv-readonly true`): freezes sandbox `ToolBay.kv` writes so public visitors can read catalogs/configs safely while creators or CI pipelines push zero-version updates via `toolbay kv set <slug> catalog @catalog.json --json` without redeploying HTML bundles.
+- **Sandbox Auth, Versioned Blob Hosting & Safe GitHub Proxy**:
+  - `ToolBay.auth` (`getUser()`, `login(redirectPath?)`, `logout()`): lets sandboxed apps authenticate ToolBay users safely without exposing Studio session cookies.
+  - `ToolBay.blobs` (`upload`, `versions`, `list`, `remove`): hosts owner-bound immutable `.zip`, `.tar.gz`, and `.tgz` package releases with public manifests at `GET /_blobs/{slug}/{pkg}/versions.json` (per-file and per-tool limits configurable via `TOOLBAY_MAX_BLOB_BYTES` and `TOOLBAY_MAX_BLOB_TOTAL_BYTES`).
+  - `ToolBay.proxy.githubRepo(owner, repo)` (`GET /_proxy/github/repos/{owner}/{repo}`): safe cached GitHub repository metadata proxy (server-side optional `TOOLBAY_GITHUB_TOKEN`). Disabled by default; creators opt in per app via `--proxy-allow "api.github.com/repos/*"` (or `--proxy-allow none` to clear).
 - **Automatic SEO & Public Discovery**:
   - Public, passcode-free, `active` tools with `allow_index: true` (default) are automatically included in `/sitemap.xml` and the server-rendered `/explore` topic hub, with `/robots.txt` guiding crawlers.
   - Hosted HTML responses automatically inject missing `<meta name="description">`, `<link rel="canonical">`, Open Graph (`og:*`) + Twitter Card meta tags, `WebApplication` JSON-LD structured data, and custom or dynamic social share cards (`--og-image <file.png|jpg>` or auto-generated `/_sdk/og/<slug>.png`).
@@ -118,16 +136,18 @@ await ToolBay.feedback({
 ```bash
 # Deploy a single HTML file or static directory (directories are zipped automatically)
 toolbay deploy ./index.html --slug team-lunch --name "团队午餐拼单" --desc "多人在线午餐点单与 AA 统计工具" --category "团队协作" --allow-index true --json
-toolbay deploy ./dist --slug plugin-market --table-acl "submissions:append_only" --kv-readonly true --og-image ./og.png --json
+toolbay deploy ./dist --slug plugin-market --table-acl "submissions:append_only" --kv-readonly true --proxy-allow "api.github.com/repos/*" --og-image ./og.png --json
 toolbay deploy ./dist --slug weekly-report --changelog "v2 polish" --visibility public --passcode 8899 --allow-index false --json
 
-# List tools, immutable versions, sharing, remix, custom OG image & search indexing permissions
+# List tools, immutable versions, sharing, remix, proxy allowlist, custom OG image & search indexing permissions
 toolbay ls --json
 toolbay ls --mine --json
 toolbay versions team-lunch --json
 toolbay rollback team-lunch 1 --json
 toolbay share team-lunch --visibility private --passcode 8899 --json
 toolbay share team-lunch --visibility public --clear-passcode --readonly false --kv-readonly true --allow-remix true --allow-index true --json
+toolbay share plugin-market --proxy-allow "api.github.com/repos/*" --json
+toolbay share plugin-market --proxy-allow none --json
 toolbay share team-lunch --og-image ./cover.jpg --json
 toolbay share team-lunch --clear-og-image --json
 
@@ -165,6 +185,10 @@ toolbay kv set plugin-market catalog @catalog.json --json
 toolbay token ls --json
 toolbay token create --slug plugin-market --scope deploy,data:read --json
 toolbay token revoke <id> --json
+
+# Hosted immutable Blob releases (.zip / .tar.gz / .tgz)
+toolbay blobs ls plugin-market --json
+toolbay blobs rm plugin-market eslint-helper 1.0.0 --json
 
 # Print SDK quick reference or install local skill
 toolbay sdk

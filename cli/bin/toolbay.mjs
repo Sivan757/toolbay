@@ -86,14 +86,15 @@ Usage:
   toolbay deploy <file-or-dir> --slug <slug> [--name <title>] [--desc <text>]
                  [--category <cat>] [--changelog <text>] [--visibility public|private]
                  [--passcode <code>] [--allow-cdn] [--allow-index true|false]
-                 [--table-acl <table:mode,...>] [--kv-readonly true|false] [--og-image <file>] [--json]
+                 [--table-acl <table:mode,...>] [--kv-readonly true|false]
+                 [--proxy-allow <pattern|none>] [--og-image <file>] [--json]
   toolbay ls [--mine] [--json]
   toolbay versions <slug> [--json]
   toolbay rollback <slug> <version> [--json]
   toolbay share <slug> [--visibility public|private] [--passcode <code>]
                 [--clear-passcode] [--readonly true|false] [--kv-readonly true|false]
                 [--allow-remix true|false] [--allow-index true|false]
-                [--og-image <file>] [--clear-og-image] [--json]
+                [--proxy-allow <patterns|none>] [--og-image <file>] [--clear-og-image] [--json]
   toolbay lifecycle <slug> --status active|archived|sunsetting|offline
                     [--days 7] [--notice "..."] [--redirect "https://..."]
                     [--allow-remix true|false] [--json]
@@ -119,6 +120,9 @@ Usage:
   toolbay token ls [--json]
   toolbay token create [--name "..."] [--slug <slug>] [--scope <s1,s2>] [--json]
   toolbay token revoke <id> [--json]
+
+  toolbay blobs ls <slug> [--json]
+  toolbay blobs rm <slug> <packageId> <version> [--json]
 
   toolbay admin status [--json]
   toolbay admin gc [--min-age-minutes <n>] [--json]
@@ -187,6 +191,17 @@ function printSDKGuide() {
   ToolBay.table(name).exportUrl('csv'|'json')                -> URL string
   ToolBay.track(event, props?)                               -> send custom analytics event (with optional props)
   await ToolBay.feedback({ kind, rating, content, contact }) -> kind: 'bug'|'idea'|'praise'|'other'
+
+  await ToolBay.auth.getUser()                               -> current authenticated ToolBay user or null
+  ToolBay.auth.login(redirectPath?)                          -> redirect / start ToolBay login flow
+  await ToolBay.auth.logout()                                -> clear sandbox auth session
+
+  await ToolBay.blobs.upload(packageId, version, file)       -> upload owner-bound immutable .zip/.tar.gz/.tgz release
+  await ToolBay.blobs.versions(packageId)                    -> public manifest (GET /_blobs/{slug}/{pkg}/versions.json)
+  await ToolBay.blobs.list()                                 -> list hosted packages and releases for this tool
+  await ToolBay.blobs.remove(packageId, version)             -> delete release (owner-authenticated)
+
+  await ToolBay.proxy.githubRepo(owner, repo)                -> safe cached GitHub repo info (GET /_proxy/github/repos/{owner}/{repo}; requires --proxy-allow)
 `);
 }
 
@@ -282,6 +297,33 @@ function formatBytes(bytes) {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function parseProxyAllowFlag(raw) {
+  if (typeof raw !== 'string' || !raw.trim()) {
+    throw new Error('--proxy-allow requires comma-separated patterns (e.g. api.github.com/repos/*) or none');
+  }
+  const trimmed = raw.trim();
+  const lower = trimmed.toLowerCase();
+  if (lower === 'none' || lower === 'off' || lower === 'false') {
+    return [];
+  }
+  const list = trimmed
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (list.length === 0) {
+    throw new Error('--proxy-allow requires comma-separated patterns or none');
+  }
+  return list;
+}
+
+function formatBlobOwner(pkg) {
+  if (!pkg || typeof pkg !== 'object') return '-';
+  if (pkg.owner && typeof pkg.owner === 'object') {
+    return pkg.owner.email || pkg.owner.name || pkg.owner.id || '-';
+  }
+  return pkg.owner_email || pkg.owner_name || pkg.owner || pkg.owner_id || '-';
 }
 
 async function main() {
@@ -383,6 +425,12 @@ async function main() {
       if (flags['kv-readonly'] !== undefined) {
         deployOpts.kvReadOnly = parseBoolFlag(flags['kv-readonly'], '--kv-readonly');
       }
+      if (flags['proxy-allow'] !== undefined) {
+        if (typeof flags['proxy-allow'] !== 'string' || !flags['proxy-allow'].trim()) {
+          throw new Error('--proxy-allow requires a pattern (e.g. api.github.com/repos/*) or none');
+        }
+        deployOpts.proxyAllow = flags['proxy-allow'].trim();
+      }
       if (flags['og-image'] !== undefined) {
         if (typeof flags['og-image'] !== 'string' || !flags['og-image'].trim()) {
           throw new Error('--og-image requires a file path');
@@ -464,7 +512,7 @@ async function main() {
       const slug = positionals[1];
       if (!slug) {
         throw new Error(
-          'Usage: toolbay share <slug> [--visibility public|private] [--passcode <code>] [--clear-passcode] [--readonly true|false] [--kv-readonly true|false] [--allow-remix true|false] [--allow-index true|false] [--og-image <file>] [--clear-og-image] [--json]'
+          'Usage: toolbay share <slug> [--visibility public|private] [--passcode <code>] [--clear-passcode] [--readonly true|false] [--kv-readonly true|false] [--allow-remix true|false] [--allow-index true|false] [--proxy-allow <patterns|none>] [--og-image <file>] [--clear-og-image] [--json]'
         );
       }
       if (flags.passcode !== undefined && flags['clear-passcode']) {
@@ -500,6 +548,9 @@ async function main() {
       if (flags['allow-index'] !== undefined) {
         patch.allow_index = parseBoolFlag(flags['allow-index'], '--allow-index');
       }
+      if (flags['proxy-allow'] !== undefined) {
+        patch.proxy_allow = parseProxyAllowFlag(flags['proxy-allow']);
+      }
       let ogImagePath = '';
       if (flags['og-image'] !== undefined) {
         if (typeof flags['og-image'] !== 'string' || !flags['og-image'].trim()) {
@@ -511,7 +562,7 @@ async function main() {
       const hasPatch = Object.keys(patch).length > 0;
       if (!hasPatch && !ogImagePath && !clearOgImage) {
         throw new Error(
-          'Specify at least one option: --visibility, --passcode, --clear-passcode, --readonly, --kv-readonly, --allow-remix, --allow-index, --og-image, or --clear-og-image'
+          'Specify at least one option: --visibility, --passcode, --clear-passcode, --readonly, --kv-readonly, --allow-remix, --allow-index, --proxy-allow, --og-image, or --clear-og-image'
         );
       }
       const client = new ToolBayClient(server, cfg.token);
@@ -566,6 +617,12 @@ async function main() {
           const allowIndex =
             tool.allow_index !== undefined ? Boolean(tool.allow_index) : Boolean(patch.allow_index);
           console.log(`搜索引擎收录 (allow_index)：${allowIndex ? '是' : '否'}`);
+        }
+        if (patch.proxy_allow !== undefined || Array.isArray(tool.proxy_allow)) {
+          const allowList = Array.isArray(tool.proxy_allow) ? tool.proxy_allow : patch.proxy_allow;
+          console.log(
+            `代理白名单 (proxy_allow)：${allowList.length > 0 ? allowList.join(', ') : '(已清空)'}`
+          );
         }
         if (ogImagePath) {
           console.log(`分享封面图 (og_image)：已上传 (${path.basename(ogImagePath)})`);
@@ -1077,6 +1134,85 @@ async function main() {
         return;
       }
       throw new Error('Usage: toolbay token <ls|create|revoke> [options]');
+    }
+
+    case 'blobs': {
+      requireToken(cfg);
+      const sub = positionals[1];
+      const slug = positionals[2];
+      const client = new ToolBayClient(server, cfg.token);
+
+      if (sub === 'ls' && slug) {
+        const res = await client.listBlobs(slug);
+        if (flags.json) {
+          outJSON(res);
+          return;
+        }
+        const items = Array.isArray(res) ? res : res?.items || res?.packages || res?.blobs || [];
+        if (items.length === 0) {
+          console.log(`暂无发布包 (${slug})`);
+          return;
+        }
+        const totalPart =
+          typeof res?.total_bytes === 'number' ? `，总计 ${formatBytes(res.total_bytes)}` : '';
+        console.log(`发布包列表：${res?.slug || slug}（共 ${items.length} 个包${totalPart}）`);
+        for (const pkg of items) {
+          const pkgId = pkg.package_id || pkg.package || pkg.id || '-';
+          const versions = Array.isArray(pkg.versions)
+            ? pkg.versions
+            : Array.isArray(pkg.releases)
+              ? pkg.releases
+              : [];
+          const owner = formatBlobOwner(pkg);
+          const latest = pkg.latest || pkg.latest_version || versions[0]?.version || '-';
+          const count = pkg.release_count ?? pkg.count ?? versions.length;
+          const rawSize =
+            pkg.total_bytes ??
+            pkg.size_bytes ??
+            pkg.bytes ??
+            pkg.size ??
+            versions.reduce(
+              (sum, v) => sum + (Number(v?.size_bytes ?? v?.bytes ?? v?.size ?? 0) || 0),
+              0
+            );
+          const sizeLabel = typeof rawSize === 'number' ? formatBytes(rawSize) : '-';
+          console.log(
+            `  ${pkgId}  owner=${owner}  latest=${latest}  releases=${count}  size=${sizeLabel}`
+          );
+          if (pkg.versions_url) {
+            console.log(`    manifest: ${pkg.versions_url}`);
+          }
+          for (const v of versions) {
+            if (typeof v === 'string') {
+              console.log(`    - ${v}`);
+              continue;
+            }
+            const ver = v.version || v.tag || '-';
+            const vBytes = v.size_bytes ?? v.bytes ?? v.size;
+            const vSize = typeof vBytes === 'number' ? ` (${formatBytes(vBytes)})` : '';
+            const dl = v.download_url || v.url || '';
+            const dlPart = dl ? `  ->  ${dl}` : '';
+            console.log(`    - ${ver}${vSize}${dlPart}`);
+          }
+        }
+        return;
+      }
+
+      if (sub === 'rm' && slug && positionals[3] && positionals[4]) {
+        const packageId = positionals[3];
+        const version = positionals[4];
+        const res = await client.deleteBlob(slug, packageId, version);
+        if (flags.json) {
+          outJSON(res);
+        } else {
+          console.log(`已删除发布包版本：${slug}/${packageId}@${version}`);
+        }
+        return;
+      }
+
+      throw new Error(
+        'Usage:\n  toolbay blobs ls <slug> [--json]\n  toolbay blobs rm <slug> <packageId> <version> [--json]'
+      );
     }
 
     case 'admin': {

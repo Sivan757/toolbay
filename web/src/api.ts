@@ -3,6 +3,7 @@ import type {
   AdminUserProfile,
   APITokenItem,
   AuthChallenge,
+  BlobListResponse,
   CASGCResult,
   ConsoleOverview,
   DataSummary,
@@ -199,6 +200,7 @@ export const api = {
         | 'pinned'
         | 'allow_remix'
         | 'allow_index'
+        | 'proxy_allow'
       >
     > & { passcode?: string }
   ) =>
@@ -375,6 +377,15 @@ export const api = {
       method: 'DELETE',
     }),
 
+  listToolBlobs: (slug: string) =>
+    req<BlobListResponse>(`/api/toolbay/tools/${encodeURIComponent(slug)}/blobs`),
+
+  deleteToolBlob: (slug: string, packageId: string, version: string) =>
+    req<{ deleted: boolean }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/blobs/${encodeURIComponent(packageId)}/${encodeURIComponent(version)}`,
+      { method: 'DELETE' }
+    ),
+
   listTokens: () => req<{ items: APITokenItem[] }>('/api/toolbay/tokens'),
   createToken: (
     name: string,
@@ -423,6 +434,15 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ user_code, action }),
     }),
+
+  oauthSandboxAuthorize: (slug: string, origin: string) =>
+    req<{ code: string; slug: string; tool_name: string; user: { id: string; name: string; handle?: string } }>(
+      '/api/toolbay/oauth/sandbox-authorize',
+      {
+        method: 'POST',
+        body: JSON.stringify({ slug, origin }),
+      }
+    ),
 
   getAdminSettings: () => req<AdminSettings>('/api/toolbay/admin/settings'),
 

@@ -1,10 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Download, Plus, Search, Shield, Table2, Trash2, X } from 'lucide-react';
+import { Check, Copy, Download, Package, Plus, Search, Shield, Table2, Trash2, X } from 'lucide-react';
 import { api } from '../api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { SpringTabs } from './motion';
 import { useToast } from './Toast';
-import type { DataSummary, KVEntry, RowItem, TableACLMode, ToolItem } from '../types';
+import type {
+  BlobListResponse,
+  DataSummary,
+  KVEntry,
+  RowItem,
+  TableACLMode,
+  ToolItem,
+} from '../types';
 
 interface DataWorkspaceProps {
   slug: string;
@@ -43,6 +50,8 @@ export const DataWorkspace: React.FC<DataWorkspaceProps> = ({
 }) => {
   const { notify } = useToast();
   const [summary, setSummary] = useState<DataSummary>({ tables: [], kv: [] });
+  const [blobs, setBlobs] = useState<BlobListResponse>({ items: [], total_bytes: 0 });
+  const [copiedBlobKey, setCopiedBlobKey] = useState('');
   const [aclMap, setAclMap] = useState<Record<string, TableACLMode>>(tableAcl || {});
   const [selectedTable, setSelectedTable] = useState('');
   const [rows, setRows] = useState<RowItem[]>([]);
@@ -73,6 +82,7 @@ export const DataWorkspace: React.FC<DataWorkspaceProps> = ({
     description: string;
     onConfirm: () => Promise<void>;
   } | null>(null);
+  const [confirmLoading, setConfirmLoading] = useState(false);
 
   useEffect(() => {
     if (tableAcl !== undefined) {
@@ -83,11 +93,16 @@ export const DataWorkspace: React.FC<DataWorkspaceProps> = ({
   const loadSummary = async (keepTable?: string) => {
     setLoading(true);
     try {
-      const [s, toolRes] = await Promise.all([
+      const [s, blobRes, toolRes] = await Promise.all([
         api.getDataSummary(slug),
+        api.listToolBlobs(slug).catch((): BlobListResponse => ({ items: [], total_bytes: 0 })),
         tableAcl === undefined ? api.getTool(slug).catch(() => null) : Promise.resolve(null),
       ]);
       setSummary(s);
+      setBlobs({
+        items: Array.isArray(blobRes?.items) ? blobRes.items : [],
+        total_bytes: typeof blobRes?.total_bytes === 'number' ? blobRes.total_bytes : 0,
+      });
       const latestAcl = toolRes ? toolRes.tool.table_acl || {} : aclMap;
       if (toolRes) {
         setAclMap(latestAcl);
@@ -276,6 +291,20 @@ export const DataWorkspace: React.FC<DataWorkspaceProps> = ({
       await loadSummary();
     } catch (err) {
       notify(err instanceof Error ? err.message : '保存失败', 'error');
+    }
+  };
+
+  const handleCopyBlobURL = async (key: string, url: string) => {
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedBlobKey(key);
+      notify('已复制压缩包链接', 'success');
+      window.setTimeout(() => {
+        setCopiedBlobKey((cur) => (cur === key ? '' : cur));
+      }, 1800);
+    } catch {
+      notify('复制失败，请检查剪贴板权限', 'error');
     }
   };
 
@@ -604,6 +633,156 @@ export const DataWorkspace: React.FC<DataWorkspaceProps> = ({
         </div>
       </div>
 
+      {/* Versioned Blobs Hosting Section */}
+      <section className="mt-6 overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-5 py-4">
+          <div className="min-w-0">
+            <h3 className="t-heading flex items-center gap-2">
+              <Package className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+              <span>版本化压缩包托管（Blobs）</span>
+            </h3>
+            <p className="t-sm mt-0.5 text-[var(--ink-secondary)]">
+              查看与管理微应用关联的版本化压缩包、校验摘要与下载链接
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="t-sm t-num rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1 font-medium text-[var(--ink-primary)]">
+              总存储：{formatBytes(blobs.total_bytes)}
+            </span>
+            <span className="t-sm t-num rounded-lg bg-[var(--bg-subtle)] px-2.5 py-1 text-[var(--ink-secondary)]">
+              {blobs.items.length} 个包
+            </span>
+          </div>
+        </div>
+
+        {loading && blobs.items.length === 0 ? (
+          <div className="t-body py-12 text-center text-[var(--ink-muted)]">正在加载压缩包列表...</div>
+        ) : blobs.items.length === 0 ? (
+          <div className="px-6 py-12 text-center">
+            <p className="t-heading">暂无托管压缩包</p>
+            <p className="t-body mx-auto mt-1.5 max-w-md text-[var(--ink-secondary)]">
+              通过 CLI 或运行时上传版本化压缩包后，可在此查看包版本、文件大小、SHA-256 摘要并管理发布内容。
+            </p>
+          </div>
+        ) : (
+          <div className="divide-y divide-[var(--border-hairline)]">
+            {blobs.items.map((pkg) => (
+              <div key={pkg.package_id} className="p-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="t-heading t-mono break-all text-[var(--ink-primary)]">
+                        {pkg.package_id}
+                      </span>
+                      {pkg.latest && (
+                        <span className="t-sm t-mono rounded-md bg-[var(--accent-soft)] px-2 py-0.5 font-medium text-[var(--accent)]">
+                          latest: {pkg.latest}
+                        </span>
+                      )}
+                    </div>
+                    {pkg.description && (
+                      <p className="t-body text-[var(--ink-secondary)]">{pkg.description}</p>
+                    )}
+                    <div className="t-sm t-num flex flex-wrap items-center gap-x-3 gap-y-1 text-[var(--ink-muted)]">
+                      <span>作者：{pkg.owner_name || pkg.owner_id || '-'}</span>
+                      <span>{pkg.release_count} 个版本</span>
+                      <span>合计 {formatBytes(pkg.total_bytes)}</span>
+                      {pkg.updated && <span>更新于 {pkg.updated.slice(0, 10)}</span>}
+                    </div>
+                  </div>
+                </div>
+
+                {pkg.versions && pkg.versions.length > 0 && (
+                  <div className="mt-4 divide-y divide-[var(--border-hairline)] rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)]">
+                    {pkg.versions.map((ver) => {
+                      const blobKey = `${pkg.package_id}@${ver.version}`;
+                      const copyTarget =
+                        ver.url || (ver.version === pkg.latest ? pkg.latest_url : '') || '';
+                      const isCopied = copiedBlobKey === blobKey;
+                      const shortSha = ver.sha256 ? ver.sha256.slice(0, 12) : '-';
+
+                      return (
+                        <div
+                          key={blobKey}
+                          className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                        >
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="t-sm t-mono rounded bg-[var(--bg-surface)] px-2 py-0.5 font-semibold text-[var(--ink-primary)]">
+                                {ver.version}
+                              </span>
+                              {ver.version === pkg.latest && (
+                                <span className="t-sm rounded bg-[var(--mint-soft)] px-2 py-0.5 font-medium text-[var(--ok)]">
+                                  最新
+                                </span>
+                              )}
+                              <span className="t-sm t-mono truncate text-[var(--ink-primary)]">
+                                {ver.filename}
+                              </span>
+                            </div>
+                            <div className="t-sm t-num flex flex-wrap items-center gap-x-3 gap-y-1 text-[var(--ink-muted)]">
+                              <span>{formatBytes(ver.size)}</span>
+                              <span className="t-mono" title={ver.sha256}>
+                                SHA-256: {shortSha}
+                              </span>
+                              {ver.released_at && <span>{ver.released_at.slice(0, 10)}</span>}
+                              {ver.changelog && (
+                                <span className="text-[var(--ink-secondary)]">{ver.changelog}</span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-2">
+                            {copyTarget && (
+                              <button
+                                type="button"
+                                onClick={() => void handleCopyBlobURL(blobKey, copyTarget)}
+                                className="t-sm inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
+                              >
+                                {isCopied ? (
+                                  <>
+                                    <Check className="h-3.5 w-3.5 text-[var(--ok)]" />
+                                    已复制
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="h-3.5 w-3.5 text-[var(--ink-secondary)]" />
+                                    复制链接
+                                  </>
+                                )}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setConfirmState({
+                                  title: `删除压缩包版本 ${pkg.package_id} (${ver.version})`,
+                                  description: `确定要删除 ${ver.filename}（${ver.version}）吗？删除后该版本链接将失效且无法恢复。`,
+                                  onConfirm: async () => {
+                                    await api.deleteToolBlob(slug, pkg.package_id, ver.version);
+                                    notify(`已删除 ${pkg.package_id} ${ver.version}`, 'success');
+                                    setConfirmState(null);
+                                    await loadSummary(selectedTable || undefined);
+                                  },
+                                })
+                              }
+                              className="t-sm inline-flex items-center gap-1 rounded-lg border border-[var(--danger)]/35 bg-[var(--bg-surface)] px-2.5 py-1.5 font-medium text-[var(--danger)] transition-colors ease-studio hover:bg-[var(--danger)]/5"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              删除
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
       {/* Visual Row Editor Modal */}
       {rowModalOpen && (
         <div
@@ -827,12 +1006,33 @@ export const DataWorkspace: React.FC<DataWorkspaceProps> = ({
         description={confirmState?.description || ''}
         confirmLabel="确认删除"
         danger
-        onCancel={() => setConfirmState(null)}
-        onConfirm={() => void confirmState?.onConfirm()}
+        loading={confirmLoading}
+        onCancel={() => {
+          if (!confirmLoading) setConfirmState(null);
+        }}
+        onConfirm={async () => {
+          if (!confirmState) return;
+          setConfirmLoading(true);
+          try {
+            await confirmState.onConfirm();
+          } catch (err) {
+            notify(err instanceof Error ? err.message : '操作失败', 'error');
+          } finally {
+            setConfirmLoading(false);
+          }
+        }}
       />
     </div>
   );
 };
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
 
 function draftsToObj(fields: FieldDraft[]): Record<string, unknown> {
   const out: Record<string, unknown> = {};

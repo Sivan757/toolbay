@@ -117,3 +117,93 @@ func TestPasscodeAndPreviewTokenIsolation(t *testing.T) {
 		t.Fatal("expected cross-slug preview token to be rejected")
 	}
 }
+
+func TestVisitorAuthTokens(t *testing.T) {
+	signer := NewSigner("super-secret-key-for-testing")
+	slug := "plugin-hub"
+
+	code, err := signer.IssueVisitorCode(slug, "u_123", "Alice", "alice", 2*time.Minute)
+	if err != nil {
+		t.Fatalf("issue visitor code: %v", err)
+	}
+	claims, err := signer.VerifyVisitorCode(code, slug)
+	if err != nil {
+		t.Fatalf("verify visitor code: %v", err)
+	}
+	if claims.Slug != slug || claims.UserID != "u_123" || claims.Name != "Alice" || claims.Handle != "alice" || claims.Kind != "vcode" {
+		t.Fatalf("unexpected visitor code claims: %+v", claims)
+	}
+
+	sess, err := signer.IssueVisitorSession(slug, "u_123", "Alice", "alice", 7*24*time.Hour)
+	if err != nil {
+		t.Fatalf("issue visitor session: %v", err)
+	}
+	sessClaims, err := signer.VerifyVisitorSession(sess, slug)
+	if err != nil {
+		t.Fatalf("verify visitor session: %v", err)
+	}
+	if sessClaims.Slug != slug || sessClaims.UserID != "u_123" || sessClaims.Name != "Alice" || sessClaims.Handle != "alice" || sessClaims.Kind != "vsess" {
+		t.Fatalf("unexpected visitor session claims: %+v", sessClaims)
+	}
+
+	// Cross-slug rejection
+	if _, err := signer.VerifyVisitorCode(code, "other-tool"); err == nil {
+		t.Fatal("expected cross-slug visitor code to be rejected")
+	}
+	if _, err := signer.VerifyVisitorSession(sess, "other-tool"); err == nil {
+		t.Fatal("expected cross-slug visitor session to be rejected")
+	}
+
+	// Kind swap rejection
+	if _, err := signer.VerifyVisitorSession(code, slug); err == nil {
+		t.Fatal("expected vcode to be rejected by VerifyVisitorSession")
+	}
+	if _, err := signer.VerifyVisitorCode(sess, slug); err == nil {
+		t.Fatal("expected vsess to be rejected by VerifyVisitorCode")
+	}
+	if _, err := signer.VerifySandboxToken(code, slug); err == nil {
+		t.Fatal("expected vcode to be rejected by VerifySandboxToken")
+	}
+	if _, err := signer.VerifySandboxToken(sess, slug); err == nil {
+		t.Fatal("expected vsess to be rejected by VerifySandboxToken")
+	}
+	dataTok, err := signer.IssueSandboxToken(slug, time.Hour)
+	if err != nil {
+		t.Fatalf("issue data token: %v", err)
+	}
+	if _, err := signer.VerifyVisitorCode(dataTok, slug); err == nil {
+		t.Fatal("expected data token to be rejected by VerifyVisitorCode")
+	}
+	if _, err := signer.VerifyVisitorSession(dataTok, slug); err == nil {
+		t.Fatal("expected data token to be rejected by VerifyVisitorSession")
+	}
+
+	// Expired token rejection
+	expiredCode, err := signer.IssueVisitorCode(slug, "u_123", "Alice", "alice", -time.Minute)
+	if err != nil {
+		t.Fatalf("issue expired code: %v", err)
+	}
+	if _, err := signer.VerifyVisitorCode(expiredCode, slug); err == nil {
+		t.Fatal("expected expired visitor code to be rejected")
+	}
+	expiredSess, err := signer.IssueVisitorSession(slug, "u_123", "Alice", "alice", -time.Minute)
+	if err != nil {
+		t.Fatalf("issue expired session: %v", err)
+	}
+	if _, err := signer.VerifyVisitorSession(expiredSess, slug); err == nil {
+		t.Fatal("expected expired visitor session to be rejected")
+	}
+
+	// Tampered signature rejection
+	if _, err := signer.VerifyVisitorCode(code+"x", slug); err == nil {
+		t.Fatal("expected tampered visitor code signature to be rejected")
+	}
+	if _, err := signer.VerifyVisitorSession(sess+"x", slug); err == nil {
+		t.Fatal("expected tampered visitor session signature to be rejected")
+	}
+
+	// Missing user ID rejection
+	if _, err := signer.IssueVisitorCode(slug, "", "Alice", "alice", time.Minute); err == nil {
+		t.Fatal("expected empty userID to be rejected")
+	}
+}

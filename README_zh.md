@@ -20,9 +20,10 @@
 - **CAS 内容寻址与不可变版本回滚**：基于 SHA-256 去重存储历史版本；任意历史版本均可独立预览与一键回滚，且已沉淀的线上 KV/表数据不受代码回滚影响。
 - **双 Origin 隔离沙箱（`:6080` + `:6081`）**：控制面 Studio 与用户登录态运行在 `:6080`，微应用运行在无 Cookie 的 `:6081`（或泛域名 `https://{slug}.app.<domain>/`），默认下发严格 CSP（`connect-src 'self'`）并自动注入 `window.ToolBay` SDK 与默认品牌图标兜底。
 - **免后端 KV 与结构化数据表**：通过 `ToolBay.kv` 与 `ToolBay.table(name)` 持久化业务数据，由 Tool-Scoped HMAC Token（`/_data/{slug}/*`）严格隔离跨应用访问，支持 Studio 可视化表格编辑与 CSV / JSON / 全量备份导出。
+- **沙箱认证、版本化资产托管与安全 GitHub 代理**：内置沙箱用户认证（`ToolBay.auth`）、作者绑定的不可变 `.zip`/`.tar.gz`/`.tgz` 发布包托管（`ToolBay.blobs`、公开 `/_blobs/{slug}/{pkg}/versions.json` 清单及 `toolbay blobs ls|rm`），以及默认关闭、按 `--proxy-allow` 显式放行的缓存 GitHub 仓库代理（`ToolBay.proxy.githubRepo`）。
 - **精细权限控制与优雅日落（Graceful Sunset）**：支持 `public` / `private`（仅限链接）可见性、4–32 位访问口令、数据只读模式、按需开启的二创复用（`allow_remix` / `toolbay remix`），以及 `active` / `archived` / `sunsetting` / `offline` 四态生命周期与 `409` 删除保护。
 - **内置 PV/UV 统计与版本化反馈**：自动统计访问量与独立访客，支持 `ToolBay.track(event)` 自定义事件埋点与 `ToolBay.feedback()` 分版本用户反馈流转（`open` / `resolved`）。
-- **AI 原生 CLI、Agent Skill 与 MCP**：提供零依赖 `toolbay` CLI（`v0.5.0`，支持浏览器 OAuth2 PKCE 与无头 `--device` 授权）、面向 Claude Code / Cursor / Codex / Antigravity 的标准 `SKILL.md`，以及 Streamable HTTP MCP 服务（`/mcp`）。
+- **AI 原生 CLI、Agent Skill 与 MCP**：提供零依赖 `toolbay` CLI（`v0.6.0`，支持浏览器 OAuth2 PKCE 与无头 `--device` 授权）、面向 Claude Code / Cursor / Codex / Antigravity 的标准 `SKILL.md`，以及 Streamable HTTP MCP 服务（`/mcp`）。
 - **全栈 SEO 与专题发现**：支持应用级 `allow_index` 收录开关、自动归一化 `canonical`、纯 Go 生成的 `1200×630` 动态 OG 分享卡片（`/_sdk/og/{slug}.png`）、`/robots.txt`、动态 `/sitemap.xml`、服务端渲染专题目录页 `/explore`，以及私有/退场页面的 `noindex` 严格隔离。
 - **单节点运维套件**：支持批量合并刷盘统计、CAS 孤儿文件垃圾回收、SQLite `VACUUM INTO` 在线热备份（`toolbay admin status|gc|backup` 与管理台 **系统存储与维护** 面板），以及内置 PoW / Cloudflare Turnstile 防刷与邀请码配额体系。
 
@@ -219,6 +220,12 @@ window.open(orders.exportUrl('csv'), '_blank');
 // 4. 自定义统计埋点与版本化用户反馈
 ToolBay.track('submit');
 await ToolBay.feedback({ kind: 'idea', rating: 5, content: '希望能按日期筛选' });
+
+// 5. 沙箱认证、版本化资产托管与安全 GitHub 代理
+const user = await ToolBay.auth.getUser();
+await ToolBay.blobs.upload('my-pkg', '1.0.0', archiveFile);
+const versions = await ToolBay.blobs.versions('my-pkg');
+const repo = await ToolBay.proxy.githubRepo('Sivan757', 'toolbay'); // 需开启 --proxy-allow
 ```
 
 <details>
@@ -267,6 +274,9 @@ await ToolBay.feedback({ kind: 'idea', rating: 5, content: '希望能按日期�
 | `TOOLBAY_TURNSTILE_SITE_KEY` | `""` | Cloudflare Turnstile Site Key；未配置时自动降级为内置工作量证明（PoW）。 |
 | `TOOLBAY_TURNSTILE_SECRET_KEY` | `""` | Cloudflare Turnstile Secret Key（需与 Site Key 同时配置）。 |
 | `TOOLBAY_CUSTOM_DOMAINS` | `""` | 自定义域名映射（逗号分隔 `host=slug`），将独立域名直接路由到指定微应用。 |
+| `TOOLBAY_GITHUB_TOKEN` | `""` | 可选：GitHub Personal Access Token，用于提升 `GET /_proxy/github/repos/{owner}/{repo}` 代理速率限制。 |
+| `TOOLBAY_MAX_BLOB_BYTES` | `15728640` *(15 MiB)* | 可选：单次 `ToolBay.blobs` 发布包上传的最大字节数限制。 |
+| `TOOLBAY_MAX_BLOB_TOTAL_BYTES` | `209715200` *(200 MiB)* | 可选：单个微应用下所有 `ToolBay.blobs` 发布包的累计存储容量上限（字节）。 |
 
 ---
 

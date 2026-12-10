@@ -1,20 +1,25 @@
 package api
 
 import (
+	"archive/tar"
 	"archive/zip"
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"encoding/xml"
+	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
 	"image/png"
 	"io"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -2031,5 +2036,602 @@ func TestManagementOGImageUploadAndSandboxServing(t *testing.T) {
 	cfgPNG, err := png.DecodeConfig(bytes.NewReader(recOGFallback.Body.Bytes()))
 	if err != nil || cfgPNG.Width != 1200 || cfgPNG.Height != 630 {
 		t.Fatalf("expected 1200x630 fallback OG PNG, got %+v err=%v", cfgPNG, err)
+	}
+}
+
+func makeAPITestTarGz(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	gw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gw)
+	for name, body := range files {
+		hdr := &tar.Header{
+			Name:     name,
+			Mode:     0o644,
+			Size:     int64(len(body)),
+			Typeflag: tar.TypeReg,
+		}
+		if err := tw.WriteHeader(hdr); err != nil {
+			t.Fatalf("tar header %s: %v", name, err)
+		}
+		if _, err := tw.Write([]byte(body)); err != nil {
+			t.Fatalf("tar write %s: %v", name, err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatalf("tar close: %v", err)
+	}
+	if err := gw.Close(); err != nil {
+		t.Fatalf("gzip close: %v", err)
+	}
+	return buf.Bytes()
+}
+
+func TestConfigBlobAndGitHubTokenDefaultsAndNoPublicLeak(t *testing.T) {
+	t.Setenv("TOOLBAY_DATA_DIR", t.TempDir())
+	t.Setenv("TOOLBAY_GITHUB_TOKEN", "ghp_super_secret_token")
+	t.Setenv("TOOLBAY_MAX_BLOB_BYTES", "1048576")
+	t.Setenv("TOOLBAY_MAX_BLOB_TOTAL_BYTES", "2097152")
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("config.Load: %v", err)
+	}
+	if cfg.GitHubToken != "ghp_super_secret_token" || cfg.MaxBlobBytes != 1048576 || cfg.MaxBlobTotalBytes != 2097152 {
+		t.Fatalf("unexpected loaded config: %+v", cfg)
+	}
+
+	t.Setenv("TOOLBAY_MAX_BLOB_BYTES", "-5")
+	t.Setenv("TOOLBAY_MAX_BLOB_TOTAL_BYTES", "0")
+	cfgDefaults, err := config.Load()
+	if err != nil {
+		t.Fatalf("config.Load defaults: %v", err)
+	}
+	if cfgDefaults.MaxBlobBytes != 15*1024*1024 || cfgDefaults.MaxBlobTotalBytes != 200*1024*1024 {
+		t.Fatalf("expected positive fallback defaults, got max=%d total=%d", cfgDefaults.MaxBlobBytes, cfgDefaults.MaxBlobTotalBytes)
+	}
+
+	_, _, _, mux, _ := makeAPITestEnv(t)
+	reqPub := httptest.NewRequest(http.MethodGet, "/api/toolbay/public/config", nil)
+	recPub := httptest.NewRecorder()
+	mux.ServeHTTP(recPub, reqPub)
+	if recPub.Code != http.StatusOK {
+		t.Fatalf("GET public/config: %d", recPub.Code)
+	}
+	if strings.Contains(strings.ToLower(recPub.Body.String()), "github_token") || strings.Contains(recPub.Body.String(), "ghp_") {
+		t.Fatalf("public config must never expose GitHubToken: %s", recPub.Body.String())
+	}
+}
+
+func TestVisitorOAuthFlowAndBlobSandboxAPI(t *testing.T) {
+	svc, authProvider, signer, mux, sandboxSrv := makeAPITestEnv(t)
+
+	regOwner, err := authProvider.Register(t.Context(), auth.RegisterInput{
+		Email:           "blob-owner@example.com",
+		Password:        "password123",
+		PasswordConfirm: "password123",
+		Name:            "BlobOwner",
+	})
+	if err != nil {
+		t.Fatalf("register owner: %v", err)
+	}
+	regVisitor1, err := authProvider.Register(t.Context(), auth.RegisterInput{
+		Email:           "visitor1@example.com",
+		Password:        "password123",
+		PasswordConfirm: "password123",
+		Name:            "VisitorOne",
+	})
+	if err != nil {
+		t.Fatalf("register visitor1: %v", err)
+	}
+	regVisitor2, err := authProvider.Register(t.Context(), auth.RegisterInput{
+		Email:           "visitor2@example.com",
+		Password:        "password123",
+		PasswordConfirm: "password123",
+		Name:            "VisitorTwo",
+	})
+	if err != nil {
+		t.Fatalf("register visitor2: %v", err)
+	}
+
+	// Publish plugin-hub via management API
+	reqPub := httptest.NewRequest(http.MethodPost, "/api/toolbay/tools/publish", strings.NewReader(`{"slug":"plugin-hub","name":"Plugin Hub","visibility":"public","html":"<html><body><h1>Hub</h1></body></html>"}`))
+	reqPub.Header.Set("Content-Type", "application/json")
+	reqPub.Header.Set("Authorization", "Bearer "+regOwner.Token)
+	recPub := httptest.NewRecorder()
+	mux.ServeHTTP(recPub, reqPub)
+	if recPub.Code != http.StatusCreated {
+		t.Fatalf("publish plugin-hub: %d %s", recPub.Code, recPub.Body.String())
+	}
+
+	// Scoped API token cannot authorize sandbox visitor OAuth
+	scopedTok, err := svc.CreateAPITokenWithOptions("ci", []string{"deploy"}, []string{"plugin-hub"}, &regOwner.User)
+	if err != nil {
+		t.Fatalf("create scoped token: %v", err)
+	}
+	reqScopedOAuth := httptest.NewRequest(http.MethodPost, "/api/toolbay/oauth/sandbox-authorize", strings.NewReader(`{"slug":"plugin-hub","origin":"https://plugin-hub.app.toolbay.kapukapu.cn"}`))
+	reqScopedOAuth.Header.Set("Content-Type", "application/json")
+	reqScopedOAuth.Header.Set("Authorization", "Bearer "+scopedTok.RawToken)
+	recScopedOAuth := httptest.NewRecorder()
+	mux.ServeHTTP(recScopedOAuth, reqScopedOAuth)
+	if recScopedOAuth.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for scoped token sandbox-authorize, got %d", recScopedOAuth.Code)
+	}
+
+	// Disallowed origin rejected (400)
+	reqBadOrigin := httptest.NewRequest(http.MethodPost, "/api/toolbay/oauth/sandbox-authorize", strings.NewReader(`{"slug":"plugin-hub","origin":"https://evil.example.com"}`))
+	reqBadOrigin.Header.Set("Content-Type", "application/json")
+	reqBadOrigin.Header.Set("Authorization", "Bearer "+regVisitor1.Token)
+	recBadOrigin := httptest.NewRecorder()
+	mux.ServeHTTP(recBadOrigin, reqBadOrigin)
+	if recBadOrigin.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for disallowed origin, got %d: %s", recBadOrigin.Code, recBadOrigin.Body.String())
+	}
+
+	// Authorize visitor1 and visitor2 for wildcard origin
+	issueCode := func(jwt string) string {
+		req := httptest.NewRequest(http.MethodPost, "/api/toolbay/oauth/sandbox-authorize", strings.NewReader(`{"slug":"plugin-hub","origin":"https://plugin-hub.app.toolbay.kapukapu.cn"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+jwt)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("sandbox-authorize failed: %d %s", rec.Code, rec.Body.String())
+		}
+		var out struct {
+			Code     string `json:"code"`
+			Slug     string `json:"slug"`
+			ToolName string `json:"tool_name"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		if out.Code == "" || out.Slug != "plugin-hub" || out.ToolName != "Plugin Hub" {
+			t.Fatalf("unexpected sandbox-authorize payload: %s", rec.Body.String())
+		}
+		return out.Code
+	}
+	code1 := issueCode(regVisitor1.Token)
+	code2 := issueCode(regVisitor2.Token)
+
+	// Also verify localhost origin works for dev
+	reqLocalOrigin := httptest.NewRequest(http.MethodPost, "/api/toolbay/oauth/sandbox-authorize", strings.NewReader(`{"slug":"plugin-hub","origin":"http://127.0.0.1:6081"}`))
+	reqLocalOrigin.Header.Set("Content-Type", "application/json")
+	reqLocalOrigin.Header.Set("Authorization", "Bearer "+regVisitor1.Token)
+	recLocalOrigin := httptest.NewRecorder()
+	mux.ServeHTTP(recLocalOrigin, reqLocalOrigin)
+	if recLocalOrigin.Code != http.StatusOK {
+		t.Fatalf("expected localhost origin to be allowed, got %d: %s", recLocalOrigin.Code, recLocalOrigin.Body.String())
+	}
+
+	sbTok, _ := signer.IssueSandboxToken("plugin-hub", time.Hour)
+
+	// GET /auth/me without cookie returns { user: null }
+	reqMeAnon := httptest.NewRequest(http.MethodGet, "https://plugin-hub.app.toolbay.kapukapu.cn/_data/plugin-hub/auth/me", nil)
+	reqMeAnon.Header.Set("X-ToolBay-Token", sbTok)
+	recMeAnon := httptest.NewRecorder()
+	sandboxSrv.Handler.ServeHTTP(recMeAnon, reqMeAnon)
+	if recMeAnon.Code != http.StatusOK || !strings.Contains(recMeAnon.Body.String(), `"user":null`) {
+		t.Fatalf("expected 200 user:null before exchange, got %d %s", recMeAnon.Code, recMeAnon.Body.String())
+	}
+
+	// Exchange code1 & code2 for visitor session cookies
+	exchangeCode := func(code string) *http.Cookie {
+		req := httptest.NewRequest(http.MethodPost, "https://plugin-hub.app.toolbay.kapukapu.cn/_data/plugin-hub/auth/exchange", strings.NewReader(fmt.Sprintf(`{"code":%q}`, code)))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-ToolBay-Token", sbTok)
+		rec := httptest.NewRecorder()
+		sandboxSrv.Handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("auth/exchange failed: %d %s", rec.Code, rec.Body.String())
+		}
+		for _, c := range rec.Result().Cookies() {
+			if c.Name == "tb_vauth_plugin-hub" {
+				if !c.HttpOnly {
+					t.Fatalf("expected HttpOnly visitor cookie")
+				}
+				return c
+			}
+		}
+		t.Fatal("missing tb_vauth_plugin-hub cookie")
+		return nil
+	}
+	cookie1 := exchangeCode(code1)
+	cookie2 := exchangeCode(code2)
+
+	// GET /auth/me with cookie1 returns visitor1
+	reqMe1 := httptest.NewRequest(http.MethodGet, "https://plugin-hub.app.toolbay.kapukapu.cn/_data/plugin-hub/auth/me", nil)
+	reqMe1.Header.Set("X-ToolBay-Token", sbTok)
+	reqMe1.AddCookie(cookie1)
+	recMe1 := httptest.NewRecorder()
+	sandboxSrv.Handler.ServeHTTP(recMe1, reqMe1)
+	if recMe1.Code != http.StatusOK || !strings.Contains(recMe1.Body.String(), regVisitor1.User.ID) {
+		t.Fatalf("expected visitor1 in /auth/me, got %d %s", recMe1.Code, recMe1.Body.String())
+	}
+
+	uploadMultipart := func(cookie *http.Cookie, pkgID, ver, filename string, payload []byte) *httptest.ResponseRecorder {
+		var mp bytes.Buffer
+		mw := multipart.NewWriter(&mp)
+		_ = mw.WriteField("package_id", pkgID)
+		_ = mw.WriteField("version", ver)
+		_ = mw.WriteField("changelog", "Release "+ver)
+		_ = mw.WriteField("description", "Demo plugin")
+		fw, _ := mw.CreateFormFile("file", filename)
+		_, _ = fw.Write(payload)
+		_ = mw.Close()
+
+		req := httptest.NewRequest(http.MethodPost, "https://plugin-hub.app.toolbay.kapukapu.cn/_data/plugin-hub/blobs", &mp)
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		req.Header.Set("X-ToolBay-Token", sbTok)
+		switch cookie {
+		case cookie1:
+			req.Header.Set("X-Forwarded-For", "198.51.100.11")
+		case cookie2:
+			req.Header.Set("X-Forwarded-For", "198.51.100.12")
+		default:
+			req.Header.Set("X-Forwarded-For", "198.51.100.13")
+		}
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		rec := httptest.NewRecorder()
+		sandboxSrv.Handler.ServeHTTP(rec, req)
+		return rec
+	}
+
+	zipBytes := makeTestZip(t, map[string]string{"plugin.json": `{"id":"my-plugin","version":"1.0.0"}`})
+	tgzBytes := makeAPITestTarGz(t, map[string]string{"plugin.json": `{"id":"my-plugin","version":"2.0.0"}`})
+
+	// Unauthenticated upload -> 401
+	if rec := uploadMultipart(nil, "my-plugin", "1.0.0", "my-plugin.zip", zipBytes); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for unauthenticated blob upload, got %d", rec.Code)
+	}
+
+	// Non-archive upload -> 400
+	if rec := uploadMultipart(cookie1, "my-plugin", "1.0.0", "bad.txt", []byte("hello world")); rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for non-archive blob upload, got %d", rec.Code)
+	}
+
+	// Visitor1 uploads v1.0.0 zip -> 201 with camelCase payload
+	recUp1 := uploadMultipart(cookie1, "my-plugin", "1.0.0", "my-plugin.zip", zipBytes)
+	if recUp1.Code != http.StatusCreated {
+		t.Fatalf("expected 201 for v1.0.0 upload, got %d: %s", recUp1.Code, recUp1.Body.String())
+	}
+	var upResp map[string]any
+	_ = json.Unmarshal(recUp1.Body.Bytes(), &upResp)
+	for _, k := range []string{"url", "latestUrl", "versionsUrl", "packageId", "version", "filename", "sha256", "size", "mime", "releasedAt"} {
+		if _, ok := upResp[k]; !ok {
+			t.Fatalf("missing camelCase key %q in upload response: %s", k, recUp1.Body.String())
+		}
+	}
+
+	// Duplicate version -> 409
+	if rec := uploadMultipart(cookie1, "my-plugin", "1.0.0", "my-plugin.zip", zipBytes); rec.Code != http.StatusConflict {
+		t.Fatalf("expected 409 for duplicate version, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// Visitor2 cannot overwrite visitor1's package -> 403
+	if rec := uploadMultipart(cookie2, "my-plugin", "2.0.0", "my-plugin.tgz", tgzBytes); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 when non-owner uploads to package, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// Visitor1 uploads v2.0.0 tgz -> 201
+	if rec := uploadMultipart(cookie1, "my-plugin", "2.0.0", "my-plugin.tgz", tgzBytes); rec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 for v2.0.0 tgz upload, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// GET /_data/plugin-hub/blobs -> lists package with 2 versions
+	reqList := httptest.NewRequest(http.MethodGet, "https://plugin-hub.app.toolbay.kapukapu.cn/_data/plugin-hub/blobs", nil)
+	reqList.Header.Set("X-ToolBay-Token", sbTok)
+	recList := httptest.NewRecorder()
+	sandboxSrv.Handler.ServeHTTP(recList, reqList)
+	if recList.Code != http.StatusOK || !strings.Contains(recList.Body.String(), `"release_count":2`) {
+		t.Fatalf("unexpected GET /_data/plugin-hub/blobs: %d %s", recList.Code, recList.Body.String())
+	}
+
+	// GET /_blobs/plugin-hub/my-plugin/versions.json
+	reqVers := httptest.NewRequest(http.MethodGet, "https://plugin-hub.app.toolbay.kapukapu.cn/_blobs/plugin-hub/my-plugin/versions.json", nil)
+	recVers := httptest.NewRecorder()
+	sandboxSrv.Handler.ServeHTTP(recVers, reqVers)
+	if recVers.Code != http.StatusOK || !strings.Contains(recVers.Body.String(), `"latest":"2.0.0"`) || !strings.Contains(recVers.Body.String(), `"releasedAt"`) {
+		t.Fatalf("unexpected versions.json: %d %s", recVers.Code, recVers.Body.String())
+	}
+
+	// Download pinned v1.0.0 zip + ETag 304 check
+	reqDL1 := httptest.NewRequest(http.MethodGet, "https://plugin-hub.app.toolbay.kapukapu.cn/_blobs/plugin-hub/my-plugin/1.0.0/my-plugin.zip", nil)
+	recDL1 := httptest.NewRecorder()
+	sandboxSrv.Handler.ServeHTTP(recDL1, reqDL1)
+	if recDL1.Code != http.StatusOK ||
+		recDL1.Header().Get("X-Content-Type-Options") != "nosniff" ||
+		!strings.Contains(recDL1.Header().Get("Content-Disposition"), "attachment") ||
+		recDL1.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" ||
+		!bytes.Equal(recDL1.Body.Bytes(), zipBytes) {
+		t.Fatalf("unexpected v1.0.0 download: code=%d headers=%v", recDL1.Code, recDL1.Header())
+	}
+	reqDL1304 := httptest.NewRequest(http.MethodGet, "https://plugin-hub.app.toolbay.kapukapu.cn/_blobs/plugin-hub/my-plugin/1.0.0/my-plugin.zip", nil)
+	reqDL1304.Header.Set("If-None-Match", recDL1.Header().Get("ETag"))
+	recDL1304 := httptest.NewRecorder()
+	sandboxSrv.Handler.ServeHTTP(recDL1304, reqDL1304)
+	if recDL1304.Code != http.StatusNotModified {
+		t.Fatalf("expected 304 Not Modified for blob ETag, got %d", recDL1304.Code)
+	}
+
+	// Download latest alias plugin.tgz -> serves v2.0.0 tgz
+	reqDLLatest := httptest.NewRequest(http.MethodGet, "https://plugin-hub.app.toolbay.kapukapu.cn/_blobs/plugin-hub/my-plugin/latest/plugin.tgz", nil)
+	recDLLatest := httptest.NewRecorder()
+	sandboxSrv.Handler.ServeHTTP(recDLLatest, reqDLLatest)
+	if recDLLatest.Code != http.StatusOK ||
+		recDLLatest.Header().Get("Cache-Control") != "public, max-age=60" ||
+		!bytes.Equal(recDLLatest.Body.Bytes(), tgzBytes) {
+		t.Fatalf("unexpected latest download: code=%d cc=%q", recDLLatest.Code, recDLLatest.Header().Get("Cache-Control"))
+	}
+
+	// Management API list & delete
+	reqMgmtList := httptest.NewRequest(http.MethodGet, "/api/toolbay/tools/plugin-hub/blobs", nil)
+	reqMgmtList.Header.Set("Authorization", "Bearer "+regOwner.Token)
+	recMgmtList := httptest.NewRecorder()
+	mux.ServeHTTP(recMgmtList, reqMgmtList)
+	if recMgmtList.Code != http.StatusOK || !strings.Contains(recMgmtList.Body.String(), "my-plugin") {
+		t.Fatalf("GET management blobs: %d %s", recMgmtList.Code, recMgmtList.Body.String())
+	}
+
+	reqMgmtDel := httptest.NewRequest(http.MethodDelete, "/api/toolbay/tools/plugin-hub/blobs/my-plugin/2.0.0", nil)
+	reqMgmtDel.Header.Set("Authorization", "Bearer "+regOwner.Token)
+	recMgmtDel := httptest.NewRecorder()
+	mux.ServeHTTP(recMgmtDel, reqMgmtDel)
+	if recMgmtDel.Code != http.StatusOK {
+		t.Fatalf("DELETE management blob: %d %s", recMgmtDel.Code, recMgmtDel.Body.String())
+	}
+
+	// Sandbox DELETE remaining v1.0.0 by visitor1
+	reqSBDel := httptest.NewRequest(http.MethodDelete, "https://plugin-hub.app.toolbay.kapukapu.cn/_data/plugin-hub/blobs/my-plugin/1.0.0", nil)
+	reqSBDel.Header.Set("X-ToolBay-Token", sbTok)
+	reqSBDel.AddCookie(cookie1)
+	recSBDel := httptest.NewRecorder()
+	sandboxSrv.Handler.ServeHTTP(recSBDel, reqSBDel)
+	if recSBDel.Code != http.StatusOK {
+		t.Fatalf("DELETE sandbox blob: %d %s", recSBDel.Code, recSBDel.Body.String())
+	}
+
+	// Logout clears cookie
+	reqLogout := httptest.NewRequest(http.MethodPost, "https://plugin-hub.app.toolbay.kapukapu.cn/_data/plugin-hub/auth/logout", nil)
+	reqLogout.Header.Set("X-ToolBay-Token", sbTok)
+	reqLogout.AddCookie(cookie1)
+	recLogout := httptest.NewRecorder()
+	sandboxSrv.Handler.ServeHTTP(recLogout, reqLogout)
+	if recLogout.Code != http.StatusOK {
+		t.Fatalf("auth/logout: %d", recLogout.Code)
+	}
+	var clearedCookie *http.Cookie
+	for _, c := range recLogout.Result().Cookies() {
+		if c.Name == "tb_vauth_plugin-hub" {
+			clearedCookie = c
+		}
+	}
+	if clearedCookie == nil || clearedCookie.MaxAge >= 0 {
+		t.Fatalf("expected cleared cookie with MaxAge < 0, got %+v", clearedCookie)
+	}
+
+	// Verify SDK JS exports auth, blobs, proxy, credentials: 'same-origin', tb_auth_code
+	reqSDK := httptest.NewRequest(http.MethodGet, "https://plugin-hub.app.toolbay.kapukapu.cn/_sdk/toolbay.js", nil)
+	recSDK := httptest.NewRecorder()
+	sandboxSrv.Handler.ServeHTTP(recSDK, reqSDK)
+	sdkBody := recSDK.Body.String()
+	for _, want := range []string{"credentials: 'same-origin'", "tb_auth_code", "auth:", "blobs:", "proxy:", "githubRepo:"} {
+		if !strings.Contains(sdkBody, want) {
+			t.Fatalf("expected sdk.js to contain %q", want)
+		}
+	}
+}
+
+func TestSafeGitHubProxyAndSandboxRouting(t *testing.T) {
+	// 1. ParseGitHubRepoSubpath checks
+	validCases := []struct {
+		owner, repo, rest, want string
+	}{
+		{"octocat", "hello-world", "", ""},
+		{"octocat", "hello.world_1", "releases/latest", "releases/latest"},
+		{"octocat", "repo", "/readme/", "readme"},
+		{"octocat", "repo", "contents/src/index.ts", "contents/src/index.ts"},
+	}
+	for _, tc := range validCases {
+		got, err := ParseGitHubRepoSubpath(tc.owner, tc.repo, tc.rest)
+		if err != nil || got != tc.want {
+			t.Fatalf("ParseGitHubRepoSubpath(%q, %q, %q) = (%q, %v), want (%q, nil)", tc.owner, tc.repo, tc.rest, got, err, tc.want)
+		}
+	}
+	invalidCases := []struct{ owner, repo, rest string }{
+		{"-bad", "repo", ""},
+		{"octocat", "..", ""},
+		{"octocat", "repo", "issues"},
+		{"octocat", "repo", "contents/../secret"},
+		{"octocat", "repo", "readme?token=abc"},
+	}
+	for _, tc := range invalidCases {
+		if _, err := ParseGitHubRepoSubpath(tc.owner, tc.repo, tc.rest); err == nil {
+			t.Fatalf("expected ParseGitHubRepoSubpath(%q, %q, %q) to fail", tc.owner, tc.repo, tc.rest)
+		}
+	}
+
+	// 2. SSRF IP checks
+	for _, blocked := range []string{"127.0.0.1", "10.0.0.1", "172.16.0.1", "192.168.1.1", "169.254.169.254", "::1", "fc00::1"} {
+		if !isBlockedProxyIP(net.ParseIP(blocked)) {
+			t.Fatalf("expected IP %s to be blocked", blocked)
+		}
+	}
+	if isBlockedProxyIP(net.ParseIP("140.82.112.6")) {
+		t.Fatal("expected public GitHub IP to be allowed")
+	}
+
+	// 3. Mock upstream GitHub server
+	var upstreamCalls atomic.Int32
+	ghServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upstreamCalls.Add(1)
+		if r.Header.Get("Authorization") != "Bearer gh_test_tok" {
+			http.Error(w, "missing auth", http.StatusUnauthorized)
+			return
+		}
+		if r.Header.Get("Accept") != "application/vnd.github+json" || r.Header.Get("User-Agent") != "ToolBay-Proxy/1.0" {
+			http.Error(w, "missing headers", http.StatusBadRequest)
+			return
+		}
+		if r.Header.Get("Cookie") != "" {
+			http.Error(w, "cookies must not be forwarded", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Set-Cookie", "upstream_secret=123")
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		switch r.URL.Path {
+		case "/repos/octocat/hello-world":
+			_, _ = w.Write([]byte(`{"full_name":"octocat/hello-world","stargazers_count":42}`))
+		case "/repos/octocat/hello-world/releases/latest":
+			_, _ = w.Write([]byte(`{"tag_name":"v1.2.3"}`))
+		case "/repos/octocat/missing":
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"message":"Not Found"}`))
+		case "/repos/octocat/huge":
+			_, _ = w.Write(bytes.Repeat([]byte("x"), maxProxyBodyBytes+10))
+		default:
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	}))
+	defer ghServer.Close()
+
+	proxy := NewSafeGitHubProxyWithOptions(ghServer.URL, "gh_test_tok", 5*time.Minute, nil)
+
+	// Setup PocketBase + sandbox server with custom proxy
+	dir := t.TempDir()
+	app := pocketbase.NewWithConfig(pocketbase.Config{DefaultDataDir: dir})
+	if err := app.Bootstrap(); err != nil {
+		t.Fatalf("bootstrap: %v", err)
+	}
+	t.Cleanup(func() { _ = app.ResetBootstrapState() })
+	cfg := &config.Config{
+		DataDir:               dir,
+		AdminEmail:            "admin@toolbay.local",
+		AdminPassword:         "test-password-123",
+		Secret:                "0123456789abcdef0123456789abcdef",
+		StudioURL:             "https://toolbay.kapukapu.cn",
+		SandboxWildcardDomain: "app.toolbay.kapukapu.cn",
+		SandboxWildcardScheme: "https",
+	}
+	if err := schema.EnsureSchema(app, cfg); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+	casStore, err := cas.New(filepath.Join(dir, "cas"))
+	if err != nil {
+		t.Fatalf("cas new: %v", err)
+	}
+	svc := service.New(app, casStore)
+	authProvider := auth.NewProvider(app, "")
+	signer := token.NewSigner(cfg.Secret)
+
+	r, _ := apis.NewRouter(app)
+	RegisterManagementRoutes(r, svc, authProvider, signer, cfg)
+	mux, _ := r.BuildMux()
+	sandboxSrv := NewSandboxServerWithOptions(":0", svc, signer, SandboxOptions{
+		WildcardDomain: cfg.SandboxWildcardDomain,
+		StudioURL:      cfg.StudioURL,
+		GitHubProxy:    proxy,
+	})
+
+	regOwner, err := authProvider.Register(t.Context(), auth.RegisterInput{
+		Email:           "proxy-owner@example.com",
+		Password:        "password123",
+		PasswordConfirm: "password123",
+		Name:            "ProxyOwner",
+	})
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+
+	// Publish one tool WITHOUT proxy_allow and one WITH proxy_allow: ["github"]
+	reqNoProxy := httptest.NewRequest(http.MethodPost, "/api/toolbay/tools/publish", strings.NewReader(`{"slug":"no-proxy","name":"No Proxy","visibility":"public","html":"<html><body>no</body></html>"}`))
+	reqNoProxy.Header.Set("Content-Type", "application/json")
+	reqNoProxy.Header.Set("Authorization", "Bearer "+regOwner.Token)
+	recNoProxy := httptest.NewRecorder()
+	mux.ServeHTTP(recNoProxy, reqNoProxy)
+	if recNoProxy.Code != http.StatusCreated {
+		t.Fatalf("publish no-proxy: %d", recNoProxy.Code)
+	}
+
+	reqWithProxy := httptest.NewRequest(http.MethodPost, "/api/toolbay/tools/publish", strings.NewReader(`{"slug":"gh-explorer","name":"GH Explorer","visibility":"public","proxy_allow":["github"],"html":"<html><head></head><body>ok</body></html>"}`))
+	reqWithProxy.Header.Set("Content-Type", "application/json")
+	reqWithProxy.Header.Set("Authorization", "Bearer "+regOwner.Token)
+	recWithProxy := httptest.NewRecorder()
+	mux.ServeHTTP(recWithProxy, reqWithProxy)
+	if recWithProxy.Code != http.StatusCreated {
+		t.Fatalf("publish gh-explorer: %d %s", recWithProxy.Code, recWithProxy.Body.String())
+	}
+
+	// Verify HTML __TOOLBAY_CTX__ includes proxyAllow, proxyBase, blobsBase
+	reqHTML := httptest.NewRequest(http.MethodGet, "https://gh-explorer.app.toolbay.kapukapu.cn/", nil)
+	recHTML := httptest.NewRecorder()
+	sandboxSrv.Handler.ServeHTTP(recHTML, reqHTML)
+	if recHTML.Code != http.StatusOK {
+		t.Fatalf("get html: %d", recHTML.Code)
+	}
+	for _, want := range []string{`"proxyAllow":["api.github.com/repos/*"]`, `"blobsBase":"https://gh-explorer.app.toolbay.kapukapu.cn/_blobs/gh-explorer"`, `"proxyBase":"https://gh-explorer.app.toolbay.kapukapu.cn/_proxy/gh-explorer"`} {
+		if !strings.Contains(recHTML.Body.String(), want) {
+			t.Fatalf("expected HTML ctx to contain %s, got:\n%s", want, recHTML.Body.String())
+		}
+	}
+
+	// Tool without proxy_allow gets 403
+	reqDenied := httptest.NewRequest(http.MethodGet, "https://no-proxy.app.toolbay.kapukapu.cn/_proxy/github/repos/octocat/hello-world", nil)
+	recDenied := httptest.NewRecorder()
+	sandboxSrv.Handler.ServeHTTP(recDenied, reqDenied)
+	if recDenied.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 when proxy_allow is empty, got %d", recDenied.Code)
+	}
+
+	// Cross-slug mismatch gets 403
+	reqCross := httptest.NewRequest(http.MethodGet, "https://no-proxy.app.toolbay.kapukapu.cn/_proxy/gh-explorer/github/repos/octocat/hello-world", nil)
+	recCross := httptest.NewRecorder()
+	sandboxSrv.Handler.ServeHTTP(recCross, reqCross)
+	if recCross.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for cross-slug proxy request, got %d", recCross.Code)
+	}
+
+	// Wildcard proxy MISS then HIT (and cookies stripped!)
+	reqHit1 := httptest.NewRequest(http.MethodGet, "https://gh-explorer.app.toolbay.kapukapu.cn/_proxy/github/repos/octocat/hello-world", nil)
+	reqHit1.AddCookie(&http.Cookie{Name: "secret_session", Value: "dont_leak"})
+	recHit1 := httptest.NewRecorder()
+	sandboxSrv.Handler.ServeHTTP(recHit1, reqHit1)
+	if recHit1.Code != http.StatusOK || recHit1.Header().Get("X-ToolBay-Cache") != "MISS" || recHit1.Header().Get("Set-Cookie") != "" {
+		t.Fatalf("unexpected first proxy response: code=%d cache=%q set-cookie=%q body=%s",
+			recHit1.Code, recHit1.Header().Get("X-ToolBay-Cache"), recHit1.Header().Get("Set-Cookie"), recHit1.Body.String())
+	}
+
+	reqHit2 := httptest.NewRequest(http.MethodGet, "https://gh-explorer.app.toolbay.kapukapu.cn/_proxy/github/repos/octocat/hello-world", nil)
+	recHit2 := httptest.NewRecorder()
+	sandboxSrv.Handler.ServeHTTP(recHit2, reqHit2)
+	if recHit2.Code != http.StatusOK || recHit2.Header().Get("X-ToolBay-Cache") != "HIT" {
+		t.Fatalf("expected cached HIT on second request, got code=%d cache=%q", recHit2.Code, recHit2.Header().Get("X-ToolBay-Cache"))
+	}
+	if calls := upstreamCalls.Load(); calls != 1 {
+		t.Fatalf("expected exactly 1 upstream call due to cache, got %d", calls)
+	}
+
+	// Path-mode proxy route /_proxy/{slug}/github/repos/...
+	reqPathMode := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:6081/_proxy/gh-explorer/github/repos/octocat/hello-world/releases/latest", nil)
+	recPathMode := httptest.NewRecorder()
+	sandboxSrv.Handler.ServeHTTP(recPathMode, reqPathMode)
+	if recPathMode.Code != http.StatusOK || !strings.Contains(recPathMode.Body.String(), `"v1.2.3"`) {
+		t.Fatalf("unexpected path-mode proxy response: %d %s", recPathMode.Code, recPathMode.Body.String())
+	}
+
+	// Disallowed subpath -> 400
+	reqBadSub := httptest.NewRequest(http.MethodGet, "https://gh-explorer.app.toolbay.kapukapu.cn/_proxy/github/repos/octocat/hello-world/issues", nil)
+	recBadSub := httptest.NewRecorder()
+	sandboxSrv.Handler.ServeHTTP(recBadSub, reqBadSub)
+	if recBadSub.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for disallowed subpath, got %d", recBadSub.Code)
+	}
+
+	// Oversized upstream body (>512KB) -> 502
+	reqHuge := httptest.NewRequest(http.MethodGet, "https://gh-explorer.app.toolbay.kapukapu.cn/_proxy/github/repos/octocat/huge", nil)
+	recHuge := httptest.NewRecorder()
+	sandboxSrv.Handler.ServeHTTP(recHuge, reqHuge)
+	if recHuge.Code != http.StatusBadGateway {
+		t.Fatalf("expected 502 for oversized upstream body, got %d", recHuge.Code)
 	}
 }

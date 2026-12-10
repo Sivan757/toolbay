@@ -20,9 +20,10 @@
 - **Immutable CAS Versions & Safe Rollbacks**: Every release is deduplicated by SHA-256 in a Content-Addressed Store (CAS). Preview any historical version independently and roll back live traffic instantly without touching persisted app data.
 - **Dual-Origin Isolated Sandbox (`:6080` + `:6081`)**: Management Studio & user sessions live on `:6080`, while hosted apps execute on `:6081` (or per-app wildcard subdomains `https://{slug}.app.<domain>/`) with strict CSP (`connect-src 'self'`) and automatic `window.ToolBay` SDK + fallback favicon injection.
 - **Zero-Backend KV & Structured Tables**: Hosted apps persist state via `ToolBay.kv` and `ToolBay.table(name)` with automatic owner-scoped / tool-scoped HMAC tokens (`/_data/{slug}/*`), Studio Data Hub grid editing, and CSV/JSON/full-backup export.
+- **Sandbox Auth, Versioned Blob Hosting & Safe GitHub Proxy**: Built-in sandbox identity helpers (`ToolBay.auth`), owner-bound immutable `.zip`/`.tar.gz`/`.tgz` package releases (`ToolBay.blobs`, public `/_blobs/{slug}/{pkg}/versions.json`, `toolbay blobs ls|rm`), and an opt-in cached GitHub metadata proxy (`ToolBay.proxy.githubRepo`, gated by `--proxy-allow`).
 - **Controlled Sharing & Graceful Sunset**: Support `public` or `private` (link-only) visibility, `4–32` char passcodes, data read-only mode, opt-in remixing (`allow_remix`), and a 4-stage lifecycle (`active`, `archived`, `sunsetting`, `offline`) with Shadow DOM notices and `409` delete protection.
 - **Built-in Analytics & Versioned Feedback**: Automatic PV/UV tracking, custom `ToolBay.track(event)` funnels, and version-scoped `ToolBay.feedback()` workflows (`open` / `resolved`).
-- **AI-Native CLI, Agent Skill & MCP**: First-class `toolbay` CLI (`v0.5.0`) with browser OAuth2 PKCE / headless `--device` flow, canonical Agent `SKILL.md` for Claude Code / Cursor / Codex / Antigravity, and a built-in Streamable HTTP MCP server (`/mcp`).
+- **AI-Native CLI, Agent Skill & MCP**: First-class `toolbay` CLI (`v0.6.0`) with browser OAuth2 PKCE / headless `--device` flow, canonical Agent `SKILL.md` for Claude Code / Cursor / Codex / Antigravity, and a built-in Streamable HTTP MCP server (`/mcp`).
 - **Built-in SEO & Social Discovery**: Per-app `allow_index` controls, prioritized `canonical`, dynamic `1200×630` PNG/SVG Open Graph cards (`/_sdk/og/{slug}.png`), `/robots.txt`, dynamic `/sitemap.xml`, server-rendered `/explore` topic hub, and strict `noindex` isolation for private or sunsetting apps.
 - **Production Single-Node Ops**: Batched analytics writes, CAS orphan garbage collection, SQLite `VACUUM INTO` hot backups (`toolbay admin status|gc|backup` and Admin Web UI **系统存储与维护**), plus built-in PoW / Cloudflare Turnstile anti-spam and optional invite-only quotas.
 
@@ -219,6 +220,12 @@ window.open(orders.exportUrl('csv'), '_blank');
 // 4. Custom analytics & versioned feedback
 ToolBay.track('submit');
 await ToolBay.feedback({ kind: 'idea', rating: 5, content: 'Add date filter' });
+
+// 5. Sandbox auth, versioned blob releases & safe cached GitHub proxy
+const user = await ToolBay.auth.getUser();
+await ToolBay.blobs.upload('my-pkg', '1.0.0', archiveFile);
+const versions = await ToolBay.blobs.versions('my-pkg');
+const repo = await ToolBay.proxy.githubRepo('Sivan757', 'toolbay'); // requires --proxy-allow
 ```
 
 <details>
@@ -267,6 +274,9 @@ All settings are configured via environment variables (see [`internal/config/con
 | `TOOLBAY_TURNSTILE_SITE_KEY` | `""` | Cloudflare Turnstile site key; built-in PoW challenge is used when unset. |
 | `TOOLBAY_TURNSTILE_SECRET_KEY` | `""` | Cloudflare Turnstile secret key (must be set together with `TOOLBAY_TURNSTILE_SITE_KEY`). |
 | `TOOLBAY_CUSTOM_DOMAINS` | `""` | Comma-separated `host=slug` mappings to bind custom domains directly to specific apps. |
+| `TOOLBAY_GITHUB_TOKEN` | `""` | Optional GitHub Personal Access Token to raise rate limits for `GET /_proxy/github/repos/{owner}/{repo}`. |
+| `TOOLBAY_MAX_BLOB_BYTES` | `15728640` *(15 MiB)* | Optional max archive size in bytes per `ToolBay.blobs` release upload. |
+| `TOOLBAY_MAX_BLOB_TOTAL_BYTES` | `209715200` *(200 MiB)* | Optional total `ToolBay.blobs` storage cap in bytes per tool. |
 
 ---
 

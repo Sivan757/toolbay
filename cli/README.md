@@ -57,16 +57,18 @@ toolbay login --server https://toolbay.kapukapu.cn --device
 ## Deploy & Manage Micro-Apps
 
 ```bash
-# Deploy (optionally protect with a 4-32 char passcode, ACLs, custom OG image, or search indexing)
+# Deploy (optionally protect with a 4-32 char passcode, ACLs, proxy allowlist, custom OG image, or search indexing)
 toolbay deploy ./index.html --slug team-lunch --name "团队午餐拼单" --allow-index true
-toolbay deploy ./dist --slug plugin-market --table-acl "submissions:append_only" --kv-readonly true --og-image ./og.png
+toolbay deploy ./dist --slug plugin-market --table-acl "submissions:append_only" --kv-readonly true --proxy-allow "api.github.com/repos/*" --og-image ./og.png
 toolbay deploy ./dist --slug weekly-report --visibility private --passcode 8899 --allow-index false
 
-# List, inspect versions, rollback, and configure sharing, remix, OG card & search indexing opt-in
+# List, inspect versions, rollback, and configure sharing, remix, proxy allowlist, OG card & search indexing opt-in
 toolbay ls --json
 toolbay versions team-lunch
 toolbay rollback team-lunch 1
 toolbay share team-lunch --visibility public --clear-passcode --readonly false --kv-readonly true --allow-remix true --allow-index true
+toolbay share plugin-market --proxy-allow "api.github.com/repos/*"
+toolbay share plugin-market --proxy-allow none
 toolbay share team-lunch --og-image ./cover.jpg
 toolbay share team-lunch --clear-og-image
 
@@ -103,6 +105,10 @@ toolbay token ls --json
 toolbay token create --name "ci-market" --slug plugin-market --scope deploy,data:read --json
 toolbay token revoke <id> --json
 
+# Hosted immutable Blob releases (.zip / .tar.gz / .tgz)
+toolbay blobs ls plugin-market --json
+toolbay blobs rm plugin-market eslint-helper 1.0.0 --json
+
 # Admin system health, storage GC & SQLite backup (admin role required)
 toolbay admin status --json
 toolbay admin gc --min-age-minutes 60 --json
@@ -116,6 +122,9 @@ toolbay admin backup -o ./toolbay-backup.db --json
 - Custom Domains: `custom_domains` from `/api/toolbay/public/config` (configured via `TOOLBAY_CUSTOM_DOMAINS`) is automatically honored by `toolbay ls`, `deploy`, `share`, and `remix`.
 - `ToolBay.track(event, props?)` — record 2–3 key interaction events with optional structured dimension properties (e.g. `ToolBay.track('one_click_import', { plugin, mode })`) for multi-dimensional `toolbay stats --group-by` funnels.
 - `await ToolBay.feedback({ kind, rating, content, contact })` — submit versioned user feedback viewable via `toolbay feedback`.
+- `ToolBay.auth` (`getUser()`, `login(redirectPath?)`, `logout()`) — sandbox-aware user identity helpers (`await ToolBay.auth.getUser()` returns the signed-in user or `null`) without exposing Studio cookies to third-party scripts.
+- `ToolBay.blobs` (`upload(packageId, version, file)`, `versions(packageId)`, `list()`, `remove(packageId, version)`) — owner-bound immutable `.zip` / `.tar.gz` / `.tgz` package release hosting with public `GET /_blobs/{slug}/{pkg}/versions.json` manifests and CLI inspection (`toolbay blobs ls|rm`).
+- `await ToolBay.proxy.githubRepo(owner, repo)` — safe cached GitHub repository metadata proxy (`GET /_proxy/github/repos/{owner}/{repo}`) gated by per-app `proxy_allow` allowlists (`--proxy-allow api.github.com/repos/*` or `--proxy-allow none`).
 
 ## Agent 反馈闭环迭代流
 

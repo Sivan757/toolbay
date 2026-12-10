@@ -34,6 +34,9 @@ type Config struct {
 	TurnstileSiteKey      string
 	TurnstileSecretKey    string
 	CustomDomains         map[string]string
+	GitHubToken           string
+	MaxBlobBytes          int64
+	MaxBlobTotalBytes     int64
 }
 
 // Load reads configuration from environment variables and ensures persistent secret setup.
@@ -85,6 +88,9 @@ func Load() (*Config, error) {
 		TurnstileSiteKey:      strings.TrimSpace(os.Getenv("TOOLBAY_TURNSTILE_SITE_KEY")),
 		TurnstileSecretKey:    strings.TrimSpace(os.Getenv("TOOLBAY_TURNSTILE_SECRET_KEY")),
 		CustomDomains:         ParseCustomDomains(os.Getenv("TOOLBAY_CUSTOM_DOMAINS")),
+		GitHubToken:           strings.TrimSpace(os.Getenv("TOOLBAY_GITHUB_TOKEN")),
+		MaxBlobBytes:          envInt64("TOOLBAY_MAX_BLOB_BYTES", 15*1024*1024),
+		MaxBlobTotalBytes:     envInt64("TOOLBAY_MAX_BLOB_TOTAL_BYTES", 200*1024*1024),
 	}, nil
 }
 
@@ -167,6 +173,18 @@ func envInt(key string, fallback int) int {
 		return fallback
 	}
 	n, err := strconv.Atoi(v)
+	if err != nil || n <= 0 {
+		return fallback
+	}
+	return n
+}
+
+func envInt64(key string, fallback int64) int64 {
+	v := strings.TrimSpace(os.Getenv(key))
+	if v == "" {
+		return fallback
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
 	if err != nil || n <= 0 {
 		return fallback
 	}

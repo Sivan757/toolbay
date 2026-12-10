@@ -26,10 +26,11 @@ import (
 )
 
 const (
-	TableACLReadWrite  = "read_write"
-	TableACLAppendOnly = "append_only"
-	TableACLReadOnly   = "read_only"
-	MaxOGImageBytes    = 2 * 1024 * 1024
+	TableACLReadWrite      = "read_write"
+	TableACLAppendOnly     = "append_only"
+	TableACLReadOnly       = "read_only"
+	MaxOGImageBytes        = 2 * 1024 * 1024
+	ProxyAllowGitHubRepos  = "api.github.com/repos/*"
 )
 
 var (
@@ -66,6 +67,7 @@ type ToolDTO struct {
 	RedirectURL          string                    `json:"redirect_url,omitempty"`
 	AllowRemix           bool                      `json:"allow_remix"`
 	AllowIndex           bool                      `json:"allow_index"`
+	ProxyAllow           []string                  `json:"proxy_allow,omitempty"`
 	ExternalURLs         []string                  `json:"external_urls,omitempty"`
 	ExternalURLCount     int                       `json:"external_url_count"`
 	SecurityWarnings     []scanner.SecurityWarning `json:"security_warnings,omitempty"`
@@ -117,6 +119,7 @@ type PublishInput struct {
 	AllowIndex       *bool
 	KVReadOnly       *bool
 	TableACL         map[string]string
+	ProxyAllow       []string
 	OGImageBytes     []byte
 	SourceType       string
 	HTMLBytes        []byte
@@ -139,6 +142,7 @@ type UpdateToolInput struct {
 	TableACL         map[string]string `json:"table_acl"`
 	AllowRemix       *bool             `json:"allow_remix"`
 	AllowIndex       *bool             `json:"allow_index"`
+	ProxyAllow       []string          `json:"proxy_allow"`
 }
 
 // Service coordinates ToolBay tools, immutable versions, data tables, and tokens.
@@ -157,6 +161,9 @@ type Service struct {
 	defaultMaxVersions   int
 	defaultRequireInvite bool
 	inviteMu             sync.Mutex
+	maxBlobBytes         int64
+	maxBlobTotalBytes    int64
+	blobMu               sync.Mutex
 }
 
 // New creates a ToolBay Service.
@@ -168,7 +175,35 @@ func New(app core.App, casStore *cas.Store) *Service {
 		defaultMaxTools:      5,
 		defaultMaxVersions:   3,
 		defaultRequireInvite: false,
+		maxBlobBytes:         DefaultMaxBlobBytes,
+		maxBlobTotalBytes:    DefaultMaxBlobTotalBytes,
 	}
+}
+
+// ConfigureBlobLimits sets per-file and per-tool total size limits for versioned blobs.
+func (s *Service) ConfigureBlobLimits(maxBytes, maxTotalBytes int64) {
+	if maxBytes > 0 {
+		s.maxBlobBytes = maxBytes
+	}
+	if maxTotalBytes > 0 {
+		s.maxBlobTotalBytes = maxTotalBytes
+	}
+}
+
+// MaxBlobBytes returns the configured maximum byte size for a single blob release archive.
+func (s *Service) MaxBlobBytes() int64 {
+	if s != nil && s.maxBlobBytes > 0 {
+		return s.maxBlobBytes
+	}
+	return DefaultMaxBlobBytes
+}
+
+// MaxBlobTotalBytes returns the configured maximum cumulative blob bytes per tool.
+func (s *Service) MaxBlobTotalBytes() int64 {
+	if s != nil && s.maxBlobTotalBytes > 0 {
+		return s.maxBlobTotalBytes
+	}
+	return DefaultMaxBlobTotalBytes
 }
 
 // ConfigureQuotas sets default tool/version quotas and invite requirement fallback values.
@@ -303,6 +338,75 @@ func ParseRecordTableACL(rec *core.Record) map[string]string {
 		return map[string]string{}
 	}
 	return norm
+}
+
+// NormalizeProxyAllow validates and normalizes proxy_allow entries to supported built-in safe patterns.
+func NormalizeProxyAllow(in []string) ([]string, error) {
+	out := make([]string, 0, len(in))
+	seen := make(map[string]struct{}, len(in))
+	for _, raw := range in {
+		v := strings.ToLower(strings.TrimSpace(raw))
+		if v == "" || v == "none" {
+			continue
+		}
+		var mapped string
+		switch v {
+		case "github", "github:repos", ProxyAllowGitHubRepos:
+			mapped = ProxyAllowGitHubRepos
+		default:
+			return nil, fmt.Errorf("unsupported proxy_allow pattern %q: only built-in safe patterns (such as %q / \"github\") are supported", raw, ProxyAllowGitHubRepos)
+		}
+		if _, ok := seen[mapped]; !ok {
+			seen[mapped] = struct{}{}
+			out = append(out, mapped)
+		}
+	}
+	return out, nil
+}
+
+// ParseProxyAllowString parses a JSON array or comma-separated proxy_allow string.
+func ParseProxyAllowString(raw string) ([]string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return []string{}, nil
+	}
+	if strings.HasPrefix(trimmed, "[") {
+		var items []string
+		if err := json.Unmarshal([]byte(trimmed), &items); err != nil {
+			return nil, fmt.Errorf("invalid proxy_allow JSON: %w", err)
+		}
+		return NormalizeProxyAllow(items)
+	}
+	parts := strings.Split(trimmed, ",")
+	return NormalizeProxyAllow(parts)
+}
+
+// ParseRecordProxyAllow reads and normalizes the proxy_allow JSON field from a tool record.
+func ParseRecordProxyAllow(rec *core.Record) []string {
+	if rec == nil {
+		return nil
+	}
+	var raw []string
+	_ = rec.UnmarshalJSONField("proxy_allow", &raw)
+	if len(raw) == 0 {
+		return nil
+	}
+	norm, err := NormalizeProxyAllow(raw)
+	if err != nil || len(norm) == 0 {
+		return nil
+	}
+	return norm
+}
+
+// HasProxyAllow reports whether a tool record allows the given built-in proxy pattern.
+func HasProxyAllow(rec *core.Record, pattern string) bool {
+	target := strings.ToLower(strings.TrimSpace(pattern))
+	for _, entry := range ParseRecordProxyAllow(rec) {
+		if entry == target {
+			return true
+		}
+	}
+	return false
 }
 
 // CanView reports whether actor (possibly nil for guests) can view the tool.
@@ -440,6 +544,14 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 		}
 	}
 
+	var normProxyAllow []string
+	if in.ProxyAllow != nil {
+		normProxyAllow, err = NormalizeProxyAllow(in.ProxyAllow)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+
 	var ogHash, ogMime string
 	if len(in.OGImageBytes) > 0 {
 		ogMime, err = validateAndDetectOGImage(in.OGImageBytes)
@@ -552,6 +664,9 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 		if normTableACL != nil {
 			toolRec.Set("table_acl", normTableACL)
 		}
+		if normProxyAllow != nil {
+			toolRec.Set("proxy_allow", normProxyAllow)
+		}
 		if ogHash != "" {
 			toolRec.Set("og_image_hash", ogHash)
 			toolRec.Set("og_image_mime", ogMime)
@@ -614,6 +729,9 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 		}
 		if normTableACL != nil {
 			toolRec.Set("table_acl", normTableACL)
+		}
+		if normProxyAllow != nil {
+			toolRec.Set("proxy_allow", normProxyAllow)
 		}
 		if ogHash != "" {
 			toolRec.Set("og_image_hash", ogHash)
@@ -785,6 +903,13 @@ func (s *Service) UpdateTool(slug string, in UpdateToolInput, actor *auth.Actor)
 	if in.AllowIndex != nil {
 		toolRec.Set("seo_noindex", !*in.AllowIndex)
 	}
+	if in.ProxyAllow != nil {
+		normProxyAllow, pErr := NormalizeProxyAllow(in.ProxyAllow)
+		if pErr != nil {
+			return nil, pErr
+		}
+		toolRec.Set("proxy_allow", normProxyAllow)
+	}
 	if in.Pinned != nil {
 		if actor == nil || !actor.IsAdmin {
 			return nil, fmt.Errorf("%w: 只有管理员可以置顶应用", ErrForbidden)
@@ -928,6 +1053,15 @@ func (s *Service) deleteRecordsByToolSlug(collectionName, normSlug string) {
 			}
 		}
 	}
+	if collectionName == schema.ColFeedback {
+		for _, blobCol := range []string{schema.ColBlobReleases, schema.ColBlobPackages} {
+			if rows, err := s.app.FindRecordsByFilter(blobCol, "tool_slug = {:slug}", "", 10000, 0, dbx.Params{"slug": normSlug}); err == nil {
+				for _, r := range rows {
+					_ = s.app.Delete(r)
+				}
+			}
+		}
+	}
 }
 
 func (s *Service) recordToToolDTO(rec *core.Record, canManage bool, includeOwnerEmail bool) ToolDTO {
@@ -969,6 +1103,9 @@ func (s *Service) recordToToolDTO(rec *core.Record, canManage bool, includeOwner
 	}
 	if acl := ParseRecordTableACL(rec); len(acl) > 0 {
 		dto.TableACL = acl
+	}
+	if pa := ParseRecordProxyAllow(rec); len(pa) > 0 {
+		dto.ProxyAllow = pa
 	}
 	if ogHash := strings.TrimSpace(rec.GetString("og_image_hash")); ogHash != "" {
 		dto.HasCustomOGImage = true
