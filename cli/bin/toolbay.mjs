@@ -1,11 +1,18 @@
 #!/usr/bin/env node
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildToolURL, ToolBayClient } from '../src/api.mjs';
 import { clearConfig, loadConfig, normalizeServerURL, saveConfig } from '../src/config.mjs';
 import { loginWithDevice, loginWithPKCE } from '../src/oauth.mjs';
-import { installSkill, readSkillContent } from '../src/skill.mjs';
+import {
+  compareSemver,
+  installSkill,
+  readSkillContent,
+  readSkillManifest,
+  SKILL_SENTINEL,
+} from '../src/skill.mjs';
 import { runStackAction, VALID_STACK_ACTIONS } from '../src/stack.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -32,6 +39,8 @@ const BOOLEAN_FLAGS = new Set([
   'dry-run',
   'enable',
   'disable',
+  'offline',
+  'no-skill',
 ]);
 
 const REPEATABLE_FLAGS = new Set(['where']);
@@ -169,8 +178,10 @@ Usage:
                 [--force-env] [--no-pull] [--volumes] [-f|--follow] [--dry-run] [--json]
 
   toolbay sdk
-  toolbay skill install [--agent all|claude|cursor|codex|antigravity] [--target <dir>]
-  toolbay skill show
+  toolbay skill install [--agent all|claude|cursor|codex|antigravity] [--target <dir>] [--offline] [--json]
+  toolbay skill show [topic] [--offline]
+  toolbay skill list [--offline] [--json]
+  toolbay upgrade [--server <url>] [--dry-run] [--no-skill] [--json]
 `);
 }
 
@@ -381,12 +392,16 @@ function formatBlobOwner(pkg) {
   return pkg.owner_email || pkg.owner_name || pkg.owner || pkg.owner_id || '-';
 }
 
+async function readCliVersion() {
+  const pkg = JSON.parse(await fs.readFile(path.resolve(__dirname, '..', 'package.json'), 'utf8'));
+  return pkg.version;
+}
+
 async function main() {
   const { positionals, flags } = parseArgs(process.argv.slice(2));
   const cmd = positionals[0];
   if (!cmd && (flags.version || flags.v)) {
-    const pkg = JSON.parse(await fs.readFile(path.resolve(__dirname, '..', 'package.json'), 'utf8'));
-    console.log(pkg.version);
+    console.log(await readCliVersion());
     return;
   }
   if (!cmd || flags.help || flags.h) {
@@ -428,9 +443,21 @@ async function main() {
     case 'whoami': {
       requireToken(cfg);
       const client = new ToolBayClient(server, cfg.token);
-      const me = await client.me();
+      const [me, health, cliVersion] = await Promise.all([
+        client.me(),
+        client.health().catch(() => null),
+        readCliVersion(),
+      ]);
+      const serverVersion = health?.version || '';
+      const updateAvailable = compareSemver(serverVersion, cliVersion) > 0;
       if (flags.json) {
-        outJSON({ server, ...me });
+        outJSON({
+          server,
+          ...me,
+          cli_version: cliVersion,
+          ...(serverVersion ? { server_version: serverVersion } : {}),
+          update_available: updateAvailable,
+        });
       } else {
         console.log(`${me.user.name} <${me.user.email}> [${me.user.role}] @ ${server}`);
         if (me.quota) {
@@ -441,6 +468,14 @@ async function main() {
             const maxV = me.quota.max_versions > 0 ? me.quota.max_versions : '不限';
             console.log(`配额：已用 ${me.quota.used_tools} / ${maxT} 个应用，单应用保留最新 ${maxV} 版`);
           }
+        }
+        if (serverVersion) {
+          console.log(`CLI：v${cliVersion} · Server：${serverVersion}`);
+        } else {
+          console.log(`CLI：v${cliVersion}`);
+        }
+        if (updateAvailable) {
+          console.log(`提示：服务端版本（${serverVersion}）高于本地 CLI（v${cliVersion}），可运行 toolbay upgrade 同步升级。`);
         }
       }
       return;
@@ -1824,25 +1859,105 @@ async function main() {
 
     case 'skill': {
       const sub = positionals[1] || 'show';
+      const offline = Boolean(flags.offline);
       if (sub === 'install') {
         const installed = await installSkill({
-          server: flags.server ? server : '',
+          server: offline ? '' : server,
           agent: typeof flags.agent === 'string' ? flags.agent : 'all',
           target: typeof flags.target === 'string' ? flags.target : '',
+          offline,
         });
         if (flags.json) {
           outJSON({ installed });
         } else {
-          console.log('已安装 ToolBay Skill：');
+          console.log('已安装 ToolBay Progressive Skill（含 references/*.md）：');
           for (const p of installed) console.log(`  - ${p}`);
         }
         return;
       }
-      if (sub === 'show') {
-        process.stdout.write(await readSkillContent(flags.server ? server : ''));
+      if (sub === 'list' || sub === 'ls') {
+        const manifest = await readSkillManifest(offline ? '' : server, { offline });
+        if (flags.json) {
+          outJSON(manifest);
+        } else {
+          console.log(`ToolBay Skill (${manifest.entry_url})`);
+          for (const topic of manifest.topics || []) {
+            console.log(`  - ${topic.id.padEnd(20)} ${topic.when}`);
+            console.log(`    ${topic.url}`);
+          }
+        }
         return;
       }
-      throw new Error('Usage: toolbay skill <install|show>');
+      if (sub === 'show') {
+        const topic = positionals[2] || '';
+        const content = await readSkillContent(offline ? '' : server, topic, { offline });
+        process.stdout.write(content.endsWith('\n') ? content : `${content}\n`);
+        if (!content.includes(SKILL_SENTINEL)) {
+          process.stdout.write(`\n${SKILL_SENTINEL}\n`);
+        }
+        return;
+      }
+      throw new Error('Usage: toolbay skill <install|list|show [topic]>');
+    }
+
+    case 'upgrade': {
+      const cliVersion = await readCliVersion();
+      const client = new ToolBayClient(server);
+      const health = await client.health().catch(() => null);
+      const serverVersion = health?.version || '';
+      const updateAvailable = compareSemver(serverVersion, cliVersion) > 0;
+      const tarballUrl = `${server.replace(/\/+$/, '')}/downloads/toolbay-cli.tgz`;
+      const npmCmd = `npm install -g ${tarballUrl}`;
+
+      if (flags['dry-run']) {
+        const payload = {
+          server,
+          cli_version: cliVersion,
+          ...(serverVersion ? { server_version: serverVersion } : {}),
+          update_available: updateAvailable,
+          tarball_url: tarballUrl,
+          command: npmCmd,
+          dry_run: true,
+        };
+        if (flags.json) {
+          outJSON(payload);
+        } else {
+          console.log(`[dry-run] 当前 CLI: v${cliVersion}${serverVersion ? ` · 服务端: ${serverVersion}` : ''}`);
+          console.log(`[dry-run] 执行命令: ${npmCmd}`);
+        }
+        return;
+      }
+
+      const npmBin = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+      const run = spawnSync(npmBin, ['install', '-g', tarballUrl], { stdio: flags.json ? 'pipe' : 'inherit' });
+      if (run.error) {
+        throw run.error;
+      }
+      if (run.status !== 0) {
+        const stderr = run.stderr ? run.stderr.toString('utf8').trim() : '';
+        throw new Error(stderr || `npm install -g exited with status ${run.status}`);
+      }
+
+      let installedSkills = [];
+      if (!flags['no-skill']) {
+        installedSkills = await installSkill({ server, agent: 'all' });
+      }
+      if (flags.json) {
+        outJSON({
+          upgraded: true,
+          server,
+          cli_version: cliVersion,
+          ...(serverVersion ? { server_version: serverVersion } : {}),
+          tarball_url: tarballUrl,
+          installed_skills: installedSkills,
+        });
+      } else {
+        console.log(`已从 ${tarballUrl} 升级 toolbay-cli。`);
+        if (installedSkills.length > 0) {
+          console.log('已同步刷新本地 Skill 与 references/*.md。');
+        }
+      }
+      return;
     }
 
     default:

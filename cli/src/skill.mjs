@@ -4,24 +4,144 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const BUNDLED_SKILL_PATH = path.resolve(__dirname, '..', 'skills', 'toolbay', 'SKILL.md');
+const BUNDLED_SKILL_DIR = path.resolve(__dirname, '..', 'skills', 'toolbay');
+const BUNDLED_SKILL_PATH = path.join(BUNDLED_SKILL_DIR, 'SKILL.md');
 
-export async function readSkillContent(server = '') {
-  if (server) {
+export const SKILL_SENTINEL = '[toolbay:skill] end of guide';
+
+export const SKILL_TOPICS = [
+  {
+    id: 'install-and-auth',
+    file: 'references/install-and-auth.md',
+    title: 'Install, Login, Upgrade & Scoped Tokens',
+    when: 'CLI missing, unauthenticated, unknown command, outdated CLI, or scoped CI tokens needed',
+    aliases: ['install', 'auth', 'login', 'upgrade', 'token'],
+  },
+  {
+    id: 'sdk-and-app',
+    file: 'references/sdk-and-app.md',
+    title: 'Sandbox SDK, Quotas, SEO & Deployment',
+    when: 'Writing window.ToolBay JS, checking quotas/limits, configuring SEO, or rolling back versions',
+    aliases: ['sdk', 'app', 'deploy', 'seo'],
+  },
+  {
+    id: 'api-mcp-webhooks',
+    file: 'references/api-mcp-webhooks.md',
+    title: 'Declarative App APIs, Per-App MCP, OpenAPI 3.1 & Webhooks',
+    when: 'Exposing toolbay.api.json actions, OpenAPI 3.1, /mcp/{slug}, filtered queries, 409 locks, or webhooks',
+    aliases: ['api', 'mcp', 'webhook', 'webhooks', 'openapi'],
+  },
+  {
+    id: 'ops-lifecycle-stack',
+    file: 'references/ops-lifecycle-stack.md',
+    title: 'Operations, Lifecycle, Feedback Loop & Self-Hosting',
+    when: 'Managing table ACLs, kv_readonly, sunset/remix, feedback loop, --group-by stats, admin, or toolbay stack',
+    aliases: ['ops', 'lifecycle', 'acl', 'admin', 'stack', 'sunset', 'blobs'],
+  },
+];
+
+function parseSemverTuple(raw) {
+  const m = String(raw || '')
+    .trim()
+    .match(/^v?(\d+)\.(\d+)\.(\d+)/i);
+  if (!m) return null;
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
+}
+
+export function compareSemver(a, b) {
+  const pa = parseSemverTuple(a);
+  const pb = parseSemverTuple(b);
+  if (!pa || !pb) return 0;
+  for (let i = 0; i < 3; i++) {
+    if (pa[i] > pb[i]) return 1;
+    if (pa[i] < pb[i]) return -1;
+  }
+  return 0;
+}
+
+export function resolveSkillTopic(input = '') {
+  const trimmed = String(input || '').trim().toLowerCase();
+  if (!trimmed || trimmed === 'index' || trimmed === 'main' || trimmed === 'skill' || trimmed === 'skill.md') {
+    return '';
+  }
+  const normalized = trimmed.replace(/^references\//, '').replace(/\.md$/, '');
+  for (const topic of SKILL_TOPICS) {
+    if (topic.id === normalized || topic.aliases.includes(normalized)) {
+      return topic.id;
+    }
+  }
+  return null;
+}
+
+function rewriteServerOrigin(raw, server) {
+  const origin = String(server || '').trim().replace(/\/+$/, '');
+  if (!origin) return raw;
+  return raw.replaceAll('https://toolbay.kapukapu.cn', origin);
+}
+
+async function fetchTextWithTimeout(url, timeoutMs = 3000) {
+  const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+    ? AbortSignal.timeout(timeoutMs)
+    : undefined;
+  const res = await fetch(url, signal ? { signal } : undefined);
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+  return await res.text();
+}
+
+export async function readSkillContent(server = '', topic = '', opts = {}) {
+  const resolved = resolveSkillTopic(topic);
+  if (resolved === null) {
+    const valid = SKILL_TOPICS.map((t) => t.id).join(', ');
+    throw new Error(`Unknown skill topic "${topic}". Available topics: ${valid}`);
+  }
+
+  const origin = opts?.offline ? '' : String(server || '').trim().replace(/\/+$/, '');
+  const relPath = resolved ? `references/${resolved}.md` : 'SKILL.md';
+
+  if (origin) {
     try {
-      const res = await fetch(`${server.replace(/\/+$/, '')}/skills/toolbay/SKILL.md`);
-      if (res.ok) {
-        return await res.text();
-      }
+      return await fetchTextWithTimeout(`${origin}/skills/toolbay/${relPath}`);
     } catch {
       // fall back to bundled copy
     }
   }
-  const raw = await fs.readFile(BUNDLED_SKILL_PATH, 'utf8');
-  if (server) {
-    return raw.replaceAll('https://toolbay.kapukapu.cn', server.replace(/\/+$/, ''));
+
+  const localPath = resolved ? path.join(BUNDLED_SKILL_DIR, 'references', `${resolved}.md`) : BUNDLED_SKILL_PATH;
+  const raw = await fs.readFile(localPath, 'utf8');
+  return rewriteServerOrigin(raw, server);
+}
+
+export async function readSkillManifest(server = '', opts = {}) {
+  const origin = opts?.offline ? '' : String(server || '').trim().replace(/\/+$/, '');
+  if (origin) {
+    try {
+      const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+        ? AbortSignal.timeout(3000)
+        : undefined;
+      const res = await fetch(`${origin}/skills/toolbay/manifest.json`, signal ? { signal } : undefined);
+      if (res.ok) {
+        return await res.json();
+      }
+    } catch {
+      // fall back to local topic list
+    }
   }
-  return raw;
+
+  const base = String(server || '').trim().replace(/\/+$/, '');
+  return {
+    name: 'toolbay',
+    bootstrap: true,
+    entry_url: base ? `${base}/skills/toolbay/SKILL.md` : '/skills/toolbay/SKILL.md',
+    topics: SKILL_TOPICS.map((t) => ({
+      id: t.id,
+      file: t.file,
+      title: t.title,
+      when: t.when,
+      url: base ? `${base}/skills/toolbay/${t.file}` : `/skills/toolbay/${t.file}`,
+    })),
+  };
 }
 
 export function resolveAgentTargets(agent = 'all', customTarget = '') {
@@ -55,8 +175,16 @@ export function resolveAgentTargets(agent = 'all', customTarget = '') {
   return candidates;
 }
 
-export async function installSkill({ server = '', agent = 'all', target = '' }) {
-  const content = await readSkillContent(server);
+export async function installSkill({ server = '', agent = 'all', target = '', offline = false }) {
+  const effectiveServer = offline ? '' : server;
+  const entryContent = await readSkillContent(effectiveServer, '', { offline });
+  const refContents = await Promise.all(
+    SKILL_TOPICS.map(async (topic) => ({
+      id: topic.id,
+      content: await readSkillContent(effectiveServer, topic.id, { offline }),
+    }))
+  );
+
   const targets = resolveAgentTargets(agent, target);
   const installed = [];
 
@@ -69,16 +197,26 @@ export async function installSkill({ server = '', agent = 'all', target = '' }) 
         continue;
       }
     }
-    await fs.mkdir(path.dirname(item.dest), { recursive: true });
-    await fs.writeFile(item.dest, content, 'utf8');
+    const skillRoot = path.dirname(item.dest);
+    const refsDir = path.join(skillRoot, 'references');
+    await fs.mkdir(refsDir, { recursive: true });
+    await fs.writeFile(item.dest, entryContent, 'utf8');
+    for (const ref of refContents) {
+      await fs.writeFile(path.join(refsDir, `${ref.id}.md`), ref.content, 'utf8');
+    }
     installed.push(item.dest);
   }
 
   // Always install at least to ~/.agents/skills/toolbay/SKILL.md if none of the known dirs exist yet
   if (installed.length === 0) {
-    const fallback = path.join(os.homedir(), '.agents', 'skills', 'toolbay', 'SKILL.md');
-    await fs.mkdir(path.dirname(fallback), { recursive: true });
-    await fs.writeFile(fallback, content, 'utf8');
+    const fallbackRoot = path.join(os.homedir(), '.agents', 'skills', 'toolbay');
+    const fallback = path.join(fallbackRoot, 'SKILL.md');
+    const refsDir = path.join(fallbackRoot, 'references');
+    await fs.mkdir(refsDir, { recursive: true });
+    await fs.writeFile(fallback, entryContent, 'utf8');
+    for (const ref of refContents) {
+      await fs.writeFile(path.join(refsDir, `${ref.id}.md`), ref.content, 'utf8');
+    }
     installed.push(fallback);
   }
 

@@ -6,6 +6,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.7.1] - 2026-12-11
+
+### English
+
+#### Changed
+- **Progressive-Disclosure Agent Skill (`skills/toolbay/SKILL.md` + `references/*.md`)**:
+  - Slimmed `SKILL.md` from ~23.5 KB (342 lines) down to an ultra-lean bootstrap entry (~3.5 KB, 46 lines) backed by four modular topic guides under `references/` (`install-and-auth`, `sdk-and-app`, `api-mcp-webhooks`, `ops-lifecycle-stack`).
+  - Added server endpoints `GET /skills/toolbay/references/{name}` and `GET /skills/toolbay/manifest.json` (with dynamic instance origin rewriting and SHA-256 checksums) so online AI agents expand only the topic guide needed for the current task.
+  - Enhanced `toolbay skill show [topic]` (live server fetch + offline bundled fallback + `[toolbay:skill] end of guide` truncation sentinel), `toolbay skill list`, `toolbay skill install` (syncing `SKILL.md` + `references/*.md`), `toolbay whoami` (`cli_version` / `server_version` / `update_available` parity check), and added `toolbay upgrade` (`--dry-run`, `--no-skill`).
+
+#### Fixed
+- Aligned the `toolbay.api.json` example and schema docs in `api-mcp-webhooks.md` with backend validation (`actions` array with `kind`, `table`, `params`, `expect`, and `fixed`).
+
+### 中文
+
+#### 优化
+- **渐进式上下文 Agent Skill 重构（`skills/toolbay/SKILL.md` + `references/*.md`）**：
+  - 将入口 `SKILL.md` 从约 23.5 KB（342 行）精简为约 3.5 KB（46 行）引导索引，按需拆分为四个主题参考模块（`install-and-auth`、`sdk-and-app`、`api-mcp-webhooks`、`ops-lifecycle-stack`）。
+  - 服务端新增 `GET /skills/toolbay/references/{name}` 与 `GET /skills/toolbay/manifest.json`（自动重写实例域名并附带 SHA-256 校验和），让无 CLI 的在线 AI 也可按任务按需展开具体模块。
+  - 升级 CLI 支持 `toolbay skill show [topic]`（优先在线拉取并附带 `[toolbay:skill] end of guide` 截断哨兵）、`toolbay skill list`、`toolbay skill install`（同步安装完整 `references/*.md`）、`toolbay whoami` 版本偏差提示，以及一键更新命令 `toolbay upgrade`（支持 `--dry-run` 与 `--no-skill`）。
+
+#### 修复
+- 修正 `api-mcp-webhooks.md` 中 `toolbay.api.json` 示例与后端实际 `actions` 数组校验规则（`kind`、`table`、`params`、`expect`、`fixed`）之间的字段偏差。
+
+---
+
 ## [0.7.0] - 2026-12-11
 
 ### English

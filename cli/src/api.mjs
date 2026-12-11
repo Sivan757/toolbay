@@ -135,6 +135,10 @@ export class ToolBayClient {
     return this.request('/api/toolbay/public/config');
   }
 
+  health() {
+    return this.request('/api/toolbay/health');
+  }
+
   me() {
     return this.request('/api/toolbay/me');
   }

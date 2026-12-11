@@ -48,14 +48,15 @@ Whenever you add, extend, or modify ANY user-facing or developer-facing capabili
    - Update `printHelp()`, `printSDKGuide()`, and `cli/README.md` with exact flags, return fields, and enum values.
    - Add or update unit tests in `cli/test/cli.test.mjs`.
    - Bump `cli/package.json` patch/minor version whenever CLI commands, flags, or SDK methods change.
-4. **Canonical Agent Skill (`skills/toolbay/SKILL.md`)**
-   - Update `skills/toolbay/SKILL.md` with:
+4. **Canonical Progressive Agent Skill (`skills/toolbay/SKILL.md` + `references/*.md`)**
+   - Keep `skills/toolbay/SKILL.md` as an ultra-lean bootstrap index (~2 KB, routing table + golden path + truncation sentinel) and place detailed feature reference modules in `skills/toolbay/references/*.md` (`install-and-auth`, `sdk-and-app`, `api-mcp-webhooks`, `ops-lifecycle-stack`) so AI agents only load context needed for the current task (locally or live via `/skills/toolbay/references/{name}.md` & `toolbay skill show <topic>`).
+   - Update the matching reference file (and routing table in `skills/toolbay/SKILL.md` if adding a topic) with:
      - Exact `window.ToolBay.*` method signatures, parameter shapes, and valid enum values.
      - New/updated `toolbay ...` CLI commands, flags, and `--json` examples.
      - Updated quotas, size/rate limits, or runtime constraints (e.g., max tools, max versions, max file/row/KV limits).
      - Updated Agent workflow steps if AI coding agents should use the capability automatically (for example: storing assets via `ToolBay.storage`, logging traces, querying KB, or wiring `ToolBay.track()`).
 5. **Rebuild & Sync Embedded Distribution (`./scripts/sync-cli.sh`)**
-   - Always run `./scripts/sync-cli.sh` before compiling Go or committing so `/skills/toolbay/SKILL.md` and `/downloads/toolbay-cli.tgz` inside the binary match `skills/` and `cli/`.
+   - Always run `./scripts/sync-cli.sh` before compiling Go or committing so `/skills/toolbay/SKILL.md`, `/skills/toolbay/references/*.md`, `/skills/toolbay/manifest.json`, and `/downloads/toolbay-cli.tgz` inside the binary stay in parity with `skills/` and `cli/`.
 6. **Repository Docs, Config Templates & Bilingual Changelog**
    - Update `README.md`, `README_zh.md`, and `deploy/.env.example` when adding new environment variables or major capabilities.
    - Update `CHANGELOG.md` with **both `### English` and `### 中文`** subsections for any release or user-facing milestone (per `RELEASING.md`), and keep both languages parity-checked.

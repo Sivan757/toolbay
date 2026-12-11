@@ -2029,3 +2029,98 @@ test('CLI webhook ls, add, toggle, test, and rm work as expected', async (t) => 
   assert.equal(rmRes.code, 0, rmRes.stderr);
   assert.deepEqual(JSON.parse(rmRes.stdout), { deleted: true });
 });
+
+
+import {
+  SKILL_SENTINEL,
+  compareSemver,
+  installSkill,
+  readSkillContent,
+  resolveSkillTopic,
+} from '../src/skill.mjs';
+
+test('progressive skill helpers support aliases, online fetch, offline fallback, and semver checks', async (t) => {
+  assert.equal(compareSemver('v0.8.0', '0.7.0'), 1);
+  assert.equal(compareSemver('v0.7.0', '0.7.0'), 0);
+  assert.equal(compareSemver('v0.6.9', '0.7.0'), -1);
+  assert.equal(compareSemver('dev', '0.7.0'), 0);
+
+  assert.equal(resolveSkillTopic(''), '');
+  assert.equal(resolveSkillTopic('api'), 'api-mcp-webhooks');
+  assert.equal(resolveSkillTopic('sdk-and-app.md'), 'sdk-and-app');
+  assert.equal(resolveSkillTopic('unknown-topic'), null);
+
+  const { baseUrl } = await withMockCLI(t, async (req, res) => {
+    if (req.url === '/skills/toolbay/SKILL.md') {
+      res.writeHead(200, { 'Content-Type': 'text/markdown' });
+      res.end('# Live Entry @ http://mock.toolbay.test\n');
+      return;
+    }
+    if (req.url === '/skills/toolbay/references/api-mcp-webhooks.md') {
+      res.writeHead(200, { 'Content-Type': 'text/markdown' });
+      res.end('# Live API Reference\n');
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  const liveEntry = await readSkillContent(baseUrl);
+  assert.match(liveEntry, /Live Entry/);
+
+  const liveRef = await readSkillContent(baseUrl, 'api');
+  assert.match(liveRef, /Live API Reference/);
+
+  const offlineRef = await readSkillContent('https://custom.example.internal', 'install', { offline: true });
+  assert.match(offlineRef, /https:\/\/custom\.example\.internal\/downloads\/toolbay-cli\.tgz/);
+
+  const tmpSkillDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tb-skill-install-'));
+  t.after(async () => {
+    await fs.rm(tmpSkillDir, { recursive: true, force: true });
+  });
+  const installed = await installSkill({ server: 'https://custom.example.internal', target: tmpSkillDir, offline: true });
+  assert.equal(installed.length, 1);
+  const targetDir = path.dirname(installed[0]);
+  const entryText = await fs.readFile(installed[0], 'utf8');
+  assert.match(entryText, /progressive_disclosure: "true"/);
+  const apiRefInstalled = await fs.readFile(path.join(targetDir, 'references', 'api-mcp-webhooks.md'), 'utf8');
+  assert.match(apiRefInstalled, /toolbay\.api\.json/);
+});
+
+test('CLI skill show/list, whoami version check, and upgrade --dry-run work cleanly', async (t) => {
+  const { runCLI } = await withMockCLI(t, async (req, res) => {
+    if (req.url === '/api/toolbay/me') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ user: { name: 'Tester', email: 't@example.com', role: 'user' } }));
+      return;
+    }
+    if (req.url === '/api/toolbay/health') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ status: 'ok', version: 'v9.9.9' }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  const showRes = await runCLI(['skill', 'show', 'api', '--offline']);
+  assert.equal(showRes.code, 0, showRes.stderr);
+  assert.match(showRes.stdout, /toolbay\.api\.json/);
+  assert.ok(showRes.stdout.trimEnd().endsWith(SKILL_SENTINEL));
+
+  const listRes = await runCLI(['skill', 'list', '--offline', '--json']);
+  assert.equal(listRes.code, 0, listRes.stderr);
+  const manifest = JSON.parse(listRes.stdout);
+  assert.equal(manifest.topics.length, 4);
+
+  const whoamiRes = await runCLI(['whoami', '--json']);
+  assert.equal(whoamiRes.code, 0, whoamiRes.stderr);
+  const me = JSON.parse(whoamiRes.stdout);
+  assert.equal(me.server_version, 'v9.9.9');
+  assert.equal(me.update_available, true);
+
+  const upgradeRes = await runCLI(['upgrade', '--dry-run', '--json']);
+  assert.equal(upgradeRes.code, 0, upgradeRes.stderr);
+  const up = JSON.parse(upgradeRes.stdout);
+  assert.equal(up.dry_run, true);
+  assert.equal(up.update_available, true);
+  assert.match(up.tarball_url, /\/downloads\/toolbay-cli\.tgz$/);
+});

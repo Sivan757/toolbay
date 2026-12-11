@@ -16,6 +16,16 @@ Or directly from any running ToolBay instance (works in air-gapped intranets):
 npm install -g https://toolbay.kapukapu.cn/downloads/toolbay-cli.tgz
 ```
 
+## Progressive Skill & Self-Upgrade
+
+```bash
+toolbay skill install --agent all      # installs lean SKILL.md + progressive references/*.md
+toolbay skill list --json              # list online/offline topic modules
+toolbay skill show api-mcp-webhooks    # fetch live topic guide (ends with [toolbay:skill] end of guide)
+toolbay upgrade                        # upgrade CLI + refresh local skills from your server
+toolbay whoami --json                  # includes cli_version, server_version, update_available
+```
+
 ## Self-Hosted Docker Stack (`toolbay stack`)
 
 Bootstrap and manage a local or intranet Docker Compose deployment (no login required):

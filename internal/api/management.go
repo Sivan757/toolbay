@@ -65,6 +65,28 @@ func RegisterManagementRoutes(
 	r.GET("/skills/toolbay/SKILL.md", serveSkill)
 	r.GET("/skill/toolbay/SKILL.md", serveSkill)
 
+	serveSkillRef := func(e *core.RequestEvent) error {
+		origin := requestOrigin(e.Request)
+		content, ok := skills.RenderReference(e.Request.PathValue("name"), origin)
+		if !ok {
+			return e.NotFoundError("skill reference not found", nil)
+		}
+		e.Response.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+		e.Response.Header().Set("Cache-Control", "no-cache")
+		_, err := e.Response.Write(content)
+		return err
+	}
+	r.GET("/skills/toolbay/references/{name}", serveSkillRef)
+	r.GET("/skill/toolbay/references/{name}", serveSkillRef)
+
+	serveSkillManifest := func(e *core.RequestEvent) error {
+		origin := requestOrigin(e.Request)
+		e.Response.Header().Set("Cache-Control", "no-cache")
+		return e.JSON(http.StatusOK, skills.BuildManifest(origin, config.AppVersion))
+	}
+	r.GET("/skills/toolbay/manifest.json", serveSkillManifest)
+	r.GET("/skill/toolbay/manifest.json", serveSkillManifest)
+
 	r.GET("/downloads/toolbay-cli.tgz", func(e *core.RequestEvent) error {
 		e.Response.Header().Set("Content-Type", "application/gzip")
 		e.Response.Header().Set("Content-Disposition", `attachment; filename="toolbay-cli.tgz"`)
