@@ -196,6 +196,7 @@ func (s *Service) DeleteToolWithOptions(slug string, actor *auth.Actor, force bo
 	} {
 		s.deleteRecordsByToolSlug(col, normSlug)
 	}
+	s.deleteWebhooksByToolID(toolRec.Id)
 	return s.app.Delete(toolRec)
 }
 

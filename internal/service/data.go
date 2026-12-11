@@ -7,13 +7,22 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/Sivan757/toolbay/internal/schema"
+)
+
+var (
+	// ErrConflict indicates an optimistic concurrency or precondition mismatch (HTTP 409).
+	ErrConflict = errors.New("conflict")
+	// ErrValidation indicates invalid input or manifest schema (HTTP 400).
+	ErrValidation = errors.New("validation error")
 )
 
 const (
@@ -52,6 +61,23 @@ type RowDTO struct {
 type DataSummary struct {
 	Tables []TableSummary `json:"tables"`
 	KV     []KVEntry      `json:"kv"`
+}
+
+// RowQueryOptions specifies filtering, search, sorting, and pagination for QueryRows.
+type RowQueryOptions struct {
+	Where  map[string]string
+	Query  string
+	Sort   string
+	Limit  int
+	Offset int
+}
+
+// UpdateRowOptions specifies patch/replace data and optimistic concurrency / preconditions.
+type UpdateRowOptions struct {
+	Patch           map[string]any
+	Replace         bool
+	ExpectedUpdated string
+	Expect          map[string]any
 }
 
 func validateName(raw, kind string) (string, error) {
@@ -153,13 +179,18 @@ func (s *Service) SetKV(slug, key string, value any, actor string) (*KVEntry, er
 	if err := s.app.Save(rec); err != nil {
 		return nil, err
 	}
-	return &KVEntry{
+	entry := &KVEntry{
 		ID:        rec.Id,
 		Key:       rec.GetString("key"),
 		Value:     value,
 		UpdatedBy: rec.GetString("updated_by"),
 		Updated:   rec.GetDateTime("updated").String(),
-	}, nil
+	}
+	s.EmitWebhookEventBySlug(norm, "kv.updated", map[string]any{
+		"key":   k,
+		"entry": entry,
+	})
+	return entry, nil
 }
 
 // DeleteKV deletes a KV entry.
@@ -227,6 +258,71 @@ func (s *Service) ListRows(slug, tableName string, limit int) ([]RowDTO, error) 
 	return out, nil
 }
 
+// QueryRows filters, searches, sorts, and paginates rows in a tool's virtual table.
+// It returns the paginated slice and total matching count before limit/offset.
+func (s *Service) QueryRows(slug, tableName string, opts RowQueryOptions) ([]RowDTO, int, error) {
+	tbl, err := validateName(tableName, "table")
+	if err != nil {
+		return nil, 0, fmt.Errorf("%w: %v", ErrValidation, err)
+	}
+	sortExpr := strings.TrimSpace(opts.Sort)
+	if sortExpr == "" {
+		sortExpr = "-created"
+	}
+	switch sortExpr {
+	case "-created", "created", "-updated", "updated":
+	default:
+		return nil, 0, fmt.Errorf("%w: invalid sort %q (supported: -created, created, -updated, updated)", ErrValidation, opts.Sort)
+	}
+
+	limit := opts.Limit
+	if limit <= 0 {
+		limit = 50
+	} else if limit > 500 {
+		limit = 500
+	}
+	offset := opts.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	norm := strings.ToLower(strings.TrimSpace(slug))
+	records, err := s.app.FindRecordsByFilter(
+		schema.ColRows,
+		"tool_slug = {:slug} && table_name = {:tbl}",
+		sortExpr,
+		MaxRowsPerTool,
+		0,
+		dbx.Params{"slug": norm, "tbl": tbl},
+	)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	needle := strings.ToLower(strings.TrimSpace(opts.Query))
+	filtered := make([]RowDTO, 0, len(records))
+	for _, r := range records {
+		dto := recordToRowDTO(r)
+		if len(opts.Where) > 0 && !matchRowWhere(dto.Data, opts.Where) {
+			continue
+		}
+		if needle != "" && !matchRowQuery(dto, needle) {
+			continue
+		}
+		filtered = append(filtered, dto)
+	}
+
+	total := len(filtered)
+	if offset >= total {
+		return []RowDTO{}, total, nil
+	}
+	end := offset + limit
+	if end > total {
+		end = total
+	}
+	return filtered[offset:end], total, nil
+}
+
 // AddRow inserts a new row into a tool's virtual table.
 func (s *Service) AddRow(slug, tableName string, data map[string]any, actor string) (*RowDTO, error) {
 	tbl, err := validateName(tableName, "table")
@@ -237,15 +333,20 @@ func (s *Service) AddRow(slug, tableName string, data map[string]any, actor stri
 		data = map[string]any{}
 	}
 	norm := strings.ToLower(strings.TrimSpace(slug))
+
+	s.rowOpMu.Lock()
 	rowCount, err := s.app.CountRecords(schema.ColRows, dbx.HashExp{"tool_slug": norm})
 	if err != nil {
+		s.rowOpMu.Unlock()
 		return nil, err
 	}
 	if rowCount >= MaxRowsPerTool {
+		s.rowOpMu.Unlock()
 		return nil, fmt.Errorf("该工具的数据行已达到上限（最多 %d 行）", MaxRowsPerTool)
 	}
 	col, err := s.app.FindCollectionByNameOrId(schema.ColRows)
 	if err != nil {
+		s.rowOpMu.Unlock()
 		return nil, err
 	}
 	rec := core.NewRecord(col)
@@ -256,62 +357,139 @@ func (s *Service) AddRow(slug, tableName string, data map[string]any, actor stri
 		rec.Set("created_by", actor)
 	}
 	if err := s.app.Save(rec); err != nil {
+		s.rowOpMu.Unlock()
 		return nil, err
 	}
 	dto := recordToRowDTO(rec)
+	s.rowOpMu.Unlock()
+
+	s.EmitWebhookEventBySlug(norm, "row.created", map[string]any{
+		"table": tbl,
+		"row":   dto,
+	})
 	return &dto, nil
 }
 
 // UpdateRow merges or replaces a row's data map.
 func (s *Service) UpdateRow(slug, tableName, rowID string, patch map[string]any, replace bool) (*RowDTO, error) {
+	return s.UpdateRowWithOptions(slug, tableName, rowID, UpdateRowOptions{
+		Patch:   patch,
+		Replace: replace,
+	})
+}
+
+// UpdateRowWithOptions atomically checks optimistic concurrency / preconditions and updates a row.
+func (s *Service) UpdateRowWithOptions(slug, tableName, rowID string, opts UpdateRowOptions) (*RowDTO, error) {
 	tbl, err := validateName(tableName, "table")
 	if err != nil {
 		return nil, err
 	}
 	norm := strings.ToLower(strings.TrimSpace(slug))
+
+	s.rowOpMu.Lock()
 	rec, err := s.app.FindFirstRecordByFilter(
 		schema.ColRows,
 		"id = {:id} && tool_slug = {:slug} && table_name = {:tbl}",
 		dbx.Params{"id": rowID, "slug": norm, "tbl": tbl},
 	)
 	if err != nil {
+		s.rowOpMu.Unlock()
 		return nil, err
 	}
 
-	next := make(map[string]any)
-	if !replace {
-		_ = rec.UnmarshalJSONField("data", &next)
-		if next == nil {
-			next = make(map[string]any)
+	if expUpdated := strings.TrimSpace(opts.ExpectedUpdated); expUpdated != "" {
+		curUpdated := rec.GetDateTime("updated").String()
+		if curUpdated != expUpdated {
+			s.rowOpMu.Unlock()
+			return nil, fmt.Errorf("%w: row was modified (expected updated %q, got %q)", ErrConflict, expUpdated, curUpdated)
 		}
 	}
-	for k, v := range patch {
+
+	curData := make(map[string]any)
+	_ = rec.UnmarshalJSONField("data", &curData)
+	if curData == nil {
+		curData = make(map[string]any)
+	}
+	if len(opts.Expect) > 0 {
+		if err := verifyRowExpectations(curData, opts.Expect); err != nil {
+			s.rowOpMu.Unlock()
+			return nil, err
+		}
+	}
+
+	next := make(map[string]any)
+	if !opts.Replace {
+		for k, v := range curData {
+			next[k] = v
+		}
+	}
+	for k, v := range opts.Patch {
 		next[k] = v
 	}
 	rec.Set("data", next)
 	if err := s.app.Save(rec); err != nil {
+		s.rowOpMu.Unlock()
 		return nil, err
 	}
 	dto := recordToRowDTO(rec)
+	s.rowOpMu.Unlock()
+
+	s.EmitWebhookEventBySlug(norm, "row.updated", map[string]any{
+		"table": tbl,
+		"row":   dto,
+	})
 	return &dto, nil
 }
 
 // DeleteRow deletes one row from a tool's virtual table.
 func (s *Service) DeleteRow(slug, tableName, rowID string) error {
+	return s.DeleteRowWithOptions(slug, tableName, rowID, "", nil)
+}
+
+// DeleteRowWithOptions atomically checks optional concurrency/preconditions and deletes a row.
+func (s *Service) DeleteRowWithOptions(slug, tableName, rowID, expectedUpdated string, expect map[string]any) error {
 	tbl, err := validateName(tableName, "table")
 	if err != nil {
 		return err
 	}
 	norm := strings.ToLower(strings.TrimSpace(slug))
+
+	s.rowOpMu.Lock()
 	rec, err := s.app.FindFirstRecordByFilter(
 		schema.ColRows,
 		"id = {:id} && tool_slug = {:slug} && table_name = {:tbl}",
 		dbx.Params{"id": rowID, "slug": norm, "tbl": tbl},
 	)
 	if err != nil {
+		s.rowOpMu.Unlock()
 		return err
 	}
-	return s.app.Delete(rec)
+	if expUpdated := strings.TrimSpace(expectedUpdated); expUpdated != "" {
+		curUpdated := rec.GetDateTime("updated").String()
+		if curUpdated != expUpdated {
+			s.rowOpMu.Unlock()
+			return fmt.Errorf("%w: row was modified (expected updated %q, got %q)", ErrConflict, expUpdated, curUpdated)
+		}
+	}
+	if len(expect) > 0 {
+		curData := make(map[string]any)
+		_ = rec.UnmarshalJSONField("data", &curData)
+		if err := verifyRowExpectations(curData, expect); err != nil {
+			s.rowOpMu.Unlock()
+			return err
+		}
+	}
+	if err := s.app.Delete(rec); err != nil {
+		s.rowOpMu.Unlock()
+		return err
+	}
+	s.rowOpMu.Unlock()
+
+	s.EmitWebhookEventBySlug(norm, "row.deleted", map[string]any{
+		"table": tbl,
+		"id":    rowID,
+	})
+	return nil
 }
 
 // ClearTable removes all rows from a tool's virtual table.
@@ -426,5 +604,130 @@ func recordToRowDTO(r *core.Record) RowDTO {
 		CreatedBy: r.GetString("created_by"),
 		Created:   r.GetDateTime("created").String(),
 		Updated:   r.GetDateTime("updated").String(),
+	}
+}
+
+func matchRowWhere(data map[string]any, where map[string]string) bool {
+	for k, want := range where {
+		val, ok := data[k]
+		if !ok {
+			return false
+		}
+		if !matchScalarString(val, want) {
+			return false
+		}
+	}
+	return true
+}
+
+func matchScalarString(val any, want string) bool {
+	if val == nil {
+		return want == "null"
+	}
+	switch t := val.(type) {
+	case string:
+		return t == want
+	case bool:
+		return strconv.FormatBool(t) == strings.ToLower(want)
+	case float64:
+		if f, err := strconv.ParseFloat(want, 64); err == nil && t == f {
+			return true
+		}
+		return strconv.FormatFloat(t, 'f', -1, 64) == want
+	case int:
+		if i, err := strconv.Atoi(want); err == nil && t == i {
+			return true
+		}
+		return strconv.Itoa(t) == want
+	case int64:
+		if i, err := strconv.ParseInt(want, 10, 64); err == nil && t == i {
+			return true
+		}
+		return strconv.FormatInt(t, 10) == want
+	default:
+		return fmt.Sprint(t) == want
+	}
+}
+
+func matchRowQuery(row RowDTO, needleLower string) bool {
+	if strings.Contains(strings.ToLower(row.ID), needleLower) {
+		return true
+	}
+	return matchValueSubstring(row.Data, needleLower)
+}
+
+func matchValueSubstring(v any, needleLower string) bool {
+	if v == nil {
+		return false
+	}
+	switch t := v.(type) {
+	case string:
+		return strings.Contains(strings.ToLower(t), needleLower)
+	case float64:
+		return strings.Contains(strings.ToLower(strconv.FormatFloat(t, 'f', -1, 64)), needleLower)
+	case int, int64, bool:
+		return strings.Contains(strings.ToLower(fmt.Sprint(t)), needleLower)
+	case map[string]any:
+		for _, item := range t {
+			if matchValueSubstring(item, needleLower) {
+				return true
+			}
+		}
+	case []any:
+		for _, item := range t {
+			if matchValueSubstring(item, needleLower) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func verifyRowExpectations(curData map[string]any, expect map[string]any) error {
+	for k, expVal := range expect {
+		curVal, ok := curData[k]
+		if !valuesEqual(curVal, ok, expVal) {
+			return fmt.Errorf("%w: precondition failed for field %q", ErrConflict, k)
+		}
+	}
+	return nil
+}
+
+func valuesEqual(curVal any, curExists bool, expVal any) bool {
+	if expVal == nil {
+		return !curExists || curVal == nil
+	}
+	if !curExists || curVal == nil {
+		return false
+	}
+	if a, okA := toFloat64(curVal); okA {
+		if b, okB := toFloat64(expVal); okB {
+			return a == b
+		}
+	}
+	return reflect.DeepEqual(curVal, expVal)
+}
+
+func toFloat64(v any) (float64, bool) {
+	switch t := v.(type) {
+	case float64:
+		return t, true
+	case float32:
+		return float64(t), true
+	case int:
+		return float64(t), true
+	case int64:
+		return float64(t), true
+	case int32:
+		return float64(t), true
+	case uint:
+		return float64(t), true
+	case uint64:
+		return float64(t), true
+	case json.Number:
+		f, err := t.Float64()
+		return f, err == nil
+	default:
+		return 0, false
 	}
 }

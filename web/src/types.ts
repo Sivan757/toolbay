@@ -129,6 +129,8 @@ export interface ToolItem {
   uv_7d?: number;
   interactions_7d?: number;
   open_feedback_count?: number;
+  has_api_spec?: boolean;
+  api_action_count?: number;
   created: string;
   updated: string;
 }
@@ -327,4 +329,81 @@ export interface BlobPackageSummary {
 export interface BlobListResponse {
   items: BlobPackageSummary[];
   total_bytes: number;
+}
+
+export interface AppActionParam {
+  name: string;
+  type: string;
+  description?: string;
+  required?: boolean;
+  enum?: unknown[];
+  default?: unknown;
+}
+
+export interface AppActionSpec {
+  name: string;
+  title?: string;
+  description?: string;
+  kind: string;
+  table?: string;
+  key?: string;
+  id_param?: string;
+  defaults?: Record<string, unknown>;
+  fixed?: Record<string, unknown>;
+  expect?: Record<string, unknown>;
+  params?: AppActionParam[];
+  input_schema?: Record<string, unknown>;
+}
+
+export interface AppAPISpec {
+  version?: string;
+  title?: string;
+  description?: string;
+  actions: AppActionSpec[];
+}
+
+export interface AppAPISpecResponse {
+  tool: string;
+  api_spec: AppAPISpec | null;
+  raw: string;
+}
+
+export interface WebhookItem {
+  id: string;
+  tool_id: string;
+  url: string;
+  events: string[];
+  enabled: boolean;
+  description?: string;
+  secret_preview?: string;
+  last_status?: number;
+  last_error?: string;
+  last_delivered_at?: string;
+  created: string;
+  updated: string;
+}
+
+export interface WebhookCreateResponse {
+  webhook: WebhookItem;
+  secret: string;
+}
+
+export interface WebhookDeliveryItem {
+  id: string;
+  webhook_id: string;
+  event: string;
+  delivery_id: string;
+  url: string;
+  status_code: number;
+  duration_ms: number;
+  success: boolean;
+  error?: string;
+  request_excerpt?: string;
+  response_excerpt?: string;
+  created: string;
+}
+
+export interface WebhooksListResponse {
+  webhooks: WebhookItem[];
+  deliveries: WebhookDeliveryItem[];
 }

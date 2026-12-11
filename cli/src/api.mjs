@@ -230,6 +230,35 @@ export class ToolBayClient {
     );
   }
 
+  queryTable(slug, table, opts = {}) {
+    const params = new URLSearchParams();
+    if (opts && typeof opts === 'object') {
+      if (opts.where !== undefined && opts.where !== null) {
+        const whereList = Array.isArray(opts.where) ? opts.where : [opts.where];
+        for (const w of whereList) {
+          const s = String(w).trim();
+          if (s) params.append('where', s);
+        }
+      }
+      if (opts.q !== undefined && opts.q !== null && String(opts.q) !== '') {
+        params.set('q', String(opts.q));
+      }
+      if (opts.sort !== undefined && opts.sort !== null && String(opts.sort) !== '') {
+        params.set('sort', String(opts.sort));
+      }
+      if (opts.limit !== undefined && opts.limit !== null && opts.limit !== '') {
+        params.set('limit', String(opts.limit));
+      }
+      if (opts.offset !== undefined && opts.offset !== null && opts.offset !== '') {
+        params.set('offset', String(opts.offset));
+      }
+    }
+    const qs = params.toString();
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/data/tables/${encodeURIComponent(table)}${qs ? `?${qs}` : ''}`
+    );
+  }
+
   async exportTable(slug, table, format = 'csv') {
     const res = await fetch(
       `${this.server}/api/toolbay/tools/${encodeURIComponent(slug)}/data/export/${encodeURIComponent(table)}?format=${encodeURIComponent(format)}`,
@@ -268,12 +297,48 @@ export class ToolBayClient {
     );
   }
 
-  updateRow(slug, table, id, data, replace = false) {
+  updateRow(slug, table, id, bodyOrData, opts = false) {
+    let payload;
+    if (
+      opts === false &&
+      bodyOrData &&
+      typeof bodyOrData === 'object' &&
+      !Array.isArray(bodyOrData) &&
+      bodyOrData.data &&
+      typeof bodyOrData.data === 'object' &&
+      !Array.isArray(bodyOrData.data) &&
+      ('expected_updated' in bodyOrData || 'expectedUpdated' in bodyOrData || 'expect' in bodyOrData)
+    ) {
+      payload = {
+        data: bodyOrData.data,
+        replace: Boolean(bodyOrData.replace),
+      };
+      const expectedUpdated = bodyOrData.expectedUpdated ?? bodyOrData.expected_updated;
+      if (expectedUpdated !== undefined && expectedUpdated !== null && expectedUpdated !== '') {
+        payload.expected_updated = String(expectedUpdated);
+      }
+      if (bodyOrData.expect !== undefined && bodyOrData.expect !== null) {
+        payload.expect = bodyOrData.expect;
+      }
+    } else {
+      const options = typeof opts === 'boolean' ? { replace: opts } : opts || {};
+      payload = {
+        data: bodyOrData,
+        replace: Boolean(options.replace),
+      };
+      const expectedUpdated = options.expectedUpdated ?? options.expected_updated;
+      if (expectedUpdated !== undefined && expectedUpdated !== null && expectedUpdated !== '') {
+        payload.expected_updated = String(expectedUpdated);
+      }
+      if (options.expect !== undefined && options.expect !== null) {
+        payload.expect = options.expect;
+      }
+    }
     return this.request(
       `/api/toolbay/tools/${encodeURIComponent(slug)}/data/tables/${encodeURIComponent(table)}/${encodeURIComponent(id)}`,
       {
         method: 'PATCH',
-        body: JSON.stringify({ data, replace: Boolean(replace) }),
+        body: JSON.stringify(payload),
       }
     );
   }
@@ -309,6 +374,78 @@ export class ToolBayClient {
     return this.request(
       `/api/toolbay/tools/${encodeURIComponent(slug)}/blobs/${encodeURIComponent(packageId)}/${encodeURIComponent(version)}`,
       { method: 'DELETE' }
+    );
+  }
+
+  getAppAPISpec(slug) {
+    return this.request(`/api/toolbay/tools/${encodeURIComponent(slug)}/api-spec`);
+  }
+
+  setAppAPISpec(slug, rawJSON) {
+    const body = typeof rawJSON === 'string' ? rawJSON : JSON.stringify(rawJSON);
+    return this.request(`/api/toolbay/tools/${encodeURIComponent(slug)}/api-spec`, {
+      method: 'PUT',
+      body,
+    });
+  }
+
+  deleteAppAPISpec(slug) {
+    return this.request(`/api/toolbay/tools/${encodeURIComponent(slug)}/api-spec`, {
+      method: 'DELETE',
+    });
+  }
+
+  getAppOpenAPI(slug) {
+    return this.request(`/api/apps/${encodeURIComponent(slug)}/openapi.json`);
+  }
+
+  listAppActions(slug) {
+    return this.request(`/api/apps/${encodeURIComponent(slug)}/actions`);
+  }
+
+  callAppAction(slug, action, params = {}) {
+    const body = typeof params === 'string' ? params : JSON.stringify(params ?? {});
+    return this.request(
+      `/api/apps/${encodeURIComponent(slug)}/actions/${encodeURIComponent(action)}`,
+      {
+        method: 'POST',
+        body,
+      }
+    );
+  }
+
+  listWebhooks(slug) {
+    return this.request(`/api/toolbay/tools/${encodeURIComponent(slug)}/webhooks`);
+  }
+
+  createWebhook(slug, payload) {
+    return this.request(`/api/toolbay/tools/${encodeURIComponent(slug)}/webhooks`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  updateWebhook(slug, id, patch) {
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/webhooks/${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      }
+    );
+  }
+
+  deleteWebhook(slug, id) {
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/webhooks/${encodeURIComponent(id)}`,
+      { method: 'DELETE' }
+    );
+  }
+
+  testWebhook(slug, id) {
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/webhooks/${encodeURIComponent(id)}/test`,
+      { method: 'POST' }
     );
   }
 
@@ -406,6 +543,10 @@ export class ToolBayClient {
     }
     if (opts.proxyAllow !== undefined && opts.proxyAllow !== null && opts.proxyAllow !== '') {
       form.append('proxy_allow', String(opts.proxyAllow));
+    }
+    if (opts.apiSpec !== undefined && opts.apiSpec !== null && opts.apiSpec !== '') {
+      const rawSpec = typeof opts.apiSpec === 'string' ? opts.apiSpec : JSON.stringify(opts.apiSpec);
+      form.set('api_spec', rawSpec);
     }
     if (opts.ogImage) {
       const { blob, filename } = await readOGImageBlob(opts.ogImage);

@@ -6,6 +6,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.7.0] - 2026-12-11
+
+### English
+
+#### Added
+- **Declarative App APIs, OpenAPI 3.1 & Per-App MCP (`/mcp/{slug}`)**:
+  - Support declaring typed table schemas and semantic actions via `toolbay.api.json` (embedded `<script type="application/toolbay-api+json">`, ZIP bundle root, `deploy --api-spec`, or `PUT/GET/DELETE /api/toolbay/tools/{slug}/api-spec`).
+  - Dynamic OpenAPI 3.1 schema (`GET /api/apps/{slug}/openapi.json`), REST semantic actions (`GET /api/apps/{slug}/actions`, `POST /api/apps/{slug}/actions/{action}`), and dedicated per-app Streamable HTTP MCP endpoints (`POST /mcp/{slug}`).
+  - New CLI command group `toolbay api` (`spec get|set|rm`, `openapi`, `actions`, `call`, `mcp`) and `deploy --api-spec <file>`.
+- **Signed Outbound Webhooks**:
+  - Per-app webhook subscriptions for `row.created`, `row.updated`, `row.deleted`, `kv.updated`, `action.executed`, and `feedback.created` events with HMAC-SHA256 signatures (`X-ToolBay-Signature: sha256=<hex>` over `<timestamp>.<rawBody>`), one-time `whsec_...` secrets, recent delivery logs, synchronous `webhook.test` pings, and SSRF protection (`TOOLBAY_ALLOW_PRIVATE_WEBHOOKS=false` by default).
+  - New CLI command group `toolbay webhook` (`ls`, `add`, `toggle`, `test`, `rm`).
+
+#### Changed
+- **Filtered Table Queries & Optimistic Concurrency**:
+  - Extended table querying (`toolbay data query --where --q --sort --limit --offset`) and optimistic row updates (`toolbay data update --expect --expected-updated`) with HTTP `409 Conflict` precondition enforcement.
+  - Upgraded global `/mcp` and `SKILL.md` documentation with write/action tools and end-to-end backend-service patterns.
+
+### 中文
+
+#### 新增
+- **声明式应用 API、OpenAPI 3.1 与单应用 MCP（`/mcp/{slug}`）**：
+  - 支持通过 `toolbay.api.json`（HTML 内嵌 `<script type="application/toolbay-api+json">`、ZIP 根目录、`deploy --api-spec` 或 `PUT/GET/DELETE /api/toolbay/tools/{slug}/api-spec`）声明数据表结构与语义化业务 Action。
+  - 自动生成 OpenAPI 3.1 文档（`GET /api/apps/{slug}/openapi.json`）、REST 语义化 Action 接口（`GET /api/apps/{slug}/actions`、`POST /api/apps/{slug}/actions/{action}`）以及单应用专属 Streamable HTTP MCP 服务（`POST /mcp/{slug}`）。
+  - CLI 新增 `toolbay api` 命令组（`spec get|set|rm`、`openapi`、`actions`、`call`、`mcp`）及 `deploy --api-spec <file>` 参数。
+- **HMAC 签名出站 Webhook**：
+  - 支持按应用订阅 `row.created`、`row.updated`、`row.deleted`、`kv.updated`、`action.executed` 与 `feedback.created` 事件，采用 `X-ToolBay-Signature: sha256=<hex>`（基于 `<timestamp>.<rawBody>` 的 HMAC-SHA256 签名）与一次性 `whsec_...` 密钥，提供投递日志、同步测试拨测与默认 SSRF 内网防护（`TOOLBAY_ALLOW_PRIVATE_WEBHOOKS=false`）。
+  - CLI 新增 `toolbay webhook` 命令组（`ls`、`add`、`toggle`、`test`、`rm`）。
+
+#### 优化
+- **数据表过滤分页查询与乐观并发控制**：
+  - 增强表格查询（`toolbay data query --where --q --sort --limit --offset`）与乐观锁行更新（`toolbay data update --expect --expected-updated`），条件不匹配时返回 `HTTP 409 Conflict`。
+  - 升级全局 `/mcp` 工具集说明与 `SKILL.md` 文档，补全写入/Action 工具及应用后端化集成指南。
+
+---
+
 ## [0.6.0] - 2026-12-10
 
 ### English

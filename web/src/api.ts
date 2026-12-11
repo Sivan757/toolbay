@@ -2,6 +2,8 @@ import type {
   AdminSettings,
   AdminUserProfile,
   APITokenItem,
+  AppAPISpec,
+  AppAPISpecResponse,
   AuthChallenge,
   BlobListResponse,
   CASGCResult,
@@ -20,19 +22,31 @@ import type {
   ToolLifecycleStatus,
   UserActor,
   VersionItem,
+  WebhookCreateResponse,
+  WebhookDeliveryItem,
+  WebhookItem,
+  WebhooksListResponse,
 } from './types';
 
 export class ApiError extends Error {
   status: number;
   code?: string;
   requiresSunset?: boolean;
+  body?: unknown;
 
-  constructor(message: string, status: number, code?: string, requiresSunset?: boolean) {
+  constructor(
+    message: string,
+    status: number,
+    code?: string,
+    requiresSunset?: boolean,
+    body?: unknown
+  ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
     this.requiresSunset = requiresSunset;
+    this.body = body;
   }
 }
 
@@ -83,10 +97,12 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
       msg,
       res.status,
       typeof err?.code === 'string' ? err.code : undefined,
-      Boolean(err?.requires_sunset)
+      Boolean(err?.requires_sunset),
+      err
     );
   }
-  return res.json() as Promise<T>;
+  const text = await res.text();
+  return (text ? JSON.parse(text) : undefined) as T;
 }
 
 function extractFilenameFromDisposition(header: string | null, fallback: string): string {
@@ -177,6 +193,7 @@ export const api = {
     allow_external_cdn?: boolean;
     passcode?: string;
     html: string;
+    api_spec?: AppAPISpec | string;
   }) =>
     req<{ tool: ToolItem; version: VersionItem }>('/api/toolbay/tools/publish', {
       method: 'POST',
@@ -385,6 +402,72 @@ export const api = {
       `/api/toolbay/tools/${encodeURIComponent(slug)}/blobs/${encodeURIComponent(packageId)}/${encodeURIComponent(version)}`,
       { method: 'DELETE' }
     ),
+
+  getAppAPISpec: (slug: string) =>
+    req<AppAPISpecResponse>(`/api/toolbay/tools/${encodeURIComponent(slug)}/api-spec`),
+
+  saveAppAPISpec: (slug: string, raw: string) =>
+    req<AppAPISpecResponse>(`/api/toolbay/tools/${encodeURIComponent(slug)}/api-spec`, {
+      method: 'PUT',
+      body: JSON.stringify({ raw }),
+    }),
+
+  deleteAppAPISpec: async (slug: string): Promise<void> => {
+    await req<unknown>(`/api/toolbay/tools/${encodeURIComponent(slug)}/api-spec`, {
+      method: 'DELETE',
+    });
+  },
+
+  invokeAppAction: (slug: string, action: string, params: Record<string, unknown>) =>
+    req<unknown>(
+      `/api/apps/${encodeURIComponent(slug)}/actions/${encodeURIComponent(action)}`,
+      {
+        method: 'POST',
+        body: JSON.stringify(params),
+      }
+    ),
+
+  listWebhooks: (slug: string) =>
+    req<WebhooksListResponse>(`/api/toolbay/tools/${encodeURIComponent(slug)}/webhooks`),
+
+  createWebhook: (
+    slug: string,
+    input: { url: string; events: string[]; description?: string; enabled?: boolean }
+  ) =>
+    req<WebhookCreateResponse>(`/api/toolbay/tools/${encodeURIComponent(slug)}/webhooks`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+
+  updateWebhook: async (
+    slug: string,
+    id: string,
+    patch: { url?: string; events?: string[]; description?: string; enabled?: boolean }
+  ): Promise<WebhookItem> => {
+    const res = await req<WebhookItem | { webhook: WebhookItem }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/webhooks/${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      }
+    );
+    return 'webhook' in res ? res.webhook : res;
+  },
+
+  deleteWebhook: async (slug: string, id: string): Promise<void> => {
+    await req<unknown>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/webhooks/${encodeURIComponent(id)}`,
+      { method: 'DELETE' }
+    );
+  },
+
+  testWebhook: async (slug: string, id: string): Promise<WebhookDeliveryItem> => {
+    const res = await req<WebhookDeliveryItem | { delivery: WebhookDeliveryItem }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/webhooks/${encodeURIComponent(id)}/test`,
+      { method: 'POST' }
+    );
+    return 'delivery' in res ? res.delivery : res;
+  },
 
   listTokens: () => req<{ items: APITokenItem[] }>('/api/toolbay/tokens'),
   createToken: (

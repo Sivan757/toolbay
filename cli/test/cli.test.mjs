@@ -1578,3 +1578,454 @@ test('CLI deploy and share support --proxy-allow patterns and none', async (t) =
   assert.equal(invalidRes.code, 1);
   assert.match(invalidRes.stderr, /--proxy-allow requires/);
 });
+
+test('ToolBayClient Plan B & Webhooks methods send expected requests', async (t) => {
+  const origFetch = globalThis.fetch;
+  const calls = [];
+  t.after(() => {
+    globalThis.fetch = origFetch;
+  });
+
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({ url, init });
+    return new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tb-planb-api-'));
+  t.after(async () => {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  });
+  const htmlPath = path.join(tmpDir, 'index.html');
+  await fs.writeFile(htmlPath, '<h1>Orders</h1>', 'utf8');
+
+  const client = new ToolBayClient('https://toolbay.example.com/', 'tb_planb_tok');
+
+  await client.queryTable('orders-app', 'orders', {
+    where: ['status:open', 'paid:false'],
+    q: 'noodles',
+    sort: '-created',
+    limit: 25,
+    offset: 50,
+  });
+  await client.updateRow(
+    'orders-app',
+    'orders',
+    'row_9',
+    { status: 'approved' },
+    {
+      replace: false,
+      expectedUpdated: '2026-12-10T10:00:00Z',
+      expect: { status: 'pending' },
+    }
+  );
+  await client.deploy(htmlPath, {
+    slug: 'orders-app',
+    apiSpec: JSON.stringify({ version: 1, actions: { approve: { table: 'orders' } } }),
+  });
+  await client.getAppAPISpec('orders-app');
+  await client.setAppAPISpec('orders-app', '{"version":1,"actions":{}}');
+  await client.deleteAppAPISpec('orders-app');
+  await client.getAppOpenAPI('orders-app');
+  await client.listAppActions('orders-app');
+  await client.callAppAction('orders-app', 'approve_order', { id: 'row_9' });
+  await client.listWebhooks('orders-app');
+  await client.createWebhook('orders-app', {
+    url: 'https://hooks.example.com/toolbay',
+    events: ['row.created', 'action.executed'],
+    description: 'Order alerts',
+  });
+  await client.updateWebhook('orders-app', 'wh_1', { enabled: false });
+  await client.testWebhook('orders-app', 'wh_1');
+  await client.deleteWebhook('orders-app', 'wh_1');
+
+  assert.equal(calls.length, 14);
+
+  const queryUrl = new URL(calls[0].url);
+  assert.equal(queryUrl.pathname, '/api/toolbay/tools/orders-app/data/tables/orders');
+  assert.deepEqual(queryUrl.searchParams.getAll('where'), ['status:open', 'paid:false']);
+  assert.equal(queryUrl.searchParams.get('q'), 'noodles');
+  assert.equal(queryUrl.searchParams.get('sort'), '-created');
+  assert.equal(queryUrl.searchParams.get('limit'), '25');
+  assert.equal(queryUrl.searchParams.get('offset'), '50');
+
+  assert.equal(calls[1].url, 'https://toolbay.example.com/api/toolbay/tools/orders-app/data/tables/orders/row_9');
+  assert.equal(calls[1].init.method, 'PATCH');
+  assert.deepEqual(JSON.parse(calls[1].init.body), {
+    data: { status: 'approved' },
+    replace: false,
+    expected_updated: '2026-12-10T10:00:00Z',
+    expect: { status: 'pending' },
+  });
+
+  assert.equal(calls[2].url, 'https://toolbay.example.com/api/toolbay/tools/publish');
+  assert.equal(
+    calls[2].init.body.get('api_spec'),
+    JSON.stringify({ version: 1, actions: { approve: { table: 'orders' } } })
+  );
+
+  assert.equal(calls[3].url, 'https://toolbay.example.com/api/toolbay/tools/orders-app/api-spec');
+  assert.equal(calls[4].url, 'https://toolbay.example.com/api/toolbay/tools/orders-app/api-spec');
+  assert.equal(calls[4].init.method, 'PUT');
+  assert.equal(calls[4].init.body, '{"version":1,"actions":{}}');
+  assert.equal(calls[5].url, 'https://toolbay.example.com/api/toolbay/tools/orders-app/api-spec');
+  assert.equal(calls[5].init.method, 'DELETE');
+
+  assert.equal(calls[6].url, 'https://toolbay.example.com/api/apps/orders-app/openapi.json');
+  assert.equal(calls[7].url, 'https://toolbay.example.com/api/apps/orders-app/actions');
+  assert.equal(calls[8].url, 'https://toolbay.example.com/api/apps/orders-app/actions/approve_order');
+  assert.equal(calls[8].init.method, 'POST');
+  assert.deepEqual(JSON.parse(calls[8].init.body), { id: 'row_9' });
+
+  assert.equal(calls[9].url, 'https://toolbay.example.com/api/toolbay/tools/orders-app/webhooks');
+  assert.equal(calls[10].url, 'https://toolbay.example.com/api/toolbay/tools/orders-app/webhooks');
+  assert.equal(calls[10].init.method, 'POST');
+  assert.deepEqual(JSON.parse(calls[10].init.body), {
+    url: 'https://hooks.example.com/toolbay',
+    events: ['row.created', 'action.executed'],
+    description: 'Order alerts',
+  });
+  assert.equal(calls[11].url, 'https://toolbay.example.com/api/toolbay/tools/orders-app/webhooks/wh_1');
+  assert.equal(calls[11].init.method, 'PATCH');
+  assert.deepEqual(JSON.parse(calls[11].init.body), { enabled: false });
+  assert.equal(calls[12].url, 'https://toolbay.example.com/api/toolbay/tools/orders-app/webhooks/wh_1/test');
+  assert.equal(calls[12].init.method, 'POST');
+  assert.equal(calls[13].url, 'https://toolbay.example.com/api/toolbay/tools/orders-app/webhooks/wh_1');
+  assert.equal(calls[13].init.method, 'DELETE');
+});
+
+test('CLI data query supports --where, --q, --sort, --limit, --offset and data update supports --expect & --expected-updated', async (t) => {
+  const { requests, runCLI } = await withMockCLI(t, (req, res) => {
+    if (req.method === 'GET' && req.url.startsWith('/api/toolbay/tools/orders-app/data/tables/orders')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ items: [{ id: 'row_1', data: { status: 'open' } }], total: 1 }));
+      return;
+    }
+    if (req.method === 'PATCH' && req.url === '/api/toolbay/tools/orders-app/data/tables/orders/row_1') {
+      if (req.json.expected_updated === 'stale-ts') {
+        res.writeHead(409, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'row modified concurrently', code: 'conflict' }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ id: 'row_1', data: req.json.data, updated: '2026-12-10T12:00:00Z' }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  const qRes = await runCLI([
+    'data',
+    'query',
+    'orders-app',
+    'orders',
+    '--where',
+    'status:open',
+    '--where',
+    'priority:high,paid:false',
+    '--q',
+    'lunch',
+    '--sort',
+    '-created',
+    '--limit',
+    '20',
+    '--offset',
+    '40',
+    '--json',
+  ]);
+  assert.equal(qRes.code, 0, qRes.stderr);
+  assert.equal(JSON.parse(qRes.stdout).total, 1);
+
+  const parsedUrl = new URL(`http://127.0.0.1${requests[0].url}`);
+  assert.deepEqual(parsedUrl.searchParams.getAll('where'), [
+    'status:open',
+    'priority:high',
+    'paid:false',
+  ]);
+  assert.equal(parsedUrl.searchParams.get('q'), 'lunch');
+  assert.equal(parsedUrl.searchParams.get('sort'), '-created');
+  assert.equal(parsedUrl.searchParams.get('limit'), '20');
+  assert.equal(parsedUrl.searchParams.get('offset'), '40');
+
+  const badSort = await runCLI(['data', 'query', 'orders-app', 'orders', '--sort', 'random']);
+  assert.equal(badSort.code, 1);
+  assert.match(badSort.stderr, /--sort must be one of/);
+
+  const badWhere = await runCLI(['data', 'query', 'orders-app', 'orders', '--where', 'invalid']);
+  assert.equal(badWhere.code, 1);
+  assert.match(badWhere.stderr, /Invalid --where/);
+
+  const updRes = await runCLI([
+    'data',
+    'update',
+    'orders-app',
+    'orders',
+    'row_1',
+    '{"status":"approved"}',
+    '--expect',
+    '{"status":"open"}',
+    '--expected-updated',
+    '2026-12-10T10:00:00Z',
+    '--json',
+  ]);
+  assert.equal(updRes.code, 0, updRes.stderr);
+  assert.equal(JSON.parse(updRes.stdout).data.status, 'approved');
+  const patchReq = requests.find((r) => r.method === 'PATCH');
+  assert.deepEqual(patchReq.json, {
+    data: { status: 'approved' },
+    replace: false,
+    expect: { status: 'open' },
+    expected_updated: '2026-12-10T10:00:00Z',
+  });
+
+  const conflictRes = await runCLI([
+    'data',
+    'update',
+    'orders-app',
+    'orders',
+    'row_1',
+    '{"status":"approved"}',
+    '--expected-updated',
+    'stale-ts',
+  ]);
+  assert.equal(conflictRes.code, 1);
+  assert.match(conflictRes.stderr, /409/);
+});
+
+test('CLI deploy --api-spec and toolbay api subcommands work as expected', async (t) => {
+  const sampleSpec = {
+    version: 1,
+    tables: { orders: { schema: { status: { type: 'string' } } } },
+    actions: {
+      approve_order: {
+        description: 'Approve pending order',
+        table: 'orders',
+        op: 'update',
+      },
+    },
+  };
+
+  const { requests, runCLI } = await withMockCLI(t, (req, res) => {
+    if (req.url === '/api/toolbay/public/config') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ sandbox_wildcard_domain: 'app.toolbay.kapukapu.cn', sandbox_wildcard_scheme: 'https' }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/toolbay/tools/publish') {
+      res.writeHead(201, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ tool: { slug: 'orders-app', name: 'Orders' }, version: { version: 1 } }));
+      return;
+    }
+    if (req.method === 'PUT' && req.url === '/api/toolbay/tools/orders-app/api-spec') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, spec: req.json }));
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/api/toolbay/tools/orders-app/api-spec') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(sampleSpec));
+      return;
+    }
+    if (req.method === 'DELETE' && req.url === '/api/toolbay/tools/orders-app/api-spec') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ deleted: true }));
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/api/apps/orders-app/openapi.json') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ openapi: '3.1.0', info: { title: 'Orders', version: '1.0.0' } }));
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/api/apps/orders-app/actions') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          actions: [{ name: 'approve_order', description: 'Approve pending order' }],
+        })
+      );
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/apps/orders-app/actions/approve_order') {
+      if (req.json.id === 'conflict_row') {
+        res.writeHead(409, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'expectation mismatch: status is already approved', code: 'precondition_failed' }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, id: req.json.id, status: 'approved' }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tb-api-cmd-'));
+  t.after(async () => {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  });
+  const htmlPath = path.join(tmpDir, 'index.html');
+  const specPath = path.join(tmpDir, 'toolbay.api.json');
+  const paramsPath = path.join(tmpDir, 'params.json');
+  await fs.writeFile(htmlPath, '<h1>Orders</h1>', 'utf8');
+  await fs.writeFile(specPath, JSON.stringify(sampleSpec), 'utf8');
+  await fs.writeFile(paramsPath, JSON.stringify({ id: 'row_7' }), 'utf8');
+
+  const depRes = await runCLI(['deploy', htmlPath, '--slug', 'orders-app', '--api-spec', specPath, '--json']);
+  assert.equal(depRes.code, 0, depRes.stderr);
+  const pubReq = requests.find((r) => r.url === '/api/toolbay/tools/publish');
+  assert.match(pubReq.rawBody, /name="api_spec"/);
+  assert.match(pubReq.rawBody, /approve_order/);
+
+  const setRes = await runCLI(['api', 'spec', 'set', 'orders-app', specPath]);
+  assert.equal(setRes.code, 0, setRes.stderr);
+  assert.match(setRes.stdout, /已更新 orders-app 的 App API 声明/);
+  const putSpecReq = requests.find((r) => r.method === 'PUT' && r.url === '/api/toolbay/tools/orders-app/api-spec');
+  assert.deepEqual(putSpecReq.json, sampleSpec);
+
+  const getRes = await runCLI(['api', 'spec', 'get', 'orders-app']);
+  assert.equal(getRes.code, 0, getRes.stderr);
+  assert.deepEqual(JSON.parse(getRes.stdout), sampleSpec);
+
+  const openapiRes = await runCLI(['api', 'openapi', 'orders-app']);
+  assert.equal(openapiRes.code, 0, openapiRes.stderr);
+  assert.equal(JSON.parse(openapiRes.stdout).openapi, '3.1.0');
+
+  const actionsRes = await runCLI(['api', 'actions', 'orders-app']);
+  assert.equal(actionsRes.code, 0, actionsRes.stderr);
+  assert.match(actionsRes.stdout, /approve_order/);
+  assert.match(actionsRes.stdout, /POST \/api\/apps\/orders-app\/actions\/approve_order/);
+
+  const callRes = await runCLI(['api', 'call', 'orders-app', 'approve_order', '--params', `@${paramsPath}`]);
+  assert.equal(callRes.code, 0, callRes.stderr);
+  assert.deepEqual(JSON.parse(callRes.stdout), { ok: true, id: 'row_7', status: 'approved' });
+
+  const conflictCall = await runCLI([
+    'api',
+    'call',
+    'orders-app',
+    'approve_order',
+    '--params',
+    '{"id":"conflict_row"}',
+  ]);
+  assert.equal(conflictCall.code, 1);
+  assert.match(conflictCall.stderr, /HTTP 409 Conflict/);
+  assert.match(conflictCall.stderr, /precondition_failed/);
+
+  const mcpRes = await runCLI(['api', 'mcp', 'orders-app', '--json']);
+  assert.equal(mcpRes.code, 0, mcpRes.stderr);
+  const mcpJson = JSON.parse(mcpRes.stdout);
+  assert.match(mcpJson.mcp_url, /\/mcp\/orders-app$/);
+  assert.equal(mcpJson.mcpServers['toolbay-orders-app'].url, mcpJson.mcp_url);
+
+  const rmRes = await runCLI(['api', 'spec', 'rm', 'orders-app', '--json']);
+  assert.equal(rmRes.code, 0, rmRes.stderr);
+  assert.deepEqual(JSON.parse(rmRes.stdout), { deleted: true });
+});
+
+test('CLI webhook ls, add, toggle, test, and rm work as expected', async (t) => {
+  const { requests, runCLI } = await withMockCLI(t, (req, res) => {
+    if (req.method === 'GET' && req.url === '/api/toolbay/tools/orders-app/webhooks') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          items: [
+            {
+              id: 'wh_1',
+              url: 'https://hooks.example.com/orders',
+              events: ['row.created', 'action.executed'],
+              enabled: true,
+              description: 'Order pipeline',
+              recent_deliveries: [
+                { event: 'row.created', status_code: 200, duration_ms: 42, created: '2026-12-10T11:00:00Z' },
+              ],
+            },
+          ],
+        })
+      );
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/toolbay/tools/orders-app/webhooks') {
+      res.writeHead(201, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          secret: 'whsec_test_secret_once_123',
+          webhook: {
+            id: 'wh_2',
+            url: req.json.url,
+            events: req.json.events,
+            description: req.json.description,
+            enabled: true,
+          },
+        })
+      );
+      return;
+    }
+    if (req.method === 'PATCH' && req.url === '/api/toolbay/tools/orders-app/webhooks/wh_2') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ webhook: { id: 'wh_2', enabled: req.json.enabled } }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/toolbay/tools/orders-app/webhooks/wh_2/test') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: true, status_code: 200, duration_ms: 35 }));
+      return;
+    }
+    if (req.method === 'DELETE' && req.url === '/api/toolbay/tools/orders-app/webhooks/wh_2') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ deleted: true }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  const lsRes = await runCLI(['webhook', 'ls', 'orders-app']);
+  assert.equal(lsRes.code, 0, lsRes.stderr);
+  assert.match(lsRes.stdout, /wh_1\s+\[enabled\]\s+https:\/\/hooks\.example\.com\/orders/);
+  assert.match(lsRes.stdout, /row\.created -> 200 \(42ms\)/);
+
+  const addRes = await runCLI([
+    'webhook',
+    'add',
+    'orders-app',
+    '--url',
+    'https://hooks.example.com/new',
+    '--events',
+    'row.created,feedback.created',
+    '--description',
+    'Notify Slack',
+  ]);
+  assert.equal(addRes.code, 0, addRes.stderr);
+  assert.match(addRes.stdout, /wh_2/);
+  assert.match(addRes.stdout, /SIGNING SECRET: whsec_test_secret_once_123/);
+  const postWh = requests.find((r) => r.method === 'POST' && r.url.endsWith('/webhooks'));
+  assert.deepEqual(postWh.json, {
+    url: 'https://hooks.example.com/new',
+    events: ['row.created', 'feedback.created'],
+    description: 'Notify Slack',
+  });
+
+  const disableRes = await runCLI(['webhook', 'toggle', 'orders-app', 'wh_2', '--disable']);
+  assert.equal(disableRes.code, 0, disableRes.stderr);
+  assert.match(disableRes.stdout, /已停用 Webhook：wh_2/);
+  assert.deepEqual(
+    requests.find((r) => r.method === 'PATCH' && r.url.endsWith('/wh_2')).json,
+    { enabled: false }
+  );
+
+  const enableRes = await runCLI(['webhook', 'toggle', 'orders-app', 'wh_2', '--enable', '--json']);
+  assert.equal(enableRes.code, 0, enableRes.stderr);
+  assert.equal(JSON.parse(enableRes.stdout).webhook.enabled, true);
+
+  const enabledFlagRes = await runCLI(['webhook', 'toggle', 'orders-app', 'wh_2', '--enabled', 'false', '--json']);
+  assert.equal(enabledFlagRes.code, 0, enabledFlagRes.stderr);
+  assert.equal(JSON.parse(enabledFlagRes.stdout).webhook.enabled, false);
+
+  const testRes = await runCLI(['webhook', 'test', 'orders-app', 'wh_2']);
+  assert.equal(testRes.code, 0, testRes.stderr);
+  assert.match(testRes.stdout, /SUCCESS\s+status=200\s+duration=35ms/);
+
+  const rmRes = await runCLI(['webhook', 'rm', 'orders-app', 'wh_2', '--json']);
+  assert.equal(rmRes.code, 0, rmRes.stderr);
+  assert.deepEqual(JSON.parse(rmRes.stdout), { deleted: true });
+});

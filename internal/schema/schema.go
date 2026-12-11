@@ -24,6 +24,8 @@ const (
 	ColSettings          = "tb_settings"
 	ColBlobPackages      = "tb_blob_packages"
 	ColBlobReleases      = "tb_blob_releases"
+	ColWebhooks          = "tb_webhooks"
+	ColWebhookDeliveries = "tb_webhook_deliveries"
 )
 
 // EnsureSchema creates the ToolBay collections and initial superuser idempotently.
@@ -70,6 +72,12 @@ func EnsureSchema(app core.App, cfg *config.Config) error {
 		return err
 	}
 	if err := ensureBlobCollections(app); err != nil {
+		return err
+	}
+	if err := ensureWebhooksCollection(app); err != nil {
+		return err
+	}
+	if err := ensureWebhookDeliveriesCollection(app); err != nil {
 		return err
 	}
 	if cfg.AuthPBURL == "" {
@@ -185,6 +193,10 @@ func ensureToolsCollection(app core.App) (*core.Collection, error) {
 			existing.Fields.Add(&core.JSONField{Name: "proxy_allow", MaxSize: 8192})
 			changed = true
 		}
+		if existing.Fields.GetByName("api_spec") == nil {
+			existing.Fields.Add(&core.TextField{Name: "api_spec", Max: 131072})
+			changed = true
+		}
 		if ownerAdded {
 			existing.AddIndex("idx_tb_tools_owner", false, "owner_id", "")
 		}
@@ -224,6 +236,7 @@ func ensureToolsCollection(app core.App) (*core.Collection, error) {
 		&core.TextField{Name: "og_image_hash", Max: 128},
 		&core.TextField{Name: "og_image_mime", Max: 64},
 		&core.JSONField{Name: "proxy_allow", MaxSize: 8192},
+		&core.TextField{Name: "api_spec", Max: 131072},
 		&core.AutodateField{Name: "created", OnCreate: true},
 		&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
 	)
@@ -564,4 +577,54 @@ func ensureBlobCollections(app core.App) error {
 		}
 	}
 	return nil
+}
+
+func ensureWebhooksCollection(app core.App) error {
+	if _, err := app.FindCollectionByNameOrId(ColWebhooks); err == nil {
+		return nil
+	}
+
+	col := core.NewBaseCollection(ColWebhooks)
+	col.Fields.Add(
+		&core.TextField{Name: "tool_id", Required: true, Max: 80},
+		&core.TextField{Name: "tool_slug", Max: 80},
+		&core.TextField{Name: "url", Required: true, Max: 1000},
+		&core.TextField{Name: "secret", Required: true, Max: 128},
+		&core.JSONField{Name: "events", MaxSize: 8192},
+		&core.BoolField{Name: "enabled"},
+		&core.TextField{Name: "description", Max: 500},
+		&core.TextField{Name: "created_by", Max: 120},
+		&core.NumberField{Name: "last_status", OnlyInt: true},
+		&core.TextField{Name: "last_error", Max: 1000},
+		&core.TextField{Name: "last_delivered_at", Max: 64},
+		&core.AutodateField{Name: "created", OnCreate: true},
+		&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
+	)
+	col.AddIndex("idx_tb_webhooks_tool_id", false, "tool_id", "")
+	return app.Save(col)
+}
+
+func ensureWebhookDeliveriesCollection(app core.App) error {
+	if _, err := app.FindCollectionByNameOrId(ColWebhookDeliveries); err == nil {
+		return nil
+	}
+
+	col := core.NewBaseCollection(ColWebhookDeliveries)
+	col.Fields.Add(
+		&core.TextField{Name: "webhook_id", Required: true, Max: 80},
+		&core.TextField{Name: "tool_id", Required: true, Max: 80},
+		&core.TextField{Name: "event", Required: true, Max: 80},
+		&core.TextField{Name: "delivery_id", Required: true, Max: 80},
+		&core.TextField{Name: "url", Required: true, Max: 1000},
+		&core.NumberField{Name: "status_code", OnlyInt: true},
+		&core.NumberField{Name: "duration_ms", OnlyInt: true},
+		&core.BoolField{Name: "success"},
+		&core.TextField{Name: "error", Max: 1000},
+		&core.TextField{Name: "request_excerpt", Max: 4096},
+		&core.TextField{Name: "response_excerpt", Max: 4096},
+		&core.AutodateField{Name: "created", OnCreate: true},
+	)
+	col.AddIndex("idx_tb_webhook_deliv_tool_created", false, "tool_id, created", "")
+	col.AddIndex("idx_tb_webhook_deliv_webhook_id", false, "webhook_id", "")
+	return app.Save(col)
 }

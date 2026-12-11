@@ -19,7 +19,9 @@
 - **单 HTML / 静态 ZIP 零门槛上线**：支持拖拽 `.html` / `.zip`（自动剥离单层 `dist/` 目录并防御 Zip-Slip 路径穿越）、直接粘贴 HTML 或通过 `toolbay deploy` 一键部署。
 - **CAS 内容寻址与不可变版本回滚**：基于 SHA-256 去重存储历史版本；任意历史版本均可独立预览与一键回滚，且已沉淀的线上 KV/表数据不受代码回滚影响。
 - **双 Origin 隔离沙箱（`:6080` + `:6081`）**：控制面 Studio 与用户登录态运行在 `:6080`，微应用运行在无 Cookie 的 `:6081`（或泛域名 `https://{slug}.app.<domain>/`），默认下发严格 CSP（`connect-src 'self'`）并自动注入 `window.ToolBay` SDK 与默认品牌图标兜底。
-- **免后端 KV 与结构化数据表**：通过 `ToolBay.kv` 与 `ToolBay.table(name)` 持久化业务数据，由 Tool-Scoped HMAC Token（`/_data/{slug}/*`）严格隔离跨应用访问，支持 Studio 可视化表格编辑与 CSV / JSON / 全量备份导出。
+- **免后端 KV、结构化数据表与乐观锁**：通过 `ToolBay.kv` 与 `ToolBay.table(name)` 持久化业务数据，由 Tool-Scoped HMAC Token（`/_data/{slug}/*`）严格隔离跨应用访问，支持 Studio 可视化编辑、条件过滤分页查询（`where`、`q`、`sort`、`offset`）、乐观并发控制（`expected_updated`、`expect`，冲突返回 `409 Conflict`）以及 CSV / JSON / 全量备份导出。
+- **声明式应用 API、OpenAPI 3.1 与独立 MCP（`/mcp/{slug}`）**：通过 `toolbay.api.json`（支持 HTML 内嵌 `<script type="application/toolbay-api+json">`、ZIP 根目录或 `--api-spec`）即可将任意微应用暴露为强类型后端服务，自动生成 OpenAPI 3.1（`/api/apps/{slug}/openapi.json`）、REST 语义化 Action（`/api/apps/{slug}/actions/{action}`）以及单应用专属 Streamable HTTP MCP 端点（`/mcp/{slug}`）。
+- **HMAC 签名出站 Webhook**：支持订阅 `row.*`、`kv.updated`、`action.executed` 与 `feedback.created` 事件，携带 `X-ToolBay-Signature: sha256=<hex>`（基于 `<timestamp>.<rawBody>` 计算），提供投递记录、同步测试拨测与默认内网 SSRF 防护。
 - **沙箱认证、版本化资产托管与安全 GitHub 代理**：内置沙箱用户认证（`ToolBay.auth`）、作者绑定的不可变 `.zip`/`.tar.gz`/`.tgz` 发布包托管（`ToolBay.blobs`、公开 `/_blobs/{slug}/{pkg}/versions.json` 清单及 `toolbay blobs ls|rm`），以及默认关闭、按 `--proxy-allow` 显式放行的缓存 GitHub 仓库代理（`ToolBay.proxy.githubRepo`）。
 - **精细权限控制与优雅日落（Graceful Sunset）**：支持 `public` / `private`（仅限链接）可见性、4–32 位访问口令、数据只读模式、按需开启的二创复用（`allow_remix` / `toolbay remix`），以及 `active` / `archived` / `sunsetting` / `offline` 四态生命周期与 `409` 删除保护。
 - **内置 PV/UV 统计与版本化反馈**：自动统计访问量与独立访客，支持 `ToolBay.track(event)` 自定义事件埋点与 `ToolBay.feedback()` 分版本用户反馈流转（`open` / `resolved`）。
@@ -41,7 +43,7 @@ flowchart LR
 
 | 端口 | 职责 | 核心路由 |
 | :--- | :--- | :--- |
-| **`6080`** | **控制面与数据后台** | `/`（兔贝 ToolBay Studio）、`/_/`（PocketBase 管理台）、`/api/toolbay/*`、`/mcp`、`/skills/toolbay/SKILL.md`、`/downloads/toolbay-cli.tgz` |
+| **`6080`** | **控制面与数据后台** | `/`（兔贝 ToolBay Studio）、`/_/`（PocketBase 管理台）、`/api/toolbay/*`、`/api/apps/{slug}/*`、`/mcp`、`/mcp/{slug}`、`/skills/toolbay/SKILL.md`、`/downloads/toolbay-cli.tgz` |
 | **`6081`** | **无 Cookie 沙箱运行面** | `/t/{slug}/`、`/t/{slug}/v/{version}/`、自定义域名与泛域名路由、`/_sdk/toolbay.js`、`/_sdk/favicon.png`、`/_sdk/logo.png`、`/_data/{slug}/*` |
 
 所有应用元数据、结构化数据表、统计指标与不可变静态产物均持久化在同一个目录（`TOOLBAY_DATA_DIR`，默认 `./pb_data`，容器内为 `/pb_data`）下。
@@ -229,9 +231,9 @@ const repo = await ToolBay.proxy.githubRepo('Sivan757', 'toolbay'); // 需开启
 ```
 
 <details>
-<summary>可选：标准 HTTP MCP 接入配置（<code>POST /mcp</code>）</summary>
+<summary>可选：标准 HTTP MCP 接入配置（全局 <code>POST /mcp</code> 与单应用 <code>POST /mcp/{slug}</code>）</summary>
 
-如需通过标准 Streamable HTTP MCP 接入（支持 `toolbay_list_tools`、`toolbay_publish_html`、`toolbay_list_versions`、`toolbay_activate_version`、`toolbay_query_table`、`toolbay_sdk_guide`）：
+ToolBay 同时提供全局 Streamable HTTP MCP 端点 `/mcp`（覆盖读写与 Action 工具）以及按应用自动生成的专属语义化 MCP 端点 `/mcp/{slug}`（基于 `toolbay.api.json` 与数据表生成；可运行 `toolbay api mcp <slug>` 一键生成配置片段）：
 
 ```json
 {
@@ -277,6 +279,7 @@ const repo = await ToolBay.proxy.githubRepo('Sivan757', 'toolbay'); // 需开启
 | `TOOLBAY_GITHUB_TOKEN` | `""` | 可选：GitHub Personal Access Token，用于提升 `GET /_proxy/github/repos/{owner}/{repo}` 代理速率限制。 |
 | `TOOLBAY_MAX_BLOB_BYTES` | `15728640` *(15 MiB)* | 可选：单次 `ToolBay.blobs` 发布包上传的最大字节数限制。 |
 | `TOOLBAY_MAX_BLOB_TOTAL_BYTES` | `209715200` *(200 MiB)* | 可选：单个微应用下所有 `ToolBay.blobs` 发布包的累计存储容量上限（字节）。 |
+| `TOOLBAY_ALLOW_PRIVATE_WEBHOOKS` | `false` | 是否允许出站 Webhook 访问环回/内网/保留 IP（默认 `false` 开启 SSRF 防护）。 |
 
 ---
 

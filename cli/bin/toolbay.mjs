@@ -30,7 +30,22 @@ const BOOLEAN_FLAGS = new Set([
   'follow',
   'f',
   'dry-run',
+  'enable',
+  'disable',
 ]);
+
+const REPEATABLE_FLAGS = new Set(['where']);
+
+function setFlag(flags, key, value) {
+  if (REPEATABLE_FLAGS.has(key)) {
+    if (!Array.isArray(flags[key])) {
+      flags[key] = flags[key] !== undefined ? [flags[key]] : [];
+    }
+    flags[key].push(value);
+  } else {
+    flags[key] = value;
+  }
+}
 
 function parseArgs(argv) {
   const positionals = [];
@@ -40,32 +55,32 @@ function parseArgs(argv) {
     if (a.startsWith('--')) {
       const eq = a.indexOf('=');
       if (eq !== -1) {
-        flags[a.slice(2, eq)] = a.slice(eq + 1);
+        setFlag(flags, a.slice(2, eq), a.slice(eq + 1));
       } else {
         const key = a.slice(2);
         if (BOOLEAN_FLAGS.has(key)) {
-          flags[key] = true;
+          setFlag(flags, key, true);
         } else {
           const next = argv[i + 1];
-          if (next !== undefined && !next.startsWith('-')) {
-            flags[key] = next;
+          if (next !== undefined && !next.startsWith('--') && !(next.startsWith('-') && next.length === 2)) {
+            setFlag(flags, key, next);
             i++;
           } else {
-            flags[key] = true;
+            setFlag(flags, key, true);
           }
         }
       }
     } else if (a.startsWith('-') && a.length === 2) {
       const key = a.slice(1);
       if (BOOLEAN_FLAGS.has(key)) {
-        flags[key] = true;
+        setFlag(flags, key, true);
       } else {
         const next = argv[i + 1];
-        if (next !== undefined && !next.startsWith('-')) {
-          flags[key] = next;
+        if (next !== undefined && !next.startsWith('--') && !(next.startsWith('-') && next.length === 2)) {
+          setFlag(flags, key, next);
           i++;
         } else {
-          flags[key] = true;
+          setFlag(flags, key, true);
         }
       }
     } else {
@@ -87,7 +102,8 @@ Usage:
                  [--category <cat>] [--changelog <text>] [--visibility public|private]
                  [--passcode <code>] [--allow-cdn] [--allow-index true|false]
                  [--table-acl <table:mode,...>] [--kv-readonly true|false]
-                 [--proxy-allow <pattern|none>] [--og-image <file>] [--json]
+                 [--proxy-allow <pattern|none>] [--og-image <file>]
+                 [--api-spec <file>] [--json]
   toolbay ls [--mine] [--json]
   toolbay versions <slug> [--json]
   toolbay rollback <slug> <version> [--json]
@@ -110,12 +126,29 @@ Usage:
   toolbay table acl <slug> <table> <read_write|append_only|read_only> [--json]
 
   toolbay data summary <slug> [--json]
-  toolbay data query <slug> <table> [--limit 100] [--json]
+  toolbay data query <slug> <table> [--where <k:v>] [--q <search>]
+                     [--sort <-created|created|-updated|updated>]
+                     [--limit <n>] [--offset <n>] [--json]
   toolbay data add <slug> <table> <json|@file.json> [--json]
-  toolbay data update <slug> <table> <id> <json|@file.json> [--replace] [--json]
+  toolbay data update <slug> <table> <id> <json|@file.json> [--replace]
+                      [--expect <json|@file.json>] [--expected-updated <ts>] [--json]
   toolbay data rm <slug> <table> <id> [--json]
   toolbay data export <slug> <table> [--format csv|json] [-o <file>]
   toolbay kv get|set|del <slug> <key> [value|@file.json] [--json]
+
+  toolbay api spec get <slug> [--json]
+  toolbay api spec set <slug> <file> [--json]
+  toolbay api spec rm <slug> [--json]
+  toolbay api openapi <slug> [--json]
+  toolbay api actions <slug> [--json]
+  toolbay api call <slug> <action> [--params <json|@file>] [--json]
+  toolbay api mcp <slug> [--json]
+
+  toolbay webhook ls <slug> [--json]
+  toolbay webhook add <slug> --url <url> [--events <e1,e2>] [--description <text>] [--json]
+  toolbay webhook toggle <slug> <id> (--enable|--disable|--enabled true|false) [--json]
+  toolbay webhook test <slug> <id> [--json]
+  toolbay webhook rm <slug> <id> [--json]
 
   toolbay token ls [--json]
   toolbay token create [--name "..."] [--slug <slug>] [--scope <s1,s2>] [--json]
@@ -206,6 +239,28 @@ function printSDKGuide() {
 }
 
 const VALID_TABLE_ACL_MODES = ['read_write', 'append_only', 'read_only'];
+const VALID_SORT_ORDERS = new Set(['-created', 'created', '-updated', 'updated']);
+
+function parseWhereFlags(raw) {
+  if (raw === undefined) return [];
+  const items = Array.isArray(raw) ? raw : [raw];
+  const out = [];
+  for (const item of items) {
+    if (typeof item !== 'string' || !item.trim()) {
+      throw new Error('--where requires a <key:value> filter');
+    }
+    for (const part of item.split(',')) {
+      const trimmed = part.trim();
+      if (!trimmed) continue;
+      const colon = trimmed.indexOf(':');
+      if (colon <= 0 || colon === trimmed.length - 1) {
+        throw new Error(`Invalid --where filter "${trimmed}". Expected <key:value>`);
+      }
+      out.push(trimmed);
+    }
+  }
+  return out;
+}
 
 function validateTableAclFlag(raw) {
   if (typeof raw !== 'string' || !raw.trim()) {
@@ -436,6 +491,18 @@ async function main() {
           throw new Error('--og-image requires a file path');
         }
         deployOpts.ogImage = flags['og-image'];
+      }
+      if (flags['api-spec'] !== undefined) {
+        if (typeof flags['api-spec'] !== 'string' || !flags['api-spec'].trim()) {
+          throw new Error('--api-spec requires a JSON file path');
+        }
+        const specRaw = await fs.readFile(path.resolve(flags['api-spec']), 'utf8');
+        try {
+          JSON.parse(specRaw);
+        } catch (err) {
+          throw new Error(`Invalid --api-spec JSON (${flags['api-spec']}): ${err.message}`);
+        }
+        deployOpts.apiSpec = specRaw;
       }
       const [pubCfg, deployed] = await Promise.all([
         client.getPublicConfig().catch(() => null),
@@ -974,8 +1041,45 @@ async function main() {
         return;
       }
       if (sub === 'query' && slug && positionals[3]) {
-        const limit = Number(flags.limit) || 100;
-        const res = await client.listRows(slug, positionals[3], limit);
+        const queryOpts = {};
+        if (flags.where !== undefined) {
+          queryOpts.where = parseWhereFlags(flags.where);
+        }
+        if (flags.q !== undefined) {
+          if (typeof flags.q !== 'string' || !flags.q.trim()) {
+            throw new Error('--q requires a search query');
+          }
+          queryOpts.q = flags.q.trim();
+        }
+        if (flags.sort !== undefined) {
+          if (typeof flags.sort !== 'string' || !VALID_SORT_ORDERS.has(flags.sort.trim())) {
+            throw new Error('--sort must be one of: -created, created, -updated, updated');
+          }
+          queryOpts.sort = flags.sort.trim();
+        }
+        if (flags.limit !== undefined) {
+          if (flags.limit === true || flags.limit === '') {
+            throw new Error('--limit must be a positive integer');
+          }
+          const limitNum = Number(flags.limit);
+          if (!Number.isInteger(limitNum) || limitNum <= 0) {
+            throw new Error('--limit must be a positive integer');
+          }
+          queryOpts.limit = limitNum;
+        } else {
+          queryOpts.limit = 100;
+        }
+        if (flags.offset !== undefined) {
+          if (flags.offset === true || flags.offset === '') {
+            throw new Error('--offset must be a non-negative integer');
+          }
+          const offsetNum = Number(flags.offset);
+          if (!Number.isInteger(offsetNum) || offsetNum < 0) {
+            throw new Error('--offset must be a non-negative integer');
+          }
+          queryOpts.offset = offsetNum;
+        }
+        const res = await client.queryTable(slug, positionals[3], queryOpts);
         outJSON(res);
         return;
       }
@@ -987,14 +1091,28 @@ async function main() {
       }
       if (sub === 'update' && slug && positionals[3] && positionals[4] && positionals[5] !== undefined) {
         const data = await parseJSONArg(positionals[5], { requireObject: true });
-        const res = await client.updateRow(
-          slug,
-          positionals[3],
-          positionals[4],
-          data,
-          Boolean(flags.replace)
-        );
-        outJSON(res);
+        const updateOpts = { replace: Boolean(flags.replace) };
+        if (flags.expect !== undefined) {
+          if (typeof flags.expect !== 'string' || !flags.expect.trim()) {
+            throw new Error('--expect requires a JSON object or @file.json');
+          }
+          updateOpts.expect = await parseJSONArg(flags.expect, { requireObject: true });
+        }
+        if (flags['expected-updated'] !== undefined) {
+          if (typeof flags['expected-updated'] !== 'string' || !flags['expected-updated'].trim()) {
+            throw new Error('--expected-updated requires a timestamp string');
+          }
+          updateOpts.expectedUpdated = flags['expected-updated'].trim();
+        }
+        try {
+          const res = await client.updateRow(slug, positionals[3], positionals[4], data, updateOpts);
+          outJSON(res);
+        } catch (err) {
+          if (err && err.status === 409) {
+            throw new Error(`Conflict (HTTP 409): ${err.message}`);
+          }
+          throw err;
+        }
         return;
       }
       if (sub === 'rm' && slug && positionals[3] && positionals[4]) {
@@ -1040,6 +1158,287 @@ async function main() {
         return;
       }
       throw new Error('Usage: toolbay kv <get|set|del> <slug> <key> [value|@file.json]');
+    }
+
+    case 'api': {
+      const sub = positionals[1];
+      if (sub === 'mcp') {
+        const slug = positionals[2];
+        if (!slug) {
+          throw new Error('Usage: toolbay api mcp <slug> [--json]');
+        }
+        const mcpURL = `${server}/mcp/${encodeURIComponent(slug)}`;
+        const snippet = {
+          mcpServers: {
+            [`toolbay-${slug}`]: {
+              type: 'http',
+              url: mcpURL,
+              headers: {
+                Authorization: 'Bearer tb_your_token_here',
+              },
+            },
+          },
+        };
+        if (flags.json) {
+          outJSON({ slug, mcp_url: mcpURL, ...snippet });
+        } else {
+          console.log(`Per-App MCP Endpoint: ${mcpURL}`);
+          console.log('\nMCP Client Config:');
+          console.log(JSON.stringify(snippet, null, 2));
+        }
+        return;
+      }
+
+      requireToken(cfg);
+      const client = new ToolBayClient(server, cfg.token);
+
+      if (sub === 'spec') {
+        const action = positionals[2];
+        const slug = positionals[3];
+        if (action === 'get' && slug) {
+          const res = await client.getAppAPISpec(slug);
+          outJSON(res);
+          return;
+        }
+        if (action === 'set' && slug && positionals[4]) {
+          const specPath = path.resolve(positionals[4]);
+          const rawSpec = await fs.readFile(specPath, 'utf8');
+          try {
+            JSON.parse(rawSpec);
+          } catch (err) {
+            throw new Error(`Invalid JSON in ${positionals[4]}: ${err.message}`);
+          }
+          const res = await client.setAppAPISpec(slug, rawSpec);
+          if (flags.json) {
+            outJSON(res);
+          } else {
+            console.log(`已更新 ${slug} 的 App API 声明 (${path.basename(specPath)})`);
+          }
+          return;
+        }
+        if (action === 'rm' && slug) {
+          const res = await client.deleteAppAPISpec(slug);
+          if (flags.json) {
+            outJSON(res);
+          } else {
+            console.log(`已删除 ${slug} 的 App API 声明`);
+          }
+          return;
+        }
+        throw new Error(
+          'Usage:\n  toolbay api spec get <slug> [--json]\n  toolbay api spec set <slug> <file> [--json]\n  toolbay api spec rm <slug> [--json]'
+        );
+      }
+
+      if (sub === 'openapi') {
+        const slug = positionals[2];
+        if (!slug) throw new Error('Usage: toolbay api openapi <slug> [--json]');
+        const res = await client.getAppOpenAPI(slug);
+        outJSON(res);
+        return;
+      }
+
+      if (sub === 'actions') {
+        const slug = positionals[2];
+        if (!slug) throw new Error('Usage: toolbay api actions <slug> [--json]');
+        const res = await client.listAppActions(slug);
+        if (flags.json) {
+          outJSON(res);
+          return;
+        }
+        const actions = Array.isArray(res) ? res : res?.actions || res?.items || [];
+        if (actions.length === 0) {
+          console.log(`暂无语义化 Action (${slug})`);
+          return;
+        }
+        console.log(`语义化 Actions (${slug}，共 ${actions.length} 个)：`);
+        for (const act of actions) {
+          if (typeof act === 'string') {
+            console.log(`  - ${act}`);
+            continue;
+          }
+          const name = act.name || act.id || '-';
+          const desc = act.description || act.summary || '';
+          const endpoint = act.path || `/api/apps/${slug}/actions/${name}`;
+          console.log(`  ${String(name).padEnd(24)} POST ${endpoint}${desc ? `  — ${desc}` : ''}`);
+        }
+        return;
+      }
+
+      if (sub === 'call') {
+        const slug = positionals[2];
+        const action = positionals[3];
+        if (!slug || !action) {
+          throw new Error('Usage: toolbay api call <slug> <action> [--params <json|@file>] [--json]');
+        }
+        let params = {};
+        if (flags.params !== undefined) {
+          if (typeof flags.params !== 'string' || !flags.params.trim()) {
+            throw new Error('--params requires a JSON object or @file.json');
+          }
+          params = await parseJSONArg(flags.params, { requireObject: true });
+        } else if (positionals[4] !== undefined) {
+          params = await parseJSONArg(positionals[4], { requireObject: true });
+        }
+        try {
+          const res = await client.callAppAction(slug, action, params);
+          outJSON(res);
+        } catch (err) {
+          if (err && err.status === 409) {
+            const detail = err.data?.code ? ` [${err.data.code}]` : '';
+            throw new Error(`HTTP 409 Conflict${detail}: ${err.message}`);
+          }
+          throw err;
+        }
+        return;
+      }
+
+      throw new Error(
+        'Usage:\n  toolbay api spec <get|set|rm> <slug> [file] [--json]\n  toolbay api openapi <slug> [--json]\n  toolbay api actions <slug> [--json]\n  toolbay api call <slug> <action> [--params <json|@file>] [--json]\n  toolbay api mcp <slug> [--json]'
+      );
+    }
+
+    case 'webhook': {
+      requireToken(cfg);
+      const sub = positionals[1];
+      const slug = positionals[2];
+      const client = new ToolBayClient(server, cfg.token);
+
+      if (sub === 'ls' && slug) {
+        const res = await client.listWebhooks(slug);
+        if (flags.json) {
+          outJSON(res);
+          return;
+        }
+        const items = Array.isArray(res) ? res : res?.items || res?.webhooks || [];
+        if (items.length === 0) {
+          console.log(`暂无 Webhook (${slug})`);
+          return;
+        }
+        console.log(`Webhooks (${slug}，共 ${items.length} 个)：`);
+        for (const wh of items) {
+          const state = wh.enabled === false ? 'disabled' : 'enabled';
+          const events = Array.isArray(wh.events) && wh.events.length > 0 ? wh.events.join(',') : '*';
+          const desc = wh.description ? `  — ${wh.description}` : '';
+          console.log(`  ${wh.id}  [${state}]  ${wh.url}  events=[${events}]${desc}`);
+          const deliveries = wh.recent_deliveries || wh.deliveries || [];
+          for (const d of deliveries.slice(0, 5)) {
+            const st = d.status_code ?? d.status ?? (d.success ? '200' : 'err');
+            const dur = d.duration_ms !== undefined ? ` (${d.duration_ms}ms)` : '';
+            const ts = d.created || d.delivered_at || '';
+            const errText = d.error ? `  err=${d.error}` : '';
+            console.log(`    · ${d.event || '-'} -> ${st}${dur} ${ts}${errText}`);
+          }
+        }
+        return;
+      }
+
+      if (sub === 'add' && slug) {
+        if (typeof flags.url !== 'string' || !flags.url.trim()) {
+          throw new Error('--url is required');
+        }
+        const payload = { url: flags.url.trim() };
+        if (flags.events !== undefined) {
+          if (typeof flags.events !== 'string' || !flags.events.trim()) {
+            throw new Error('--events requires comma-separated event names');
+          }
+          const evs = flags.events
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean);
+          if (evs.length === 0) {
+            throw new Error('--events requires at least one event name');
+          }
+          payload.events = evs;
+        }
+        if (flags.description !== undefined) {
+          if (typeof flags.description !== 'string') {
+            throw new Error('--description must be a string');
+          }
+          payload.description = flags.description;
+        }
+        const res = await client.createWebhook(slug, payload);
+        if (flags.json) {
+          outJSON(res);
+          return;
+        }
+        const wh = res?.webhook || res || {};
+        const secret = res?.secret || res?.signing_secret || wh.secret || '';
+        const events = Array.isArray(wh.events) && wh.events.length > 0 ? wh.events.join(', ') : '*';
+        console.log(`已创建 Webhook：${wh.id || '-'} (${slug})`);
+        console.log(`  URL:    ${wh.url || payload.url}`);
+        console.log(`  Events: ${events}`);
+        if (wh.description || payload.description) {
+          console.log(`  描述:   ${wh.description || payload.description}`);
+        }
+        if (secret) {
+          console.log('');
+          console.log(`SIGNING SECRET: ${secret}`);
+          console.log('警告：此签名密钥 (whsec_...) 仅在创建时显示这一次，请立即妥善保存，之后将无法再次查看！');
+        }
+        return;
+      }
+
+      if (sub === 'toggle' && slug && positionals[3]) {
+        const id = positionals[3];
+        if (flags.enable && flags.disable) {
+          throw new Error('Cannot combine --enable and --disable');
+        }
+        let enabled;
+        if (flags.enable) {
+          enabled = true;
+        } else if (flags.disable) {
+          enabled = false;
+        } else if (flags.enabled !== undefined) {
+          enabled = parseBoolFlag(flags.enabled, '--enabled');
+        } else {
+          throw new Error('Specify --enable, --disable, or --enabled true|false');
+        }
+        const res = await client.updateWebhook(slug, id, { enabled });
+        if (flags.json) {
+          outJSON(res);
+        } else {
+          console.log(`已${enabled ? '启用' : '停用'} Webhook：${id} (${slug})`);
+        }
+        return;
+      }
+
+      if (sub === 'test' && slug && positionals[3]) {
+        const id = positionals[3];
+        const res = await client.testWebhook(slug, id);
+        if (flags.json) {
+          outJSON(res);
+        } else {
+          const statusCode = res?.status_code ?? res?.status ?? '-';
+          const ok =
+            res?.success ??
+            res?.ok ??
+            (typeof statusCode === 'number' && statusCode >= 200 && statusCode < 300);
+          const dur = res?.duration_ms !== undefined ? `  duration=${res.duration_ms}ms` : '';
+          console.log(
+            `Webhook 测试投递 (${id}): ${ok ? 'SUCCESS' : 'FAILED'}  status=${statusCode}${dur}`
+          );
+          if (res?.error) {
+            console.log(`  error: ${res.error}`);
+          }
+        }
+        return;
+      }
+
+      if (sub === 'rm' && slug && positionals[3]) {
+        const id = positionals[3];
+        const res = await client.deleteWebhook(slug, id);
+        if (flags.json) {
+          outJSON(res);
+        } else {
+          console.log(`已删除 Webhook：${id} (${slug})`);
+        }
+        return;
+      }
+
+      throw new Error(
+        'Usage:\n  toolbay webhook ls <slug> [--json]\n  toolbay webhook add <slug> --url <url> [--events <e1,e2>] [--description <text>] [--json]\n  toolbay webhook toggle <slug> <id> --enable|--disable|--enabled true|false [--json]\n  toolbay webhook test <slug> <id> [--json]\n  toolbay webhook rm <slug> <id> [--json]'
+      );
     }
 
     case 'token': {

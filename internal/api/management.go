@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -807,16 +808,45 @@ func RegisterManagementRoutes(
 			return e.ForbiddenError("当前 API Token 缺少 data:read 权限", nil)
 		}
 		slug := e.Request.PathValue("slug")
-		if _, err := svc.RequireManage(slug, actor); err != nil {
+		toolRec, err := svc.RequireManage(slug, actor)
+		if err != nil {
 			return handleServiceError(e, err, "tool not found")
 		}
+		normSlug := toolRec.GetString("slug")
 		table := e.Request.PathValue("table")
-		limit, _ := strconv.Atoi(e.Request.URL.Query().Get("limit"))
-		rows, err := svc.ListRows(slug, table, limit)
-		if err != nil {
-			return e.BadRequestError(err.Error(), err)
+		q := e.Request.URL.Query()
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		offset, _ := strconv.Atoi(q.Get("offset"))
+		opts := service.RowQueryOptions{
+			Where:  parseWhereQueryParams(q),
+			Query:  strings.TrimSpace(q.Get("q")),
+			Sort:   strings.TrimSpace(q.Get("sort")),
+			Limit:  limit,
+			Offset: offset,
 		}
-		return e.JSON(http.StatusOK, map[string]any{"items": rows})
+		rows, total, err := svc.QueryRows(normSlug, table, opts)
+		if err != nil {
+			return handleServiceError(e, err, "table not found")
+		}
+		effLimit := limit
+		if effLimit <= 0 {
+			effLimit = 50
+		} else if effLimit > 500 {
+			effLimit = 500
+		}
+		effOffset := offset
+		if effOffset < 0 {
+			effOffset = 0
+		}
+		return e.JSON(http.StatusOK, map[string]any{
+			"tool":   normSlug,
+			"table":  table,
+			"rows":   rows,
+			"items":  rows,
+			"total":  total,
+			"limit":  effLimit,
+			"offset": effOffset,
+		})
 	})
 
 	authGroup.POST("/tools/{slug}/data/tables/{table}", func(e *core.RequestEvent) error {
@@ -854,13 +884,20 @@ func RegisterManagementRoutes(
 		table := e.Request.PathValue("table")
 		id := e.Request.PathValue("id")
 		var body struct {
-			Data    map[string]any `json:"data"`
-			Replace bool           `json:"replace"`
+			Data            map[string]any `json:"data"`
+			Replace         bool           `json:"replace"`
+			ExpectedUpdated string         `json:"expected_updated"`
+			Expect          map[string]any `json:"expect"`
 		}
 		if err := json.NewDecoder(io.LimitReader(e.Request.Body, 2*1024*1024)).Decode(&body); err != nil {
 			return e.BadRequestError("invalid JSON payload", err)
 		}
-		row, err := svc.UpdateRow(slug, table, id, body.Data, body.Replace)
+		row, err := svc.UpdateRowWithOptions(slug, table, id, service.UpdateRowOptions{
+			Patch:           body.Data,
+			Replace:         body.Replace,
+			ExpectedUpdated: body.ExpectedUpdated,
+			Expect:          body.Expect,
+		})
 		if err != nil {
 			return handleServiceError(e, err, "row not found")
 		}
@@ -984,6 +1021,251 @@ func RegisterManagementRoutes(
 			return handleServiceError(e, err, "blob release not found")
 		}
 		return e.JSON(http.StatusOK, map[string]bool{"deleted": true})
+	})
+
+	// Declarative App API manifest management routes
+	authGroup.GET("/tools/{slug}/api-spec", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || (!actor.HasScope("read") && !actor.HasScope("data:read") && !actor.HasScope("deploy")) {
+			return e.ForbiddenError("当前 API Token 缺少读取权限", nil)
+		}
+		slug := e.Request.PathValue("slug")
+		toolRec, err := svc.RequireManage(slug, actor)
+		if err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		normSlug := toolRec.GetString("slug")
+		spec, raw, err := svc.GetAppAPISpec(normSlug)
+		if err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		return e.JSON(http.StatusOK, map[string]any{
+			"tool":     normSlug,
+			"api_spec": spec,
+			"raw":      raw,
+		})
+	})
+
+	authGroup.PUT("/tools/{slug}/api-spec", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("deploy") {
+			return e.ForbiddenError("当前 API Token 缺少 deploy 权限", nil)
+		}
+		slug := e.Request.PathValue("slug")
+		toolRec, err := svc.RequireManage(slug, actor)
+		if err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		normSlug := toolRec.GetString("slug")
+		rawBody, err := io.ReadAll(io.LimitReader(e.Request.Body, service.MaxAppAPISpecBytes+32*1024))
+		if err != nil {
+			return e.BadRequestError("failed to read request body", err)
+		}
+		rawSpec, err := extractAPISpecPayload(rawBody)
+		if err != nil {
+			return e.BadRequestError(err.Error(), err)
+		}
+		spec, normRaw, err := svc.SetAppAPISpec(normSlug, rawSpec)
+		if err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		return e.JSON(http.StatusOK, map[string]any{
+			"tool":     normSlug,
+			"api_spec": spec,
+			"raw":      normRaw,
+		})
+	})
+
+	authGroup.DELETE("/tools/{slug}/api-spec", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("deploy") {
+			return e.ForbiddenError("当前 API Token 缺少 deploy 权限", nil)
+		}
+		slug := e.Request.PathValue("slug")
+		toolRec, err := svc.RequireManage(slug, actor)
+		if err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		if _, _, err := svc.SetAppAPISpec(toolRec.GetString("slug"), ""); err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		return e.JSON(http.StatusOK, map[string]bool{"cleared": true})
+	})
+
+	// Signed Outbound Webhooks management routes
+	authGroup.GET("/tools/{slug}/webhooks", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || (!actor.HasScope("read") && !actor.HasScope("data:read") && !actor.HasScope("deploy")) {
+			return e.ForbiddenError("当前 API Token 缺少读取权限", nil)
+		}
+		slug := e.Request.PathValue("slug")
+		toolRec, err := svc.RequireManage(slug, actor)
+		if err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		webhooks, deliveries, err := svc.ListWebhooks(toolRec.GetString("slug"))
+		if err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		return e.JSON(http.StatusOK, map[string]any{
+			"webhooks":   webhooks,
+			"deliveries": deliveries,
+		})
+	})
+
+	authGroup.POST("/tools/{slug}/webhooks", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("deploy") {
+			return e.ForbiddenError("当前 API Token 缺少 deploy 权限", nil)
+		}
+		slug := e.Request.PathValue("slug")
+		toolRec, err := svc.RequireManage(slug, actor)
+		if err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		var in service.CreateWebhookInput
+		if err := json.NewDecoder(io.LimitReader(e.Request.Body, 32*1024)).Decode(&in); err != nil {
+			return e.BadRequestError("invalid JSON payload", err)
+		}
+		res, err := svc.CreateWebhook(toolRec.GetString("slug"), in, actorLabel(actor))
+		if err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		return e.JSON(http.StatusCreated, res)
+	})
+
+	authGroup.PATCH("/tools/{slug}/webhooks/{id}", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("deploy") {
+			return e.ForbiddenError("当前 API Token 缺少 deploy 权限", nil)
+		}
+		slug := e.Request.PathValue("slug")
+		toolRec, err := svc.RequireManage(slug, actor)
+		if err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		id := e.Request.PathValue("id")
+		var in service.UpdateWebhookInput
+		if err := json.NewDecoder(io.LimitReader(e.Request.Body, 32*1024)).Decode(&in); err != nil {
+			return e.BadRequestError("invalid JSON payload", err)
+		}
+		wh, err := svc.UpdateWebhook(toolRec.GetString("slug"), id, in)
+		if err != nil {
+			return handleServiceError(e, err, "webhook not found")
+		}
+		return e.JSON(http.StatusOK, map[string]any{"webhook": wh})
+	})
+
+	authGroup.DELETE("/tools/{slug}/webhooks/{id}", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("deploy") {
+			return e.ForbiddenError("当前 API Token 缺少 deploy 权限", nil)
+		}
+		slug := e.Request.PathValue("slug")
+		toolRec, err := svc.RequireManage(slug, actor)
+		if err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		id := e.Request.PathValue("id")
+		if err := svc.DeleteWebhook(toolRec.GetString("slug"), id); err != nil {
+			return handleServiceError(e, err, "webhook not found")
+		}
+		return e.JSON(http.StatusOK, map[string]bool{"deleted": true})
+	})
+
+	authGroup.POST("/tools/{slug}/webhooks/{id}/test", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("deploy") {
+			return e.ForbiddenError("当前 API Token 缺少 deploy 权限", nil)
+		}
+		slug := e.Request.PathValue("slug")
+		toolRec, err := svc.RequireManage(slug, actor)
+		if err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		id := e.Request.PathValue("id")
+		deliv, err := svc.TestWebhook(toolRec.GetString("slug"), id)
+		if err != nil {
+			return handleServiceError(e, err, "webhook not found")
+		}
+		return e.JSON(http.StatusOK, map[string]any{"delivery": deliv})
+	})
+
+	// Per-app declarative runtime API & OpenAPI 3.1 endpoints
+	appsGroup := r.Group("/api/apps")
+	appsGroup.BindFunc(RequireActor(authProvider, svc))
+
+	appsGroup.GET("/{slug}/openapi.json", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || (!actor.HasScope("read") && !actor.HasScope("data:read") && !actor.HasScope("deploy")) {
+			return e.ForbiddenError("当前 API Token 缺少读取权限", nil)
+		}
+		slug := e.Request.PathValue("slug")
+		toolRec, err := svc.RequireManage(slug, actor)
+		if err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		doc, err := svc.BuildOpenAPI31Spec(toolRec.GetString("slug"), requestOrigin(e.Request))
+		if err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		return e.JSON(http.StatusOK, doc)
+	})
+
+	appsGroup.GET("/{slug}/actions", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || (!actor.HasScope("read") && !actor.HasScope("data:read") && !actor.HasScope("deploy")) {
+			return e.ForbiddenError("当前 API Token 缺少读取权限", nil)
+		}
+		slug := e.Request.PathValue("slug")
+		toolRec, err := svc.RequireManage(slug, actor)
+		if err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		normSlug := toolRec.GetString("slug")
+		spec, err := svc.ListAppActions(normSlug)
+		if err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		return e.JSON(http.StatusOK, map[string]any{
+			"tool":        normSlug,
+			"title":       spec.Title,
+			"description": spec.Description,
+			"actions":     spec.Actions,
+		})
+	})
+
+	appsGroup.POST("/{slug}/actions/{action}", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		slug := e.Request.PathValue("slug")
+		toolRec, err := svc.RequireManage(slug, actor)
+		if err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		normSlug := toolRec.GetString("slug")
+		actionName := e.Request.PathValue("action")
+		actionSpec, err := svc.GetAppAction(normSlug, actionName)
+		if err != nil {
+			return handleServiceError(e, err, "action not found")
+		}
+		if service.IsReadOnlyActionKind(actionSpec.Kind) {
+			if actor == nil || !actor.HasScope("data:read") {
+				return e.ForbiddenError("当前 API Token 缺少 data:read 权限", nil)
+			}
+		} else {
+			if actor == nil || !actor.HasScope("data:write") {
+				return e.ForbiddenError("当前 API Token 缺少 data:write 权限", nil)
+			}
+		}
+		input, err := parseActionInvocationInput(e.Request, *actionSpec)
+		if err != nil {
+			return e.BadRequestError(err.Error(), err)
+		}
+		res, err := svc.ExecuteAppAction(normSlug, actionName, input, actorLabel(actor))
+		if err != nil {
+			return handleServiceError(e, err, "action or target record not found")
+		}
+		return e.JSON(http.StatusOK, res)
 	})
 
 	// Personal API Tokens management (scoped per user; admins see all)
@@ -1271,6 +1553,16 @@ func ExtractBearerJWT(r *http.Request) string {
 }
 
 func handleServiceError(e *core.RequestEvent, err error, notFoundMsg string) error {
+	if errors.Is(err, service.ErrConflict) {
+		return e.JSON(http.StatusConflict, map[string]any{
+			"error":   err.Error(),
+			"message": err.Error(),
+			"code":    "conflict",
+		})
+	}
+	if errors.Is(err, service.ErrValidation) {
+		return e.BadRequestError(err.Error(), err)
+	}
 	if errors.Is(err, service.ErrForbidden) || errors.Is(err, service.ErrQuotaExceeded) {
 		return e.ForbiddenError(err.Error(), err)
 	}
@@ -1278,6 +1570,98 @@ func handleServiceError(e *core.RequestEvent, err error, notFoundMsg string) err
 		return e.NotFoundError(notFoundMsg, err)
 	}
 	return e.BadRequestError(err.Error(), err)
+}
+
+func parseWhereQueryParams(q url.Values) map[string]string {
+	where := make(map[string]string)
+	for _, raw := range q["where"] {
+		for _, part := range strings.Split(raw, ",") {
+			item := strings.TrimSpace(part)
+			if item == "" {
+				continue
+			}
+			idx := strings.IndexAny(item, ":=")
+			if idx <= 0 {
+				continue
+			}
+			k := strings.TrimSpace(item[:idx])
+			v := strings.TrimSpace(item[idx+1:])
+			if k != "" {
+				where[k] = v
+			}
+		}
+	}
+	return where
+}
+
+func extractAPISpecPayload(rawBody []byte) (string, error) {
+	trimmed := bytes.TrimSpace(rawBody)
+	if len(trimmed) == 0 {
+		return "", nil
+	}
+	var envelope map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &envelope); err != nil {
+		return "", errors.New("invalid JSON payload")
+	}
+	if rawField, ok := envelope["raw"]; ok {
+		var s string
+		if err := json.Unmarshal(rawField, &s); err != nil {
+			return "", errors.New("raw field must be a JSON string")
+		}
+		return s, nil
+	}
+	if specField, ok := envelope["api_spec"]; ok {
+		return decodeRawOrObjectJSON(specField)
+	}
+	return string(trimmed), nil
+}
+
+func decodeRawOrObjectJSON(raw json.RawMessage) (string, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return "", nil
+	}
+	if trimmed[0] == '"' {
+		var s string
+		if err := json.Unmarshal(trimmed, &s); err != nil {
+			return "", err
+		}
+		return s, nil
+	}
+	return string(trimmed), nil
+}
+
+func parseActionInvocationInput(r *http.Request, action service.AppActionSpec) (map[string]any, error) {
+	rawBytes, err := io.ReadAll(io.LimitReader(r.Body, 2*1024*1024))
+	if err != nil {
+		return nil, errors.New("failed to read request body")
+	}
+	trimmed := bytes.TrimSpace(rawBytes)
+	if len(trimmed) == 0 {
+		return map[string]any{}, nil
+	}
+	var body map[string]any
+	if err := json.Unmarshal(trimmed, &body); err != nil {
+		return nil, errors.New("invalid JSON payload")
+	}
+	if body == nil {
+		return map[string]any{}, nil
+	}
+	if len(body) == 1 {
+		if nested, ok := body["params"].(map[string]any); ok {
+			hasParamsField := false
+			for _, p := range action.Params {
+				if p.Name == "params" {
+					hasParamsField = true
+					break
+				}
+			}
+			if !hasParamsField {
+				return nested, nil
+			}
+		}
+	}
+	return body, nil
 }
 
 func actorLabel(actor *auth.Actor) string {
@@ -1360,6 +1744,10 @@ func parsePublishRequest(r *http.Request) (*service.PublishInput, error) {
 				p := vals[0]
 				in.Passcode = &p
 			}
+			if vals, ok := r.MultipartForm.Value["api_spec"]; ok && len(vals) > 0 {
+				in.HasExplicitAPISpec = true
+				in.APISpecRaw = vals[0]
+			}
 			if vals, ok := r.MultipartForm.Value["proxy_allow"]; ok && len(vals) > 0 {
 				var parsed []string
 				var pErr error
@@ -1415,6 +1803,7 @@ func parsePublishRequest(r *http.Request) (*service.PublishInput, error) {
 		KVReadOnly       *bool             `json:"kv_readonly"`
 		TableACL         map[string]string `json:"table_acl"`
 		ProxyAllow       []string          `json:"proxy_allow"`
+		APISpec          json.RawMessage   `json:"api_spec"`
 		HTML             string            `json:"html"`
 		Activate         *bool             `json:"activate"`
 	}
@@ -1425,23 +1814,35 @@ func parsePublishRequest(r *http.Request) (*service.PublishInput, error) {
 	if body.Activate != nil {
 		activate = *body.Activate
 	}
+	var apiSpecRaw string
+	hasExplicitAPISpec := false
+	if len(bytes.TrimSpace(body.APISpec)) > 0 {
+		hasExplicitAPISpec = true
+		decoded, err := decodeRawOrObjectJSON(body.APISpec)
+		if err != nil {
+			return nil, errors.New("invalid api_spec field")
+		}
+		apiSpecRaw = decoded
+	}
 	return &service.PublishInput{
-		Slug:             body.Slug,
-		Name:             body.Name,
-		Description:      body.Description,
-		Category:         body.Category,
-		Changelog:        body.Changelog,
-		Visibility:       body.Visibility,
-		Passcode:         body.Passcode,
-		StrictCSP:        body.StrictCSP,
-		AllowExternalCDN: body.AllowExternalCDN,
-		AllowIndex:       body.AllowIndex,
-		KVReadOnly:       body.KVReadOnly,
-		TableACL:         body.TableACL,
-		ProxyAllow:       body.ProxyAllow,
-		SourceType:       "html",
-		HTMLBytes:        []byte(body.HTML),
-		Activate:         activate,
+		Slug:               body.Slug,
+		Name:               body.Name,
+		Description:        body.Description,
+		Category:           body.Category,
+		Changelog:          body.Changelog,
+		Visibility:         body.Visibility,
+		Passcode:           body.Passcode,
+		StrictCSP:          body.StrictCSP,
+		AllowExternalCDN:   body.AllowExternalCDN,
+		AllowIndex:         body.AllowIndex,
+		KVReadOnly:         body.KVReadOnly,
+		TableACL:           body.TableACL,
+		ProxyAllow:         body.ProxyAllow,
+		APISpecRaw:         apiSpecRaw,
+		HasExplicitAPISpec: hasExplicitAPISpec,
+		SourceType:         "html",
+		HTMLBytes:          []byte(body.HTML),
+		Activate:           activate,
 	}, nil
 }
 

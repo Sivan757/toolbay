@@ -19,7 +19,9 @@
 - **Instant 1-HTML / ZIP Publishing**: Drag and drop a `.html` file or `.zip` bundle (automatically strips single-root `dist/` folders with Zip-Slip path traversal protection), paste raw HTML, or deploy straight from your terminal with `toolbay deploy`.
 - **Immutable CAS Versions & Safe Rollbacks**: Every release is deduplicated by SHA-256 in a Content-Addressed Store (CAS). Preview any historical version independently and roll back live traffic instantly without touching persisted app data.
 - **Dual-Origin Isolated Sandbox (`:6080` + `:6081`)**: Management Studio & user sessions live on `:6080`, while hosted apps execute on `:6081` (or per-app wildcard subdomains `https://{slug}.app.<domain>/`) with strict CSP (`connect-src 'self'`) and automatic `window.ToolBay` SDK + fallback favicon injection.
-- **Zero-Backend KV & Structured Tables**: Hosted apps persist state via `ToolBay.kv` and `ToolBay.table(name)` with automatic owner-scoped / tool-scoped HMAC tokens (`/_data/{slug}/*`), Studio Data Hub grid editing, and CSV/JSON/full-backup export.
+- **Zero-Backend KV, Structured Tables & Optimistic Locking**: Hosted apps persist state via `ToolBay.kv` and `ToolBay.table(name)` with automatic owner-scoped / tool-scoped HMAC tokens (`/_data/{slug}/*`), Studio Data Hub grid editing, filtered/sorted queries (`where`, `q`, `sort`, `offset`), optimistic concurrency (`expected_updated`, `expect` returning `409 Conflict`), and CSV/JSON/full-backup export.
+- **Declarative App APIs, OpenAPI 3.1 & Per-App MCP (`/mcp/{slug}`)**: Turn any micro-app into an agent-ready backend via `toolbay.api.json` (embedded `<script type="application/toolbay-api+json">`, ZIP root, or `--api-spec`). Automatically generates OpenAPI 3.1 (`/api/apps/{slug}/openapi.json`), REST semantic actions (`/api/apps/{slug}/actions/{action}`), and dedicated per-app Streamable HTTP MCP endpoints (`/mcp/{slug}`).
+- **Signed Outbound Webhooks**: Subscribe external workflows to `row.*`, `kv.updated`, `action.executed`, and `feedback.created` events with HMAC-SHA256 signatures (`X-ToolBay-Signature: sha256=<hex>` over `<timestamp>.<rawBody>`), delivery history, synchronous test pings, and built-in SSRF protection.
 - **Sandbox Auth, Versioned Blob Hosting & Safe GitHub Proxy**: Built-in sandbox identity helpers (`ToolBay.auth`), owner-bound immutable `.zip`/`.tar.gz`/`.tgz` package releases (`ToolBay.blobs`, public `/_blobs/{slug}/{pkg}/versions.json`, `toolbay blobs ls|rm`), and an opt-in cached GitHub metadata proxy (`ToolBay.proxy.githubRepo`, gated by `--proxy-allow`).
 - **Controlled Sharing & Graceful Sunset**: Support `public` or `private` (link-only) visibility, `4–32` char passcodes, data read-only mode, opt-in remixing (`allow_remix`), and a 4-stage lifecycle (`active`, `archived`, `sunsetting`, `offline`) with Shadow DOM notices and `409` delete protection.
 - **Built-in Analytics & Versioned Feedback**: Automatic PV/UV tracking, custom `ToolBay.track(event)` funnels, and version-scoped `ToolBay.feedback()` workflows (`open` / `resolved`).
@@ -41,7 +43,7 @@ flowchart LR
 
 | Port | Role | Key Routes |
 | :--- | :--- | :--- |
-| **`6080`** | **Control Plane & Studio** | `/` (ToolBay Studio), `/_/` (PocketBase Admin), `/api/toolbay/*`, `/mcp`, `/skills/toolbay/SKILL.md`, `/downloads/toolbay-cli.tgz` |
+| **`6080`** | **Control Plane & Studio** | `/` (ToolBay Studio), `/_/` (PocketBase Admin), `/api/toolbay/*`, `/api/apps/{slug}/*`, `/mcp`, `/mcp/{slug}`, `/skills/toolbay/SKILL.md`, `/downloads/toolbay-cli.tgz` |
 | **`6081`** | **Cookieless Sandbox Runtime** | `/t/{slug}/`, `/t/{slug}/v/{version}/`, custom/wildcard domains, `/_sdk/toolbay.js`, `/_sdk/favicon.png`, `/_sdk/logo.png`, `/_data/{slug}/*` |
 
 All metadata, structured tables, analytics, and immutable static assets live inside a single persistent directory (`TOOLBAY_DATA_DIR`, default `./pb_data` or `/pb_data` in Docker).
@@ -229,9 +231,9 @@ const repo = await ToolBay.proxy.githubRepo('Sivan757', 'toolbay'); // requires 
 ```
 
 <details>
-<summary>Optional MCP Server Setup (<code>POST /mcp</code>)</summary>
+<summary>Optional MCP Server Setup (<code>POST /mcp</code> &amp; Per-App <code>POST /mcp/{slug}</code>)</summary>
 
-ToolBay also exposes a Streamable HTTP JSON-RPC 2.0 MCP endpoint at `/mcp` for clients that prefer direct MCP tool calls (`toolbay_list_tools`, `toolbay_publish_html`, `toolbay_list_versions`, `toolbay_activate_version`, `toolbay_query_table`, `toolbay_sdk_guide`):
+ToolBay exposes both a global Streamable HTTP JSON-RPC 2.0 MCP endpoint at `/mcp` (supporting read, write, and action tools) and dedicated per-app semantic MCP endpoints at `/mcp/{slug}` (generated from `toolbay.api.json` and app tables; run `toolbay api mcp <slug>` for a ready-to-paste snippet):
 
 ```json
 {
@@ -277,6 +279,7 @@ All settings are configured via environment variables (see [`internal/config/con
 | `TOOLBAY_GITHUB_TOKEN` | `""` | Optional GitHub Personal Access Token to raise rate limits for `GET /_proxy/github/repos/{owner}/{repo}`. |
 | `TOOLBAY_MAX_BLOB_BYTES` | `15728640` *(15 MiB)* | Optional max archive size in bytes per `ToolBay.blobs` release upload. |
 | `TOOLBAY_MAX_BLOB_TOTAL_BYTES` | `209715200` *(200 MiB)* | Optional total `ToolBay.blobs` storage cap in bytes per tool. |
+| `TOOLBAY_ALLOW_PRIVATE_WEBHOOKS` | `false` | Allow outbound webhooks to target loopback/private/RFC1918 IPs (`false` enforces SSRF protection). |
 
 ---
 

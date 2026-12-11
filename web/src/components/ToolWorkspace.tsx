@@ -18,7 +18,8 @@ import {
   Upload,
 } from 'lucide-react';
 import { ApiError, api, buildPreviewURL, buildToolURL } from '../api';
-import type { WorkspaceTab } from '../feedbackHelpers';
+import type { WorkspaceTab as BaseWorkspaceTab } from '../feedbackHelpers';
+import { AppAPIPanel } from './AppAPIPanel';
 import { ConfirmDialog } from './ConfirmDialog';
 import { DataWorkspace } from './DataWorkspace';
 import { SpringTabs } from './motion';
@@ -34,7 +35,7 @@ import type {
   VersionItem,
 } from '../types';
 
-export type { WorkspaceTab };
+export type WorkspaceTab = BaseWorkspaceTab | 'api';
 
 interface ToolWorkspaceProps {
   slug: string;
@@ -475,6 +476,12 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
                     label: openFeedbackCount > 0 ? `反馈 (${openFeedbackCount})` : '反馈',
                   },
                   { value: 'data', label: '数据' },
+                  {
+                    value: 'api',
+                    label: tool.api_action_count
+                      ? `接口与自动化 (${tool.api_action_count})`
+                      : '接口与自动化',
+                  },
                   { value: 'versions', label: `版本 (${versions.length})` },
                   { value: 'settings', label: '设置' },
                 ]}
@@ -780,6 +787,32 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
               slug={slug}
               tableAcl={tool.table_acl}
               onToolUpdated={(nextTool) => setTool(nextTool)}
+            />
+          </motion.div>
+        )}
+
+        {tab === 'api' && canManage && (
+          <motion.div
+            key="tab-api"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <AppAPIPanel
+              slug={slug}
+              toolName={tool.name}
+              onSpecUpdated={(spec) =>
+                setTool((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        has_api_spec: Boolean(spec && spec.actions?.length > 0),
+                        api_action_count: spec?.actions?.length || 0,
+                      }
+                    : prev
+                )
+              }
             />
           </motion.div>
         )}

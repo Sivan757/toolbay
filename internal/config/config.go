@@ -37,6 +37,7 @@ type Config struct {
 	GitHubToken           string
 	MaxBlobBytes          int64
 	MaxBlobTotalBytes     int64
+	AllowPrivateWebhooks  bool
 }
 
 // Load reads configuration from environment variables and ensures persistent secret setup.
@@ -91,6 +92,7 @@ func Load() (*Config, error) {
 		GitHubToken:           strings.TrimSpace(os.Getenv("TOOLBAY_GITHUB_TOKEN")),
 		MaxBlobBytes:          envInt64("TOOLBAY_MAX_BLOB_BYTES", 15*1024*1024),
 		MaxBlobTotalBytes:     envInt64("TOOLBAY_MAX_BLOB_TOTAL_BYTES", 200*1024*1024),
+		AllowPrivateWebhooks:  envBool("TOOLBAY_ALLOW_PRIVATE_WEBHOOKS", false),
 	}, nil
 }
 

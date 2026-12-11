@@ -80,6 +80,8 @@ type ToolDTO struct {
 	UV7d                 int                       `json:"uv_7d,omitempty"`
 	Interactions7d       int                       `json:"interactions_7d,omitempty"`
 	OpenFeedbackCount    int                       `json:"open_feedback_count,omitempty"`
+	HasAPISpec           bool                      `json:"has_api_spec"`
+	APIActionCount       int                       `json:"api_action_count"`
 	Created              string                    `json:"created"`
 	Updated              string                    `json:"updated"`
 }
@@ -120,11 +122,13 @@ type PublishInput struct {
 	KVReadOnly       *bool
 	TableACL         map[string]string
 	ProxyAllow       []string
-	OGImageBytes     []byte
-	SourceType       string
-	HTMLBytes        []byte
-	ZIPBytes         []byte
-	Activate         bool
+	OGImageBytes       []byte
+	APISpecRaw         string
+	HasExplicitAPISpec bool
+	SourceType         string
+	HTMLBytes          []byte
+	ZIPBytes           []byte
+	Activate           bool
 }
 
 // UpdateToolInput captures partial settings updates for a tool.
@@ -164,6 +168,12 @@ type Service struct {
 	maxBlobBytes         int64
 	maxBlobTotalBytes    int64
 	blobMu               sync.Mutex
+	rowOpMu              sync.Mutex
+	allowPrivateWebhooks bool
+	webhookQueue         chan webhookJob
+	webhookWorkerMu      sync.Mutex
+	webhookWorkerCancel  context.CancelFunc
+	webhookWorkerWG      sync.WaitGroup
 }
 
 // New creates a ToolBay Service.
@@ -177,7 +187,16 @@ func New(app core.App, casStore *cas.Store) *Service {
 		defaultRequireInvite: false,
 		maxBlobBytes:         DefaultMaxBlobBytes,
 		maxBlobTotalBytes:    DefaultMaxBlobTotalBytes,
+		webhookQueue:         make(chan webhookJob, webhookQueueCapacity),
 	}
+}
+
+// ConfigureWebhooks configures outbound webhook delivery policy.
+func (s *Service) ConfigureWebhooks(allowPrivate bool) {
+	if s == nil {
+		return
+	}
+	s.allowPrivateWebhooks = allowPrivate
 }
 
 // ConfigureBlobLimits sets per-file and per-tool total size limits for versioned blobs.
@@ -584,6 +603,11 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 		return nil, nil, err
 	}
 
+	resolvedAPISpecJSON, hasResolvedAPISpec, err := s.resolvePublishAPISpec(in, ingest)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	externalURLs := scanner.ScanExternalURLs(ingest.TextBlobs)
 	securityWarnings := scanner.ScanSecurityWarnings(ingest.TextBlobs)
 	toolsCol, err := s.app.FindCollectionByNameOrId(schema.ColTools)
@@ -671,6 +695,9 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 			toolRec.Set("og_image_hash", ogHash)
 			toolRec.Set("og_image_mime", ogMime)
 		}
+		if hasResolvedAPISpec {
+			toolRec.Set("api_spec", resolvedAPISpecJSON)
+		}
 		toolRec.Set("lifecycle_status", LifecycleActive)
 		toolRec.Set("allow_remix", false)
 		seoNoIndex := false
@@ -736,6 +763,9 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 		if ogHash != "" {
 			toolRec.Set("og_image_hash", ogHash)
 			toolRec.Set("og_image_mime", ogMime)
+		}
+		if hasResolvedAPISpec {
+			toolRec.Set("api_spec", resolvedAPISpecJSON)
 		}
 		if in.Pinned != nil && (actor == nil || actor.IsAdmin) {
 			toolRec.Set("pinned", *in.Pinned)
@@ -1113,6 +1143,12 @@ func (s *Service) recordToToolDTO(rec *core.Record, canManage bool, includeOwner
 			dto.OGImageTag = ogHash[:8]
 		} else {
 			dto.OGImageTag = ogHash
+		}
+	}
+	if rawSpec := strings.TrimSpace(rec.GetString("api_spec")); rawSpec != "" {
+		if spec, _, err := ValidateAndNormalizeAppAPISpec(rawSpec); err == nil && spec != nil {
+			dto.HasAPISpec = true
+			dto.APIActionCount = len(spec.Actions)
 		}
 	}
 

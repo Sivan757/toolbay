@@ -136,7 +136,7 @@ const repo = await ToolBay.proxy.githubRepo('owner', 'repo'); // GET /_proxy/git
 ```bash
 # Deploy a single HTML file or static directory (directories are zipped automatically)
 toolbay deploy ./index.html --slug team-lunch --name "团队午餐拼单" --desc "多人在线午餐点单与 AA 统计工具" --category "团队协作" --allow-index true --json
-toolbay deploy ./dist --slug plugin-market --table-acl "submissions:append_only" --kv-readonly true --proxy-allow "api.github.com/repos/*" --og-image ./og.png --json
+toolbay deploy ./dist --slug plugin-market --table-acl "submissions:append_only" --kv-readonly true --proxy-allow "api.github.com/repos/*" --og-image ./og.png --api-spec ./toolbay.api.json --json
 toolbay deploy ./dist --slug weekly-report --changelog "v2 polish" --visibility public --passcode 8899 --allow-index false --json
 
 # List tools, immutable versions, sharing, remix, proxy allowlist, custom OG image & search indexing permissions
@@ -168,18 +168,34 @@ toolbay feedback team-lunch --version 2 --status all --json
 toolbay feedback resolve team-lunch <id> --json
 toolbay feedback reopen team-lunch <id> --json
 
-# Table ACLs & online tool data CRUD (supports inline JSON or @file.json)
+# Table ACLs & online tool data CRUD (supports filtering, sorting, optimistic locking, inline JSON or @file.json)
 toolbay table acl plugin-market --json
 toolbay table acl plugin-market submissions append_only --json
 toolbay data summary team-lunch --json
-toolbay data query team-lunch orders --limit 100 --json
+toolbay data query team-lunch orders --where status:open --q noodles --sort -created --limit 50 --offset 0 --json
 toolbay data add plugin-market plugins @row.json --json
-toolbay data update plugin-market plugins <id> '{"status":"approved"}' [--replace] --json
+toolbay data update plugin-market plugins <id> '{"status":"approved"}' [--replace] [--expect '{"status":"pending"}'] [--expected-updated <ts>] --json
 toolbay data rm plugin-market plugins <id> --json
 toolbay data export team-lunch orders --format csv -o orders.csv
 toolbay kv get team-lunch notice
 toolbay kv set team-lunch notice '{"text":"11:45 cutoff"}'
 toolbay kv set plugin-market catalog @catalog.json --json
+
+# Declarative App APIs, OpenAPI 3.1, semantic Actions & Per-App MCP (/mcp/{slug})
+toolbay api spec get team-lunch --json
+toolbay api spec set team-lunch ./toolbay.api.json
+toolbay api spec rm team-lunch
+toolbay api openapi team-lunch --json
+toolbay api actions team-lunch
+toolbay api call team-lunch approve_order --params '{"id":"row_1"}'
+toolbay api mcp team-lunch
+
+# Signed Outbound Webhooks
+toolbay webhook ls team-lunch
+toolbay webhook add team-lunch --url https://hooks.example.com/toolbay --events row.created,action.executed --description "Order alerts"
+toolbay webhook toggle team-lunch <id> --disable
+toolbay webhook test team-lunch <id>
+toolbay webhook rm team-lunch <id>
 
 # Scoped Personal API Tokens (recommended for CI/CD)
 toolbay token ls --json
@@ -233,3 +249,94 @@ When iterating on an existing tool based on user feedback:
 - **Remix an opt-in tool**:
   1. Creator enables remixing: `toolbay share <source-slug> --allow-remix true`.
   2. Fork to a new slug: `toolbay remix <source-slug> --slug <new-slug> --name "<Title>" --visibility private --json`.
+
+## 7. AI-Native Backend Services (Declarative App APIs, Per-App MCP, OpenAPI 3.1 & Signed Webhooks)
+
+Any micro-app hosted on 兔贝 ToolBay can expose a **typed, agent-ready backend API**, an **OpenAPI 3.1 schema**, a dedicated **per-app MCP endpoint (`/mcp/{slug}`)**, and **signed outbound webhooks** without writing a single line of server code.
+
+### 7.1 Declaring `toolbay.api.json`
+
+Provide a declarative API spec via any of these three equivalent channels:
+1. **Inline in single-file HTML**: embed `<script type="application/toolbay-api+json">{ ... }</script>` in your `index.html`.
+2. **Bundled in ZIP / directory deploy**: place `toolbay.api.json` at the bundle root when running `toolbay deploy ./dist --slug <slug>`.
+3. **Explicit CLI / REST**: pass `--api-spec ./toolbay.api.json` to `toolbay deploy`, or manage live via `toolbay api spec get|set|rm <slug>`.
+
+Example `toolbay.api.json` declaring table schemas and semantic business actions (with preconditions & optimistic concurrency):
+
+```json
+{
+  "version": 1,
+  "title": "Team Lunch Orders API",
+  "tables": {
+    "orders": {
+      "description": "Lunch orders submitted by team members",
+      "fields": {
+        "member": { "type": "string", "required": true },
+        "item": { "type": "string", "required": true },
+        "status": { "type": "string", "enum": ["pending", "approved", "cancelled"] }
+      }
+    }
+  },
+  "actions": {
+    "approve_order": {
+      "description": "Approve a pending lunch order",
+      "table": "orders",
+      "op": "update",
+      "params": {
+        "id": { "type": "string", "required": true },
+        "reviewer": { "type": "string" }
+      },
+      "expect": { "status": "pending" },
+      "set": { "status": "approved" }
+    }
+  }
+}
+```
+
+### 7.2 Query Filtering & Optimistic Concurrency Control
+
+- **Filtered & Paginated Table Queries**: `toolbay data query` and `GET /api/toolbay/tools/{slug}/data/tables/{table}` support:
+  - `where=<field:value>` (repeatable or comma-separated, e.g. `--where status:pending,paid:true`)
+  - `q=<search>` (full-text substring search across row JSON)
+  - `sort=-created|created|-updated|updated`
+  - `limit=<n>` and `offset=<n>`
+- **Optimistic Concurrency (`expected_updated` & `expect`)**:
+  - Pass `--expected-updated <timestamp>` and/or `--expect '{"status":"pending"}'` to `toolbay data update` (or `expected_updated` / `expect` in `PATCH .../data/tables/{table}/{id}` and semantic actions).
+  - If another actor modified the row first or a precondition field no longer matches, ToolBay rejects the write with **HTTP `409 Conflict`** so AI agents and automations never silently overwrite concurrent state.
+
+### 7.3 Per-App Semantic MCP, OpenAPI 3.1, REST Actions & Global `/mcp`
+
+- **OpenAPI 3.1 Spec**: `GET /api/apps/{slug}/openapi.json` (or `toolbay api openapi <slug>`) dynamically generates a complete OpenAPI 3.1 document from the app's tables and declared actions.
+- **REST Semantic Actions**: `GET /api/apps/{slug}/actions` and `POST /api/apps/{slug}/actions/{action}` (or `toolbay api actions <slug>` and `toolbay api call <slug> <action> --params '{"id":"row_1"}'`). Precondition failures return `409 Conflict`.
+- **Per-App MCP Endpoint (`/mcp/{slug}`)**: Every app gets a dedicated Streamable HTTP MCP server at `POST /mcp/{slug}` whose `tools/list` exposes semantic tools tailored to that app's declared actions and tables. Run `toolbay api mcp <slug>` to print the ready-to-paste MCP client JSON snippet.
+- **Upgraded Global `/mcp`**: The platform endpoint `POST /mcp` also includes write & action tools alongside read/publish tools (`toolbay_list_tools`, `toolbay_publish_html`, `toolbay_query_table`, `toolbay_add_row`, `toolbay_update_row`, `toolbay_delete_row`, `toolbay_set_kv`, `toolbay_call_action`, etc.), protected by scoped API tokens (`tb_...`).
+
+### 7.4 Signed Outbound Webhooks
+
+Automate external workflows (Slack/Feishu bots, CI pipelines, ERP sync) whenever app data or actions fire:
+
+- **Supported Events**: `row.created`, `row.updated`, `row.deleted`, `kv.updated`, `action.executed`, `feedback.created` (plus synchronous `webhook.test`).
+- **Manage via CLI**:
+  ```bash
+  toolbay webhook add <slug> --url https://hooks.example.com/toolbay --events row.created,action.executed --description "Sync orders"
+  # Save the one-time signing secret (whsec_...) printed on creation!
+  toolbay webhook ls <slug>
+  toolbay webhook test <slug> <id>
+  toolbay webhook toggle <slug> <id> --disable   # or --enable
+  toolbay webhook rm <slug> <id>
+  ```
+- **SSRF Protection**: By default (`TOOLBAY_ALLOW_PRIVATE_WEBHOOKS=false`), ToolBay blocks outbound webhook deliveries to loopback, link-local, and private/RFC1918 IP ranges.
+- **Signature Verification**: Every delivery includes `X-ToolBay-Event`, `X-ToolBay-Timestamp` (Unix seconds), `X-ToolBay-Delivery`, and `X-ToolBay-Signature: sha256=<hex>` computed as HMAC-SHA256 over `"<timestamp>.<rawBody>"` using your `whsec_...` secret:
+
+```js
+import crypto from 'node:crypto';
+
+export function verifyToolBayWebhook({ rawBody, timestamp, signatureHeader, secret }) {
+  const expected =
+    'sha256=' +
+    crypto.createHmac('sha256', secret).update(`${timestamp}.${rawBody}`).digest('hex');
+  const a = Buffer.from(expected, 'utf8');
+  const b = Buffer.from(String(signatureHeader || ''), 'utf8');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+```

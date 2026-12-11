@@ -57,9 +57,9 @@ toolbay login --server https://toolbay.kapukapu.cn --device
 ## Deploy & Manage Micro-Apps
 
 ```bash
-# Deploy (optionally protect with a 4-32 char passcode, ACLs, proxy allowlist, custom OG image, or search indexing)
+# Deploy (optionally protect with a 4-32 char passcode, ACLs, proxy allowlist, OG image, search indexing, or declarative API spec)
 toolbay deploy ./index.html --slug team-lunch --name "团队午餐拼单" --allow-index true
-toolbay deploy ./dist --slug plugin-market --table-acl "submissions:append_only" --kv-readonly true --proxy-allow "api.github.com/repos/*" --og-image ./og.png
+toolbay deploy ./dist --slug plugin-market --table-acl "submissions:append_only" --kv-readonly true --proxy-allow "api.github.com/repos/*" --og-image ./og.png --api-spec ./toolbay.api.json
 toolbay deploy ./dist --slug weekly-report --visibility private --passcode 8899 --allow-index false
 
 # List, inspect versions, rollback, and configure sharing, remix, proxy allowlist, OG card & search indexing opt-in
@@ -88,17 +88,33 @@ toolbay feedback team-lunch --status open --json
 toolbay feedback resolve team-lunch <id>
 toolbay feedback reopen team-lunch <id>
 
-# Table ACLs, Online KV / table CRUD (@file.json supported) & Agent skill
+# Table ACLs, filtered table queries, optimistic locking CRUD (@file.json supported) & Agent skill
 toolbay table acl plugin-market --json
 toolbay table acl plugin-market submissions append_only --json
 toolbay data summary team-lunch --json
-toolbay data query team-lunch orders --json
+toolbay data query team-lunch orders --where status:open,paid:false --q noodles --sort -created --limit 50 --offset 0 --json
 toolbay data add plugin-market plugins @row.json --json
-toolbay data update plugin-market plugins <id> '{"status":"approved"}' [--replace] --json
+toolbay data update plugin-market plugins <id> '{"status":"approved"}' [--replace] [--expect '{"status":"pending"}'] [--expected-updated <ts>] --json
 toolbay data rm plugin-market plugins <id> --json
 toolbay kv set plugin-market catalog @catalog.json --json
 toolbay sdk
 toolbay skill install --agent all
+
+# Declarative App APIs, OpenAPI 3.1, semantic Actions & Per-App MCP (/mcp/{slug})
+toolbay api spec get team-lunch --json
+toolbay api spec set team-lunch ./toolbay.api.json
+toolbay api spec rm team-lunch
+toolbay api openapi team-lunch --json
+toolbay api actions team-lunch
+toolbay api call team-lunch approve_order --params '{"id":"row_1"}'
+toolbay api mcp team-lunch
+
+# Signed Outbound Webhooks (HMAC-SHA256 via X-ToolBay-Signature)
+toolbay webhook ls team-lunch
+toolbay webhook add team-lunch --url https://hooks.example.com/toolbay --events row.created,action.executed --description "Order alerts"
+toolbay webhook toggle team-lunch <id> --disable   # or --enable / --enabled true|false
+toolbay webhook test team-lunch <id>
+toolbay webhook rm team-lunch <id>
 
 # Scoped Personal API Tokens for CI/CD
 toolbay token ls --json

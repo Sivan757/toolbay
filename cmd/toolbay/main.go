@@ -56,6 +56,7 @@ func main() {
 	svc := service.New(app, casStore)
 	svc.ConfigureQuotas(cfg.MaxToolsPerUser, cfg.MaxVersionsPerTool, cfg.RequireInviteCode)
 	svc.ConfigureBlobLimits(cfg.MaxBlobBytes, cfg.MaxBlobTotalBytes)
+	svc.ConfigureWebhooks(cfg.AllowPrivateWebhooks)
 	authProvider := auth.NewProvider(app, cfg.AuthPBURL)
 	signer := token.NewSigner(cfg.Secret)
 
@@ -88,7 +89,7 @@ func main() {
 			if strings.HasPrefix(p, "/api/") {
 				return e.NotFoundError("not found", nil)
 			}
-			if strings.HasPrefix(p, "/_/") || p == "/_" || p == "/mcp" {
+			if strings.HasPrefix(p, "/_/") || p == "/_" || p == "/mcp" || strings.HasPrefix(p, "/mcp/") {
 				return e.Next()
 			}
 			if strings.HasPrefix(p, "/assets/") {
