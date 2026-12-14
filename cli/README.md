@@ -151,6 +151,7 @@ toolbay admin backup -o ./toolbay-backup.db --json
 - `ToolBay.auth` (`getUser()`, `login(redirectPath?)`, `logout()`) — sandbox-aware user identity helpers (`await ToolBay.auth.getUser()` returns the signed-in user or `null`) without exposing Studio cookies to third-party scripts.
 - `ToolBay.blobs` (`upload(packageId, version, file)`, `versions(packageId)`, `list()`, `remove(packageId, version)`) — owner-bound immutable `.zip` / `.tar.gz` / `.tgz` package release hosting with public `GET /_blobs/{slug}/{pkg}/versions.json` manifests and CLI inspection (`toolbay blobs ls|rm`).
 - `await ToolBay.proxy.githubRepo(owner, repo)` — safe cached GitHub repository metadata proxy (`GET /_proxy/github/repos/{owner}/{repo}`) gated by per-app `proxy_allow` allowlists (`--proxy-allow api.github.com/repos/*` or `--proxy-allow none`).
+- `ToolBay.pwa` (`isStandalone()`, `canInstall()`, `promptInstall()`, `onInstallable(cb)`) — built-in PWA installability helpers paired with auto-generated micro-app `manifest.webmanifest` and versioned `sw.js` offline caching.
 
 ## Agent 反馈闭环迭代流
 

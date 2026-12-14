@@ -27,6 +27,7 @@
 - **内置 PV/UV 统计与版本化反馈**：自动统计访问量与独立访客，支持 `ToolBay.track(event)` 自定义事件埋点与 `ToolBay.feedback()` 分版本用户反馈流转（`open` / `resolved`）。
 - **AI 原生 CLI、Agent Skill 与 MCP**：提供零依赖 `toolbay` CLI（`v0.6.0`，支持浏览器 OAuth2 PKCE 与无头 `--device` 授权）、面向 Claude Code / Cursor / Codex / Antigravity 的标准 `SKILL.md`，以及 Streamable HTTP MCP 服务（`/mcp`）。
 - **全栈 SEO 与专题发现**：支持应用级 `allow_index` 收录开关、自动归一化 `canonical`、纯 Go 生成的 `1200×630` 动态 OG 分享卡片（`/_sdk/og/{slug}.png`）、`/robots.txt`、动态 `/sitemap.xml`、服务端渲染专题目录页 `/explore`，以及私有/退场页面的 `noindex` 严格隔离。
+- **开箱即用 PWA 支持（Studio 与托管微应用）**：ToolBay Studio 与所有托管微应用均自动提供 `manifest.webmanifest`、带离线回退与版本缓存清理的 `sw.js` Service Worker、桌面/主屏幕图标兜底、CSP `worker-src`/`manifest-src` 放行以及 `ToolBay.pwa` 安装辅助 API（`isStandalone()`、`canInstall()`、`promptInstall()`、`onInstallable()`）。
 - **单节点运维套件**：支持批量合并刷盘统计、CAS 孤儿文件垃圾回收、SQLite `VACUUM INTO` 在线热备份（`toolbay admin status|gc|backup` 与管理台 **系统存储与维护** 面板），以及内置 PoW / Cloudflare Turnstile 防刷与邀请码配额体系。
 
 ---

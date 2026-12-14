@@ -27,6 +27,7 @@
 - **Built-in Analytics & Versioned Feedback**: Automatic PV/UV tracking, custom `ToolBay.track(event)` funnels, and version-scoped `ToolBay.feedback()` workflows (`open` / `resolved`).
 - **AI-Native CLI, Agent Skill & MCP**: First-class `toolbay` CLI (`v0.6.0`) with browser OAuth2 PKCE / headless `--device` flow, canonical Agent `SKILL.md` for Claude Code / Cursor / Codex / Antigravity, and a built-in Streamable HTTP MCP server (`/mcp`).
 - **Built-in SEO & Social Discovery**: Per-app `allow_index` controls, prioritized `canonical`, dynamic `1200×630` PNG/SVG Open Graph cards (`/_sdk/og/{slug}.png`), `/robots.txt`, dynamic `/sitemap.xml`, server-rendered `/explore` topic hub, and strict `noindex` isolation for private or sunsetting apps.
+- **Built-in PWA Support (Studio & Micro-Apps)**: Both ToolBay Studio and every hosted micro-app automatically ship web app manifests (`manifest.webmanifest`), Service Workers (`sw.js`) with offline fallback, adaptive/maskable icons, CSP `worker-src`/`manifest-src` support, and the `ToolBay.pwa` install helper API (`isStandalone()`, `canInstall()`, `promptInstall()`, `onInstallable()`).
 - **Production Single-Node Ops**: Batched analytics writes, CAS orphan garbage collection, SQLite `VACUUM INTO` hot backups (`toolbay admin status|gc|backup` and Admin Web UI **系统存储与维护**), plus built-in PoW / Cloudflare Turnstile anti-spam and optional invite-only quotas.
 
 ---

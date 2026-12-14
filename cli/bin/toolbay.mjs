@@ -246,6 +246,11 @@ function printSDKGuide() {
   await ToolBay.blobs.remove(packageId, version)             -> delete release (owner-authenticated)
 
   await ToolBay.proxy.githubRepo(owner, repo)                -> safe cached GitHub repo info (GET /_proxy/github/repos/{owner}/{repo}; requires --proxy-allow)
+
+  ToolBay.pwa.isStandalone()                                 -> true when launched as an installed PWA
+  ToolBay.pwa.canInstall()                                   -> true when browser install prompt is available
+  await ToolBay.pwa.promptInstall()                          -> trigger install prompt -> { outcome: 'accepted'|'dismissed'|'unavailable' }
+  ToolBay.pwa.onInstallable(cb)                              -> subscribe to install readiness; returns unsubscribe fn
 `);
 }
 

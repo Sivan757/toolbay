@@ -96,6 +96,7 @@
         blobsBase: blobsBase,
         proxyBase: proxyBase,
         proxyAllow: ctx.proxyAllow || [],
+        pwa: ctx.pwa || null,
         lifecycle: ctx.lifecycle || { status: 'active' }
       };
     },
@@ -342,8 +343,99 @@
         }
         return res.json();
       }
+    },
+
+    pwa: {
+      isStandalone: function () {
+        try {
+          if (global.matchMedia && global.matchMedia('(display-mode: standalone)').matches) {
+            return true;
+          }
+          if (global.navigator && global.navigator.standalone === true) {
+            return true;
+          }
+        } catch (_) {}
+        return false;
+      },
+      canInstall: function () {
+        return Boolean(deferredInstallPrompt) && !ToolBay.pwa.isStandalone();
+      },
+      promptInstall: async function () {
+        if (!deferredInstallPrompt) {
+          return { outcome: 'unavailable' };
+        }
+        var ev = deferredInstallPrompt;
+        deferredInstallPrompt = null;
+        notifyInstallListeners();
+        try {
+          await ev.prompt();
+          var choice = await ev.userChoice;
+          return { outcome: (choice && choice.outcome) || 'dismissed' };
+        } catch (_) {
+          return { outcome: 'unavailable' };
+        }
+      },
+      onInstallable: function (cb) {
+        if (typeof cb !== 'function') return function () {};
+        installListeners.push(cb);
+        try {
+          cb(ToolBay.pwa.canInstall());
+        } catch (_) {}
+        return function () {
+          var idx = installListeners.indexOf(cb);
+          if (idx !== -1) installListeners.splice(idx, 1);
+        };
+      }
     }
   };
+
+  var deferredInstallPrompt = null;
+  var installListeners = [];
+
+  function notifyInstallListeners() {
+    var ready = ToolBay.pwa.canInstall();
+    for (var i = 0; i < installListeners.length; i++) {
+      try {
+        installListeners[i](ready);
+      } catch (_) {}
+    }
+  }
+
+  function initMicroAppPWA() {
+    if (ctx.preview || global.self !== global.top) return;
+    try {
+      global.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        deferredInstallPrompt = e;
+        notifyInstallListeners();
+      });
+      global.addEventListener('appinstalled', function () {
+        deferredInstallPrompt = null;
+        notifyInstallListeners();
+      });
+    } catch (_) {}
+
+    var pwa = ctx.pwa;
+    if (!pwa || !pwa.enabled || !pwa.swUrl) return;
+    if (!global.navigator || !('serviceWorker' in global.navigator)) return;
+    var isLocal =
+      global.location &&
+      (global.location.hostname === 'localhost' || global.location.hostname === '127.0.0.1');
+    if (!global.isSecureContext && !isLocal) return;
+
+    function registerSW() {
+      try {
+        global.navigator.serviceWorker
+          .register(pwa.swUrl, pwa.scope ? { scope: pwa.scope } : undefined)
+          .catch(function () {});
+      } catch (_) {}
+    }
+    if (global.document && global.document.readyState === 'complete') {
+      registerSW();
+    } else if (global.addEventListener) {
+      global.addEventListener('load', registerSW, { once: true });
+    }
+  }
 
   global.ToolBay = ToolBay;
 
@@ -404,6 +496,9 @@
         '.submit:disabled{opacity:.6;cursor:not-allowed}',
         '.msg{margin-top:6px;font-size:11.5px;min-height:16px;color:#059669}',
         '.msg.err{color:#dc2626}',
+        '.install-btn{width:100%;height:32px;margin-top:8px;border:1px solid #e2e8f0;border-radius:8px;background:#faf8f5;color:#0f172a;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;display:none;align-items:center;justify-content:center;gap:6px}',
+        '.install-btn.show{display:inline-flex}',
+        '.install-btn:hover{background:#f3efe8;border-color:#cbd5e1}',
         '.cta{margin-top:10px;padding-top:9px;border-top:1px solid #f1f5f9;font-size:11.5px;text-align:center}',
         '.cta a{color:#475569;text-decoration:none;font-weight:500}',
         '.cta a:hover{color:#0f172a;text-decoration:underline}'
@@ -505,6 +600,23 @@
       form.appendChild(submitBtn);
       form.appendChild(statusMsg);
       panel.appendChild(form);
+
+      var installBtn = global.document.createElement('button');
+      installBtn.type = 'button';
+      installBtn.className = 'install-btn';
+      installBtn.textContent = '安装此微应用到桌面';
+      installBtn.addEventListener('click', function () {
+        ToolBay.pwa.promptInstall().then(function (res) {
+          if (res && res.outcome === 'accepted') {
+            msg.className = 'msg';
+            msg.textContent = '已添加到桌面，可像原生应用一样打开。';
+          }
+        });
+      });
+      panel.appendChild(installBtn);
+      ToolBay.pwa.onInstallable(function (ready) {
+        installBtn.className = 'install-btn' + (ready ? ' show' : '');
+      });
 
       if (ctx.studioUrl) {
         var cta = global.document.createElement('div');
@@ -779,6 +891,7 @@
     }
   }
 
+  initMicroAppPWA();
   mountLifecycleBanner();
   mountToolBayWidget();
 })(window);

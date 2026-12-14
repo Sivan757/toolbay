@@ -6,6 +6,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.8.0] - 2026-12-14
+
+### English
+
+#### Added
+- **Full PWA Support for Studio & Hosted Micro-Apps**:
+  - Added `manifest.webmanifest`, service worker (`sw.js`), offline fallback page, adaptive/maskable icons, `?view=console` shortcut, and a header install button (`usePWAInstall`) for ToolBay Studio.
+  - Added automatic PWA capabilities for every hosted micro-app: dynamically generated `manifest.webmanifest` (extracting `<meta name="theme-color">` and custom bundle icons or falling back to built-in `/_sdk/pwa/*.png` assets), scoped `sw.js` with `Service-Worker-Allowed` and offline caching, `worker-src` + `manifest-src` CSP support, the `ToolBay.pwa` SDK (`isStandalone`, `canInstall`, `promptInstall`, `onInstallable`), and an in-widget desktop install button.
+
+#### Changed
+- **Refined Authentication Modal UI (`AuthModal`)**:
+  - Redesigned the login and registration dialog with a brand header, inline field icons, show/hide password toggles, `Escape` dismissal, collapsible registration terms disclosure, and smoother mode switching.
+
+### 中文
+
+#### 新增
+- **Studio 与托管微应用全栈 PWA 支持**：
+  - 为 ToolBay Studio 新增 `manifest.webmanifest`、带离线回退页面与版本缓存管理的 `sw.js` Service Worker、多尺寸/自适应桌面图标、`?view=console` 快捷方式及顶部「安装应用」入口（`usePWAInstall`）。
+  - 为所有托管微应用自动注入 PWA 能力：按应用元数据与页面 `theme-color` 自动生成 `manifest.webmanifest`（优先复用应用自带图标，缺省回退 `/_sdk/pwa/*.png`），自动下发带 `Service-Worker-Allowed` 作用域的 `sw.js`，放行 CSP `worker-src` 与 `manifest-src`，并在沙箱注入 `ToolBay.pwa` SDK（`isStandalone`、`canInstall`、`promptInstall`、`onInstallable`）及悬浮反馈面板安装按钮。
+
+#### 优化
+- **登录注册弹窗界面升级（`AuthModal`）**：
+  - 重构登录/注册表单布局，补充品牌顶栏、输入框图标与密码明暗切换、支持 `Escape` 快捷关闭、折叠式注册声明详情以及更清晰的状态反馈与模式切换交互。
+
+---
+
 ## [0.7.1] - 2026-12-11
 
 ### English

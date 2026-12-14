@@ -28,7 +28,7 @@ func TestBuildCSP(t *testing.T) {
 	if strings.Contains(strict, "https:") {
 		t.Fatalf("strict intranet CSP should not allow https: scripts: %s", strict)
 	}
-	for _, directive := range []string{"form-action 'self' http://10.0.0.1:6081;", "base-uri 'none';", "object-src 'none';"} {
+	for _, directive := range []string{"worker-src 'self' http://10.0.0.1:6081 blob:;", "manifest-src 'self' http://10.0.0.1:6081;", "form-action 'self' http://10.0.0.1:6081;", "base-uri 'none';", "object-src 'none';"} {
 		if !strings.Contains(strict, directive) {
 			t.Fatalf("expected strict CSP to contain %q: %s", directive, strict)
 		}
@@ -41,7 +41,7 @@ func TestBuildCSP(t *testing.T) {
 	if !strings.Contains(withCDN, "connect-src 'self' http://10.0.0.1:6081;") {
 		t.Fatalf("CDN mode must still lock down connect-src: %s", withCDN)
 	}
-	for _, directive := range []string{"form-action 'self' http://10.0.0.1:6081;", "base-uri 'none';", "object-src 'none';"} {
+	for _, directive := range []string{"worker-src 'self' http://10.0.0.1:6081 blob:;", "manifest-src 'self' http://10.0.0.1:6081;", "form-action 'self' http://10.0.0.1:6081;", "base-uri 'none';", "object-src 'none';"} {
 		if !strings.Contains(withCDN, directive) {
 			t.Fatalf("expected CDN CSP to contain %q: %s", directive, withCDN)
 		}

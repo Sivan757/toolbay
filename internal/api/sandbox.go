@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/pocketbase/pocketbase/core"
+	"github.com/Sivan757/toolbay/internal/cas"
 	"github.com/Sivan757/toolbay/internal/config"
 	"github.com/Sivan757/toolbay/internal/scanner"
 	"github.com/Sivan757/toolbay/internal/service"
@@ -123,6 +124,8 @@ func NewSandboxServerWithOptions(addr string, svc *service.Service, signer *toke
 	mux.HandleFunc("GET /_sdk/logo.png", func(w http.ResponseWriter, r *http.Request) {
 		serveEmbeddedAsset(w, r, "image/png", logoHash, brandLogoPNG)
 	})
+
+	registerSandboxPWARoutes(mux)
 
 	mux.HandleFunc("GET /_sdk/og/default.png", func(w http.ResponseWriter, r *http.Request) {
 		pngBytes, err := RenderDefaultOGPNG()
@@ -400,9 +403,23 @@ func (h *sandboxHandler) serveTool(w http.ResponseWriter, r *http.Request, slug,
 
 	fileEntry, ok := manifest[targetFile]
 	if !ok {
-		if targetFile == "favicon.ico" {
+		switch targetFile {
+		case "favicon.ico":
 			serveFaviconFallback(w, r)
 			return
+		case "apple-touch-icon.png":
+			serveEmbeddedAsset(w, r, "image/png", appleTouchIconHash, appleTouchIconPNG)
+			return
+		case "manifest.webmanifest":
+			if version == 0 {
+				h.serveToolPWAManifest(w, r, toolRec, verRec, manifest, requestOrigin(r), wildcardMode)
+				return
+			}
+		case "sw.js":
+			if version == 0 {
+				h.serveToolPWAServiceWorker(w, r, toolRec, wildcardMode)
+				return
+			}
 		}
 		http.NotFound(w, r)
 		return
@@ -524,7 +541,7 @@ func (h *sandboxHandler) serveTool(w http.ResponseWriter, r *http.Request, slug,
 			h.customDomains,
 			selfOrigin,
 		)
-		rendered := injectSDKContext(rawBytes, selfOrigin, h.studioURL, canonicalURL, toolRec, verNum, tok, isPreview, indexable)
+		rendered := injectSDKContext(rawBytes, selfOrigin, h.studioURL, canonicalURL, toolRec, verNum, version > 0, wildcardMode, manifest, tok, isPreview, indexable)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if r.Method == http.MethodHead {
 			return
@@ -535,7 +552,10 @@ func (h *sandboxHandler) serveTool(w http.ResponseWriter, r *http.Request, slug,
 
 	etag := `"` + fileEntry.Hash + `"`
 	w.Header().Set("ETag", etag)
-	if version > 0 {
+	if targetFile == "sw.js" {
+		w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+		w.Header().Set("Service-Worker-Allowed", toolPWAScope(normSlug, wildcardMode))
+	} else if version > 0 {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	} else {
 		w.Header().Set("Cache-Control", "public, max-age=300")
@@ -546,6 +566,11 @@ func (h *sandboxHandler) serveTool(w http.ResponseWriter, r *http.Request, slug,
 	}
 
 	ctype := mime.TypeByExtension(ext)
+	if ext == ".webmanifest" {
+		ctype = "application/manifest+json; charset=utf-8"
+	} else if targetFile == "sw.js" {
+		ctype = "application/javascript; charset=utf-8"
+	}
 	if ctype == "" {
 		ctype = http.DetectContentType(rawBytes)
 	}
@@ -556,14 +581,17 @@ func (h *sandboxHandler) serveTool(w http.ResponseWriter, r *http.Request, slug,
 	_, _ = w.Write(rawBytes)
 }
 
-func injectSDKContext(html []byte, selfOrigin, studioURL, canonicalURL string, toolRec *core.Record, version int, tok string, isPreview, indexable bool) []byte {
+func injectSDKContext(html []byte, selfOrigin, studioURL, canonicalURL string, toolRec *core.Record, version int, isPinnedVersion, wildcardMode bool, manifest map[string]cas.FileEntry, tok string, isPreview, indexable bool) []byte {
 	slug := toolRec.GetString("slug")
 	toolName := toolRec.GetString("name")
+	pwaScope := toolPWAScope(slug, wildcardMode)
 
 	iconSnippet := ""
 	if !iconLinkRe.Match(html) {
 		iconSnippet = fmt.Sprintf(`<link rel="icon" type="image/png" sizes="64x64" href="%s/_sdk/favicon.png?v=%s">`, selfOrigin, faviconHash)
 	}
+
+	pwaSnippet := BuildSandboxPWAHead(html, selfOrigin, pwaScope, toolRec, version, manifest)
 
 	seoSnippet := BuildSandboxSEOHead(html, SandboxSEOOptions{
 		ToolRec:      toolRec,
@@ -593,6 +621,12 @@ func injectSDKContext(html []byte, selfOrigin, studioURL, canonicalURL string, t
 		"proxyBase":  selfOrigin + "/_proxy/" + slug,
 		"proxyAllow": proxyAllow,
 		"token":      tok,
+		"pwa": map[string]any{
+			"enabled":     !isPreview && !isPinnedVersion,
+			"scope":       pwaScope,
+			"manifestUrl": fmt.Sprintf("%smanifest.webmanifest?v=%d", pwaScope, version),
+			"swUrl":       fmt.Sprintf("%ssw.js?v=%d", pwaScope, version),
+		},
 		"lifecycle": map[string]any{
 			"status":      effLifecycle,
 			"sunsetAt":    toolRec.GetString("sunset_at"),
@@ -604,8 +638,9 @@ func injectSDKContext(html []byte, selfOrigin, studioURL, canonicalURL string, t
 	}
 	ctxJSON, _ := json.Marshal(ctxPayload)
 	snippet := fmt.Sprintf(
-		`%s%s<script>window.__TOOLBAY_CTX__=%s;</script><script src="%s/_sdk/toolbay.js?v=%s"></script>`,
+		`%s%s%s<script>window.__TOOLBAY_CTX__=%s;</script><script src="%s/_sdk/toolbay.js?v=%s"></script>`,
 		iconSnippet,
+		pwaSnippet,
 		seoSnippet,
 		string(ctxJSON),
 		selfOrigin,

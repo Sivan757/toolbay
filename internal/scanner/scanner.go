@@ -176,6 +176,8 @@ func BuildCSPForOrigin(strictCSP, allowExternalCDN bool, selfOrigin string) stri
 			"img-src " + selfSources + " https: data: blob:; " +
 			"font-src " + selfSources + " https: data:; " +
 			"connect-src " + selfSources + "; " +
+			"worker-src " + selfSources + " blob:; " +
+			"manifest-src " + selfSources + "; " +
 			"form-action " + selfSources + "; " +
 			"base-uri 'none'; " +
 			"object-src 'none'; " +
@@ -183,6 +185,8 @@ func BuildCSPForOrigin(strictCSP, allowExternalCDN bool, selfOrigin string) stri
 	}
 	return "default-src " + selfSources + " data: blob: 'unsafe-inline' 'unsafe-eval'; " +
 		"connect-src " + selfSources + "; " +
+		"worker-src " + selfSources + " blob:; " +
+		"manifest-src " + selfSources + "; " +
 		"img-src " + selfSources + " data: blob:; " +
 		"font-src " + selfSources + " data:; " +
 		"form-action " + selfSources + "; " +

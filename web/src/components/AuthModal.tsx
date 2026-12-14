@@ -1,7 +1,20 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { motion } from 'motion/react';
-import { ShieldCheck, X } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  AlertCircle,
+  ChevronDown,
+  Eye,
+  EyeOff,
+  Loader2,
+  Lock,
+  Mail,
+  ShieldCheck,
+  Ticket,
+  User,
+  X,
+} from 'lucide-react';
 import { api, buildToolURL } from '../api';
+import { BrandMark } from './BrandMark';
 import { SpringTabs } from './motion';
 import { useToast } from './Toast';
 import type { PublicConfig, UserActor } from '../types';
@@ -146,6 +159,9 @@ async function solvePowChallenge(challenge: string, difficulty: number): Promise
   }
 }
 
+const INPUT_BASE_CLASS =
+  't-body w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)]/70 py-2.5 text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]/80 transition-all ease-studio hover:border-[var(--border-strong)] focus:border-[var(--accent)] focus:bg-[var(--bg-surface)] focus:outline-none focus:ring-[3px] focus:ring-[var(--accent)]/12';
+
 export const AuthModal: React.FC<AuthModalProps> = ({
   config,
   initialMode = 'login',
@@ -163,9 +179,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [inviteCode, setInviteCode] = useState(normalizedInitialInvite);
   const [password, setPassword] = useState('');
   const [passwordConfirm, setPasswordConfirm] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showPasswordConfirm, setShowPasswordConfirm] = useState(false);
   const [website, setWebsite] = useState('');
   const [acceptedTerms, setAcceptedTerms] = useState(false);
-  const [termsExpanded, setTermsExpanded] = useState(false);
+  const [termsOpen, setTermsOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submittingPhase, setSubmittingPhase] = useState<'idle' | 'pow' | 'submit'>('idle');
   const [error, setError] = useState('');
@@ -179,6 +197,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const turnstileSiteKey = config?.turnstile_site_key?.trim() || '';
   const termsUrl = config ? buildToolURL(config, 'terms') : '/terms';
   const privacyUrl = config ? buildToolURL(config, 'privacy') : '/privacy';
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
   useEffect(() => {
     const nextCode = (initialInviteCode || '').trim().toUpperCase();
@@ -264,6 +292,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         // ignore reset failure
       }
     }
+  };
+
+  const switchMode = (nextMode: 'login' | 'register') => {
+    setMode(nextMode);
+    setError('');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -365,39 +398,59 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-      className="fixed inset-0 z-[85] flex items-center justify-center bg-black/30 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[85] flex items-center justify-center bg-black/35 p-4 backdrop-blur-[3px]"
     >
       <motion.form
         onClick={(e) => e.stopPropagation()}
         onSubmit={handleSubmit}
-        initial={{ opacity: 0, y: 10, scale: 0.97 }}
+        initial={{ opacity: 0, y: 12, scale: 0.97 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: 6, scale: 0.97 }}
+        exit={{ opacity: 0, y: 8, scale: 0.97 }}
         transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-        className={`max-h-[90vh] w-full ${mode === 'register' ? 'max-w-md' : 'max-w-sm'} space-y-4 overflow-y-auto rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 shadow-2xl`}
+        className={`max-h-[92vh] w-full ${
+          mode === 'register' ? 'max-w-[440px]' : 'max-w-[392px]'
+        } overflow-y-auto rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-[0_24px_60px_-16px_rgba(23,22,21,0.24)] sm:p-6`}
       >
-        <div className="flex items-center justify-between">
+        {/* Header */}
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)]">
+              <BrandMark size={24} />
+            </div>
+            <div>
+              <h2 className="t-heading text-[var(--ink-primary)]">
+                {mode === 'login' ? '欢迎回到兔贝' : '创建兔贝账号'}
+              </h2>
+              <p className="t-sm text-[var(--ink-muted)]">
+                {mode === 'login'
+                  ? '登录后管理你的微应用与在线数据'
+                  : '一键发布单页微应用与云端存储'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="关闭登录窗口"
+            className="rounded-lg p-1.5 text-[var(--ink-muted)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Mode Switcher */}
+        <div className="mt-4">
           <SpringTabs
             layoutId="auth-modal-mode"
             size="sm"
             value={mode}
-            onChange={(m) => {
-              setMode(m);
-              setError('');
-            }}
+            onChange={switchMode}
+            className="grid w-full grid-cols-2"
             options={[
               { value: 'login', label: '登录' },
               { value: 'register', label: '注册账号' },
             ]}
           />
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="关闭登录窗口"
-            className="rounded-md p-1 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-          >
-            <X className="h-4 w-4" />
-          </button>
         </div>
 
         {/* Honeypot field */}
@@ -412,182 +465,279 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           aria-hidden="true"
         />
 
-        {mode === 'register' && (
-          <div>
-            <label className="t-sm mb-1.5 block font-medium text-[var(--ink-secondary)]">
-              {config?.require_invite ? '邀请码' : '邀请码（可选）'}
-            </label>
-            <input
-              required={Boolean(config?.require_invite)}
-              value={inviteCode}
-              onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
-              placeholder={config?.require_invite ? '请输入邀请码' : '如有邀请码可填写'}
-              autoCapitalize="characters"
-              spellCheck={false}
-              className="t-body t-mono w-full rounded-lg border border-[var(--border-hairline)] px-3 py-2 uppercase tracking-wider focus:border-[var(--accent)] focus:outline-none"
-            />
-          </div>
-        )}
+        {/* Form Fields */}
+        <div className="mt-4 space-y-3">
+          {mode === 'register' && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="t-sm mb-1 block font-medium text-[var(--ink-secondary)]">
+                  {config?.require_invite ? '邀请码' : '邀请码（可选）'}
+                </label>
+                <div className="relative">
+                  <Ticket className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted)]" />
+                  <input
+                    required={Boolean(config?.require_invite)}
+                    value={inviteCode}
+                    onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
+                    placeholder={config?.require_invite ? '填写邀请码' : '如有可填写'}
+                    autoCapitalize="characters"
+                    spellCheck={false}
+                    className={`${INPUT_BASE_CLASS} t-mono pl-9 pr-3 uppercase tracking-wider`}
+                  />
+                </div>
+              </div>
 
-        {mode === 'register' && (
-          <div>
-            <label className="t-sm mb-1.5 block font-medium text-[var(--ink-secondary)]">
-              昵称（可选）
-            </label>
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="例如：林晓宇"
-              className="t-body w-full rounded-lg border border-[var(--border-hairline)] px-3 py-2 focus:border-[var(--accent)] focus:outline-none"
-            />
-          </div>
-        )}
-
-        <div>
-          <label className="t-sm mb-1.5 block font-medium text-[var(--ink-secondary)]">
-            邮箱地址
-          </label>
-          <input
-            required
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="name@company.com"
-            className="t-body w-full rounded-lg border border-[var(--border-hairline)] px-3 py-2 focus:border-[var(--accent)] focus:outline-none"
-          />
-        </div>
-
-        <div>
-          <label className="t-sm mb-1.5 block font-medium text-[var(--ink-secondary)]">
-            密码{mode === 'register' ? '（至少 8 位）' : ''}
-          </label>
-          <input
-            required
-            type="password"
-            minLength={mode === 'register' ? 8 : undefined}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="请输入密码"
-            className="t-body w-full rounded-lg border border-[var(--border-hairline)] px-3 py-2 focus:border-[var(--accent)] focus:outline-none"
-          />
-        </div>
-
-        {mode === 'register' && (
-          <div>
-            <label className="t-sm mb-1.5 block font-medium text-[var(--ink-secondary)]">
-              确认密码
-            </label>
-            <input
-              required
-              type="password"
-              minLength={8}
-              value={passwordConfirm}
-              onChange={(e) => setPasswordConfirm(e.target.value)}
-              placeholder="再次输入密码"
-              className="t-body w-full rounded-lg border border-[var(--border-hairline)] px-3 py-2 focus:border-[var(--accent)] focus:outline-none"
-            />
-          </div>
-        )}
-
-        {mode === 'register' && turnstileSiteKey && (
-          <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3">
-            <div className="t-sm mb-2 flex items-center gap-1.5 font-medium text-[var(--ink-secondary)]">
-              <ShieldCheck className="h-4 w-4 text-[var(--accent)]" />
-              <span>人机安全验证</span>
+              <div>
+                <label className="t-sm mb-1 block font-medium text-[var(--ink-secondary)]">
+                  昵称（可选）
+                </label>
+                <div className="relative">
+                  <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted)]" />
+                  <input
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="例如：林晓宇"
+                    autoComplete="nickname"
+                    className={`${INPUT_BASE_CLASS} pl-9 pr-3`}
+                  />
+                </div>
+              </div>
             </div>
-            {turnstileLoading && (
-              <p className="t-sm py-2 text-[var(--ink-muted)]">正在加载安全验证组件...</p>
-            )}
-            <div ref={turnstileContainerRef} className="min-h-[65px]" />
-            {turnstileError && (
-              <p className="t-sm mt-1.5 text-[var(--danger)]">{turnstileError}</p>
-            )}
-          </div>
-        )}
+          )}
 
-        {mode === 'register' && (
-          <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <span className="t-sm font-semibold text-[var(--ink-primary)]">
-                使用须知与免责声明
-              </span>
-              <button
-                type="button"
-                onClick={() => setTermsExpanded((v) => !v)}
-                className="t-sm shrink-0 font-medium text-[var(--accent)] hover:underline"
-              >
-                {termsExpanded ? '收起条款' : '展开全部'}
-              </button>
-            </div>
-            <div
-              className={`${
-                termsExpanded ? 'max-h-72' : 'max-h-28'
-              } space-y-1.5 overflow-y-auto pr-1 text-[13px] leading-relaxed text-[var(--ink-secondary)]`}
-            >
-              <p>
-                <strong className="font-medium text-[var(--ink-primary)]">1. 数据安全与隐私承诺：</strong>
-                兔贝（ToolBay）为个人独立开发与维护的项目，你发布的源码与在线数据会留存于平台服务器。我们尊重你的数据隐私，不会查阅或向第三方出售、共享用户未公开的数据，基础账号信息仅用于注册与登录鉴权；请切勿存放账号密码、隐私证件、商业机密或支付信息等敏感内容。
-              </p>
-              <p>
-                <strong className="font-medium text-[var(--ink-primary)]">2. 平台定位与环境维护：</strong>
-                本平台仅用于学习交流与轻量化创意 / Idea 验证。请共同维护健康合规的使用环境，严禁发布或传播任何违反法律法规、侵权、钓鱼诈骗、恶意攻击或危害网络安全的行为。
-              </p>
-              <p>
-                <strong className="font-medium text-[var(--ink-primary)]">3. 违规处理与反馈举报：</strong>
-                平台严格遵守法律法规，不对任何违法违规行为作任何背书。一经发现违规内容，将立即下架并封禁相关账号；如在使用中发现违规内容，请随时通过应用右下角「反馈」渠道向管理员举报。
-              </p>
-              <p>
-                <strong className="font-medium text-[var(--ink-primary)]">4. 免责声明：</strong>
-                平台仅提供中立的技术托管工具服务，使用者对其发布及应用内产生的一切内容独立承担全部责任，平台及开发者不承担任何连带责任。
-              </p>
-            </div>
-            <label className="mt-2.5 flex cursor-pointer items-start gap-2 border-t border-[var(--border-hairline)] pt-2.5 text-[13px] font-medium text-[var(--ink-primary)]">
+          <div>
+            <label className="t-sm mb-1 block font-medium text-[var(--ink-secondary)]">
+              邮箱地址
+            </label>
+            <div className="relative">
+              <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted)]" />
               <input
-                type="checkbox"
-                checked={acceptedTerms}
-                onChange={(e) => {
-                  setAcceptedTerms(e.target.checked);
-                  if (e.target.checked && (error.includes('免责声明') || error.includes('用户服务协议'))) {
-                    setError('');
-                  }
-                }}
-                className="mt-0.5 h-4 w-4 shrink-0 rounded border-[var(--border-strong)] accent-[var(--ink-primary)]"
+                required
+                type="email"
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="name@company.com"
+                className={`${INPUT_BASE_CLASS} pl-9 pr-3`}
               />
-              <span>
-                我已阅读并同意{' '}
-                <a
-                  href={termsUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  onClick={(e) => e.stopPropagation()}
-                  className="text-[var(--accent)] hover:underline"
-                >
-                  《用户服务协议》
-                </a>{' '}
-                与{' '}
-                <a
-                  href={privacyUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  onClick={(e) => e.stopPropagation()}
-                  className="text-[var(--accent)] hover:underline"
-                >
-                  《隐私保护政策》
-                </a>
-              </span>
-            </label>
+            </div>
           </div>
-        )}
 
-        {error && <p className="t-sm text-[var(--danger)]">{error}</p>}
+          <div className={mode === 'register' ? 'grid grid-cols-1 gap-3 sm:grid-cols-2' : ''}>
+            <div>
+              <label className="t-sm mb-1 block font-medium text-[var(--ink-secondary)]">
+                密码{mode === 'register' ? '（至少 8 位）' : ''}
+              </label>
+              <div className="relative">
+                <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted)]" />
+                <input
+                  required
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                  minLength={mode === 'register' ? 8 : undefined}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="请输入密码"
+                  className={`${INPUT_BASE_CLASS} pl-9 pr-9`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? '隐藏密码' : '显示密码'}
+                  tabIndex={-1}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-[var(--ink-muted)] transition-colors hover:text-[var(--ink-primary)]"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+            </div>
 
+            {mode === 'register' && (
+              <div>
+                <label className="t-sm mb-1 block font-medium text-[var(--ink-secondary)]">
+                  确认密码
+                </label>
+                <div className="relative">
+                  <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted)]" />
+                  <input
+                    required
+                    type={showPasswordConfirm ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    minLength={8}
+                    value={passwordConfirm}
+                    onChange={(e) => setPasswordConfirm(e.target.value)}
+                    placeholder="再次输入密码"
+                    className={`${INPUT_BASE_CLASS} pl-9 pr-9`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPasswordConfirm((v) => !v)}
+                    aria-label={showPasswordConfirm ? '隐藏确认密码' : '显示确认密码'}
+                    tabIndex={-1}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-[var(--ink-muted)] transition-colors hover:text-[var(--ink-primary)]"
+                  >
+                    {showPasswordConfirm ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {mode === 'register' && turnstileSiteKey && (
+            <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)]/70 px-3 py-2.5">
+              <div className="t-sm mb-1.5 flex items-center gap-1.5 font-medium text-[var(--ink-secondary)]">
+                <ShieldCheck className="h-4 w-4 text-[var(--accent)]" />
+                <span>人机安全验证</span>
+              </div>
+              {turnstileLoading && (
+                <p className="t-sm py-1 text-[var(--ink-muted)]">正在加载安全验证组件...</p>
+              )}
+              <div ref={turnstileContainerRef} className="min-h-[65px]" />
+              {turnstileError && (
+                <p className="t-sm mt-1 text-[var(--danger)]">{turnstileError}</p>
+              )}
+            </div>
+          )}
+
+          {/* Compact Agreement Section */}
+          {mode === 'register' && (
+            <div className="pt-0.5">
+              <div className="flex items-start justify-between gap-2">
+                <label className="t-sm flex cursor-pointer items-start gap-2 text-[var(--ink-secondary)] select-none">
+                  <input
+                    type="checkbox"
+                    checked={acceptedTerms}
+                    onChange={(e) => {
+                      setAcceptedTerms(e.target.checked);
+                      if (
+                        e.target.checked &&
+                        (error.includes('免责声明') || error.includes('用户服务协议'))
+                      ) {
+                        setError('');
+                      }
+                    }}
+                    className="mt-0.5 h-4 w-4 shrink-0 rounded border-[var(--border-strong)] accent-[var(--ink-primary)]"
+                  />
+                  <span className="leading-snug">
+                    我已阅读并同意{' '}
+                    <a
+                      href={termsUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className="font-medium text-[var(--ink-primary)] underline decoration-[var(--border-strong)] underline-offset-2 transition-colors hover:text-[var(--accent)] hover:decoration-[var(--accent)]"
+                    >
+                      服务协议
+                    </a>{' '}
+                    与{' '}
+                    <a
+                      href={privacyUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className="font-medium text-[var(--ink-primary)] underline decoration-[var(--border-strong)] underline-offset-2 transition-colors hover:text-[var(--accent)] hover:decoration-[var(--accent)]"
+                    >
+                      隐私政策
+                    </a>
+                  </span>
+                </label>
+
+                <button
+                  type="button"
+                  onClick={() => setTermsOpen((v) => !v)}
+                  aria-expanded={termsOpen}
+                  className="t-sm inline-flex shrink-0 items-center gap-0.5 font-medium text-[var(--ink-muted)] transition-colors hover:text-[var(--ink-primary)]"
+                >
+                  <span>须知</span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                      termsOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <AnimatePresence initial={false}>
+                {termsOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                    className="overflow-hidden"
+                  >
+                    <div className="t-sm mt-2 max-h-40 space-y-1.5 overflow-y-auto rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2.5 leading-relaxed text-[var(--ink-secondary)]">
+                      <p>
+                        <strong className="font-medium text-[var(--ink-primary)]">1. 隐私与数据：</strong>
+                        兔贝为个人独立维护项目，不出售或向第三方共享未公开数据；请勿存放账号密码、隐私证件、商业机密或支付信息。
+                      </p>
+                      <p>
+                        <strong className="font-medium text-[var(--ink-primary)]">2. 合规使用：</strong>
+                        仅用于学习交流与轻量化创意验证，严禁发布违法违规、侵权、钓鱼诈骗或危害网络安全的内容。
+                      </p>
+                      <p>
+                        <strong className="font-medium text-[var(--ink-primary)]">3. 违规处置：</strong>
+                        发现违规将立即下架并封禁账号，欢迎通过应用右下角「反馈」渠道举报。
+                      </p>
+                      <p>
+                        <strong className="font-medium text-[var(--ink-primary)]">4. 免责声明：</strong>
+                        平台仅提供中立技术托管服务，使用者对其发布及应用内产生的内容独立承担责任。
+                      </p>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          )}
+
+          {error && (
+            <div className="t-sm flex items-start gap-2 rounded-xl border border-rose-200/90 bg-rose-50/80 px-3 py-2 text-[var(--danger)]">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
+        </div>
+
+        {/* Submit CTA */}
         <button
           type="submit"
           disabled={submitting || (mode === 'register' && !acceptedTerms)}
-          className="t-body w-full rounded-lg bg-[var(--ink-primary)] py-2.5 font-medium text-white transition-opacity ease-studio hover:opacity-90 disabled:opacity-50"
+          className="t-body mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--ink-primary)] py-2.5 font-medium text-white shadow-sm transition-all ease-studio hover:opacity-92 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45"
         >
-          {submitLabel}
+          {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
+          <span>{submitLabel}</span>
         </button>
+
+        {/* Footer switch hint */}
+        <p className="t-sm mt-3.5 text-center text-[var(--ink-muted)]">
+          {mode === 'login' ? (
+            <>
+              还没有账号？{' '}
+              <button
+                type="button"
+                onClick={() => switchMode('register')}
+                className="font-medium text-[var(--ink-primary)] hover:text-[var(--accent)] hover:underline"
+              >
+                立即注册
+              </button>
+            </>
+          ) : (
+            <>
+              已有账号？{' '}
+              <button
+                type="button"
+                onClick={() => switchMode('login')}
+                className="font-medium text-[var(--ink-primary)] hover:text-[var(--accent)] hover:underline"
+              >
+                直接登录
+              </button>
+            </>
+          )}
+        </p>
       </motion.form>
     </motion.div>
   );

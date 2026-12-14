@@ -94,6 +94,13 @@ func main() {
 			}
 			if strings.HasPrefix(p, "/assets/") {
 				e.Response.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			} else if p == "/sw.js" {
+				e.Response.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+				e.Response.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+				e.Response.Header().Set("Service-Worker-Allowed", "/")
+			} else if p == "/manifest.webmanifest" {
+				e.Response.Header().Set("Content-Type", "application/manifest+json; charset=utf-8")
+				e.Response.Header().Set("Cache-Control", "public, max-age=3600")
 			} else if p == "/" || p == "/index.html" {
 				if raw, readErr := fs.ReadFile(webui.DistFS(), "index.html"); readErr == nil {
 					rendered := api.RenderStudioIndexHTML(raw, svc, cfg, e.Request)

@@ -62,6 +62,13 @@ await ToolBay.blobs.remove('eslint-helper', '1.0.0');
 
 // Safe cached GitHub repo metadata proxy (requires --proxy-allow opt-in, e.g. api.github.com/repos/*)
 const repo = await ToolBay.proxy.githubRepo('owner', 'repo'); // GET /_proxy/github/repos/{owner}/{repo}
+
+// Built-in PWA support (auto-generated manifest.webmanifest + sw.js + install prompt helper)
+const isInstalled = ToolBay.pwa.isStandalone();
+if (ToolBay.pwa.canInstall()) {
+  const { outcome } = await ToolBay.pwa.promptInstall(); // 'accepted' | 'dismissed' | 'unavailable'
+}
+const off = ToolBay.pwa.onInstallable((ready) => { /* toggle custom install button */ });
 ```
 
 > Tip: For community catalogs or marketplaces, pair `--kv-readonly true` (for CI-updated `catalog` KV via `toolbay kv set ... @catalog.json`) with `--table-acl submissions:append_only` (for visitor submissions).

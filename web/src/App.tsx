@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
-import { ArrowUpRight, ChevronDown, Lock, Plus, Search, Upload, X } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, Download, Lock, Plus, Search, Upload, X } from 'lucide-react';
 import { api, buildToolURL, getStoredJWT, setStoredJWT } from './api';
+import { usePWAInstall } from './pwa';
 import { AuthModal } from './components/AuthModal';
 import { BrandMark } from './components/BrandMark';
 import { CommandPalette } from './components/CommandPalette';
@@ -39,13 +40,15 @@ function getCategoryPillClass(category: string): string {
 
 function StudioShell() {
   const { notify } = useToast();
+  const { canInstall, promptInstall } = usePWAInstall();
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [user, setUser] = useState<UserActor | null>(null);
   const [quota, setQuota] = useState<QuotaSummary | null>(null);
   const [routePath, setRoutePath] = useState(() => window.location.pathname);
   const [view, setView] = useState<AppView>(() => {
     const p = window.location.pathname;
-    if (p === '/console') return 'console';
+    const params = new URLSearchParams(window.location.search);
+    if (p === '/console' || params.get('view') === 'console') return 'console';
     if (p === '/terms') return 'terms';
     if (p === '/privacy') return 'privacy';
     return 'gallery';
@@ -468,6 +471,23 @@ function StudioShell() {
             >
               {view === 'mcp' ? '广场' : 'AI 接入'}
             </button>
+
+            {canInstall && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const outcome = await promptInstall();
+                  if (outcome === 'accepted') {
+                    notify('已将兔贝 ToolBay 添加到桌面', 'success');
+                  }
+                }}
+                title="安装兔贝 ToolBay 到桌面"
+                className="t-sm inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">安装应用</span>
+              </button>
+            )}
 
             <button
               type="button"
