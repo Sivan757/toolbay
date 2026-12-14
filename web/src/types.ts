@@ -109,6 +109,8 @@ export interface ToolItem {
   has_passcode: boolean;
   has_custom_og_image?: boolean;
   og_image_tag?: string;
+  has_custom_thumbnail?: boolean;
+  thumbnail_tag?: string;
   pinned?: boolean;
   lifecycle_status?: ToolLifecycleStatus;
   sunset_at?: string;
@@ -147,6 +149,8 @@ export interface VersionItem {
   total_bytes: number;
   external_urls: string[];
   security_warnings: SecurityWarning[];
+  has_thumbnail?: boolean;
+  thumbnail_tag?: string;
   views_total?: number;
   open_feedback_count?: number;
   is_active: boolean;

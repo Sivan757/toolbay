@@ -5,6 +5,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
@@ -2702,5 +2703,235 @@ func TestSafeGitHubProxyAndSandboxRouting(t *testing.T) {
 	sandboxSrv.Handler.ServeHTTP(recHuge, reqHuge)
 	if recHuge.Code != http.StatusBadGateway {
 		t.Fatalf("expected 502 for oversized upstream body, got %d", recHuge.Code)
+	}
+}
+
+func TestManagementThumbnailUploadCachingAndPrivacy(t *testing.T) {
+	_, authProvider, _, mux, _ := makeAPITestEnv(t)
+
+	regOwner, err := authProvider.Register(t.Context(), auth.RegisterInput{
+		Email:           "thumb-owner@example.com",
+		Password:        "password123",
+		PasswordConfirm: "password123",
+		Name:            "ThumbOwner",
+	})
+	if err != nil {
+		t.Fatalf("register owner: %v", err)
+	}
+	regOther, err := authProvider.Register(t.Context(), auth.RegisterInput{
+		Email:           "thumb-other@example.com",
+		Password:        "password123",
+		PasswordConfirm: "password123",
+		Name:            "ThumbOther",
+	})
+	if err != nil {
+		t.Fatalf("register other: %v", err)
+	}
+
+	webpBytes, err := base64.StdEncoding.DecodeString("UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAwA0JaQAA3AA/vuUAAA=")
+	if err != nil {
+		t.Fatalf("decode webp fixture: %v", err)
+	}
+
+	// 1. Multipart publish with thumbnail (WebP) on public tool
+	var mpBuf bytes.Buffer
+	mw := multipart.NewWriter(&mpBuf)
+	_ = mw.WriteField("slug", "thumb-http")
+	_ = mw.WriteField("name", "Thumb HTTP")
+	_ = mw.WriteField("visibility", "public")
+	_ = mw.WriteField("html", "<html><body><h1>Thumb HTTP</h1></body></html>")
+	fw, _ := mw.CreateFormFile("thumbnail", "card.webp")
+	_, _ = fw.Write(webpBytes)
+	_ = mw.Close()
+
+	reqPub := httptest.NewRequest(http.MethodPost, "/api/toolbay/tools/publish", &mpBuf)
+	reqPub.Header.Set("Content-Type", mw.FormDataContentType())
+	reqPub.Header.Set("Authorization", "Bearer "+regOwner.Token)
+	recPub := httptest.NewRecorder()
+	mux.ServeHTTP(recPub, reqPub)
+	if recPub.Code != http.StatusCreated {
+		t.Fatalf("publish with thumbnail: %d %s", recPub.Code, recPub.Body.String())
+	}
+	var pubResp struct {
+		Tool    service.ToolDTO    `json:"tool"`
+		Version service.VersionDTO `json:"version"`
+	}
+	_ = json.Unmarshal(recPub.Body.Bytes(), &pubResp)
+	if !pubResp.Tool.HasCustomThumbnail || len(pubResp.Tool.ThumbnailTag) != 8 || !pubResp.Version.HasThumbnail {
+		t.Fatalf("expected thumbnail metadata in publish response, got tool=%+v ver=%+v", pubResp.Tool, pubResp.Version)
+	}
+
+	// Public GET with matching ?h=<tag> returns 200, image/webp, immutable cache, ETag, and 304 on If-None-Match
+	reqThumb := httptest.NewRequest(http.MethodGet, "/api/toolbay/public/tools/thumb-http/thumbnail?h="+pubResp.Tool.ThumbnailTag, nil)
+	recThumb := httptest.NewRecorder()
+	mux.ServeHTTP(recThumb, reqThumb)
+	if recThumb.Code != http.StatusOK {
+		t.Fatalf("GET public thumbnail: %d %s", recThumb.Code, recThumb.Body.String())
+	}
+	if recThumb.Header().Get("Content-Type") != "image/webp" ||
+		recThumb.Header().Get("X-Content-Type-Options") != "nosniff" ||
+		recThumb.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" ||
+		!bytes.Equal(recThumb.Body.Bytes(), webpBytes) {
+		t.Fatalf("unexpected public thumbnail headers/body: ct=%q cc=%q etag=%q len=%d",
+			recThumb.Header().Get("Content-Type"), recThumb.Header().Get("Cache-Control"), recThumb.Header().Get("ETag"), recThumb.Body.Len())
+	}
+	etag := recThumb.Header().Get("ETag")
+
+	reqNoTag := httptest.NewRequest(http.MethodGet, "/api/toolbay/public/tools/thumb-http/thumbnail", nil)
+	recNoTag := httptest.NewRecorder()
+	mux.ServeHTTP(recNoTag, reqNoTag)
+	if recNoTag.Code != http.StatusOK || recNoTag.Header().Get("Cache-Control") != "public, max-age=300" {
+		t.Fatalf("expected short public cache without ?h=, got %d cc=%q", recNoTag.Code, recNoTag.Header().Get("Cache-Control"))
+	}
+
+	req304 := httptest.NewRequest(http.MethodGet, "/api/toolbay/public/tools/thumb-http/thumbnail?h="+pubResp.Tool.ThumbnailTag, nil)
+	req304.Header.Set("If-None-Match", etag)
+	rec304 := httptest.NewRecorder()
+	mux.ServeHTTP(rec304, req304)
+	if rec304.Code != http.StatusNotModified {
+		t.Fatalf("expected 304 on matching If-None-Match, got %d", rec304.Code)
+	}
+
+	// 2. PUT /thumbnail?version=1 with PNG & DELETE /thumbnail -> 404 until fallback og_image is uploaded
+	img := image.NewRGBA(image.Rect(0, 0, 80, 50))
+	img.Set(0, 0, color.RGBA{R: 0x10, G: 0xB9, B: 0x81, A: 0xFF})
+	var pngBuf bytes.Buffer
+	_ = png.Encode(&pngBuf, img)
+	pngBytes := pngBuf.Bytes()
+
+	var putMP bytes.Buffer
+	pmw := multipart.NewWriter(&putMP)
+	pfw, _ := pmw.CreateFormFile("file", "thumb.png")
+	_, _ = pfw.Write(pngBytes)
+	_ = pmw.Close()
+
+	reqPut := httptest.NewRequest(http.MethodPut, "/api/toolbay/tools/thumb-http/thumbnail?version=1", &putMP)
+	reqPut.Header.Set("Content-Type", pmw.FormDataContentType())
+	reqPut.Header.Set("Authorization", "Bearer "+regOwner.Token)
+	recPut := httptest.NewRecorder()
+	mux.ServeHTTP(recPut, reqPut)
+	if recPut.Code != http.StatusOK {
+		t.Fatalf("PUT thumbnail: %d %s", recPut.Code, recPut.Body.String())
+	}
+
+	reqDel := httptest.NewRequest(http.MethodDelete, "/api/toolbay/tools/thumb-http/thumbnail?version=1", nil)
+	reqDel.Header.Set("Authorization", "Bearer "+regOwner.Token)
+	recDel := httptest.NewRecorder()
+	mux.ServeHTTP(recDel, reqDel)
+	if recDel.Code != http.StatusOK {
+		t.Fatalf("DELETE thumbnail: %d %s", recDel.Code, recDel.Body.String())
+	}
+
+	reqGone := httptest.NewRequest(http.MethodGet, "/api/toolbay/public/tools/thumb-http/thumbnail", nil)
+	recGone := httptest.NewRecorder()
+	mux.ServeHTTP(recGone, reqGone)
+	if recGone.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 after deleting thumbnail with no og_image, got %d", recGone.Code)
+	}
+
+	// Uploading og-image acts as fallback for thumbnail endpoint
+	var ogMP bytes.Buffer
+	omw := multipart.NewWriter(&ogMP)
+	ofw, _ := omw.CreateFormFile("file", "og.png")
+	_, _ = ofw.Write(pngBytes)
+	_ = omw.Close()
+	reqOG := httptest.NewRequest(http.MethodPut, "/api/toolbay/tools/thumb-http/og-image", &ogMP)
+	reqOG.Header.Set("Content-Type", omw.FormDataContentType())
+	reqOG.Header.Set("Authorization", "Bearer "+regOwner.Token)
+	recOG := httptest.NewRecorder()
+	mux.ServeHTTP(recOG, reqOG)
+	if recOG.Code != http.StatusOK {
+		t.Fatalf("PUT og-image: %d %s", recOG.Code, recOG.Body.String())
+	}
+	var ogResp struct {
+		Tool service.ToolDTO `json:"tool"`
+	}
+	_ = json.Unmarshal(recOG.Body.Bytes(), &ogResp)
+	reqFallback := httptest.NewRequest(http.MethodGet, "/api/toolbay/public/tools/thumb-http/thumbnail?h="+ogResp.Tool.OGImageTag, nil)
+	recFallback := httptest.NewRecorder()
+	mux.ServeHTTP(recFallback, reqFallback)
+	if recFallback.Code != http.StatusOK || recFallback.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" || !bytes.Equal(recFallback.Body.Bytes(), pngBytes) {
+		t.Fatalf("expected fallback og_image thumbnail 200 immutable, got %d cc=%q", recFallback.Code, recFallback.Header().Get("Cache-Control"))
+	}
+
+	// 3. Privacy isolation: private tool & public passcode-protected tool return 404 on public endpoint
+	var privMP bytes.Buffer
+	prmw := multipart.NewWriter(&privMP)
+	_ = prmw.WriteField("slug", "thumb-priv")
+	_ = prmw.WriteField("name", "Thumb Priv")
+	_ = prmw.WriteField("visibility", "private")
+	_ = prmw.WriteField("html", "<html><body>Priv</body></html>")
+	prfw, _ := prmw.CreateFormFile("thumbnail", "priv.png")
+	_, _ = prfw.Write(pngBytes)
+	_ = prmw.Close()
+	reqPrivPub := httptest.NewRequest(http.MethodPost, "/api/toolbay/tools/publish", &privMP)
+	reqPrivPub.Header.Set("Content-Type", prmw.FormDataContentType())
+	reqPrivPub.Header.Set("Authorization", "Bearer "+regOwner.Token)
+	recPrivPub := httptest.NewRecorder()
+	mux.ServeHTTP(recPrivPub, reqPrivPub)
+	if recPrivPub.Code != http.StatusCreated {
+		t.Fatalf("publish private tool: %d %s", recPrivPub.Code, recPrivPub.Body.String())
+	}
+	var privResp struct {
+		Tool service.ToolDTO `json:"tool"`
+	}
+	_ = json.Unmarshal(recPrivPub.Body.Bytes(), &privResp)
+
+	reqPrivPublic := httptest.NewRequest(http.MethodGet, "/api/toolbay/public/tools/thumb-priv/thumbnail?h="+privResp.Tool.ThumbnailTag, nil)
+	recPrivPublic := httptest.NewRecorder()
+	mux.ServeHTTP(recPrivPublic, reqPrivPublic)
+	if recPrivPublic.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 on public endpoint for private tool, got %d", recPrivPublic.Code)
+	}
+
+	reqPrivOther := httptest.NewRequest(http.MethodGet, "/api/toolbay/tools/thumb-priv/thumbnail?h="+privResp.Tool.ThumbnailTag, nil)
+	reqPrivOther.Header.Set("Authorization", "Bearer "+regOther.Token)
+	recPrivOther := httptest.NewRecorder()
+	mux.ServeHTTP(recPrivOther, reqPrivOther)
+	if recPrivOther.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for non-owner private thumbnail, got %d", recPrivOther.Code)
+	}
+
+	reqPrivOwner := httptest.NewRequest(http.MethodGet, "/api/toolbay/tools/thumb-priv/thumbnail?h="+privResp.Tool.ThumbnailTag, nil)
+	reqPrivOwner.Header.Set("Authorization", "Bearer "+regOwner.Token)
+	recPrivOwner := httptest.NewRecorder()
+	mux.ServeHTTP(recPrivOwner, reqPrivOwner)
+	if recPrivOwner.Code != http.StatusOK || recPrivOwner.Header().Get("Cache-Control") != "private, max-age=31536000, immutable" {
+		t.Fatalf("expected 200 private immutable for owner, got %d cc=%q", recPrivOwner.Code, recPrivOwner.Header().Get("Cache-Control"))
+	}
+
+	// Public tool with passcode also returns 404 on public endpoint & for non-owner authenticated endpoint
+	var passMP bytes.Buffer
+	pamw := multipart.NewWriter(&passMP)
+	_ = pamw.WriteField("slug", "thumb-lock")
+	_ = pamw.WriteField("name", "Thumb Lock")
+	_ = pamw.WriteField("visibility", "public")
+	_ = pamw.WriteField("passcode", "9988")
+	_ = pamw.WriteField("html", "<html><body>Lock</body></html>")
+	pafw, _ := pamw.CreateFormFile("thumbnail", "lock.png")
+	_, _ = pafw.Write(pngBytes)
+	_ = pamw.Close()
+	reqLockPub := httptest.NewRequest(http.MethodPost, "/api/toolbay/tools/publish", &passMP)
+	reqLockPub.Header.Set("Content-Type", pamw.FormDataContentType())
+	reqLockPub.Header.Set("Authorization", "Bearer "+regOwner.Token)
+	recLockPub := httptest.NewRecorder()
+	mux.ServeHTTP(recLockPub, reqLockPub)
+	if recLockPub.Code != http.StatusCreated {
+		t.Fatalf("publish locked tool: %d %s", recLockPub.Code, recLockPub.Body.String())
+	}
+
+	reqLockPublic := httptest.NewRequest(http.MethodGet, "/api/toolbay/public/tools/thumb-lock/thumbnail", nil)
+	recLockPublic := httptest.NewRecorder()
+	mux.ServeHTTP(recLockPublic, reqLockPublic)
+	if recLockPublic.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 on public endpoint for passcode tool, got %d", recLockPublic.Code)
+	}
+
+	reqLockOther := httptest.NewRequest(http.MethodGet, "/api/toolbay/tools/thumb-lock/thumbnail", nil)
+	reqLockOther.Header.Set("Authorization", "Bearer "+regOther.Token)
+	recLockOther := httptest.NewRecorder()
+	mux.ServeHTTP(recLockOther, reqLockOther)
+	if recLockOther.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for non-owner on passcode tool thumbnail, got %d", recLockOther.Code)
 	}
 }

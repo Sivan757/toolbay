@@ -14,6 +14,7 @@ import {
   SKILL_SENTINEL,
 } from '../src/skill.mjs';
 import { runStackAction, VALID_STACK_ACTIONS } from '../src/stack.mjs';
+import { captureURLThumbnail } from '../src/thumbnail.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -29,6 +30,9 @@ const BOOLEAN_FLAGS = new Set([
   'mine',
   'clear-passcode',
   'clear-og-image',
+  'clear-thumbnail',
+  'auto-thumbnail',
+  'no-thumbnail',
   'replace',
   'force',
   'force-env',
@@ -67,10 +71,13 @@ function parseArgs(argv) {
         setFlag(flags, a.slice(2, eq), a.slice(eq + 1));
       } else {
         const key = a.slice(2);
-        if (BOOLEAN_FLAGS.has(key)) {
+        const next = argv[i + 1];
+        if (key === 'version' && positionals.length > 0 && next !== undefined && /^\d+$/.test(next)) {
+          setFlag(flags, key, next);
+          i++;
+        } else if (BOOLEAN_FLAGS.has(key)) {
           setFlag(flags, key, true);
         } else {
-          const next = argv[i + 1];
           if (next !== undefined && !next.startsWith('--') && !(next.startsWith('-') && next.length === 2)) {
             setFlag(flags, key, next);
             i++;
@@ -112,14 +119,19 @@ Usage:
                  [--passcode <code>] [--allow-cdn] [--allow-index true|false]
                  [--table-acl <table:mode,...>] [--kv-readonly true|false]
                  [--proxy-allow <pattern|none>] [--og-image <file>]
-                 [--api-spec <file>] [--json]
+                 [--thumbnail <file> | --auto-thumbnail | --no-thumbnail]
+                 [--chrome <path>] [--wait <ms>] [--api-spec <file>] [--json]
   toolbay ls [--mine] [--json]
   toolbay versions <slug> [--json]
   toolbay rollback <slug> <version> [--json]
   toolbay share <slug> [--visibility public|private] [--passcode <code>]
                 [--clear-passcode] [--readonly true|false] [--kv-readonly true|false]
                 [--allow-remix true|false] [--allow-index true|false]
-                [--proxy-allow <patterns|none>] [--og-image <file>] [--clear-og-image] [--json]
+                [--proxy-allow <patterns|none>] [--og-image <file>] [--clear-og-image]
+                [--thumbnail <file>] [--clear-thumbnail] [--json]
+  toolbay thumbnail set <slug> <file> [--version <n>] [--json]
+  toolbay thumbnail capture <slug> [--version <n>] [--wait <ms>] [--chrome <path>] [--json]
+  toolbay thumbnail rm <slug> [--version <n>] [--json]
   toolbay lifecycle <slug> --status active|archived|sunsetting|offline
                     [--days 7] [--notice "..."] [--redirect "https://..."]
                     [--allow-remix true|false] [--json]
@@ -357,6 +369,33 @@ function parseBoolFlag(val, flagName) {
   throw new Error(`${flagName} must be true or false`);
 }
 
+function parseWaitMsFlag(raw, fallback = 2500) {
+  if (raw === undefined) return fallback;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 0 || n > 30000) {
+    throw new Error('--wait must be an integer between 0 and 30000 (ms)');
+  }
+  return n;
+}
+
+function parseOptionalVersionFlag(flags) {
+  if (flags.version === undefined) return 0;
+  const n = Number(flags.version);
+  if (!Number.isInteger(n) || n <= 0) {
+    throw new Error('--version must be a positive integer');
+  }
+  return n;
+}
+
+function resolveThumbnailPathFlag(flags) {
+  const raw = flags.thumbnail !== undefined ? flags.thumbnail : flags.thumb;
+  if (raw === undefined) return '';
+  if (typeof raw !== 'string' || !raw.trim()) {
+    throw new Error('--thumbnail requires a file path');
+  }
+  return raw;
+}
+
 function outJSON(obj) {
   console.log(JSON.stringify(obj, null, 2));
 }
@@ -532,6 +571,17 @@ async function main() {
         }
         deployOpts.ogImage = flags['og-image'];
       }
+      const thumbPath = resolveThumbnailPathFlag(flags);
+      if (thumbPath && (flags['no-thumbnail'] || flags['auto-thumbnail'])) {
+        throw new Error('Cannot combine --thumbnail with --no-thumbnail or --auto-thumbnail');
+      }
+      if (flags['no-thumbnail'] && flags['auto-thumbnail']) {
+        throw new Error('Cannot combine --no-thumbnail and --auto-thumbnail');
+      }
+      if (thumbPath) {
+        deployOpts.thumbnail = thumbPath;
+      }
+      const waitMs = parseWaitMsFlag(flags.wait, 2500);
       if (flags['api-spec'] !== undefined) {
         if (typeof flags['api-spec'] !== 'string' || !flags['api-spec'].trim()) {
           throw new Error('--api-spec requires a JSON file path');
@@ -550,12 +600,65 @@ async function main() {
       ]);
       const sandboxURL = buildToolURL(pubCfg, deployed.tool.slug, 0, server);
       const pinnedURL = buildToolURL(pubCfg, deployed.tool.slug, deployed.version.version, server);
+
+      let thumbnailCaptured;
+      let thumbnailWarning = '';
+      const hasPasscode = Boolean(deployed.tool?.has_passcode) || flags.passcode !== undefined;
+      const shouldAutoCapture =
+        !thumbPath &&
+        !flags['no-thumbnail'] &&
+        !hasPasscode &&
+        (Boolean(flags['auto-thumbnail']) ||
+          (!process.env.CI && process.env.TOOLBAY_NO_AUTO_THUMBNAIL !== '1'));
+
+      if (shouldAutoCapture) {
+        const cap = await captureURLThumbnail(sandboxURL, {
+          chromePath: typeof flags.chrome === 'string' ? flags.chrome : '',
+          waitMs,
+        });
+        if (cap.ok) {
+          try {
+            const up = await client.uploadThumbnail(
+              deployed.tool.slug,
+              { buffer: cap.buffer, filename: cap.filename, mime: cap.mime },
+              { version: deployed.version.version }
+            );
+            if (up?.tool) {
+              deployed.tool = up.tool;
+            }
+            thumbnailCaptured = true;
+          } catch (upErr) {
+            thumbnailCaptured = false;
+            thumbnailWarning = upErr instanceof Error ? upErr.message : String(upErr);
+          }
+        } else {
+          thumbnailCaptured = false;
+          if (flags['auto-thumbnail'] || cap.reason !== 'no_chrome') {
+            thumbnailWarning = cap.message;
+          }
+        }
+      }
+
       if (flags.json) {
-        outJSON({ ...deployed, sandbox_url: sandboxURL, pinned_url: pinnedURL });
+        const jsonOut = { ...deployed, sandbox_url: sandboxURL, pinned_url: pinnedURL };
+        if (thumbnailCaptured !== undefined) {
+          jsonOut.thumbnail_captured = thumbnailCaptured;
+          if (thumbnailWarning) {
+            jsonOut.thumbnail_warning = thumbnailWarning;
+          }
+        }
+        outJSON(jsonOut);
       } else {
         console.log(`发布成功：${deployed.tool.name} (${deployed.tool.slug} v${deployed.version.version})`);
         console.log(`访问地址：${sandboxURL}`);
         console.log(`固定版本：${pinnedURL}`);
+        if (thumbPath) {
+          console.log(`卡片缩略图：已上传并缓存 (${path.basename(thumbPath)})`);
+        } else if (thumbnailCaptured === true) {
+          console.log('卡片缩略图：已自动截取并缓存');
+        } else if (thumbnailWarning) {
+          console.log(`卡片缩略图：跳过自动截图（${thumbnailWarning}）`);
+        }
       }
       return;
     }
@@ -619,7 +722,7 @@ async function main() {
       const slug = positionals[1];
       if (!slug) {
         throw new Error(
-          'Usage: toolbay share <slug> [--visibility public|private] [--passcode <code>] [--clear-passcode] [--readonly true|false] [--kv-readonly true|false] [--allow-remix true|false] [--allow-index true|false] [--proxy-allow <patterns|none>] [--og-image <file>] [--clear-og-image] [--json]'
+          'Usage: toolbay share <slug> [--visibility public|private] [--passcode <code>] [--clear-passcode] [--readonly true|false] [--kv-readonly true|false] [--allow-remix true|false] [--allow-index true|false] [--proxy-allow <patterns|none>] [--og-image <file>] [--clear-og-image] [--thumbnail <file>] [--clear-thumbnail] [--json]'
         );
       }
       if (flags.passcode !== undefined && flags['clear-passcode']) {
@@ -627,6 +730,11 @@ async function main() {
       }
       if (flags['og-image'] !== undefined && flags['clear-og-image']) {
         throw new Error('Cannot combine --og-image and --clear-og-image');
+      }
+      const thumbImagePath = resolveThumbnailPathFlag(flags);
+      const clearThumbImage = Boolean(flags['clear-thumbnail']);
+      if (thumbImagePath && clearThumbImage) {
+        throw new Error('Cannot combine --thumbnail and --clear-thumbnail');
       }
       const patch = {};
       if (flags.visibility !== undefined) {
@@ -667,15 +775,16 @@ async function main() {
       }
       const clearOgImage = Boolean(flags['clear-og-image']);
       const hasPatch = Object.keys(patch).length > 0;
-      if (!hasPatch && !ogImagePath && !clearOgImage) {
+      if (!hasPatch && !ogImagePath && !clearOgImage && !thumbImagePath && !clearThumbImage) {
         throw new Error(
-          'Specify at least one option: --visibility, --passcode, --clear-passcode, --readonly, --kv-readonly, --allow-remix, --allow-index, --proxy-allow, --og-image, or --clear-og-image'
+          'Specify at least one option: --visibility, --passcode, --clear-passcode, --readonly, --kv-readonly, --allow-remix, --allow-index, --proxy-allow, --og-image, --clear-og-image, --thumbnail, or --clear-thumbnail'
         );
       }
       const client = new ToolBayClient(server, cfg.token);
       const pubCfgPromise = client.getPublicConfig().catch(() => null);
       let res = null;
       let ogRes = null;
+      let thumbRes = null;
       if (hasPatch) {
         res = await client.updateTool(slug, patch);
       }
@@ -684,17 +793,23 @@ async function main() {
       } else if (clearOgImage) {
         ogRes = await client.deleteOGImage(slug);
       }
+      if (thumbImagePath) {
+        thumbRes = await client.uploadThumbnail(slug, thumbImagePath);
+      } else if (clearThumbImage) {
+        thumbRes = await client.deleteThumbnail(slug);
+      }
       const pubCfg = await pubCfgPromise;
-      const tool = ogRes?.tool || res?.tool || res || ogRes || {};
+      const tool = thumbRes?.tool || ogRes?.tool || res?.tool || res || ogRes || thumbRes || {};
       const sandboxURL = buildToolURL(pubCfg, tool.slug || slug, 0, server);
       if (flags.json) {
         const out = {
           ...(res && typeof res === 'object' ? res : {}),
           ...(ogRes && typeof ogRes === 'object' ? ogRes : {}),
+          ...(thumbRes && typeof thumbRes === 'object' ? thumbRes : {}),
           sandbox_url: sandboxURL,
         };
-        if (res?.tool && ogRes?.tool) {
-          out.tool = { ...res.tool, ...ogRes.tool };
+        if (res?.tool || ogRes?.tool || thumbRes?.tool) {
+          out.tool = { ...(res?.tool || {}), ...(ogRes?.tool || {}), ...(thumbRes?.tool || {}) };
         }
         outJSON(out);
       } else {
@@ -736,9 +851,89 @@ async function main() {
         } else if (clearOgImage) {
           console.log('分享封面图 (og_image)：已清除');
         }
+        if (thumbImagePath) {
+          console.log(`卡片缩略图 (thumbnail)：已上传 (${path.basename(thumbImagePath)})`);
+        } else if (clearThumbImage) {
+          console.log('卡片缩略图 (thumbnail)：已清除');
+        }
         console.log(`访问地址：${sandboxURL}`);
       }
       return;
+    }
+
+    case 'thumb':
+    case 'thumbnail': {
+      requireToken(cfg);
+      const sub = positionals[1];
+      const slug = positionals[2];
+      const version = parseOptionalVersionFlag(flags);
+      const client = new ToolBayClient(server, cfg.token);
+
+      if (sub === 'set') {
+        const filePath = positionals[3];
+        if (!slug || !filePath) {
+          throw new Error('Usage: toolbay thumbnail set <slug> <file> [--version <n>] [--json]');
+        }
+        const res = await client.uploadThumbnail(slug, filePath, { version });
+        if (flags.json) {
+          outJSON(res);
+        } else {
+          console.log(
+            `卡片缩略图已更新：${res.tool?.name || slug} (${slug}${version > 0 ? ` v${version}` : ''}) · tag=${res.tool?.thumbnail_tag || '-'}`
+          );
+        }
+        return;
+      }
+
+      if (sub === 'capture') {
+        if (!slug) {
+          throw new Error('Usage: toolbay thumbnail capture <slug> [--version <n>] [--wait <ms>] [--chrome <path>] [--json]');
+        }
+        const waitMs = parseWaitMsFlag(flags.wait, 2500);
+        const pubCfg = await client.getPublicConfig().catch(() => null);
+        const targetURL = buildToolURL(pubCfg, slug, version, server);
+        const cap = await captureURLThumbnail(targetURL, {
+          chromePath: typeof flags.chrome === 'string' ? flags.chrome : '',
+          waitMs,
+        });
+        if (!cap.ok) {
+          throw new Error(cap.message || 'Thumbnail capture failed');
+        }
+        const res = await client.uploadThumbnail(
+          slug,
+          { buffer: cap.buffer, filename: cap.filename, mime: cap.mime },
+          { version }
+        );
+        if (flags.json) {
+          outJSON({
+            ...res,
+            captured_url: targetURL,
+            bytes: cap.buffer.length,
+          });
+        } else {
+          console.log(
+            `已截取并缓存缩略图：${res.tool?.name || slug} (${slug}${version > 0 ? ` v${version}` : ''}, ${formatBytes(cap.buffer.length)})`
+          );
+        }
+        return;
+      }
+
+      if (sub === 'rm' || sub === 'clear') {
+        if (!slug) {
+          throw new Error('Usage: toolbay thumbnail rm <slug> [--version <n>] [--json]');
+        }
+        const res = await client.deleteThumbnail(slug, { version });
+        if (flags.json) {
+          outJSON(res);
+        } else {
+          console.log(`卡片缩略图已恢复默认：${res.tool?.name || slug} (${slug}${version > 0 ? ` v${version}` : ''})`);
+        }
+        return;
+      }
+
+      throw new Error(
+        'Usage: toolbay thumbnail <set <slug> <file> | capture <slug> | rm <slug>> [--version <n>] [--wait <ms>] [--chrome <path>] [--json]'
+      );
     }
 
     case 'lifecycle': {

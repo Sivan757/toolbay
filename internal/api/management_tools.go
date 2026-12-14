@@ -153,6 +153,70 @@ func registerManagementToolRoutes(
 		return e.JSON(http.StatusOK, map[string]any{"tool": tool})
 	})
 
+	servePrivateThumbnail := func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		slug := e.Request.PathValue("slug")
+		toolRec, err := svc.FindToolRecord(slug)
+		if err != nil || !service.CanView(actor, toolRec) {
+			return e.NotFoundError("thumbnail not found", nil)
+		}
+		if toolRec.GetString("access_code_hash") != "" && !service.CanManage(actor, toolRec) {
+			return e.NotFoundError("thumbnail not found", nil)
+		}
+		hash, mimeType, ok := svc.ResolveToolThumbnail(toolRec)
+		if !ok {
+			return e.NotFoundError("thumbnail not found", nil)
+		}
+		rawBytes, err := svc.CAS().GetBytes(hash)
+		if err != nil {
+			return e.NotFoundError("thumbnail not found", nil)
+		}
+		return serveCachedThumbnailResponse(e, hash, mimeType, rawBytes, false)
+	}
+	authGroup.GET("/tools/{slug}/thumbnail", servePrivateThumbnail)
+	authGroup.HEAD("/tools/{slug}/thumbnail", servePrivateThumbnail)
+
+	authGroup.PUT("/tools/{slug}/thumbnail", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("deploy") {
+			return e.ForbiddenError("当前 API Token 缺少 deploy 权限", nil)
+		}
+		slug := e.Request.PathValue("slug")
+		if _, err := svc.RequireManage(slug, actor); err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		version, err := parseOptionalVersionQuery(e.Request)
+		if err != nil {
+			return e.BadRequestError(err.Error(), err)
+		}
+		data, err := readThumbnailUpload(e.Request)
+		if err != nil {
+			return e.BadRequestError(err.Error(), err)
+		}
+		tool, err := svc.SetToolThumbnail(slug, version, data, actor)
+		if err != nil {
+			return handleServiceError(e, err, "tool or version not found")
+		}
+		return e.JSON(http.StatusOK, map[string]any{"tool": tool})
+	})
+
+	authGroup.DELETE("/tools/{slug}/thumbnail", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("deploy") {
+			return e.ForbiddenError("当前 API Token 缺少 deploy 权限", nil)
+		}
+		slug := e.Request.PathValue("slug")
+		version, err := parseOptionalVersionQuery(e.Request)
+		if err != nil {
+			return e.BadRequestError(err.Error(), err)
+		}
+		tool, err := svc.ClearToolThumbnail(slug, version, actor)
+		if err != nil {
+			return handleServiceError(e, err, "tool or version not found")
+		}
+		return e.JSON(http.StatusOK, map[string]any{"tool": tool})
+	})
+
 	authGroup.DELETE("/tools/{slug}", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
 		if actor == nil || !actor.HasScope("delete") {
@@ -259,29 +323,73 @@ func registerManagementToolRoutes(
 	})
 }
 
-func readOGImageUpload(r *http.Request) ([]byte, error) {
+func parseOptionalVersionQuery(r *http.Request) (int, error) {
+	vStr := strings.TrimSpace(r.URL.Query().Get("version"))
+	if vStr == "" {
+		return 0, nil
+	}
+	v, err := strconv.Atoi(vStr)
+	if err != nil || v <= 0 {
+		return 0, errors.New("invalid version parameter")
+	}
+	return v, nil
+}
+
+func serveCachedThumbnailResponse(e *core.RequestEvent, hash, mimeType string, data []byte, isPublic bool) error {
+	etag := fmt.Sprintf(`"thumb-%s"`, hash)
+	hParam := strings.TrimSpace(e.Request.URL.Query().Get("h"))
+	scope := "private"
+	if isPublic {
+		scope = "public"
+	}
+	cacheControl := scope + ", max-age=300"
+	if len(hParam) >= 8 && strings.HasPrefix(hash, hParam) {
+		cacheControl = scope + ", max-age=31536000, immutable"
+	}
+	e.Response.Header().Set("Content-Type", mimeType)
+	e.Response.Header().Set("X-Content-Type-Options", "nosniff")
+	e.Response.Header().Set("ETag", etag)
+	e.Response.Header().Set("Cache-Control", cacheControl)
+	if MatchesETag(e.Request.Header.Get("If-None-Match"), etag) {
+		e.Response.WriteHeader(http.StatusNotModified)
+		return nil
+	}
+	if e.Request.Method == http.MethodHead {
+		return nil
+	}
+	_, err := e.Response.Write(data)
+	return err
+}
+
+func readImageUpload(r *http.Request, maxBytes int64, fieldNames ...string) ([]byte, error) {
 	ct := strings.ToLower(r.Header.Get("Content-Type"))
 	if strings.HasPrefix(ct, "multipart/form-data") {
-		if err := r.ParseMultipartForm(service.MaxOGImageBytes + 1024*1024); err != nil {
+		if err := r.ParseMultipartForm(maxBytes + 1024*1024); err != nil {
 			return nil, fmt.Errorf("invalid multipart upload: %w", err)
 		}
-		f, _, err := r.FormFile("file")
-		if err != nil {
-			f, _, err = r.FormFile("og_image")
+		for _, field := range fieldNames {
+			if f, _, err := r.FormFile(field); err == nil {
+				defer f.Close()
+				return io.ReadAll(io.LimitReader(f, maxBytes+1))
+			}
 		}
-		if err != nil {
-			return nil, errors.New("missing file or og_image multipart field")
-		}
-		defer f.Close()
-		return io.ReadAll(io.LimitReader(f, service.MaxOGImageBytes+1))
+		return nil, fmt.Errorf("missing %s multipart field", strings.Join(fieldNames, " or "))
 	}
-	return io.ReadAll(io.LimitReader(r.Body, service.MaxOGImageBytes+1))
+	return io.ReadAll(io.LimitReader(r.Body, maxBytes+1))
+}
+
+func readOGImageUpload(r *http.Request) ([]byte, error) {
+	return readImageUpload(r, service.MaxOGImageBytes, "file", "og_image")
+}
+
+func readThumbnailUpload(r *http.Request) ([]byte, error) {
+	return readImageUpload(r, service.MaxThumbnailBytes, "file", "thumbnail", "thumb")
 }
 
 func parsePublishRequest(r *http.Request) (*service.PublishInput, error) {
 	ct := strings.ToLower(r.Header.Get("Content-Type"))
 	if strings.HasPrefix(ct, "multipart/form-data") {
-		if err := r.ParseMultipartForm(cas.MaxZipTotalBytes + service.MaxOGImageBytes + 2*1024*1024); err != nil {
+		if err := r.ParseMultipartForm(cas.MaxZipTotalBytes + service.MaxOGImageBytes + service.MaxThumbnailBytes + 2*1024*1024); err != nil {
 			return nil, fmt.Errorf("invalid multipart upload: %w", err)
 		}
 		in := &service.PublishInput{
@@ -323,6 +431,17 @@ func parsePublishRequest(r *http.Request) (*service.PublishInput, error) {
 				return nil, readErr
 			}
 			in.OGImageBytes = ogData
+		}
+		for _, thumbField := range []string{"thumbnail", "thumb"} {
+			if thumbFile, _, thumbErr := r.FormFile(thumbField); thumbErr == nil {
+				thumbData, readErr := io.ReadAll(io.LimitReader(thumbFile, service.MaxThumbnailBytes+1))
+				_ = thumbFile.Close()
+				if readErr != nil {
+					return nil, readErr
+				}
+				in.ThumbnailBytes = thumbData
+				break
+			}
 		}
 		if r.MultipartForm != nil {
 			if vals, ok := r.MultipartForm.Value["passcode"]; ok && len(vals) > 0 {

@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { detectThumbnailMime, readThumbnailBlob } from './thumbnail.mjs';
 import { zipDirectory } from './zip.mjs';
 
 function defaultBackupFilename() {
@@ -370,6 +371,32 @@ export class ToolBayClient {
     });
   }
 
+  async uploadThumbnail(slug, fileOrData, { version = 0 } = {}) {
+    const form = new FormData();
+    if (typeof fileOrData === 'string') {
+      const { blob, filename } = await readThumbnailBlob(fileOrData);
+      form.append('file', blob, filename);
+    } else if (fileOrData && Buffer.isBuffer(fileOrData.buffer)) {
+      const filename = fileOrData.filename || 'thumbnail.png';
+      const mime = fileOrData.mime || detectThumbnailMime(fileOrData.buffer, filename);
+      form.append('file', new Blob([fileOrData.buffer], { type: mime }), filename);
+    } else {
+      throw new Error('Invalid thumbnail input: expected file path or { buffer, filename, mime }');
+    }
+    const qs = Number.isInteger(version) && version > 0 ? `?version=${version}` : '';
+    return this.request(`/api/toolbay/tools/${encodeURIComponent(slug)}/thumbnail${qs}`, {
+      method: 'PUT',
+      body: form,
+    });
+  }
+
+  deleteThumbnail(slug, { version = 0 } = {}) {
+    const qs = Number.isInteger(version) && version > 0 ? `?version=${version}` : '';
+    return this.request(`/api/toolbay/tools/${encodeURIComponent(slug)}/thumbnail${qs}`, {
+      method: 'DELETE',
+    });
+  }
+
   listBlobs(slug) {
     return this.request(`/api/toolbay/tools/${encodeURIComponent(slug)}/blobs`);
   }
@@ -555,6 +582,10 @@ export class ToolBayClient {
     if (opts.ogImage) {
       const { blob, filename } = await readOGImageBlob(opts.ogImage);
       form.append('og_image', blob, filename);
+    }
+    if (opts.thumbnail) {
+      const { blob, filename } = await readThumbnailBlob(opts.thumbnail);
+      form.append('thumbnail', blob, filename);
     }
 
     if (stat.isDirectory()) {

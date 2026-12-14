@@ -169,20 +169,20 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
 
               return (
                 <SpotlightCard key={tool.id} index={index}>
-                  <a
+                  <ToolThumbnail
+                    slug={tool.slug}
                     href={liveURL}
-                    target="_blank"
-                    rel="noreferrer"
-                    aria-label={`打开 ${tool.name}`}
-                    className="block w-full text-left focus:outline-none"
-                  >
-                    <ToolThumbnail
-                      src={liveURL}
-                      title={tool.name}
-                      hasPasscode={tool.has_passcode}
-                      eager={index < 6}
-                    />
-                  </a>
+                    src={liveURL}
+                    title={tool.name}
+                    description={tool.description}
+                    category={categoryLabel}
+                    activeVersion={tool.active_version}
+                    visibility={tool.visibility}
+                    hasPasscode={tool.has_passcode}
+                    thumbnailTag={tool.thumbnail_tag}
+                    ogImageTag={tool.og_image_tag}
+                    eager={index < 6}
+                  />
 
                   <div className="flex flex-1 flex-col p-5">
                     <div className="flex items-start justify-between gap-3">

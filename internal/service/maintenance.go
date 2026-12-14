@@ -60,6 +60,9 @@ func (s *Service) CollectReferencedCASHashes() (map[string]struct{}, error) {
 			if bundleHash := strings.TrimSpace(rec.GetString("bundle_hash")); bundleHash != "" {
 				referenced[bundleHash] = struct{}{}
 			}
+			if thumbHash := strings.TrimSpace(rec.GetString("thumbnail_hash")); thumbHash != "" {
+				referenced[thumbHash] = struct{}{}
+			}
 			manifest, err := ParseManifest(rec)
 			if err != nil {
 				return nil, err
@@ -82,6 +85,9 @@ func (s *Service) CollectReferencedCASHashes() (map[string]struct{}, error) {
 		for _, rec := range records {
 			if ogHash := strings.TrimSpace(rec.GetString("og_image_hash")); ogHash != "" {
 				referenced[ogHash] = struct{}{}
+			}
+			if thumbHash := strings.TrimSpace(rec.GetString("thumbnail_hash")); thumbHash != "" {
+				referenced[thumbHash] = struct{}{}
 			}
 		}
 		if len(records) < batchSize {

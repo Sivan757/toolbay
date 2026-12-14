@@ -7,10 +7,12 @@ import (
 	"compress/gzip"
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"image"
 	"image/color"
+	"image/jpeg"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -1749,5 +1751,174 @@ func TestProxyAllowNormalizationAndToolWiring(t *testing.T) {
 	}
 	if len(updated.ProxyAllow) != 0 {
 		t.Fatalf("expected empty proxy_allow after clear, got %+v", updated.ProxyAllow)
+	}
+}
+
+func makeTestWebP(t *testing.T) []byte {
+	t.Helper()
+	// Standard 1x1 VP8 WebP
+	raw, err := base64.StdEncoding.DecodeString("UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAwA0JaQAA3AA/vuUAAA=")
+	if err != nil {
+		t.Fatalf("decode base64 webp: %v", err)
+	}
+	return raw
+}
+
+func makeTestJPEG(t *testing.T, w, h int) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	img.Set(0, 0, color.RGBA{R: 0x23, G: 0x47, B: 0xE5, A: 0xFF})
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, nil); err != nil {
+		t.Fatalf("encode jpeg: %v", err)
+	}
+	return buf.Bytes()
+}
+
+func TestCachedCardThumbnailVersionsAndCASGC(t *testing.T) {
+	svc := newTestService(t)
+	user := &auth.Actor{ID: "u_thumb", Email: "thumb@example.com", Name: "ThumbUser", Role: "user"}
+	remixUser := &auth.Actor{ID: "u_remix_thumb", Email: "remix-thumb@example.com", Name: "RemixThumb", Role: "user"}
+
+	// Validation rejects empty, invalid/SVG, and >2MiB payloads
+	if _, err := validateAndDetectThumbnailImage(nil); err == nil {
+		t.Fatal("expected empty thumbnail to fail")
+	}
+	if _, err := validateAndDetectThumbnailImage([]byte(`<svg></svg>`)); err == nil {
+		t.Fatal("expected SVG thumbnail to fail")
+	}
+	if _, err := validateAndDetectThumbnailImage(make([]byte, MaxThumbnailBytes+1)); err == nil {
+		t.Fatal("expected oversized thumbnail to fail")
+	}
+
+	pngBytes := makeTestPNG(t, 160, 100)
+	jpegBytes := makeTestJPEG(t, 160, 100)
+	webpBytes := makeTestWebP(t)
+	if mime, err := validateAndDetectThumbnailImage(jpegBytes); err != nil || mime != "image/jpeg" {
+		t.Fatalf("expected jpeg validation pass, got mime=%q err=%v", mime, err)
+	}
+	if mime, err := validateAndDetectThumbnailImage(webpBytes); err != nil || mime != "image/webp" {
+		t.Fatalf("expected webp validation pass, got mime=%q err=%v", mime, err)
+	}
+
+	// Publish v1 with PNG thumbnail
+	toolV1, verV1, err := svc.Publish(PublishInput{
+		Slug:           "thumb-app",
+		Name:           "Thumb App",
+		Visibility:     "public",
+		ThumbnailBytes: pngBytes,
+		HTMLBytes:      []byte(`<html><body><h1>v1</h1></body></html>`),
+		Activate:       true,
+	}, user)
+	if err != nil {
+		t.Fatalf("publish v1: %v", err)
+	}
+	if !toolV1.HasCustomThumbnail || len(toolV1.ThumbnailTag) != 8 {
+		t.Fatalf("expected ToolDTO thumbnail metadata on v1, got %+v", toolV1)
+	}
+	if !verV1.HasThumbnail || verV1.ThumbnailTag != toolV1.ThumbnailTag {
+		t.Fatalf("expected VersionDTO v1 thumbnail metadata, got %+v", verV1)
+	}
+
+	// Publish v2 without explicit thumbnail: v2 has no thumbnail yet, active tool retains v1 thumbnail
+	toolV2, verV2, err := svc.Publish(PublishInput{
+		Slug:       "thumb-app",
+		Name:       "Thumb App",
+		Visibility: "public",
+		HTMLBytes:  []byte(`<html><body><h1>v2</h1></body></html>`),
+		Activate:   true,
+	}, user)
+	if err != nil {
+		t.Fatalf("publish v2: %v", err)
+	}
+	if verV2.HasThumbnail {
+		t.Fatalf("expected v2 VersionDTO to have no thumbnail yet, got %+v", verV2)
+	}
+	if toolV2.ThumbnailTag != toolV1.ThumbnailTag {
+		t.Fatalf("expected active tool thumbnail to remain preserved (%s), got %s", toolV1.ThumbnailTag, toolV2.ThumbnailTag)
+	}
+
+	// Set WebP thumbnail explicitly on v2 (active version)
+	toolV2Thumb, err := svc.SetToolThumbnail("thumb-app", 2, webpBytes, user)
+	if err != nil {
+		t.Fatalf("SetToolThumbnail v2: %v", err)
+	}
+	if !toolV2Thumb.HasCustomThumbnail || len(toolV2Thumb.ThumbnailTag) != 8 || toolV2Thumb.ThumbnailTag == toolV1.ThumbnailTag {
+		t.Fatalf("expected updated v2 WebP thumbnail tag, got %+v", toolV2Thumb)
+	}
+
+	// Remix preserves active thumbnail
+	allowRemix := true
+	if _, err := svc.UpdateTool("thumb-app", UpdateToolInput{AllowRemix: &allowRemix}, user); err != nil {
+		t.Fatalf("enable remix: %v", err)
+	}
+	remixedTool, remixedVer, err := svc.RemixTool("thumb-app", RemixInput{
+		NewSlug:    "thumb-app-remix",
+		Visibility: "public",
+	}, remixUser)
+	if err != nil {
+		t.Fatalf("RemixTool: %v", err)
+	}
+	if remixedTool.ThumbnailTag != toolV2Thumb.ThumbnailTag || remixedVer.ThumbnailTag != toolV2Thumb.ThumbnailTag {
+		t.Fatalf("expected remixed tool/version to inherit thumbnail tag %q, got tool=%q ver=%q",
+			toolV2Thumb.ThumbnailTag, remixedTool.ThumbnailTag, remixedVer.ThumbnailTag)
+	}
+	// Delete remixed tool so CAS GC counts on thumb-app alone remain exact below
+	if err := svc.DeleteToolWithOptions("thumb-app-remix", remixUser, true); err != nil {
+		t.Fatalf("delete remixed tool: %v", err)
+	}
+
+	// Activate v1 rollback automatically restores v1's PNG thumbnail
+	rolledBack, err := svc.ActivateVersion("thumb-app", 1, user)
+	if err != nil {
+		t.Fatalf("ActivateVersion(1): %v", err)
+	}
+	if rolledBack.ThumbnailTag != toolV1.ThumbnailTag {
+		t.Fatalf("expected rollback to v1 to restore thumbnail %q, got %q", toolV1.ThumbnailTag, rolledBack.ThumbnailTag)
+	}
+
+	recV1, _, err := svc.GetVersion("thumb-app", 1)
+	if err != nil {
+		t.Fatalf("GetVersion(1): %v", err)
+	}
+	_, verV2Rec, err := svc.GetVersion("thumb-app", 2)
+	if err != nil {
+		t.Fatalf("GetVersion(2): %v", err)
+	}
+	v1ThumbHash := recV1.GetString("thumbnail_hash")
+	v2ThumbHash := verV2Rec.GetString("thumbnail_hash")
+	if v1ThumbHash == "" || v2ThumbHash == "" || v1ThumbHash == v2ThumbHash {
+		t.Fatalf("expected distinct thumbnail hashes on tool and v2: v1=%q v2=%q", v1ThumbHash, v2ThumbHash)
+	}
+
+	// RunCASGC(0) must retain BOTH active v1 and non-active historical v2 thumbnails
+	gcBefore, err := svc.RunCASGC(0)
+	if err != nil {
+		t.Fatalf("RunCASGC before clear: %v", err)
+	}
+	if gcBefore.Deleted != 0 {
+		t.Fatalf("expected 0 deleted blobs while thumbnails are referenced, got %+v", gcBefore)
+	}
+	if _, err := svc.CAS().GetBytes(v2ThumbHash); err != nil {
+		t.Fatalf("expected historical v2 thumbnail blob to survive CAS GC: %v", err)
+	}
+
+	// Clear active thumbnail (v1) and historical v2 thumbnail -> CAS GC reclaims both blobs
+	cleared, err := svc.ClearToolThumbnail("thumb-app", 0, user)
+	if err != nil {
+		t.Fatalf("ClearToolThumbnail(0): %v", err)
+	}
+	if cleared.HasCustomThumbnail || cleared.ThumbnailTag != "" {
+		t.Fatalf("expected cleared active thumbnail, got %+v", cleared)
+	}
+	if _, err := svc.ClearToolThumbnail("thumb-app", 2, user); err != nil {
+		t.Fatalf("ClearToolThumbnail(2): %v", err)
+	}
+	gcAfter, err := svc.RunCASGC(0)
+	if err != nil {
+		t.Fatalf("RunCASGC after clear: %v", err)
+	}
+	if gcAfter.Deleted != 2 {
+		t.Fatalf("expected 2 thumbnail blobs reclaimed after clearing both versions, got %+v", gcAfter)
 	}
 }

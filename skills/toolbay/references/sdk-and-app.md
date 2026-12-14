@@ -84,22 +84,23 @@ const off = ToolBay.pwa.onInstallable((ready) => { /* toggle custom install butt
   - `lab`: interactive capability showcase (`lab.app.<domain>`).
   - `terms` & `privacy`: hosted legal/terms and privacy policy micro-apps.
 
-## 3. Automatic SEO & Discovery
+## 3. Automatic SEO, Discovery & Cached Card Thumbnails
 
 - Public, passcode-free, `active` tools with `allow_index: true` (default) appear in `/sitemap.xml` and server-rendered `/explore`, with `/robots.txt` guiding crawlers.
 - Hosted HTML automatically injects missing `<meta name="description">`, `<link rel="canonical">`, Open Graph (`og:*`) + Twitter Card tags, `WebApplication` JSON-LD, and custom or dynamic share cards (`--og-image <file.png|jpg>` or `/_sdk/og/<slug>.png`).
+- **Cached Gallery Card Thumbnails**: Studio gallery cards render cached versioned images (`PNG`/`JPEG`/`WebP`, ≤ 2 MiB, `immutable` cached via CAS tag) or crisp static placeholders with an on-demand live preview toggle instead of running N background iframes. `toolbay deploy` automatically captures a screenshot when local Chrome/Chromium is available (pass `--no-thumbnail` to skip or `--thumbnail <file>` to upload explicitly), and `toolbay thumbnail set|capture|rm` manages thumbnails per active or specific version.
 - Private, passcode-protected, preview (`?_tb_preview=1`), pinned version (`/v/<n>/`), `sunsetting`, and `offline` pages automatically emit `noindex` isolation (`X-Robots-Tag: noindex, nofollow` + meta robots). Creators can opt out via `--allow-index false`.
 - **SEO Best Practices**: Always provide a concise `--desc`, keep a semantic `<h1>`, and include meaningful visible text in initial HTML rather than an empty skeleton.
 
-## 4. Deploy, Versions & Sharing CLI
+## 4. Deploy, Versions, Thumbnails & Sharing CLI
 
 ```bash
 # Deploy single HTML or static directory (directories are zipped automatically)
 toolbay deploy ./index.html --slug team-lunch --name "团队午餐拼单" --desc "多人在线午餐点单与 AA 统计工具" --category "团队协作" --allow-index true --json
-toolbay deploy ./dist --slug plugin-market --table-acl "submissions:append_only" --kv-readonly true --proxy-allow "api.github.com/repos/*" --og-image ./og.png --api-spec ./toolbay.api.json --json
-toolbay deploy ./dist --slug weekly-report --changelog "v2 polish" --visibility public --passcode 8899 --allow-index false --json
+toolbay deploy ./dist --slug plugin-market --table-acl "submissions:append_only" --kv-readonly true --proxy-allow "api.github.com/repos/*" --og-image ./og.png --thumbnail ./thumb.webp --api-spec ./toolbay.api.json --json
+toolbay deploy ./dist --slug weekly-report --changelog "v2 polish" --visibility public --passcode 8899 --allow-index false --no-thumbnail --json
 
-# List tools, immutable versions, rollback & sharing options
+# List tools, immutable versions, rollback, thumbnails & sharing options
 toolbay ls --json
 toolbay ls --mine --json
 toolbay versions team-lunch --json
@@ -110,4 +111,9 @@ toolbay share plugin-market --proxy-allow "api.github.com/repos/*" --json
 toolbay share plugin-market --proxy-allow none --json
 toolbay share team-lunch --og-image ./cover.jpg --json
 toolbay share team-lunch --clear-og-image --json
+toolbay share team-lunch --thumbnail ./card.webp --json
+toolbay share team-lunch --clear-thumbnail --json
+toolbay thumbnail capture team-lunch --json
+toolbay thumbnail set team-lunch ./card.png --version 2 --json
+toolbay thumbnail rm team-lunch --json
 ```

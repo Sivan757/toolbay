@@ -298,6 +298,13 @@ func (s *Service) RemixTool(sourceSlug string, in RemixInput, actor *auth.Actor)
 		ownerName = actor.Email
 	}
 
+	srcThumbHash := strings.TrimSpace(srcVerRec.GetString("thumbnail_hash"))
+	srcThumbMime := strings.TrimSpace(srcVerRec.GetString("thumbnail_mime"))
+	if srcThumbHash == "" {
+		srcThumbHash = strings.TrimSpace(sourceRec.GetString("thumbnail_hash"))
+		srcThumbMime = strings.TrimSpace(sourceRec.GetString("thumbnail_mime"))
+	}
+
 	newToolRec := core.NewRecord(toolsCol)
 	newToolRec.Set("slug", newSlug)
 	newToolRec.Set("name", name)
@@ -314,6 +321,10 @@ func (s *Service) RemixTool(sourceSlug string, in RemixInput, actor *auth.Actor)
 	newToolRec.Set("data_readonly", false)
 	newToolRec.Set("pinned", false)
 	newToolRec.Set("seo_noindex", false)
+	if srcThumbHash != "" {
+		newToolRec.Set("thumbnail_hash", srcThumbHash)
+		newToolRec.Set("thumbnail_mime", srcThumbMime)
+	}
 	newToolRec.Set("active_version", 1)
 	newToolRec.Set("latest_version", 1)
 	if err := s.app.Save(newToolRec); err != nil {
@@ -333,6 +344,10 @@ func (s *Service) RemixTool(sourceSlug string, in RemixInput, actor *auth.Actor)
 	newVerRec.Set("manifest", manifest)
 	newVerRec.Set("external_urls", extURLs)
 	newVerRec.Set("security_warnings", secWarnings)
+	if srcThumbHash != "" {
+		newVerRec.Set("thumbnail_hash", srcThumbHash)
+		newVerRec.Set("thumbnail_mime", srcThumbMime)
+	}
 	if err := s.app.Save(newVerRec); err != nil {
 		_ = s.app.Delete(newToolRec)
 		return nil, nil, err

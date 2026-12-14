@@ -8,6 +8,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildToolURL, ToolBayClient } from '../src/api.mjs';
 import { clearConfig, loadConfig, saveConfig } from '../src/config.mjs';
+import { detectThumbnailMime, MAX_THUMBNAIL_BYTES, readThumbnailBlob } from '../src/thumbnail.mjs';
 import {
   buildStackComposeYAML,
   checkPortsAvailable,
@@ -59,6 +60,8 @@ async function withMockCLI(t, handler) {
             TOOLBAY_SERVER: baseUrl,
             TOOLBAY_TOKEN: 'tb_cli_test_tok',
             TOOLBAY_CONFIG_PATH: tmpCfg,
+            TOOLBAY_NO_AUTO_THUMBNAIL: '1',
+            ...(opts.env || {}),
           },
         },
         (error, stdout, stderr) => {
@@ -2123,4 +2126,130 @@ test('CLI skill show/list, whoami version check, and upgrade --dry-run work clea
   assert.equal(up.dry_run, true);
   assert.equal(up.update_available, true);
   assert.match(up.tarball_url, /\/downloads\/toolbay-cli\.tgz$/);
+});
+
+const TINY_WEBP = Buffer.from('UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAwA0JaQAA3AA/vuUAAA=', 'base64');
+
+test('thumbnail helper validates PNG/JPEG/WebP, rejects invalid files, and enforces size limit', async (t) => {
+  assert.equal(detectThumbnailMime(TINY_PNG, 'shot.png'), 'image/png');
+  assert.equal(detectThumbnailMime(TINY_JPEG, 'shot.jpg'), 'image/jpeg');
+  assert.equal(detectThumbnailMime(TINY_WEBP, 'shot.webp'), 'image/webp');
+  assert.throws(() => detectThumbnailMime(Buffer.from('<svg></svg>'), 'bad.svg'), /png.*webp/i);
+  assert.throws(() => detectThumbnailMime(Buffer.from('not-webp'), 'fake.webp'), /Invalid WebP/);
+  assert.throws(() => detectThumbnailMime(Buffer.alloc(MAX_THUMBNAIL_BYTES + 1), 'huge.png'), /2 MiB/);
+
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tb-thumb-helper-'));
+  t.after(async () => {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  });
+  const webpPath = path.join(tmpDir, 'card.webp');
+  await fs.writeFile(webpPath, TINY_WEBP);
+  const loaded = await readThumbnailBlob(webpPath);
+  assert.equal(loaded.mime, 'image/webp');
+  assert.equal(loaded.filename, 'card.webp');
+});
+
+test('CLI deploy --thumbnail, --auto-thumbnail, share --thumbnail, and toolbay thumbnail set|capture|rm work cleanly', async (t) => {
+  const { requests, runCLI } = await withMockCLI(t, (req, res) => {
+    if (req.url === '/api/toolbay/public/config') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ sandbox_wildcard_domain: 'app.toolbay.kapukapu.cn', sandbox_wildcard_scheme: 'https' }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/toolbay/tools/publish') {
+      res.writeHead(201, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        tool: { slug: 'thumb-cli', name: 'Thumb CLI', has_passcode: false, has_custom_thumbnail: true, thumbnail_tag: 'abcd1234' },
+        version: { version: 2, has_thumbnail: true },
+      }));
+      return;
+    }
+    if (req.method === 'PUT' && req.url.startsWith('/api/toolbay/tools/thumb-cli/thumbnail')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        tool: { slug: 'thumb-cli', name: 'Thumb CLI', has_custom_thumbnail: true, thumbnail_tag: 'cap56789' },
+      }));
+      return;
+    }
+    if (req.method === 'DELETE' && req.url.startsWith('/api/toolbay/tools/thumb-cli/thumbnail')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        tool: { slug: 'thumb-cli', name: 'Thumb CLI', has_custom_thumbnail: false },
+      }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tb-thumb-cli-'));
+  t.after(async () => {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  });
+  const htmlPath = path.join(tmpDir, 'index.html');
+  const webpPath = path.join(tmpDir, 'card.webp');
+  const mockChrome = path.join(tmpDir, 'mock-chrome.mjs');
+  await fs.writeFile(htmlPath, '<h1>Thumb CLI</h1>', 'utf8');
+  await fs.writeFile(webpPath, TINY_WEBP);
+  await fs.writeFile(
+    mockChrome,
+    `#!${process.execPath}
+import fs from 'node:fs';
+const shotArg = process.argv.find((a) => a.startsWith('--screenshot='));
+if (!shotArg) process.exit(2);
+const outFile = shotArg.slice('--screenshot='.length);
+const png = Buffer.from(${JSON.stringify(Array.from(TINY_PNG))});
+fs.writeFileSync(outFile, png);
+`,
+    { mode: 0o755 }
+  );
+
+  // 1. deploy --thumbnail <webp>
+  const deployExplicit = await runCLI(['deploy', htmlPath, '--slug', 'thumb-cli', '--thumbnail', webpPath, '--json']);
+  assert.equal(deployExplicit.code, 0, deployExplicit.stderr);
+  const pubReq = requests.find((r) => r.url === '/api/toolbay/tools/publish');
+  assert.match(pubReq.rawBody, /name="thumbnail"; filename="card\.webp"/);
+  assert.match(pubReq.rawBody, /Content-Type: image\/webp/);
+  const explicitJson = JSON.parse(deployExplicit.stdout);
+  assert.equal(explicitJson.tool.thumbnail_tag, 'abcd1234');
+
+  // 2. deploy --auto-thumbnail with mock Chrome
+  requests.length = 0;
+  const deployAuto = await runCLI(
+    ['deploy', htmlPath, '--slug', 'thumb-cli', '--auto-thumbnail', '--wait', '10', '--json'],
+    { env: { TOOLBAY_NO_AUTO_THUMBNAIL: '0', TOOLBAY_CHROME_PATH: mockChrome } }
+  );
+  assert.equal(deployAuto.code, 0, deployAuto.stderr);
+  const autoJson = JSON.parse(deployAuto.stdout);
+  assert.equal(autoJson.thumbnail_captured, true);
+  assert.equal(autoJson.tool.thumbnail_tag, 'cap56789');
+  assert.ok(requests.some((r) => r.method === 'PUT' && r.url === '/api/toolbay/tools/thumb-cli/thumbnail?version=2'));
+
+  // 3. share --thumbnail and --clear-thumbnail
+  requests.length = 0;
+  const shareThumb = await runCLI(['share', 'thumb-cli', '--thumbnail', webpPath, '--json']);
+  assert.equal(shareThumb.code, 0, shareThumb.stderr);
+  assert.ok(requests.some((r) => r.method === 'PUT' && r.url === '/api/toolbay/tools/thumb-cli/thumbnail'));
+
+  requests.length = 0;
+  const shareClear = await runCLI(['share', 'thumb-cli', '--clear-thumbnail', '--json']);
+  assert.equal(shareClear.code, 0, shareClear.stderr);
+  assert.ok(requests.some((r) => r.method === 'DELETE' && r.url === '/api/toolbay/tools/thumb-cli/thumbnail'));
+
+  // 4. toolbay thumbnail set|capture|rm with --version 2
+  requests.length = 0;
+  const setRes = await runCLI(['thumbnail', 'set', 'thumb-cli', webpPath, '--version', '2', '--json']);
+  assert.equal(setRes.code, 0, setRes.stderr);
+  assert.ok(requests.some((r) => r.method === 'PUT' && r.url === '/api/toolbay/tools/thumb-cli/thumbnail?version=2'));
+
+  requests.length = 0;
+  const capRes = await runCLI(['thumbnail', 'capture', 'thumb-cli', '--version', '2', '--chrome', mockChrome, '--wait', '0', '--json']);
+  assert.equal(capRes.code, 0, capRes.stderr);
+  const capJson = JSON.parse(capRes.stdout);
+  assert.equal(capJson.captured_url, 'https://thumb-cli.app.toolbay.kapukapu.cn/v/2/');
+  assert.equal(capJson.bytes, TINY_PNG.length);
+
+  requests.length = 0;
+  const rmRes = await runCLI(['thumbnail', 'rm', 'thumb-cli', '--version', '2', '--json']);
+  assert.equal(rmRes.code, 0, rmRes.stderr);
+  assert.ok(requests.some((r) => r.method === 'DELETE' && r.url === '/api/toolbay/tools/thumb-cli/thumbnail?version=2'));
 });

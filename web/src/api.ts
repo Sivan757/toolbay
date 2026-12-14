@@ -123,6 +123,38 @@ function extractFilenameFromDisposition(header: string | null, fallback: string)
   return clean || fallback;
 }
 
+export function buildToolThumbnailURL(slug: string, tag = ''): string {
+  const base = `/api/toolbay/public/tools/${encodeURIComponent(slug)}/thumbnail`;
+  return tag ? `${base}?h=${encodeURIComponent(tag)}` : base;
+}
+
+const MAX_PRIVATE_THUMB_CACHE = 64;
+const privateThumbCache = new Map<string, string>();
+
+export async function getPrivateThumbnailObjectURL(slug: string, tag = ''): Promise<string> {
+  const jwt = getStoredJWT();
+  const key = `${slug}:${tag}:${jwt.slice(-12)}`;
+  const cached = privateThumbCache.get(key);
+  if (cached) {
+    // Refresh insertion order for LRU eviction.
+    privateThumbCache.delete(key);
+    privateThumbCache.set(key, cached);
+    return cached;
+  }
+  const blob = await api.fetchPrivateToolThumbnail(slug, tag);
+  const url = URL.createObjectURL(blob);
+  if (privateThumbCache.size >= MAX_PRIVATE_THUMB_CACHE) {
+    const oldestKey = privateThumbCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      const oldURL = privateThumbCache.get(oldestKey);
+      privateThumbCache.delete(oldestKey);
+      if (oldURL) URL.revokeObjectURL(oldURL);
+    }
+  }
+  privateThumbCache.set(key, url);
+  return url;
+}
+
 export const api = {
   getPublicConfig: () => req<PublicConfig>('/api/toolbay/public/config'),
   listPublicTools: () => req<{ items: ToolItem[] }>('/api/toolbay/public/tools'),
@@ -269,6 +301,37 @@ export const api = {
     req<{ tool: ToolItem }>(`/api/toolbay/tools/${encodeURIComponent(slug)}/og-image`, {
       method: 'DELETE',
     }),
+
+  uploadToolThumbnail: async (slug: string, file: File, version?: number): Promise<{ tool: ToolItem }> => {
+    const form = new FormData();
+    form.append('file', file);
+    const qs = version && version > 0 ? `?version=${version}` : '';
+    return req<{ tool: ToolItem }>(`/api/toolbay/tools/${encodeURIComponent(slug)}/thumbnail${qs}`, {
+      method: 'PUT',
+      body: form,
+    });
+  },
+
+  deleteToolThumbnail: (slug: string, version?: number) => {
+    const qs = version && version > 0 ? `?version=${version}` : '';
+    return req<{ tool: ToolItem }>(`/api/toolbay/tools/${encodeURIComponent(slug)}/thumbnail${qs}`, {
+      method: 'DELETE',
+    });
+  },
+
+  fetchPrivateToolThumbnail: async (slug: string, tag = ''): Promise<Blob> => {
+    const jwt = getStoredJWT();
+    const headers = new Headers();
+    if (jwt) {
+      headers.set('Authorization', `Bearer ${jwt}`);
+    }
+    const qs = tag ? `?h=${encodeURIComponent(tag)}` : '';
+    const res = await fetch(`/api/toolbay/tools/${encodeURIComponent(slug)}/thumbnail${qs}`, { headers });
+    if (!res.ok) {
+      throw new ApiError('获取卡片缩略图失败', res.status);
+    }
+    return res.blob();
+  },
 
   listFeedback: (
     slug: string,

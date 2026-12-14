@@ -189,6 +189,14 @@ func ensureToolsCollection(app core.App) (*core.Collection, error) {
 			existing.Fields.Add(&core.TextField{Name: "og_image_mime", Max: 64})
 			changed = true
 		}
+		if existing.Fields.GetByName("thumbnail_hash") == nil {
+			existing.Fields.Add(&core.TextField{Name: "thumbnail_hash", Max: 128})
+			changed = true
+		}
+		if existing.Fields.GetByName("thumbnail_mime") == nil {
+			existing.Fields.Add(&core.TextField{Name: "thumbnail_mime", Max: 64})
+			changed = true
+		}
 		if existing.Fields.GetByName("proxy_allow") == nil {
 			existing.Fields.Add(&core.JSONField{Name: "proxy_allow", MaxSize: 8192})
 			changed = true
@@ -239,6 +247,8 @@ func ensureToolsCollection(app core.App) (*core.Collection, error) {
 		&core.BoolField{Name: "kv_readonly"},
 		&core.TextField{Name: "og_image_hash", Max: 128},
 		&core.TextField{Name: "og_image_mime", Max: 64},
+		&core.TextField{Name: "thumbnail_hash", Max: 128},
+		&core.TextField{Name: "thumbnail_mime", Max: 64},
 		&core.JSONField{Name: "proxy_allow", MaxSize: 8192},
 		&core.TextField{Name: "api_spec", Max: 131072},
 		&core.AutodateField{Name: "created", OnCreate: true},
@@ -259,6 +269,14 @@ func ensureVersionsCollection(app core.App, toolsCollectionID string) error {
 		changed := false
 		if existing.Fields.GetByName("security_warnings") == nil {
 			existing.Fields.Add(&core.JSONField{Name: "security_warnings", MaxSize: 256 * 1024})
+			changed = true
+		}
+		if existing.Fields.GetByName("thumbnail_hash") == nil {
+			existing.Fields.Add(&core.TextField{Name: "thumbnail_hash", Max: 128})
+			changed = true
+		}
+		if existing.Fields.GetByName("thumbnail_mime") == nil {
+			existing.Fields.Add(&core.TextField{Name: "thumbnail_mime", Max: 64})
 			changed = true
 		}
 		if sf, ok := existing.Fields.GetByName("source_type").(*core.SelectField); ok && sf != nil {
@@ -300,6 +318,8 @@ func ensureVersionsCollection(app core.App, toolsCollectionID string) error {
 		&core.JSONField{Name: "manifest", MaxSize: 5 * 1024 * 1024},
 		&core.JSONField{Name: "external_urls", MaxSize: 1024 * 1024},
 		&core.JSONField{Name: "security_warnings", MaxSize: 256 * 1024},
+		&core.TextField{Name: "thumbnail_hash", Max: 128},
+		&core.TextField{Name: "thumbnail_mime", Max: 64},
 		&core.AutodateField{Name: "created", OnCreate: true},
 	)
 	col.AddIndex("idx_tb_versions_slug_ver", true, "tool_slug, version", "")

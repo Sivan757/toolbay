@@ -55,6 +55,11 @@ export const ToolVersionsPanel: React.FC<ToolVersionsPanelProps> = ({
                   {v.file_count} 个文件 · {(v.total_bytes / 1024).toFixed(1)} KB · #{v.bundle_hash.slice(0, 8)}
                   {v.views_total !== undefined && ` · 浏览 ${v.views_total}`}
                 </span>
+                {v.has_thumbnail && (
+                  <span className="t-sm rounded-md bg-[var(--mint-soft)] px-2 py-0.5 font-medium text-[var(--ok)]">
+                    含缩略图
+                  </span>
+                )}
                 {(v.open_feedback_count || 0) > 0 && (
                   <button
                     type="button"

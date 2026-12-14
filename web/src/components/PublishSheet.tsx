@@ -87,6 +87,7 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
   );
   const [passcode, setPasscode] = useState('');
   const [file, setFile] = useState<File | null>(null);
+  const [thumbFile, setThumbFile] = useState<File | null>(null);
   const [html, setHtml] = useState(STARTER_HTML);
   const [dragging, setDragging] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -138,8 +139,7 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
       }
 
       let res: { tool: ToolItem; version: VersionItem };
-      if (mode === 'file') {
-        if (!file) throw new Error('请拖入或选择一个 .html / .zip 文件');
+      if (mode === 'file' || thumbFile) {
         const form = new FormData();
         form.append('slug', effectiveSlug);
         form.append('name', effectiveName);
@@ -152,7 +152,16 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
         if (passcode) {
           form.append('passcode', passcode);
         }
-        form.append('file', file);
+        if (mode === 'file') {
+          if (!file) throw new Error('请拖入或选择一个 .html / .zip 文件');
+          form.append('file', file);
+        } else {
+          if (!html.trim()) throw new Error('请粘贴 HTML 源码');
+          form.append('html', html);
+        }
+        if (thumbFile) {
+          form.append('thumbnail', thumbFile);
+        }
         res = await api.publishForm(form);
       } else {
         if (!html.trim()) throw new Error('请粘贴 HTML 源码');
@@ -400,6 +409,56 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
                 </div>
 
                 <div className="space-y-2 pt-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2">
+                    <div className="min-w-0">
+                      <div className="t-sm font-medium text-[var(--ink-primary)]">
+                        卡片缩略图（可选）
+                      </div>
+                      <div className="t-sm truncate text-[var(--ink-muted)]">
+                        {thumbFile
+                          ? `${thumbFile.name} (${(thumbFile.size / 1024).toFixed(1)} KB)`
+                          : 'PNG / JPG / WebP，≤ 2 MB；留空保留既有或默认静态预览'}
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <label className="t-sm cursor-pointer rounded-md border border-[var(--border-hairline)] px-2.5 py-1 font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]">
+                        选择图片
+                        <input
+                          type="file"
+                          accept="image/webp,image/png,image/jpeg,.webp,.png,.jpg,.jpeg"
+                          className="sr-only"
+                          onChange={(e) => {
+                            const picked = e.target.files?.[0] || null;
+                            e.target.value = '';
+                            if (!picked) return;
+                            const validType =
+                              picked.type === 'image/png' ||
+                              picked.type === 'image/jpeg' ||
+                              picked.type === 'image/webp';
+                            if (!validType) {
+                              setError('卡片缩略图仅支持 PNG、JPG 或 WebP 格式');
+                              return;
+                            }
+                            if (picked.size > 2 * 1024 * 1024) {
+                              setError('卡片缩略图大小不能超过 2 MB');
+                              return;
+                            }
+                            setError('');
+                            setThumbFile(picked);
+                          }}
+                        />
+                      </label>
+                      {thumbFile && (
+                        <button
+                          type="button"
+                          onClick={() => setThumbFile(null)}
+                          className="t-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                        >
+                          清除
+                        </button>
+                      )}
+                    </div>
+                  </div>
                   <label
                     className={`t-sm flex items-center gap-2 ${
                       isAdmin ? 'text-[var(--ink-primary)]' : 'text-[var(--ink-muted)]'

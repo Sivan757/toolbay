@@ -67,12 +67,12 @@ toolbay login --server https://toolbay.kapukapu.cn --device
 ## Deploy & Manage Micro-Apps
 
 ```bash
-# Deploy (optionally protect with a 4-32 char passcode, ACLs, proxy allowlist, OG image, search indexing, or declarative API spec)
+# Deploy (optionally protect with a 4-32 char passcode, ACLs, proxy allowlist, OG image, cached card thumbnail, search indexing, or declarative API spec)
 toolbay deploy ./index.html --slug team-lunch --name "团队午餐拼单" --allow-index true
-toolbay deploy ./dist --slug plugin-market --table-acl "submissions:append_only" --kv-readonly true --proxy-allow "api.github.com/repos/*" --og-image ./og.png --api-spec ./toolbay.api.json
-toolbay deploy ./dist --slug weekly-report --visibility private --passcode 8899 --allow-index false
+toolbay deploy ./dist --slug plugin-market --table-acl "submissions:append_only" --kv-readonly true --proxy-allow "api.github.com/repos/*" --og-image ./og.png --thumbnail ./thumb.webp --api-spec ./toolbay.api.json
+toolbay deploy ./dist --slug weekly-report --visibility private --passcode 8899 --allow-index false --no-thumbnail
 
-# List, inspect versions, rollback, and configure sharing, remix, proxy allowlist, OG card & search indexing opt-in
+# List, inspect versions, rollback, and configure sharing, remix, proxy allowlist, OG card, cached thumbnails & search indexing opt-in
 toolbay ls --json
 toolbay versions team-lunch
 toolbay rollback team-lunch 1
@@ -81,6 +81,11 @@ toolbay share plugin-market --proxy-allow "api.github.com/repos/*"
 toolbay share plugin-market --proxy-allow none
 toolbay share team-lunch --og-image ./cover.jpg
 toolbay share team-lunch --clear-og-image
+toolbay share team-lunch --thumbnail ./card.webp
+toolbay share team-lunch --clear-thumbnail
+toolbay thumbnail capture team-lunch        # capture live screenshot via local Chrome and cache per active/target version
+toolbay thumbnail set team-lunch ./card.png --version 2
+toolbay thumbnail rm team-lunch
 
 # Graceful Sunset lifecycle, Remix & Delete
 toolbay lifecycle team-lunch --status archived --notice "已归档只读，欢迎导出备份" --allow-remix true

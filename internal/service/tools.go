@@ -10,6 +10,7 @@ import (
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
+	_ "golang.org/x/image/webp"
 	"regexp"
 	"strings"
 	"sync"
@@ -31,6 +32,7 @@ const (
 	TableACLAppendOnly     = "append_only"
 	TableACLReadOnly       = "read_only"
 	MaxOGImageBytes        = 2 * 1024 * 1024
+	MaxThumbnailBytes      = 2 * 1024 * 1024
 	ProxyAllowGitHubRepos  = "api.github.com/repos/*"
 )
 
@@ -62,6 +64,8 @@ type ToolDTO struct {
 	TableACL             map[string]string         `json:"table_acl,omitempty"`
 	HasCustomOGImage     bool                      `json:"has_custom_og_image"`
 	OGImageTag           string                    `json:"og_image_tag,omitempty"`
+	HasCustomThumbnail   bool                      `json:"has_custom_thumbnail"`
+	ThumbnailTag         string                    `json:"thumbnail_tag,omitempty"`
 	LifecycleStatus      string                    `json:"lifecycle_status"`
 	SunsetAt             string                    `json:"sunset_at,omitempty"`
 	SunsetNotice         string                    `json:"sunset_notice,omitempty"`
@@ -101,6 +105,8 @@ type VersionDTO struct {
 	Manifest          map[string]cas.FileEntry  `json:"manifest,omitempty"`
 	ExternalURLs      []string                  `json:"external_urls"`
 	SecurityWarnings  []scanner.SecurityWarning `json:"security_warnings"`
+	HasThumbnail      bool                      `json:"has_thumbnail"`
+	ThumbnailTag      string                    `json:"thumbnail_tag,omitempty"`
 	ViewsTotal        int                       `json:"views_total,omitempty"`
 	OpenFeedbackCount int                       `json:"open_feedback_count,omitempty"`
 	IsActive          bool                      `json:"is_active"`
@@ -124,6 +130,7 @@ type PublishInput struct {
 	TableACL         map[string]string
 	ProxyAllow       []string
 	OGImageBytes       []byte
+	ThumbnailBytes     []byte
 	APISpecRaw         string
 	HasExplicitAPISpec bool
 	SourceType         string
@@ -458,6 +465,18 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 		}
 	}
 
+	var thumbHash, thumbMime string
+	if len(in.ThumbnailBytes) > 0 {
+		thumbMime, err = validateAndDetectThumbnailImage(in.ThumbnailBytes)
+		if err != nil {
+			return nil, nil, err
+		}
+		thumbHash, err = s.cas.PutBytes(in.ThumbnailBytes)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+
 	var ingest *cas.IngestResult
 	sourceType := in.SourceType
 	switch {
@@ -667,6 +686,10 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 	verRec.Set("manifest", ingest.Manifest)
 	verRec.Set("external_urls", externalURLs)
 	verRec.Set("security_warnings", securityWarnings)
+	if thumbHash != "" {
+		verRec.Set("thumbnail_hash", thumbHash)
+		verRec.Set("thumbnail_mime", thumbMime)
+	}
 	if err := s.app.Save(verRec); err != nil {
 		return nil, nil, err
 	}
@@ -674,6 +697,10 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 	toolRec.Set("latest_version", nextVersion)
 	if in.Activate || toolRec.GetInt("active_version") == 0 {
 		toolRec.Set("active_version", nextVersion)
+		if thumbHash != "" {
+			toolRec.Set("thumbnail_hash", thumbHash)
+			toolRec.Set("thumbnail_mime", thumbMime)
+		}
 	}
 	if err := s.app.Save(toolRec); err != nil {
 		return nil, nil, err
@@ -702,6 +729,10 @@ func (s *Service) ActivateVersion(slug string, version int, actor *auth.Actor) (
 		return nil, err
 	}
 	toolRec.Set("active_version", verRec.GetInt("version"))
+	if verThumb := strings.TrimSpace(verRec.GetString("thumbnail_hash")); verThumb != "" {
+		toolRec.Set("thumbnail_hash", verThumb)
+		toolRec.Set("thumbnail_mime", strings.TrimSpace(verRec.GetString("thumbnail_mime")))
+	}
 	if err := s.app.Save(toolRec); err != nil {
 		return nil, err
 	}
@@ -873,6 +904,124 @@ func (s *Service) ClearToolOGImage(slug string, actor *auth.Actor) (*ToolDTO, er
 	s.BumpCatalogVersion()
 	dto := s.recordToToolDTO(toolRec, true, actor != nil && actor.IsAdmin)
 	return &dto, nil
+}
+
+func validateAndDetectThumbnailImage(data []byte) (string, error) {
+	if len(data) == 0 {
+		return "", errors.New("卡片缩略图不能为空")
+	}
+	if len(data) > MaxThumbnailBytes {
+		return "", fmt.Errorf("卡片缩略图大小不能超过 %d 字节（2MB）", MaxThumbnailBytes)
+	}
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return "", errors.New("无法解析卡片缩略图，仅支持有效的 PNG、JPEG 或 WebP 图片")
+	}
+	var mimeType string
+	switch format {
+	case "png":
+		mimeType = "image/png"
+	case "jpeg":
+		mimeType = "image/jpeg"
+	case "webp":
+		mimeType = "image/webp"
+	default:
+		return "", fmt.Errorf("不支持的缩略图格式 %q，仅支持 PNG、JPEG 或 WebP", format)
+	}
+	if cfg.Width < 1 || cfg.Width > 4096 || cfg.Height < 1 || cfg.Height > 4096 {
+		return "", errors.New("卡片缩略图宽高需在 1 到 4096 像素之间")
+	}
+	return mimeType, nil
+}
+
+// SetToolThumbnail validates, stores in CAS, and attaches a card thumbnail to a tool (and target/active version).
+func (s *Service) SetToolThumbnail(slug string, version int, data []byte, actor *auth.Actor) (*ToolDTO, error) {
+	toolRec, err := s.RequireManage(slug, actor)
+	if err != nil {
+		return nil, err
+	}
+	mimeType, err := validateAndDetectThumbnailImage(data)
+	if err != nil {
+		return nil, err
+	}
+	h, err := s.cas.PutBytes(data)
+	if err != nil {
+		return nil, err
+	}
+	return s.applyToolThumbnail(toolRec, version, h, mimeType, actor)
+}
+
+// ClearToolThumbnail clears the cached card thumbnail for a tool (and target/active version).
+func (s *Service) ClearToolThumbnail(slug string, version int, actor *auth.Actor) (*ToolDTO, error) {
+	toolRec, err := s.RequireManage(slug, actor)
+	if err != nil {
+		return nil, err
+	}
+	return s.applyToolThumbnail(toolRec, version, "", "", actor)
+}
+
+func (s *Service) applyToolThumbnail(toolRec *core.Record, version int, hash, mimeType string, actor *auth.Actor) (*ToolDTO, error) {
+	slug := toolRec.GetString("slug")
+	activeVer := toolRec.GetInt("active_version")
+
+	if version > 0 {
+		_, verRec, err := s.GetVersion(slug, version)
+		if err != nil {
+			return nil, err
+		}
+		verRec.Set("thumbnail_hash", hash)
+		verRec.Set("thumbnail_mime", mimeType)
+		if err := s.app.Save(verRec); err != nil {
+			return nil, err
+		}
+		if version == activeVer {
+			toolRec.Set("thumbnail_hash", hash)
+			toolRec.Set("thumbnail_mime", mimeType)
+			if err := s.app.Save(toolRec); err != nil {
+				return nil, err
+			}
+		}
+	} else {
+		toolRec.Set("thumbnail_hash", hash)
+		toolRec.Set("thumbnail_mime", mimeType)
+		if err := s.app.Save(toolRec); err != nil {
+			return nil, err
+		}
+		if activeVer > 0 {
+			if _, verRec, err := s.GetVersion(slug, activeVer); err == nil && verRec != nil {
+				verRec.Set("thumbnail_hash", hash)
+				verRec.Set("thumbnail_mime", mimeType)
+				_ = s.app.Save(verRec)
+			}
+		}
+	}
+
+	s.BumpCatalogVersion()
+	dto := s.recordToToolDTO(toolRec, true, actor != nil && actor.IsAdmin)
+	return &dto, nil
+}
+
+// ResolveToolThumbnail resolves the preferred CAS blob hash and MIME type for a tool card thumbnail.
+// Priority: custom/version thumbnail first, then custom OG image fallback.
+func (s *Service) ResolveToolThumbnail(toolRec *core.Record) (string, string, bool) {
+	if toolRec == nil {
+		return "", "", false
+	}
+	if thumbHash := strings.TrimSpace(toolRec.GetString("thumbnail_hash")); thumbHash != "" {
+		mimeType := strings.TrimSpace(toolRec.GetString("thumbnail_mime"))
+		if mimeType == "" {
+			mimeType = "image/png"
+		}
+		return thumbHash, mimeType, true
+	}
+	if ogHash := strings.TrimSpace(toolRec.GetString("og_image_hash")); ogHash != "" {
+		mimeType := strings.TrimSpace(toolRec.GetString("og_image_mime"))
+		if mimeType == "" {
+			mimeType = "image/png"
+		}
+		return ogHash, mimeType, true
+	}
+	return "", "", false
 }
 
 func applyPasscode(toolRec *core.Record, slug string, passcodePtr *string) error {

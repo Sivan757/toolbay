@@ -105,6 +105,29 @@ func RegisterManagementRoutes(
 		return e.JSON(http.StatusOK, map[string]any{"items": tools})
 	})
 
+	servePublicThumbnail := func(e *core.RequestEvent) error {
+		slug := e.Request.PathValue("slug")
+		toolRec, err := svc.FindToolRecord(slug)
+		if err != nil || toolRec == nil {
+			return e.NotFoundError("thumbnail not found", nil)
+		}
+		// Strict privacy guard: never expose thumbnails for private or passcode-protected tools publicly.
+		if toolRec.GetString("visibility") != "public" || toolRec.GetString("access_code_hash") != "" {
+			return e.NotFoundError("thumbnail not found", nil)
+		}
+		hash, mimeType, ok := svc.ResolveToolThumbnail(toolRec)
+		if !ok {
+			return e.NotFoundError("thumbnail not found", nil)
+		}
+		rawBytes, err := svc.CAS().GetBytes(hash)
+		if err != nil {
+			return e.NotFoundError("thumbnail not found", nil)
+		}
+		return serveCachedThumbnailResponse(e, hash, mimeType, rawBytes, true)
+	}
+	r.GET("/api/toolbay/public/tools/{slug}/thumbnail", servePublicThumbnail)
+	r.HEAD("/api/toolbay/public/tools/{slug}/thumbnail", servePublicThumbnail)
+
 	// Authenticated routes (PocketBase user/superuser JWT OR tb_... API Token)
 	authGroup := r.Group("/api/toolbay")
 	authGroup.BindFunc(RequireActor(authProvider, svc))

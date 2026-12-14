@@ -439,6 +439,14 @@ func projectToolDTO(rec *core.Record, canManage bool, includeOwnerEmail bool, st
 			dto.OGImageTag = ogHash
 		}
 	}
+	if thumbHash := strings.TrimSpace(rec.GetString("thumbnail_hash")); thumbHash != "" {
+		dto.HasCustomThumbnail = true
+		if len(thumbHash) > 8 {
+			dto.ThumbnailTag = thumbHash[:8]
+		} else {
+			dto.ThumbnailTag = thumbHash
+		}
+	}
 	if hasSpec, actionCount := countAPISpecActions(rec.GetString("api_spec")); hasSpec {
 		dto.HasAPISpec = true
 		dto.APIActionCount = actionCount
@@ -702,6 +710,14 @@ func recordToVersionDTO(rec *core.Record, activeVersion int, includeManifest boo
 		SecurityWarnings: warnings,
 		IsActive:         rec.GetInt("version") == activeVersion,
 		Created:          rec.GetDateTime("created").String(),
+	}
+	if thumbHash := strings.TrimSpace(rec.GetString("thumbnail_hash")); thumbHash != "" {
+		dto.HasThumbnail = true
+		if len(thumbHash) > 8 {
+			dto.ThumbnailTag = thumbHash[:8]
+		} else {
+			dto.ThumbnailTag = thumbHash
+		}
 	}
 	if includeManifest {
 		var manifest map[string]cas.FileEntry

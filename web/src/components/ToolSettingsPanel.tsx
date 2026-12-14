@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Archive, Clock, Image as ImageIcon, Lock, RotateCcw, ShieldCheck, Trash2, Upload } from 'lucide-react';
-import { ApiError, api } from '../api';
+import { ApiError, api, buildToolThumbnailURL, getPrivateThumbnailObjectURL } from '../api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { useToast } from './Toast';
 import type { ToolItem, ToolLifecycleStatus } from '../types';
@@ -40,6 +40,9 @@ export const ToolSettingsPanel: React.FC<ToolSettingsPanelProps> = ({
   const [clearPasscode, setClearPasscode] = useState(false);
   const [saving, setSaving] = useState(false);
 
+  const [thumbUploading, setThumbUploading] = useState(false);
+  const [thumbDeleting, setThumbDeleting] = useState(false);
+  const [privateThumbPreview, setPrivateThumbPreview] = useState('');
   const [ogUploading, setOgUploading] = useState(false);
   const [ogDeleting, setOgDeleting] = useState(false);
 
@@ -158,6 +161,64 @@ export const ToolSettingsPanel: React.FC<ToolSettingsPanelProps> = ({
       notify(err instanceof Error ? err.message : '开启下线冷静期失败', 'error');
     } finally {
       setLifecycleSaving(false);
+    }
+  };
+
+  const effectiveThumbTag = tool.thumbnail_tag || tool.og_image_tag || '';
+  useEffect(() => {
+    if (tool.visibility !== 'private' || !effectiveThumbTag) {
+      setPrivateThumbPreview('');
+      return;
+    }
+    let cancelled = false;
+    getPrivateThumbnailObjectURL(slug, effectiveThumbTag)
+      .then((u) => {
+        if (!cancelled) setPrivateThumbPreview(u);
+      })
+      .catch(() => {
+        if (!cancelled) setPrivateThumbPreview('');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [slug, tool.visibility, effectiveThumbTag]);
+
+  const handleUploadThumbnail = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const validType =
+      file.type === 'image/png' || file.type === 'image/jpeg' || file.type === 'image/webp';
+    if (!validType) {
+      notify('仅支持 PNG、JPG 或 WebP 格式的图片', 'error');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      notify('卡片缩略图大小不能超过 2 MB', 'error');
+      return;
+    }
+    setThumbUploading(true);
+    try {
+      const res = await api.uploadToolThumbnail(slug, file);
+      onToolUpdated(res.tool, false);
+      notify('广场卡片缩略图已更新并缓存', 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '上传卡片缩略图失败', 'error');
+    } finally {
+      setThumbUploading(false);
+    }
+  };
+
+  const handleDeleteThumbnail = async () => {
+    setThumbDeleting(true);
+    try {
+      const res = await api.deleteToolThumbnail(slug);
+      onToolUpdated(res.tool, false);
+      notify('已恢复默认广场卡片缩略图', 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '清除卡片缩略图失败', 'error');
+    } finally {
+      setThumbDeleting(false);
     }
   };
 
@@ -416,6 +477,75 @@ export const ToolSettingsPanel: React.FC<ToolSettingsPanelProps> = ({
       </form>
 
       <div className="space-y-4">
+        <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="t-heading flex items-center gap-2">
+              <ImageIcon className="h-4 w-4 text-[var(--accent)]" />
+              广场卡片缩略图
+            </h3>
+            <span
+              className={`t-sm rounded-md px-2 py-0.5 font-medium ${
+                tool.has_custom_thumbnail
+                  ? 'bg-[var(--mint-soft)] text-[var(--ok)]'
+                  : tool.has_custom_og_image
+                    ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                    : 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)]'
+              }`}
+            >
+              {tool.has_custom_thumbnail
+                ? '已缓存缩略图'
+                : tool.has_custom_og_image
+                  ? '复用分享封面'
+                  : '默认静态预览'}
+            </span>
+          </div>
+          <p className="t-sm mt-1.5 text-[var(--ink-secondary)]">
+            支持 PNG / JPG / WebP（≤ 2 MB），发布新版本或使用 CLI{' '}
+            <code className="t-mono">toolbay thumbnail capture</code> 可随时刷新。
+          </p>
+          {effectiveThumbTag && (tool.visibility !== 'private' || privateThumbPreview) && (
+            <div className="mt-3 aspect-[16/10] w-full overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)]">
+              <img
+                src={
+                  tool.visibility === 'private'
+                    ? privateThumbPreview
+                    : buildToolThumbnailURL(slug, effectiveThumbTag)
+                }
+                alt={`${tool.name} 卡片缩略图`}
+                className="block h-full w-full object-cover object-top"
+              />
+            </div>
+          )}
+          {tool.has_custom_thumbnail && tool.thumbnail_tag && (
+            <p className="t-sm t-mono mt-1.5 text-[var(--ink-muted)]">
+              缩略图标识：{tool.thumbnail_tag}
+            </p>
+          )}
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <label className="t-sm inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]">
+              <Upload className="h-4 w-4 text-[var(--ink-secondary)]" />
+              {thumbUploading ? '上传中...' : tool.has_custom_thumbnail ? '更换缩略图' : '上传缩略图'}
+              <input
+                type="file"
+                accept="image/webp,image/png,image/jpeg,.webp,.png,.jpg,.jpeg"
+                disabled={thumbUploading || thumbDeleting}
+                onChange={(e) => void handleUploadThumbnail(e)}
+                className="sr-only"
+              />
+            </label>
+            {tool.has_custom_thumbnail && (
+              <button
+                type="button"
+                disabled={thumbUploading || thumbDeleting}
+                onClick={() => void handleDeleteThumbnail()}
+                className="t-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)] disabled:opacity-50"
+              >
+                {thumbDeleting ? '恢复中...' : '恢复默认'}
+              </button>
+            )}
+          </div>
+        </div>
+
         <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="t-heading flex items-center gap-2">

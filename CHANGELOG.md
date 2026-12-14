@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.10.0] - 2026-12-14
+
+### English
+
+#### Added
+- **Version-Cached Gallery Card Thumbnails & On-Demand Live Preview**:
+  - **Backend CAS & API**: Added `thumbnail_hash` and `thumbnail_mime` to `tb_tools` and `tb_versions` (protected by `CollectReferencedCASHashes` CAS GC, restored automatically on `ActivateVersion` rollbacks, and preserved on `RemixTool`). Added PNG/JPEG/WebP validation (`<= 2 MiB`), `GET /api/toolbay/public/tools/{slug}/thumbnail` (`Cache-Control: public, max-age=31536000, immutable` + `ETag`/`304`, returning `404` for private or passcode-protected tools), and owner endpoints `GET`/`PUT`/`DELETE /api/toolbay/tools/{slug}/thumbnail[?version=N]`, plus multipart `thumbnail` upload on publish.
+  - **Studio Web UI**: Replaced automatic gallery `<iframe>` loading with cached versioned images (falling back to custom OG images or a zero-network Notion × Arc static preview card) and an explicit **实时预览** on-demand iframe toggle. Added card thumbnail upload/clear controls in Settings, optional upload in `PublishSheet`, and `含缩略图` indicators in `ToolVersionsPanel`.
+  - **CLI & Agent Skill**: Added local headless Chrome auto-capture on `toolbay deploy` (with `--thumbnail <file>`, `--auto-thumbnail`, `--no-thumbnail`, `--chrome <path>`, `--wait <ms>`), `toolbay share --thumbnail|--clear-thumbnail`, and `toolbay thumbnail set|capture|rm <slug> [--version <n>]`. Synced `cli/README.md` and `skills/toolbay/references/sdk-and-app.md`.
+
+### 中文
+
+#### 新增
+- **广场卡片缩略图版本化缓存与按需实时预览**：
+  - **后端 CAS 存储与接口**：在 `tb_tools` 与 `tb_versions` 中新增 `thumbnail_hash` / `thumbnail_mime` 字段（纳入 `CollectReferencedCASHashes` 防 GC 误删、版本回滚 `ActivateVersion` 自动还原、二创 `RemixTool` 自动继承）；支持 PNG/JPEG/WebP 校验（`<= 2 MiB`）、同源 `GET /api/toolbay/public/tools/{slug}/thumbnail`（命中 `?h=` 返回 1 年 `immutable` 缓存与 `ETag`/`304`，私有或口令保护应用严格返回 `404`）及作者端点 `GET`/`PUT`/`DELETE /api/toolbay/tools/{slug}/thumbnail[?version=N]`，同时支持发布接口附带 `thumbnail` 上传。
+  - **Studio 前端零 iframe 首屏**：广场卡片默认展示版本缓存缩略图（回退自定义 OG 封面或零请求 Notion × Arc 静态预览卡），并提供显式 **实时预览** 按钮按需加载/关闭实时沙箱预览；同步在应用设置新增「广场卡片缩略图」预览与上传管理、发布弹窗支持可选缩略图、版本列表展示「含缩略图」标记。
+  - **CLI 与 Agent Skill 同步**：`toolbay deploy` 支持发布时自动检测本机 Chrome 静默截图缓存（可通过 `--thumbnail`、`--auto-thumbnail`、`--no-thumbnail`、`--chrome`、`--wait` 控制），`toolbay share` 新增 `--thumbnail`/`--clear-thumbnail`，新增 `toolbay thumbnail set|capture|rm` 子命令；完整同步 `cli/README.md` 与渐进式 Skill 文档。
+
+---
+
 ## [0.9.0] - 2026-12-14
 
 ### English
