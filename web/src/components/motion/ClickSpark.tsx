@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { useReducedMotion } from 'motion/react';
+import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
 
 interface ClickSparkProps {
   children: React.ReactNode;
@@ -25,7 +25,7 @@ export const ClickSpark: React.FC<ClickSparkProps> = ({
   sparkCount = 6,
   duration = 260,
 }) => {
-  const prefersReduced = useReducedMotion();
+  const prefersReduced = usePrefersReducedMotion();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sparksRef = useRef<Spark[]>([]);
   const rafRef = useRef<number>(0);

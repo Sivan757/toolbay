@@ -94,6 +94,8 @@ func main() {
 			}
 			if strings.HasPrefix(p, "/assets/") {
 				e.Response.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			} else if strings.HasSuffix(p, ".png") || strings.HasSuffix(p, ".webp") || strings.HasSuffix(p, ".ico") {
+				e.Response.Header().Set("Cache-Control", "public, max-age=604800")
 			} else if p == "/sw.js" {
 				e.Response.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 				e.Response.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
@@ -103,13 +105,35 @@ func main() {
 				e.Response.Header().Set("Cache-Control", "public, max-age=3600")
 			} else if p == "/" || p == "/index.html" {
 				if raw, readErr := fs.ReadFile(webui.DistFS(), "index.html"); readErr == nil {
-					rendered := api.RenderStudioIndexHTML(raw, svc, cfg, e.Request)
+					rendered, renderedGz, etag := api.RenderStudioIndexHTMLWithPrecompressed(raw, svc, cfg, e.Request)
 					e.Response.Header().Set("Content-Type", "text/html; charset=utf-8")
 					e.Response.Header().Set("Cache-Control", "no-cache")
-					_, writeErr := e.Response.Write(rendered)
-					return writeErr
+					e.Response.Header().Set("ETag", etag)
+					e.Response.Header().Add("Vary", "Accept-Encoding")
+					if api.MatchesETag(e.Request.Header.Get("If-None-Match"), etag) {
+						e.Response.WriteHeader(http.StatusNotModified)
+						return nil
+					}
+					if len(renderedGz) > 0 && strings.Contains(strings.ToLower(e.Request.Header.Get("Accept-Encoding")), "gzip") {
+						e.Response.Header().Set("Content-Encoding", "gzip")
+						e.Response.WriteHeader(http.StatusOK)
+						if r := e.Request; r.Method != http.MethodHead {
+							_, writeErr := e.Response.Write(renderedGz)
+							return writeErr
+						}
+						return nil
+					}
+					e.Response.WriteHeader(http.StatusOK)
+					if e.Request.Method != http.MethodHead {
+						_, writeErr := e.Response.Write(rendered)
+						return writeErr
+					}
+					return nil
 				}
 				e.Response.Header().Set("Cache-Control", "no-cache")
+			}
+			if api.ServePrecompressedStatic(webui.DistFS(), p, e.Response, e.Request) {
+				return nil
 			}
 			return staticHandler(e)
 		})

@@ -163,6 +163,7 @@ func (s *Service) SetLifecycle(slug string, in SetLifecycleInput, actor *auth.Ac
 	if err := s.app.Save(toolRec); err != nil {
 		return nil, err
 	}
+	s.BumpCatalogVersion()
 	dto := s.recordToToolDTO(toolRec, true, actor != nil && actor.IsAdmin)
 	return &dto, nil
 }
@@ -197,7 +198,11 @@ func (s *Service) DeleteToolWithOptions(slug string, actor *auth.Actor, force bo
 		s.deleteRecordsByToolSlug(col, normSlug)
 	}
 	s.deleteWebhooksByToolID(toolRec.Id)
-	return s.app.Delete(toolRec)
+	if err := s.app.Delete(toolRec); err != nil {
+		return err
+	}
+	s.BumpCatalogVersion()
+	return nil
 }
 
 // RemixTool clones an opt-in source tool's active bundle into a brand-new independent tool owned by actor.
@@ -332,6 +337,7 @@ func (s *Service) RemixTool(sourceSlug string, in RemixInput, actor *auth.Actor)
 		_ = s.app.Delete(newToolRec)
 		return nil, nil, err
 	}
+	s.BumpCatalogVersion()
 
 	toolDTO := s.recordToToolDTO(newToolRec, true, actor.IsAdmin)
 	verDTO := recordToVersionDTO(newVerRec, 1, true)

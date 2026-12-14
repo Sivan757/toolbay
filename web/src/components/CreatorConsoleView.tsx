@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -24,10 +24,16 @@ import {
   type WorkspaceTab,
 } from '../feedbackHelpers';
 import type { ConsoleOverview, FeedbackItem, PublicConfig } from '../types';
-import { AdminPanelView } from './AdminPanelView';
 import { SpringTabs } from './motion';
-import { SharePopover } from './SharePopover';
 import { useToast } from './Toast';
+
+const loadAdminPanelView = () => import('./AdminPanelView');
+const AdminPanelView = lazy(() =>
+  loadAdminPanelView().then((m) => ({ default: m.AdminPanelView }))
+);
+const SharePopover = lazy(() =>
+  import('./SharePopover').then((m) => ({ default: m.SharePopover }))
+);
 
 interface CreatorConsoleViewProps {
   config: PublicConfig | null;
@@ -359,12 +365,20 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = ({
                         </div>
 
                         <div className="shrink-0">
-                          <SharePopover
-                            liveUrl={liveUrl}
-                            toolName={tool.name}
-                            description={tool.description}
-                            hasPasscode={tool.has_passcode}
-                          />
+                          <Suspense
+                            fallback={
+                              <span className="t-sm inline-flex items-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 font-medium text-[var(--ink-muted)]">
+                                分享
+                              </span>
+                            }
+                          >
+                            <SharePopover
+                              liveUrl={liveUrl}
+                              toolName={tool.name}
+                              description={tool.description}
+                              hasPasscode={tool.has_passcode}
+                            />
+                          </Suspense>
                         </div>
                       </div>
 
@@ -518,6 +532,9 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = ({
               size="sm"
               value={activeTab}
               onChange={setConsoleTab}
+              onOptionHover={(v) => {
+                if (v === 'admin') void loadAdminPanelView();
+              }}
               options={[
                 { value: 'workspace', label: '我的应用与数据' },
                 { value: 'admin', label: '平台管理' },
@@ -543,7 +560,19 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = ({
         </div>
       </div>
 
-      {activeTab === 'admin' && isAdmin ? <AdminPanelView /> : renderWorkspaceBody()}
+      {activeTab === 'admin' && isAdmin ? (
+        <Suspense
+          fallback={
+            <div className="t-sm py-16 text-center text-[var(--ink-muted)]">
+              正在加载平台管理面板...
+            </div>
+          }
+        >
+          <AdminPanelView />
+        </Suspense>
+      ) : (
+        renderWorkspaceBody()
+      )}
     </main>
   );
 };

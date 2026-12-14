@@ -2,6 +2,8 @@ package api
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
@@ -11,6 +13,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/router"
@@ -310,6 +314,21 @@ func safeMarshalJSONLD(v any) (string, error) {
 	return strings.ReplaceAll(string(raw), "</", `<\/`), nil
 }
 
+func safeMarshalBootstrapJSON(v any) (string, error) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return "", err
+	}
+	replacer := strings.NewReplacer(
+		"<", `\u003c`,
+		">", `\u003e`,
+		"&", `\u0026`,
+		"\u2028", `\u2028`,
+		"\u2029", `\u2029`,
+	)
+	return replacer.Replace(string(raw)), nil
+}
+
 type sitemapURL struct {
 	Loc        string `xml:"loc"`
 	LastMod    string `xml:"lastmod,omitempty"`
@@ -419,7 +438,7 @@ func RegisterStudioSEORoutes(r *router.Router[*core.RequestEvent], svc *service.
 		e.Response.Header().Set("Content-Type", "image/png")
 		e.Response.Header().Set("ETag", etag)
 		e.Response.Header().Set("Cache-Control", "public, max-age=86400")
-		e.Response.Header().Set("X-Content-Type-Options", "nosniff")
+		setHeaderIfEmpty(e.Response.Header(), "X-Content-Type-Options", "nosniff")
 		if e.Request.Header.Get("If-None-Match") == etag {
 			e.Response.WriteHeader(http.StatusNotModified)
 			return nil
@@ -478,15 +497,80 @@ func RegisterStudioSEORoutes(r *router.Router[*core.RequestEvent], svc *service.
 	})
 }
 
-// RenderStudioIndexHTML injects SEO head tags, JSON-LD, and semantic <noscript> directory content into Studio index.html.
+const (
+	studioHTMLCacheTTL      = 10 * time.Second
+	maxStudioHTMLCacheItems = 64
+)
+
+type studioHTMLCacheKey struct {
+	svc            *service.Service
+	baseURL        string
+	catalogVersion uint64
+	rawHTMLHash    string
+}
+
+type studioHTMLCacheEntry struct {
+	html      []byte
+	htmlGzip  []byte
+	etag      string
+	expiresAt time.Time
+}
+
+var (
+	studioHTMLCacheMu sync.Mutex
+	studioHTMLCache   = make(map[studioHTMLCacheKey]*studioHTMLCacheEntry)
+)
+
+// RenderStudioIndexHTML injects SEO head tags, JSON-LD, bootstrap JSON, and semantic <noscript> directory content into Studio index.html.
 func RenderStudioIndexHTML(rawIndexHTML []byte, svc *service.Service, cfg *config.Config, req *http.Request) []byte {
+	rendered, _ := RenderStudioIndexHTMLWithETag(rawIndexHTML, svc, cfg, req)
+	return rendered
+}
+
+// RenderStudioIndexHTMLWithPrecompressed renders Studio index.html with a short-TTL catalog-versioned cache,
+// precomputed gzip payload, and ETag.
+func RenderStudioIndexHTMLWithPrecompressed(rawIndexHTML []byte, svc *service.Service, cfg *config.Config, req *http.Request) ([]byte, []byte, string) {
 	baseURL := resolveStudioBaseURL(cfg, req)
+	var catalogVer uint64
+	var rawHash string
+	if svc != nil {
+		catalogVer = svc.CatalogVersion()
+		rawSum := sha256.Sum256(rawIndexHTML)
+		rawHash = hex.EncodeToString(rawSum[:8])
+		key := studioHTMLCacheKey{
+			svc:            svc,
+			baseURL:        baseURL,
+			catalogVersion: catalogVer,
+			rawHTMLHash:    rawHash,
+		}
+		now := time.Now()
+		studioHTMLCacheMu.Lock()
+		if entry, ok := studioHTMLCache[key]; ok {
+			if now.Before(entry.expiresAt) {
+				cp := append([]byte(nil), entry.html...)
+				gz := append([]byte(nil), entry.htmlGzip...)
+				etag := entry.etag
+				studioHTMLCacheMu.Unlock()
+				return cp, gz, etag
+			}
+			delete(studioHTMLCache, key)
+		}
+		studioHTMLCacheMu.Unlock()
+	}
+
 	var items []exploreToolItem
 	var cats []categoryCount
+	var publicTools []service.ToolDTO
 	if svc != nil {
 		if records, err := svc.ListIndexableToolRecords(); err == nil {
 			items, cats = buildExploreCatalog(records, baseURL, cfg)
 		}
+		if listed, err := svc.ListTools(nil, "all"); err == nil && listed != nil {
+			publicTools = listed
+		}
+	}
+	if publicTools == nil {
+		publicTools = []service.ToolDTO{}
 	}
 
 	const (
@@ -561,6 +645,16 @@ func RenderStudioIndexHTML(rawIndexHTML []byte, svc *service.Service, cfg *confi
 		headInject.WriteString(`</script>`)
 	}
 
+	bootstrapDoc := map[string]any{
+		"config":      buildPublicConfigMap(cfg, svc),
+		"publicTools": publicTools,
+	}
+	if rawBootstrap, err := safeMarshalBootstrapJSON(bootstrapDoc); err == nil {
+		headInject.WriteString(`<script id="__TOOLBAY_BOOTSTRAP__" type="application/json">`)
+		headInject.WriteString(rawBootstrap)
+		headInject.WriteString(`</script>`)
+	}
+
 	out := rawIndexHTML
 	if loc := headCloseRe.FindIndex(out); loc != nil {
 		var buf bytes.Buffer
@@ -606,7 +700,38 @@ func RenderStudioIndexHTML(rawIndexHTML []byte, svc *service.Service, cfg *confi
 	noscriptBuf.WriteString(`</main></noscript></div>`)
 
 	out = studioRootDivRe.ReplaceAllLiteral(out, []byte(noscriptBuf.String()))
-	return out
+
+	sum := sha256.Sum256(out)
+	etag := fmt.Sprintf(`"studio-%s"`, hex.EncodeToString(sum[:8]))
+	gz := gzipBytes(out)
+
+	if svc != nil && svc.CatalogVersion() == catalogVer {
+		key := studioHTMLCacheKey{
+			svc:            svc,
+			baseURL:        baseURL,
+			catalogVersion: catalogVer,
+			rawHTMLHash:    rawHash,
+		}
+		studioHTMLCacheMu.Lock()
+		if len(studioHTMLCache) >= maxStudioHTMLCacheItems {
+			clear(studioHTMLCache)
+		}
+		studioHTMLCache[key] = &studioHTMLCacheEntry{
+			html:      append([]byte(nil), out...),
+			htmlGzip:  append([]byte(nil), gz...),
+			etag:      etag,
+			expiresAt: time.Now().Add(studioHTMLCacheTTL),
+		}
+		studioHTMLCacheMu.Unlock()
+	}
+
+	return out, gz, etag
+}
+
+// RenderStudioIndexHTMLWithETag renders Studio index.html with a short-TTL catalog-versioned cache and precomputed ETag.
+func RenderStudioIndexHTMLWithETag(rawIndexHTML []byte, svc *service.Service, cfg *config.Config, req *http.Request) ([]byte, string) {
+	rendered, _, etag := RenderStudioIndexHTMLWithPrecompressed(rawIndexHTML, svc, cfg, req)
+	return rendered, etag
 }
 
 func resolveStudioBaseURL(cfg *config.Config, r *http.Request) string {

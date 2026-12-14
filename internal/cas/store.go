@@ -3,6 +3,7 @@ package cas
 import (
 	"archive/zip"
 	"bytes"
+	"container/list"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -13,13 +14,16 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
 const (
-	MaxZipFiles      = 200
-	MaxZipTotalBytes = 20 * 1024 * 1024
-	MaxHTMLBytes     = 10 * 1024 * 1024
+	MaxZipFiles        = 200
+	MaxZipTotalBytes   = 20 * 1024 * 1024
+	MaxHTMLBytes       = 10 * 1024 * 1024
+	defaultCacheBytes  = 16 * 1024 * 1024
+	defaultCacheMaxObj = 2 * 1024 * 1024
 )
 
 // FileEntry records one CAS-backed file inside a version manifest.
@@ -55,6 +59,90 @@ type GCResult struct {
 // Store implements SHA-256 content-addressed storage for static bundle files.
 type Store struct {
 	rootDir string
+	cache   *byteLRU
+}
+
+type cacheEntry struct {
+	hash string
+	data []byte
+}
+
+type byteLRU struct {
+	mu       sync.Mutex
+	maxBytes int64
+	maxObj   int
+	curBytes int64
+	ll       *list.List
+	entries  map[string]*list.Element
+}
+
+func newByteLRU(maxBytes int64, maxObj int) *byteLRU {
+	return &byteLRU{
+		maxBytes: maxBytes,
+		maxObj:   maxObj,
+		ll:       list.New(),
+		entries:  make(map[string]*list.Element),
+	}
+}
+
+func (l *byteLRU) get(hash string) ([]byte, bool) {
+	if l == nil {
+		return nil, false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	elem, ok := l.entries[hash]
+	if !ok {
+		return nil, false
+	}
+	l.ll.MoveToFront(elem)
+	ent := elem.Value.(*cacheEntry)
+	return append([]byte(nil), ent.data...), true
+}
+
+func (l *byteLRU) put(hash string, data []byte) {
+	if l == nil || len(data) > l.maxObj || int64(len(data)) > l.maxBytes {
+		return
+	}
+	cp := append([]byte(nil), data...)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if elem, ok := l.entries[hash]; ok {
+		ent := elem.Value.(*cacheEntry)
+		l.curBytes += int64(len(cp)) - int64(len(ent.data))
+		ent.data = cp
+		l.ll.MoveToFront(elem)
+	} else {
+		elem := l.ll.PushFront(&cacheEntry{hash: hash, data: cp})
+		l.entries[hash] = elem
+		l.curBytes += int64(len(cp))
+	}
+	for l.curBytes > l.maxBytes && l.ll.Len() > 0 {
+		back := l.ll.Back()
+		if back == nil {
+			break
+		}
+		l.ll.Remove(back)
+		ent := back.Value.(*cacheEntry)
+		delete(l.entries, ent.hash)
+		l.curBytes -= int64(len(ent.data))
+	}
+}
+
+func (l *byteLRU) delete(hash string) {
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	elem, ok := l.entries[hash]
+	if !ok {
+		return
+	}
+	l.ll.Remove(elem)
+	ent := elem.Value.(*cacheEntry)
+	delete(l.entries, ent.hash)
+	l.curBytes -= int64(len(ent.data))
 }
 
 // New creates a CAS store rooted at rootDir.
@@ -62,7 +150,10 @@ func New(rootDir string) (*Store, error) {
 	if err := os.MkdirAll(rootDir, 0o755); err != nil {
 		return nil, err
 	}
-	return &Store{rootDir: rootDir}, nil
+	return &Store{
+		rootDir: rootDir,
+		cache:   newByteLRU(defaultCacheBytes, defaultCacheMaxObj),
+	}, nil
 }
 
 // PutBytes writes bytes atomically into CAS and returns the lowercase hex SHA-256 hash.
@@ -73,6 +164,7 @@ func (s *Store) PutBytes(data []byte) (string, error) {
 	subDir := filepath.Join(s.rootDir, hash[:2])
 	target := filepath.Join(subDir, hash)
 	if _, err := os.Stat(target); err == nil {
+		s.cache.put(hash, data)
 		return hash, nil
 	}
 	if err := os.MkdirAll(subDir, 0o755); err != nil {
@@ -102,6 +194,7 @@ func (s *Store) PutBytes(data []byte) (string, error) {
 		return "", err
 	}
 	cleanup = false
+	s.cache.put(hash, data)
 	return hash, nil
 }
 
@@ -110,7 +203,15 @@ func (s *Store) GetBytes(hash string) ([]byte, error) {
 	if !isValidHash(hash) {
 		return nil, errors.New("invalid CAS hash")
 	}
-	return os.ReadFile(filepath.Join(s.rootDir, hash[:2], hash))
+	if cached, ok := s.cache.get(hash); ok {
+		return cached, nil
+	}
+	data, err := os.ReadFile(filepath.Join(s.rootDir, hash[:2], hash))
+	if err != nil {
+		return nil, err
+	}
+	s.cache.put(hash, data)
+	return data, nil
 }
 
 // Open opens a read-only file handle for a verified SHA-256 hash.
@@ -156,10 +257,12 @@ func (s *Store) SweepOrphans(referenced map[string]struct{}, minAge time.Duratio
 		}
 		if err := os.Remove(blobPath); err != nil {
 			if errors.Is(err, os.ErrNotExist) {
+				s.cache.delete(hash)
 				return nil
 			}
 			return err
 		}
+		s.cache.delete(hash)
 		res.Deleted++
 		res.ReclaimedBytes += info.Size()
 		dirtyShards[shardDir] = struct{}{}

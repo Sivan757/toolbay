@@ -1,5 +1,5 @@
 import React from 'react';
-import { motion, useReducedMotion } from 'motion/react';
+import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
 
 interface BlurTextProps {
   text: string;
@@ -14,7 +14,7 @@ export const BlurText: React.FC<BlurTextProps> = ({
   className = '',
   delayStep = 0.032,
 }) => {
-  const prefersReduced = useReducedMotion();
+  const prefersReduced = usePrefersReducedMotion();
   const Tag = as;
 
   if (prefersReduced) {
@@ -26,20 +26,14 @@ export const BlurText: React.FC<BlurTextProps> = ({
   return (
     <Tag className={className} aria-label={text}>
       {chars.map((char, idx) => (
-        <motion.span
+        <span
           key={`${char}-${idx}`}
           aria-hidden="true"
-          initial={{ opacity: 0.01, filter: 'blur(7px)', y: 8 }}
-          animate={{ opacity: 1, filter: 'blur(0px)', y: 0 }}
-          transition={{
-            duration: 0.42,
-            delay: idx * delayStep,
-            ease: [0.22, 1, 0.36, 1],
-          }}
-          className="inline-block"
+          style={{ '--tb-char-delay': `${(idx * delayStep).toFixed(3)}s` } as React.CSSProperties}
+          className="tb-blur-char"
         >
           {char === ' ' ? '\u00A0' : char}
-        </motion.span>
+        </span>
       ))}
     </Tag>
   );

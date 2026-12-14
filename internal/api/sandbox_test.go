@@ -1548,14 +1548,16 @@ func TestStudioSEORoutesSSRAndPublishAllowIndex(t *testing.T) {
 		t.Fatalf("expected 404 + noindex for nonexistent category, got %d (%q)", recExp404.Code, recExp404.Header().Get("X-Robots-Tag"))
 	}
 
-	// 5. RenderStudioIndexHTML SSR check
+	// 5. RenderStudioIndexHTML SSR & __TOOLBAY_BOOTSTRAP__ check
 	rawIndex := []byte(`<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><title>兔贝 ToolBay</title></head><body><div id="root"></div></body></html>`)
-	renderedIndex := string(RenderStudioIndexHTML(rawIndex, svc, cfg, httptest.NewRequest(http.MethodGet, "/", nil)))
+	renderedIndexBytes, etag1 := RenderStudioIndexHTMLWithETag(rawIndex, svc, cfg, httptest.NewRequest(http.MethodGet, "/", nil))
+	renderedIndex := string(renderedIndexBytes)
 	for _, want := range []string{
 		`<link rel="canonical" href="https://toolbay.kapukapu.cn/">`,
 		`<meta property="og:image" content="https://toolbay.kapukapu.cn/og-default.png">`,
 		`"@type":"WebSite"`,
 		`"@type":"ItemList"`,
+		`<script id="__TOOLBAY_BOOTSTRAP__" type="application/json">`,
 		`<div id="root"><noscript>`,
 		`https://toolbay.kapukapu.cn/explore`,
 		`https://daily-notes.app.toolbay.kapukapu.cn/`,
@@ -1564,8 +1566,75 @@ func TestStudioSEORoutesSSRAndPublishAllowIndex(t *testing.T) {
 			t.Fatalf("expected rendered Studio index.html to contain %q, got:\n%s", want, renderedIndex)
 		}
 	}
-	if strings.Contains(renderedIndex, "secret-seo") || strings.Contains(renderedIndex, "窥视") {
-		t.Fatalf("unexpected secret or forbidden content in rendered Studio index.html: %s", renderedIndex)
+	// SEO <noscript> and JSON-LD must exclude noindex/secret tools.
+	if noscriptIdx := strings.Index(renderedIndex, `<div id="root"><noscript>`); noscriptIdx >= 0 {
+		noscriptPart := renderedIndex[noscriptIdx:]
+		if strings.Contains(noscriptPart, "secret-seo") || strings.Contains(noscriptPart, "mp-noindex") || strings.Contains(noscriptPart, "窥视") {
+			t.Fatalf("unexpected secret or noindex content in rendered Studio <noscript>: %s", noscriptPart)
+		}
+	}
+	if ldStart := strings.Index(renderedIndex, `<script type="application/ld+json">`); ldStart >= 0 {
+		ldEnd := strings.Index(renderedIndex[ldStart:], `</script>`)
+		ldPart := renderedIndex[ldStart : ldStart+ldEnd]
+		if strings.Contains(ldPart, "secret-seo") || strings.Contains(ldPart, "mp-noindex") {
+			t.Fatalf("unexpected noindex content in JSON-LD: %s", ldPart)
+		}
+	}
+	if strings.Contains(renderedIndex, "窥视") {
+		t.Fatalf("unexpected forbidden content in rendered Studio index.html: %s", renderedIndex)
+	}
+
+	// Verify __TOOLBAY_BOOTSTRAP__ payload matches /api/toolbay/public/config and ListTools(nil, "all").
+	bootStart := strings.Index(renderedIndex, `<script id="__TOOLBAY_BOOTSTRAP__" type="application/json">`)
+	if bootStart < 0 {
+		t.Fatal("missing bootstrap script tag")
+	}
+	bootContentStart := bootStart + len(`<script id="__TOOLBAY_BOOTSTRAP__" type="application/json">`)
+	bootEnd := strings.Index(renderedIndex[bootContentStart:], `</script>`)
+	if bootEnd < 0 {
+		t.Fatal("missing bootstrap closing script tag")
+	}
+	var bootData struct {
+		Config      map[string]any    `json:"config"`
+		PublicTools []service.ToolDTO `json:"publicTools"`
+	}
+	if err := json.Unmarshal([]byte(renderedIndex[bootContentStart:bootContentStart+bootEnd]), &bootData); err != nil {
+		t.Fatalf("unmarshal bootstrap JSON: %v", err)
+	}
+	reqPubCfg := httptest.NewRequest(http.MethodGet, "/api/toolbay/public/config", nil)
+	recPubCfg := httptest.NewRecorder()
+	mux.ServeHTTP(recPubCfg, reqPubCfg)
+	if recPubCfg.Code != http.StatusOK {
+		t.Fatalf("GET /api/toolbay/public/config: %d", recPubCfg.Code)
+	}
+	var liveCfg map[string]any
+	if err := json.Unmarshal(recPubCfg.Body.Bytes(), &liveCfg); err != nil {
+		t.Fatalf("unmarshal public/config: %v", err)
+	}
+	if len(bootData.Config) != len(liveCfg) || bootData.Config["sandbox_wildcard_domain"] != liveCfg["sandbox_wildcard_domain"] {
+		t.Fatalf("bootstrap config mismatch: boot=%+v live=%+v", bootData.Config, liveCfg)
+	}
+	if len(bootData.PublicTools) != 4 {
+		t.Fatalf("expected 4 public tools in bootstrap, got %d", len(bootData.PublicTools))
+	}
+
+	// Verify script-tag injection escaping & cache invalidation on catalog mutation.
+	if _, _, err := svc.Publish(service.PublishInput{
+		Slug:        "xss-escape",
+		Name:        "Safe</script><img src=x>&\u2028\u2029",
+		Description: "</script>",
+		Visibility:  "public",
+		HTMLBytes:   []byte(`<html><body>ok</body></html>`),
+		Activate:    true,
+	}, creatorActor); err != nil {
+		t.Fatalf("publish xss-escape: %v", err)
+	}
+	renderedAfter, etag2 := RenderStudioIndexHTMLWithETag(rawIndex, svc, cfg, httptest.NewRequest(http.MethodGet, "/", nil))
+	if etag2 == "" || etag2 == etag1 {
+		t.Fatalf("expected new ETag after catalog mutation, got etag1=%q etag2=%q", etag1, etag2)
+	}
+	if bytes.Contains(renderedAfter, []byte("</script><img")) || bytes.Contains(renderedAfter, []byte("\u2028")) || bytes.Contains(renderedAfter, []byte("\u2029")) {
+		t.Fatalf("unescaped dangerous characters in bootstrap HTML: %s", string(renderedAfter))
 	}
 }
 

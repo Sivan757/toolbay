@@ -200,6 +200,10 @@ func ensureToolsCollection(app core.App) (*core.Collection, error) {
 		if ownerAdded {
 			existing.AddIndex("idx_tb_tools_owner", false, "owner_id", "")
 		}
+		if existing.GetIndex("idx_tb_tools_vis_pin_upd") == "" {
+			existing.AddIndex("idx_tb_tools_vis_pin_upd", false, "visibility, pinned, updated", "")
+			changed = true
+		}
 		if changed {
 			if err := app.Save(existing); err != nil {
 				return nil, err
@@ -242,6 +246,7 @@ func ensureToolsCollection(app core.App) (*core.Collection, error) {
 	)
 	col.AddIndex("idx_tb_tools_slug", true, "slug", "")
 	col.AddIndex("idx_tb_tools_owner", false, "owner_id", "")
+	col.AddIndex("idx_tb_tools_vis_pin_upd", false, "visibility, pinned, updated", "")
 
 	if err := app.Save(col); err != nil {
 		return nil, err
@@ -391,7 +396,11 @@ func ensureAPITokensCollection(app core.App) error {
 }
 
 func ensureAnalyticsDailyCollection(app core.App) error {
-	if _, err := app.FindCollectionByNameOrId(ColAnalyticsDaily); err == nil {
+	if existing, err := app.FindCollectionByNameOrId(ColAnalyticsDaily); err == nil {
+		if existing.GetIndex("idx_tb_analytics_daily_slug_day") == "" {
+			existing.AddIndex("idx_tb_analytics_daily_slug_day", false, "tool_slug, day", "")
+			return app.Save(existing)
+		}
 		return nil
 	}
 
@@ -404,11 +413,16 @@ func ensureAnalyticsDailyCollection(app core.App) error {
 		&core.NumberField{Name: "count", OnlyInt: true},
 	)
 	col.AddIndex("idx_tb_analytics_daily_key", true, "tool_slug, version, day, event_name", "")
+	col.AddIndex("idx_tb_analytics_daily_slug_day", false, "tool_slug, day", "")
 	return app.Save(col)
 }
 
 func ensureAnalyticsVisitorsCollection(app core.App) error {
-	if _, err := app.FindCollectionByNameOrId(ColAnalyticsVisitors); err == nil {
+	if existing, err := app.FindCollectionByNameOrId(ColAnalyticsVisitors); err == nil {
+		if existing.GetIndex("idx_tb_analytics_uv_slug_day") == "" {
+			existing.AddIndex("idx_tb_analytics_uv_slug_day", false, "tool_slug, day", "")
+			return app.Save(existing)
+		}
 		return nil
 	}
 
@@ -420,6 +434,7 @@ func ensureAnalyticsVisitorsCollection(app core.App) error {
 		&core.TextField{Name: "visitor_hash", Required: true, Max: 64},
 	)
 	col.AddIndex("idx_tb_analytics_uv_key", true, "tool_slug, version, day, visitor_hash", "")
+	col.AddIndex("idx_tb_analytics_uv_slug_day", false, "tool_slug, day", "")
 	return app.Save(col)
 }
 
@@ -444,7 +459,11 @@ func ensureAnalyticsPropsCollection(app core.App) error {
 }
 
 func ensureFeedbackCollection(app core.App) error {
-	if _, err := app.FindCollectionByNameOrId(ColFeedback); err == nil {
+	if existing, err := app.FindCollectionByNameOrId(ColFeedback); err == nil {
+		if existing.GetIndex("idx_tb_feedback_slug_status") == "" {
+			existing.AddIndex("idx_tb_feedback_slug_status", false, "tool_slug, status", "")
+			return app.Save(existing)
+		}
 		return nil
 	}
 
@@ -460,6 +479,7 @@ func ensureFeedbackCollection(app core.App) error {
 		&core.AutodateField{Name: "created", OnCreate: true},
 	)
 	col.AddIndex("idx_tb_feedback_slug_ver", false, "tool_slug, version, created", "")
+	col.AddIndex("idx_tb_feedback_slug_status", false, "tool_slug, status", "")
 	return app.Save(col)
 }
 

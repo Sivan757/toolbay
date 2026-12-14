@@ -1,0 +1,310 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowUpRight, Lock, Search } from 'lucide-react';
+import { buildToolURL } from '../api';
+import type { WorkspaceTab } from '../feedbackHelpers';
+import type { PublicConfig, ToolItem } from '../types';
+import { BrandMark } from './BrandMark';
+import { AmbientDotGrid, BlurText, SpotlightCard, SpringTabs } from './motion';
+import { ToolThumbnail } from './ToolThumbnail';
+
+interface GalleryViewProps {
+  config: PublicConfig | null;
+  tools: ToolItem[];
+  loading: boolean;
+  isLoggedIn: boolean;
+  scope: 'all' | 'mine';
+  onScopeChange: (scope: 'all' | 'mine') => void;
+  onOpenToolDetail: (
+    slug: string,
+    tab?: WorkspaceTab,
+    returnTo?: 'gallery' | 'console'
+  ) => void;
+  onPrefetchWorkspace?: () => void;
+}
+
+function getCategoryPillClass(category: string): string {
+  switch (category) {
+    case '官方展示':
+      return 'bg-[var(--coral-soft)] text-[var(--coral)]';
+    case '能力演示':
+      return 'bg-[var(--accent-soft)] text-[var(--accent)]';
+    case '效率工具':
+      return 'bg-[var(--mint-soft)] text-[var(--ok)]';
+    default:
+      return 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)]';
+  }
+}
+
+export const GalleryView: React.FC<GalleryViewProps> = ({
+  config,
+  tools,
+  loading,
+  isLoggedIn,
+  scope,
+  onScopeChange,
+  onOpenToolDetail,
+  onPrefetchWorkspace,
+}) => {
+  const [categoryFilter, setCategoryFilter] = useState('全部');
+  const [search, setSearch] = useState('');
+
+  useEffect(() => {
+    setCategoryFilter('全部');
+  }, [scope]);
+
+  const categories = useMemo(() => {
+    const set = new Set<string>(['全部']);
+    for (const t of tools) {
+      if (t.category) set.add(t.category);
+    }
+    return Array.from(set);
+  }, [tools]);
+
+  const filteredTools = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return tools.filter((t) => {
+      if (categoryFilter !== '全部' && t.category !== categoryFilter) return false;
+      if (!q) return true;
+      return (
+        t.name.toLowerCase().includes(q) ||
+        t.slug.toLowerCase().includes(q) ||
+        (t.owner_name || '').toLowerCase().includes(q) ||
+        t.description.toLowerCase().includes(q)
+      );
+    });
+  }, [tools, categoryFilter, search]);
+
+  return (
+    <main className="relative overflow-hidden">
+      <AmbientDotGrid />
+
+      <div className="relative mx-auto max-w-[1400px] px-4 py-8 sm:px-6 sm:py-10">
+        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-hairline)] pb-6">
+          <div>
+            <BlurText text="兔贝微应用广场" as="h1" className="t-display" />
+            <p className="t-body mt-1.5 text-[var(--ink-secondary)]">
+              拖入单页 HTML 或让 AI 一句话直发，1 秒拥有独立域名与云端存储
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            {isLoggedIn && (
+              <SpringTabs
+                layoutId="gallery-scope"
+                size="sm"
+                value={scope}
+                onChange={onScopeChange}
+                options={[
+                  { value: 'all', label: '全部广场' },
+                  { value: 'mine', label: '我的工具' },
+                ]}
+              />
+            )}
+
+            {categories.length > 1 && (
+              <SpringTabs
+                layoutId="gallery-cat"
+                size="sm"
+                value={categoryFilter}
+                onChange={setCategoryFilter}
+                options={categories.map((cat) => ({ value: cat, label: cat }))}
+              />
+            )}
+
+            <div className="relative">
+              <Search className="absolute left-3 top-2.5 h-4 w-4 text-[var(--ink-muted)]" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="筛选工具..."
+                className="t-sm w-48 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] py-2 pl-9 pr-3 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none sm:w-56"
+              />
+            </div>
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="grid grid-cols-1 gap-6 pt-8 md:grid-cols-2 lg:grid-cols-3">
+            {[1, 2, 3].map((n) => (
+              <div
+                key={n}
+                className="overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+              >
+                <div className="aspect-[16/10] bg-[var(--bg-subtle)]" />
+                <div className="space-y-2 p-5">
+                  <div className="h-5 w-40 rounded bg-[var(--bg-subtle)]" />
+                  <div className="h-4 w-full rounded bg-[var(--bg-subtle)]" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : filteredTools.length === 0 ? (
+          <div className="mt-10 rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-20 text-center">
+            <p className="t-heading">
+              {scope === 'mine' ? '你还没有发布过自己的工具' : '还没有符合条件的微应用'}
+            </p>
+            <p className="t-body mt-1.5 text-[var(--ink-secondary)]">
+              直接将 .html 文件拖到页面任意位置，即可立刻生成可分享的在线工具。
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-6 pt-8 md:grid-cols-2 lg:grid-cols-3">
+            {filteredTools.map((tool, index) => {
+              const liveURL = buildToolURL(config, tool.slug);
+              const categoryLabel = tool.category || '效率工具';
+              const lifecycleLabel =
+                tool.lifecycle_status === 'archived'
+                  ? '已归档'
+                  : tool.lifecycle_status === 'sunsetting'
+                    ? '计划下线'
+                    : tool.lifecycle_status === 'offline'
+                      ? '已下线'
+                      : null;
+              const metaParts = [
+                `v${tool.active_version}`,
+                tool.owner_name || null,
+                tool.views_7d && tool.views_7d > 0 ? `近7日 ${tool.views_7d} 浏览` : null,
+                tool.can_manage ? `${tool.row_count || 0} 条记录` : null,
+              ].filter(Boolean);
+
+              return (
+                <SpotlightCard key={tool.id} index={index}>
+                  <a
+                    href={liveURL}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={`打开 ${tool.name}`}
+                    className="block w-full text-left focus:outline-none"
+                  >
+                    <ToolThumbnail
+                      src={liveURL}
+                      title={tool.name}
+                      hasPasscode={tool.has_passcode}
+                      eager={index < 6}
+                    />
+                  </a>
+
+                  <div className="flex flex-1 flex-col p-5">
+                    <div className="flex items-start justify-between gap-3">
+                      <a
+                        href={liveURL}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="t-heading flex min-w-0 items-center gap-1.5 text-left transition-colors ease-studio group-hover:text-[var(--accent)]"
+                      >
+                        <span className="truncate">{tool.name}</span>
+                        {tool.has_passcode && (
+                          <Lock
+                            className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
+                            aria-label="口令保护"
+                          />
+                        )}
+                      </a>
+                      <a
+                        href={liveURL}
+                        target="_blank"
+                        rel="noreferrer"
+                        aria-label={`在新窗口打开 ${tool.name}`}
+                        className="shrink-0 rounded-md p-1 text-[var(--ink-muted)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
+                      >
+                        <ArrowUpRight className="h-4 w-4" />
+                      </a>
+                    </div>
+
+                    <p className="t-body mt-1.5 line-clamp-2 text-[var(--ink-secondary)]">
+                      {tool.description || '独立运行在安全沙箱中的单页微应用'}
+                    </p>
+
+                    <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                      {tool.pinned && (
+                        <span className="inline-flex items-center rounded-md bg-[var(--amber-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--warn)]">
+                          置顶
+                        </span>
+                      )}
+                      <span
+                        className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ${getCategoryPillClass(categoryLabel)}`}
+                      >
+                        {categoryLabel}
+                      </span>
+                      {lifecycleLabel && (
+                        <span
+                          className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                            tool.lifecycle_status === 'sunsetting'
+                              ? 'bg-[var(--amber-soft)] text-[var(--warn)]'
+                              : tool.lifecycle_status === 'offline'
+                                ? 'bg-[var(--danger)]/10 text-[var(--danger)]'
+                                : 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)]'
+                          }`}
+                        >
+                          {lifecycleLabel}
+                        </span>
+                      )}
+                      {tool.visibility === 'private' && (
+                        <span className="inline-flex items-center rounded-md bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-secondary)]">
+                          仅直链
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="t-sm t-num mt-auto flex items-center justify-between gap-2 pt-3.5 text-[var(--ink-muted)]">
+                      <span className="min-w-0 truncate">{metaParts.join(' · ')}</span>
+                      {tool.can_manage && (
+                        <button
+                          type="button"
+                          onMouseEnter={onPrefetchWorkspace}
+                          onFocus={onPrefetchWorkspace}
+                          onClick={() => onOpenToolDetail(tool.slug, 'analytics', 'gallery')}
+                          className="shrink-0 rounded-md px-2 py-0.5 font-medium text-[var(--accent)] transition-colors ease-studio hover:bg-[var(--accent)]/8"
+                        >
+                          管理
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </SpotlightCard>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <footer className="border-t border-[var(--border-hairline)]">
+        <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-3 px-4 py-6 sm:px-6">
+          <div className="flex items-center gap-2 text-[var(--ink-muted)]">
+            <BrandMark size={20} />
+            <p className="t-sm">兔贝 ToolBay · 轻量化微应用创意工坊</p>
+          </div>
+          <div className="t-sm flex flex-wrap items-center gap-4 text-[var(--ink-secondary)]">
+            <a href="/explore" className="hover:text-[var(--ink-primary)] hover:underline">
+              专题目录
+            </a>
+            <a
+              href={buildToolURL(config, 'home')}
+              target="_blank"
+              rel="noreferrer"
+              className="hover:text-[var(--ink-primary)] hover:underline"
+            >
+              官方首页
+            </a>
+            <a
+              href={config ? buildToolURL(config, 'terms') : '/terms'}
+              target="_blank"
+              rel="noreferrer"
+              className="hover:text-[var(--ink-primary)] hover:underline"
+            >
+              用户服务协议
+            </a>
+            <a
+              href={config ? buildToolURL(config, 'privacy') : '/privacy'}
+              target="_blank"
+              rel="noreferrer"
+              className="hover:text-[var(--ink-primary)] hover:underline"
+            >
+              隐私保护政策
+            </a>
+          </div>
+        </div>
+      </footer>
+    </main>
+  );
+};

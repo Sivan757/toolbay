@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.9.0] - 2026-12-14
+
+### English
+
+#### Changed
+- **End-to-End Loading Performance & Architecture Optimization**:
+  - **Frontend Zero-Motion, Splitting & Zero-RTT Bootstrap**: Replaced the `motion` runtime (~130 KB raw / ~44 KB gzip) with pure GPU-composited CSS animations and zero-re-render ref interactions; split all secondary views, workspace tabs (`Versions`, `Settings`, `Data`, `Analytics`, `Feedback`, `API & Webhooks`), modals, and `qrcode` via `React.lazy` with hover prefetching; hydrated anonymous Studio gallery loads synchronously from `<script id="__TOOLBAY_BOOTSTRAP__">` (0 initial API round-trips), parallelized authenticated bootstrap requests, deferred gallery `<iframe>` thumbnails until post-`window.load` idle + viewport visibility, and trimmed `sw.js` precache to essential assets.
+  - **Backend Caching, Batching & Compression**: Added SQLite composite indexes, batched `ListTools`/`GetTool` SQL queries (eliminating N+1 loops), `catalogVersion`-invalidated 3s version/manifest RAM cache, `16 MiB` bounded CAS LRU byte cache, 10s cached pre-gzipped Studio HTML with `ETag`/`304`, build-time `.br`/`.gz` pre-compressed asset serving (`ServePrecompressedStatic`), pooled dynamic `GzipMiddleware`, lexical `MinifyJS` + pre-gzipping for `/_sdk/toolbay.js` and `sw.js`, and quantized Studio/Sandbox PNG/WebP/ICO assets.
+  - **Codebase Decoupling**: Modularized [`internal/api/management*.go`](internal/api/management.go), [`internal/api/sandbox*.go`](internal/api/sandbox.go), [`internal/service/tools_query.go`](internal/service/tools_query.go), [`web/src/App.tsx`](web/src/App.tsx), and [`web/src/components/ToolWorkspace.tsx`](web/src/components/ToolWorkspace.tsx) into focused single-responsibility modules.
+
+### 中文
+
+#### 优化
+- **全链路加载性能、缓存压缩与架构解耦升级**：
+  - **前端零依赖动效、按需分包与首屏零请求水合**：移除 `motion` 依赖（约 130 KB 原始 / 44 KB gzip），以纯 CSS keyframes 与零重绘 Ref 交互替代；通过 `React.lazy` 懒加载并支持悬停预取所有二级页面、工作台标签页（版本、设置、数据、分析、反馈、接口与自动化）、弹窗及 `qrcode`；匿名访客从服务端内嵌 `#__TOOLBAY_BOOTSTRAP__` 首帧零 API 往返直出应用广场，登录态改为并行加载，卡片实时预览推迟至 `window.load` 空闲与视口内加载，并精简 Studio `sw.js` 预缓存体积。
+  - **后端批量查询、多层热缓存与全链路压缩**：新增 SQLite 复合索引、用批量 `GROUP BY` 查询消除 `ListTools`/`GetTool` N+1 问题、基于 `catalogVersion` 失效的 3s 版本与清单内存缓存、`16 MiB` 有界 CAS 字节 LRU 缓存、10s 预压缩 Studio 首页缓存（支持 `ETag`/`304`）、构建期 `.br`/`.gz` 静态资产直出、池化动态 `GzipMiddleware`、`/_sdk/toolbay.js` 与沙箱 `sw.js` 词法压缩及全站图标资源量化（PNG/WebP/ICO）。
+  - **前后端模块化架构解耦**：将 `management.go`、`sandbox.go`、`tools.go` 与前端 `App.tsx`、`ToolWorkspace.tsx` 拆分为职责清晰、低耦合的高内聚模块。
+
+---
+
 ## [0.8.0] - 2026-12-14
 
 ### English

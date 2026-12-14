@@ -13,13 +13,17 @@ export const BrandMark: React.FC<BrandMarkProps> = ({
 }) => {
   return (
     <span className={`inline-flex items-center gap-2 ${className}`.trim()}>
-      <img
-        src="/brand-logo.png"
-        alt="兔贝 ToolBay"
-        width={size}
-        height={size}
-        className="tubei-logo-img shrink-0 select-none object-contain"
-      />
+      <picture>
+        <source srcSet="/brand-logo.webp" type="image/webp" />
+        <img
+          src="/brand-logo.png"
+          alt="兔贝 ToolBay"
+          width={size}
+          height={size}
+          decoding="async"
+          className="tubei-logo-img shrink-0 select-none object-contain"
+        />
+      </picture>
 
       {showWordmark && (
         <span className="inline-flex items-center gap-1.5">

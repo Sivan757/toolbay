@@ -3,8 +3,10 @@ package cas
 import (
 	"archive/zip"
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 )
@@ -169,4 +171,129 @@ func TestStatsAndSweepOrphans(t *testing.T) {
 	if gcRes2.Scanned != 2 || gcRes2.Deleted != 1 || gcRes2.ReclaimedBytes != int64(len(freshBytes)) || gcRes2.RetainedBytes != int64(len(refBytes)) {
 		t.Fatalf("unexpected GCResult minAge=0: %+v", gcRes2)
 	}
+}
+
+func TestStoreLRUCacheHitEvictionAndIsolation(t *testing.T) {
+	root := t.TempDir()
+	store, err := New(root)
+	if err != nil {
+		t.Fatalf("new cas store: %v", err)
+	}
+
+	// 1. PutBytes populates cache and isolates caller mutation; GetBytes isolates returned slice.
+	input := []byte("hello-cas-lru-cache")
+	origCopy := append([]byte(nil), input...)
+	h, err := store.PutBytes(input)
+	if err != nil {
+		t.Fatalf("put bytes: %v", err)
+	}
+	input[0] = 'X' // mutate caller slice after PutBytes
+
+	// Remove backing file to prove GetBytes hits the in-memory LRU cache.
+	if err := os.Remove(filepath.Join(root, h[:2], h)); err != nil {
+		t.Fatalf("remove backing blob: %v", err)
+	}
+	got1, err := store.GetBytes(h)
+	if err != nil {
+		t.Fatalf("expected cache hit after file removal, got err=%v", err)
+	}
+	if !bytes.Equal(got1, origCopy) {
+		t.Fatalf("cache mutated by PutBytes caller: got %q want %q", got1, origCopy)
+	}
+	got1[0] = 'Y' // mutate returned slice
+
+	got2, err := store.GetBytes(h)
+	if err != nil {
+		t.Fatalf("expected second cache hit, got err=%v", err)
+	}
+	if !bytes.Equal(got2, origCopy) {
+		t.Fatalf("cache mutated by GetBytes caller: got %q want %q", got2, origCopy)
+	}
+
+	// 2. Objects > 2 MiB bypass cache.
+	oversize := make([]byte, defaultCacheMaxObj+1)
+	oversize[0] = 42
+	oh, err := store.PutBytes(oversize)
+	if err != nil {
+		t.Fatalf("put oversize: %v", err)
+	}
+	if _, ok := store.cache.get(oh); ok {
+		t.Fatal("expected object > 2 MiB to skip LRU cache")
+	}
+
+	// 3. Eviction when total cached bytes exceed 16 MiB; recent GetBytes promotes entry.
+	chunkSize := 2 * 1024 * 1024
+	hashes := make([]string, 0, 9)
+	for i := 0; i < 8; i++ {
+		buf := make([]byte, chunkSize)
+		copy(buf, []byte(fmt.Sprintf("chunk-%d", i)))
+		ch, putErr := store.PutBytes(buf)
+		if putErr != nil {
+			t.Fatalf("put chunk %d: %v", i, putErr)
+		}
+		hashes = append(hashes, ch)
+	}
+	// Touch hashes[0] so hashes[1] becomes the LRU victim when adding chunk 8.
+	if _, err := store.GetBytes(hashes[0]); err != nil {
+		t.Fatalf("touch hashes[0]: %v", err)
+	}
+	buf8 := make([]byte, chunkSize)
+	copy(buf8, []byte("chunk-8"))
+	h8, err := store.PutBytes(buf8)
+	if err != nil {
+		t.Fatalf("put chunk 8: %v", err)
+	}
+	if _, ok := store.cache.get(h8); !ok {
+		t.Fatal("expected newly inserted chunk 8 in cache")
+	}
+	if _, ok := store.cache.get(hashes[0]); !ok {
+		t.Fatal("expected recently accessed chunk 0 to remain in cache")
+	}
+	if _, ok := store.cache.get(hashes[1]); ok {
+		t.Fatal("expected LRU chunk 1 (and/or older small item) to be evicted")
+	}
+	// Evicted entry still reads cleanly from disk and repopulates cache.
+	gotEvicted, err := store.GetBytes(hashes[1])
+	if err != nil || !bytes.HasPrefix(gotEvicted, []byte("chunk-1")) {
+		t.Fatalf("expected evicted entry to read from disk, err=%v", err)
+	}
+}
+
+func TestStoreLRUCacheConcurrent(t *testing.T) {
+	store, err := New(t.TempDir())
+	if err != nil {
+		t.Fatalf("new cas store: %v", err)
+	}
+	hashes := make([]string, 12)
+	for i := range hashes {
+		data := []byte(fmt.Sprintf("concurrent-payload-%d", i))
+		h, putErr := store.PutBytes(data)
+		if putErr != nil {
+			t.Fatalf("put %d: %v", i, putErr)
+		}
+		hashes[i] = h
+	}
+
+	var wg sync.WaitGroup
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for iter := 0; iter < 50; iter++ {
+				idx := (id + iter) % len(hashes)
+				b, getErr := store.GetBytes(hashes[idx])
+				if getErr != nil {
+					t.Errorf("GetBytes err: %v", getErr)
+					return
+				}
+				if len(b) == 0 {
+					t.Errorf("empty bytes for %s", hashes[idx])
+					return
+				}
+				b[0] ^= 0xff // mutate returned copy concurrently
+				_, _ = store.PutBytes([]byte(fmt.Sprintf("extra-%d-%d", id, iter)))
+			}
+		}(g)
+	}
+	wg.Wait()
 }

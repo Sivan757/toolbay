@@ -5,10 +5,6 @@ const CACHE_NAME = CACHE_PREFIX + 'v1';
 const PRECACHE_URLS = [
   '/',
   '/manifest.webmanifest',
-  '/brand-logo.png',
-  '/pwa-192x192.png',
-  '/pwa-512x512.png',
-  '/apple-touch-icon.png',
   '/favicon.ico'
 ];
 

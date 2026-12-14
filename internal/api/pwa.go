@@ -268,7 +268,7 @@ func (h *sandboxHandler) serveToolPWAManifest(
 		http.Error(w, "failed to render manifest", http.StatusInternalServerError)
 		return
 	}
-	w.Header().Set("X-Content-Type-Options", "nosniff")
+	setHeaderIfEmpty(w.Header(), "X-Content-Type-Options", "nosniff")
 	serveGeneratedAsset(w, r, "application/manifest+json; charset=utf-8", computeSDKHash(payload), payload, "public, max-age=300")
 }
 
@@ -284,17 +284,9 @@ func (h *sandboxHandler) serveToolPWAServiceWorker(
 	}
 	normSlug := toolRec.GetString("slug")
 	scope := toolPWAScope(normSlug, wildcardMode)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
+	setHeaderIfEmpty(w.Header(), "X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
 	w.Header().Set("Service-Worker-Allowed", scope)
-	w.Header().Set("ETag", `"`+pwaSWHash+`"`)
-	if r.Header.Get("If-None-Match") == `"`+pwaSWHash+`"` {
-		w.WriteHeader(http.StatusNotModified)
-		return
-	}
-	if r.Method == http.MethodHead {
-		return
-	}
-	_, _ = w.Write(pwaSWJS)
+	servePrecompressedPayload(w, r, pwaSWHash, pwaSWJS, pwaSWJSGzip)
 }

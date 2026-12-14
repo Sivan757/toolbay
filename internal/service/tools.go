@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -174,11 +175,14 @@ type Service struct {
 	webhookWorkerMu      sync.Mutex
 	webhookWorkerCancel  context.CancelFunc
 	webhookWorkerWG      sync.WaitGroup
+	catalogVersion       atomic.Uint64
+	versionCacheMu       sync.Mutex
+	versionCache         map[string]*cachedVersionEntry
 }
 
 // New creates a ToolBay Service.
 func New(app core.App, casStore *cas.Store) *Service {
-	return &Service{
+	s := &Service{
 		app:                  app,
 		cas:                  casStore,
 		analyticsBuf:         newAnalyticsBuffer(),
@@ -188,7 +192,10 @@ func New(app core.App, casStore *cas.Store) *Service {
 		maxBlobBytes:         DefaultMaxBlobBytes,
 		maxBlobTotalBytes:    DefaultMaxBlobTotalBytes,
 		webhookQueue:         make(chan webhookJob, webhookQueueCapacity),
+		versionCache:         make(map[string]*cachedVersionEntry),
 	}
+	s.catalogVersion.Store(1)
+	return s
 }
 
 // ConfigureWebhooks configures outbound webhook delivery policy.
@@ -255,21 +262,6 @@ func NormalizeSlug(raw string) (string, error) {
 		return "", errors.New("slug must be 2-80 chars of lowercase letters, digits, or hyphens (starting with letter/digit)")
 	}
 	return slug, nil
-}
-
-// CanManage reports whether actor is allowed to mutate the given tool and inspect its data.
-func CanManage(actor *auth.Actor, toolRec *core.Record) bool {
-	if actor == nil || toolRec == nil {
-		return false
-	}
-	if !actor.AllowsSlug(toolRec.GetString("slug")) {
-		return false
-	}
-	if actor.IsAdmin {
-		return true
-	}
-	ownerID := toolRec.GetString("owner_id")
-	return ownerID != "" && ownerID == actor.ID
 }
 
 // NormalizeTableACL validates and normalizes per-table access control modes.
@@ -426,123 +418,6 @@ func HasProxyAllow(rec *core.Record, pattern string) bool {
 		}
 	}
 	return false
-}
-
-// CanView reports whether actor (possibly nil for guests) can view the tool.
-func CanView(actor *auth.Actor, toolRec *core.Record) bool {
-	if toolRec == nil {
-		return false
-	}
-	if toolRec.GetString("visibility") == "public" {
-		return true
-	}
-	return CanManage(actor, toolRec)
-}
-
-// IsToolIndexable reports whether a tool record is eligible for search engine indexing and public directories.
-func IsToolIndexable(rec *core.Record) bool {
-	if rec == nil {
-		return false
-	}
-	return rec.GetString("visibility") == "public" &&
-		rec.GetString("access_code_hash") == "" &&
-		EffectiveLifecycle(rec) == LifecycleActive &&
-		!rec.GetBool("seo_noindex")
-}
-
-// ListIndexableToolRecords returns active, public, unlocked, indexable tool records ordered for directory and sitemap output.
-func (s *Service) ListIndexableToolRecords() ([]*core.Record, error) {
-	records, err := s.app.FindRecordsByFilter(
-		schema.ColTools,
-		"visibility = 'public' && access_code_hash = '' && seo_noindex != true",
-		"-pinned,-updated",
-		500,
-		0,
-	)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]*core.Record, 0, len(records))
-	for _, rec := range records {
-		if IsToolIndexable(rec) {
-			out = append(out, rec)
-		}
-	}
-	return out, nil
-}
-
-// ListTools returns tools visible to actor. scope can be "all" or "mine".
-func (s *Service) ListTools(actor *auth.Actor, scope string) ([]ToolDTO, error) {
-	var (
-		filter string
-		params dbx.Params
-	)
-	switch {
-	case actor == nil:
-		filter = "visibility = 'public'"
-	case scope == "mine":
-		filter = "owner_id = {:uid}"
-		params = dbx.Params{"uid": actor.ID}
-	case actor.IsAdmin:
-		filter = ""
-	default:
-		filter = "visibility = 'public' || owner_id = {:uid}"
-		params = dbx.Params{"uid": actor.ID}
-	}
-
-	var (
-		records []*core.Record
-		err     error
-	)
-	if params != nil {
-		records, err = s.app.FindRecordsByFilter(schema.ColTools, filter, "-pinned,-updated", 200, 0, params)
-	} else {
-		records, err = s.app.FindRecordsByFilter(schema.ColTools, filter, "-pinned,-updated", 200, 0)
-	}
-	if err != nil {
-		return nil, err
-	}
-
-	out := make([]ToolDTO, 0, len(records))
-	for _, rec := range records {
-		if actor != nil && actor.IsScopedToken() && scope == "mine" && !actor.AllowsSlug(rec.GetString("slug")) {
-			continue
-		}
-		canManage := CanManage(actor, rec)
-		out = append(out, s.recordToToolDTO(rec, canManage, actor != nil && actor.IsAdmin))
-	}
-	return out, nil
-}
-
-// GetTool returns one tool if actor can view it, attaching detailed stats only when actor can manage it.
-func (s *Service) GetTool(slug string, actor *auth.Actor) (*ToolDTO, error) {
-	rec, err := s.FindToolRecord(slug)
-	if err != nil {
-		return nil, err
-	}
-	if !CanView(actor, rec) {
-		return nil, ErrForbidden
-	}
-	canManage := CanManage(actor, rec)
-	dto := s.recordToToolDTO(rec, canManage, actor != nil && actor.IsAdmin)
-	return &dto, nil
-}
-
-// RequireManage verifies that actor owns the tool or is an admin.
-func (s *Service) RequireManage(slug string, actor *auth.Actor) (*core.Record, error) {
-	rec, err := s.FindToolRecord(slug)
-	if err != nil {
-		return nil, err
-	}
-	if !CanManage(actor, rec) {
-		return nil, ErrForbidden
-	}
-	return rec, nil
-}
-
-// FindToolRecord loads the raw PocketBase record for a tool slug.
-func (s *Service) FindToolRecord(slug string) (*core.Record, error) {
-	return s.app.FindFirstRecordByFilter(schema.ColTools, "slug = {:slug}", dbx.Params{"slug": strings.ToLower(strings.TrimSpace(slug))})
 }
 
 // Publish creates a new immutable version for an existing or brand-new tool.
@@ -809,65 +684,12 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 			_ = s.PruneOldVersions(slug, toolRec.GetInt("active_version"), quota.MaxVersions)
 		}
 	}
+	s.BumpCatalogVersion()
 
 	canManage := actor == nil || CanManage(actor, toolRec)
 	toolDTO := s.recordToToolDTO(toolRec, canManage, actor != nil && actor.IsAdmin)
 	verDTO := recordToVersionDTO(verRec, toolRec.GetInt("active_version"), true)
 	return &toolDTO, &verDTO, nil
-}
-
-// ListVersions returns all versions of a tool ordered newest first (requires manage access).
-func (s *Service) ListVersions(slug string, actor *auth.Actor) ([]VersionDTO, error) {
-	toolRec, err := s.RequireManage(slug, actor)
-	if err != nil {
-		return nil, err
-	}
-	normSlug := toolRec.GetString("slug")
-	activeVer := toolRec.GetInt("active_version")
-	records, err := s.app.FindRecordsByFilter(
-		schema.ColVersions,
-		"tool_slug = {:slug}",
-		"-version",
-		200,
-		0,
-		dbx.Params{"slug": normSlug},
-	)
-	if err != nil {
-		return nil, err
-	}
-	viewsByVer, openFBByVer := s.versionStatsMap(normSlug)
-	out := make([]VersionDTO, 0, len(records))
-	for _, r := range records {
-		dto := recordToVersionDTO(r, activeVer, false)
-		dto.ViewsTotal = viewsByVer[dto.Version]
-		dto.OpenFeedbackCount = openFBByVer[dto.Version]
-		out = append(out, dto)
-	}
-	return out, nil
-}
-
-// GetVersion returns one version record for a tool (version <= 0 means active version).
-func (s *Service) GetVersion(slug string, version int) (*core.Record, *core.Record, error) {
-	toolRec, err := s.FindToolRecord(slug)
-	if err != nil {
-		return nil, nil, err
-	}
-	targetVer := version
-	if targetVer <= 0 {
-		targetVer = toolRec.GetInt("active_version")
-	}
-	if targetVer <= 0 {
-		return nil, nil, sql.ErrNoRows
-	}
-	verRec, err := s.app.FindFirstRecordByFilter(
-		schema.ColVersions,
-		"tool_slug = {:slug} && version = {:ver}",
-		dbx.Params{"slug": toolRec.GetString("slug"), "ver": targetVer},
-	)
-	if err != nil {
-		return nil, nil, err
-	}
-	return toolRec, verRec, nil
 }
 
 // ActivateVersion switches the active version pointer (for promotion or rollback).
@@ -883,6 +705,7 @@ func (s *Service) ActivateVersion(slug string, version int, actor *auth.Actor) (
 	if err := s.app.Save(toolRec); err != nil {
 		return nil, err
 	}
+	s.BumpCatalogVersion()
 	dto := s.recordToToolDTO(toolRec, true, actor != nil && actor.IsAdmin)
 	return &dto, nil
 }
@@ -952,6 +775,7 @@ func (s *Service) UpdateTool(slug string, in UpdateToolInput, actor *auth.Actor)
 	if err := s.app.Save(toolRec); err != nil {
 		return nil, err
 	}
+	s.BumpCatalogVersion()
 	dto := s.recordToToolDTO(toolRec, true, actor != nil && actor.IsAdmin)
 	return &dto, nil
 }
@@ -980,6 +804,7 @@ func (s *Service) SetTableACL(slug, table, mode string, actor *auth.Actor) (*Too
 	if err := s.app.Save(toolRec); err != nil {
 		return nil, err
 	}
+	s.BumpCatalogVersion()
 	dto := s.recordToToolDTO(toolRec, true, actor != nil && actor.IsAdmin)
 	return &dto, nil
 }
@@ -1029,6 +854,7 @@ func (s *Service) SetToolOGImage(slug string, data []byte, actor *auth.Actor) (*
 	if err := s.app.Save(toolRec); err != nil {
 		return nil, err
 	}
+	s.BumpCatalogVersion()
 	dto := s.recordToToolDTO(toolRec, true, actor != nil && actor.IsAdmin)
 	return &dto, nil
 }
@@ -1044,6 +870,7 @@ func (s *Service) ClearToolOGImage(slug string, actor *auth.Actor) (*ToolDTO, er
 	if err := s.app.Save(toolRec); err != nil {
 		return nil, err
 	}
+	s.BumpCatalogVersion()
 	dto := s.recordToToolDTO(toolRec, true, actor != nil && actor.IsAdmin)
 	return &dto, nil
 }
@@ -1092,148 +919,6 @@ func (s *Service) deleteRecordsByToolSlug(collectionName, normSlug string) {
 			}
 		}
 	}
-}
-
-func (s *Service) recordToToolDTO(rec *core.Record, canManage bool, includeOwnerEmail bool) ToolDTO {
-	slug := rec.GetString("slug")
-	activeVer := rec.GetInt("active_version")
-	ownerName := rec.GetString("owner_name")
-	if ownerName == "" {
-		ownerName = "兔贝官方"
-	}
-	dto := ToolDTO{
-		ID:               rec.Id,
-		Slug:             slug,
-		Name:             rec.GetString("name"),
-		Description:      rec.GetString("description"),
-		Category:         rec.GetString("category"),
-		OwnerID:          rec.GetString("owner_id"),
-		OwnerName:        ownerName,
-		CanManage:        canManage,
-		ActiveVersion:    activeVer,
-		LatestVersion:    rec.GetInt("latest_version"),
-		Visibility:       rec.GetString("visibility"),
-		HasPasscode:      rec.GetString("access_code_hash") != "",
-		Pinned:           rec.GetBool("pinned"),
-		StrictCSP:        rec.GetBool("strict_csp"),
-		AllowExternalCDN: rec.GetBool("allow_external_cdn"),
-		DataReadOnly:     rec.GetBool("data_readonly"),
-		KVReadOnly:       rec.GetBool("kv_readonly"),
-		LifecycleStatus:  EffectiveLifecycle(rec),
-		SunsetAt:         rec.GetString("sunset_at"),
-		SunsetNotice:     rec.GetString("sunset_notice"),
-		RedirectURL:      rec.GetString("redirect_url"),
-		AllowRemix:       rec.GetBool("allow_remix"),
-		AllowIndex:       !rec.GetBool("seo_noindex"),
-		Created:          rec.GetDateTime("created").String(),
-		Updated:          rec.GetDateTime("updated").String(),
-	}
-	if includeOwnerEmail {
-		dto.OwnerEmail = rec.GetString("owner_email")
-	}
-	if acl := ParseRecordTableACL(rec); len(acl) > 0 {
-		dto.TableACL = acl
-	}
-	if pa := ParseRecordProxyAllow(rec); len(pa) > 0 {
-		dto.ProxyAllow = pa
-	}
-	if ogHash := strings.TrimSpace(rec.GetString("og_image_hash")); ogHash != "" {
-		dto.HasCustomOGImage = true
-		if len(ogHash) > 8 {
-			dto.OGImageTag = ogHash[:8]
-		} else {
-			dto.OGImageTag = ogHash
-		}
-	}
-	if rawSpec := strings.TrimSpace(rec.GetString("api_spec")); rawSpec != "" {
-		if spec, _, err := ValidateAndNormalizeAppAPISpec(rawSpec); err == nil && spec != nil {
-			dto.HasAPISpec = true
-			dto.APIActionCount = len(spec.Actions)
-		}
-	}
-
-	if activeVer > 0 {
-		if verRec, err := s.app.FindFirstRecordByFilter(schema.ColVersions, "tool_slug = {:slug} && version = {:ver}", dbx.Params{"slug": slug, "ver": activeVer}); err == nil {
-			var urls []string
-			_ = verRec.UnmarshalJSONField("external_urls", &urls)
-			dto.ExternalURLCount = len(urls)
-
-			var warnings []scanner.SecurityWarning
-			_ = verRec.UnmarshalJSONField("security_warnings", &warnings)
-			dto.SecurityWarningCount = len(warnings)
-
-			if canManage {
-				dto.ExternalURLs = urls
-				if len(warnings) > 0 {
-					dto.SecurityWarnings = warnings
-				}
-			}
-		}
-	}
-
-	if canManage {
-		if versions, err := s.app.FindRecordsByFilter(schema.ColVersions, "tool_slug = {:slug}", "", 500, 0, dbx.Params{"slug": slug}); err == nil {
-			dto.VersionCount = len(versions)
-		}
-		if tables, err := s.ListTables(slug); err == nil {
-			dto.TableCount = len(tables)
-			for _, t := range tables {
-				dto.RowCount += t.RowCount
-			}
-		}
-		if kvs, err := s.ListKV(slug); err == nil {
-			dto.KVCount = len(kvs)
-		}
-		summary := s.toolSummary(slug, 7)
-		dto.Views7d = summary.views
-		dto.UV7d = summary.uv
-		dto.Interactions7d = summary.interactions
-		dto.OpenFeedbackCount = summary.openFeedback
-	}
-	return dto
-}
-
-func recordToVersionDTO(rec *core.Record, activeVersion int, includeManifest bool) VersionDTO {
-	var urls []string
-	_ = rec.UnmarshalJSONField("external_urls", &urls)
-	if urls == nil {
-		urls = []string{}
-	}
-	var warnings []scanner.SecurityWarning
-	_ = rec.UnmarshalJSONField("security_warnings", &warnings)
-	if warnings == nil {
-		warnings = []scanner.SecurityWarning{}
-	}
-	dto := VersionDTO{
-		ID:               rec.Id,
-		ToolSlug:         rec.GetString("tool_slug"),
-		Version:          rec.GetInt("version"),
-		EntryFile:        rec.GetString("entry_file"),
-		Changelog:        rec.GetString("changelog"),
-		SourceType:       rec.GetString("source_type"),
-		BundleHash:       rec.GetString("bundle_hash"),
-		FileCount:        rec.GetInt("file_count"),
-		TotalBytes:       int64(rec.GetInt("total_bytes")),
-		ExternalURLs:     urls,
-		SecurityWarnings: warnings,
-		IsActive:         rec.GetInt("version") == activeVersion,
-		Created:          rec.GetDateTime("created").String(),
-	}
-	if includeManifest {
-		var manifest map[string]cas.FileEntry
-		_ = rec.UnmarshalJSONField("manifest", &manifest)
-		dto.Manifest = manifest
-	}
-	return dto
-}
-
-// ParseManifest extracts the file manifest from a version record.
-func ParseManifest(verRec *core.Record) (map[string]cas.FileEntry, error) {
-	manifest := make(map[string]cas.FileEntry)
-	if err := verRec.UnmarshalJSONField("manifest", &manifest); err != nil {
-		return nil, err
-	}
-	return manifest, nil
 }
 
 // TouchTokenLastUsed updates last_used_at timestamp on an API token record.

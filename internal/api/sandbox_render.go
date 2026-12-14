@@ -1,0 +1,525 @@
+package api
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	stdhtml "html"
+	"mime"
+	"net/http"
+	"net/url"
+	"path"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/pocketbase/pocketbase/core"
+	"github.com/Sivan757/toolbay/internal/cas"
+	"github.com/Sivan757/toolbay/internal/scanner"
+	"github.com/Sivan757/toolbay/internal/service"
+)
+
+var (
+	headCloseRe = regexp.MustCompile(`(?i)</head>`)
+	bodyCloseRe = regexp.MustCompile(`(?i)</body>`)
+	ogTitleRe   = regexp.MustCompile(`(?i)property\s*=\s*["']og:title["']`)
+	iconLinkRe  = regexp.MustCompile(`(?i)<link[^>]+rel\s*=\s*["'][^"']*icon[^"']*["']`)
+)
+
+func (h *sandboxHandler) serveTool(w http.ResponseWriter, r *http.Request, slug, rest string, wildcardMode bool) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	version := 0
+	filepathRel := rest
+	if strings.HasPrefix(rest, "v/") {
+		vParts := strings.SplitN(strings.TrimPrefix(rest, "v/"), "/", 2)
+		vNum, err := strconv.Atoi(vParts[0])
+		if err != nil || vNum <= 0 {
+			http.NotFound(w, r)
+			return
+		}
+		version = vNum
+		if len(vParts) == 1 {
+			var target string
+			if wildcardMode {
+				target = fmt.Sprintf("/v/%d/", version)
+			} else {
+				target = fmt.Sprintf("/t/%s/v/%d/", slug, version)
+			}
+			if r.URL.RawQuery != "" {
+				target += "?" + r.URL.RawQuery
+			}
+			http.Redirect(w, r, target, http.StatusFound)
+			return
+		}
+		filepathRel = vParts[1]
+	}
+
+	toolRec, verRec, manifest, err := h.svc.GetVersionAndManifest(slug, version)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.NotFound(w, r)
+			return
+		}
+		http.Error(w, "Failed to load tool", http.StatusInternalServerError)
+		return
+	}
+
+	entryFile := verRec.GetString("entry_file")
+	targetFile := strings.TrimPrefix(filepathRel, "/")
+	if targetFile == "" || strings.HasSuffix(targetFile, "/") {
+		targetFile = path.Join(targetFile, entryFile)
+	}
+	targetFile = path.Clean(targetFile)
+	if targetFile == "." || strings.HasPrefix(targetFile, "..") {
+		http.NotFound(w, r)
+		return
+	}
+
+	fileEntry, ok := manifest[targetFile]
+	if !ok {
+		switch targetFile {
+		case "favicon.ico":
+			serveFaviconFallback(w, r)
+			return
+		case "apple-touch-icon.png":
+			serveEmbeddedAsset(w, r, "image/png", appleTouchIconHash, appleTouchIconPNG)
+			return
+		case "manifest.webmanifest":
+			if version == 0 {
+				h.serveToolPWAManifest(w, r, toolRec, verRec, manifest, requestOrigin(r), wildcardMode)
+				return
+			}
+		case "sw.js":
+			if version == 0 {
+				h.serveToolPWAServiceWorker(w, r, toolRec, wildcardMode)
+				return
+			}
+		}
+		http.NotFound(w, r)
+		return
+	}
+
+	selfOrigin := requestOrigin(r)
+	w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
+	setHeaderIfEmpty(w.Header(), "X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+
+	normSlug := toolRec.GetString("slug")
+	ext := strings.ToLower(path.Ext(targetFile))
+	isHTML := ext == ".html" || ext == ".htm"
+
+	hasPreviewToken := false
+	if previewTok := strings.TrimSpace(r.URL.Query().Get("tb_preview_token")); previewTok != "" {
+		if _, err := h.signer.VerifyPreviewToken(previewTok, normSlug); err == nil {
+			hasPreviewToken = true
+		}
+	}
+	isPreview := hasPreviewToken || r.URL.Query().Get("_tb_preview") == "1"
+	indexable := !isPreview && version == 0 && service.IsToolIndexable(toolRec)
+
+	effLifecycle := service.EffectiveLifecycle(toolRec)
+	if effLifecycle == service.LifecycleOffline && !hasPreviewToken {
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+		if isHTML {
+			w.Header().Set("Content-Security-Policy", scanner.BuildCSPForOrigin(true, false, selfOrigin))
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusGone)
+			if r.Method == http.MethodHead {
+				return
+			}
+			_, _ = w.Write(renderOfflinePageHTML(
+				toolRec.GetString("name"),
+				normSlug,
+				toolRec.GetString("sunset_notice"),
+				toolRec.GetString("redirect_url"),
+				toolRec.GetBool("allow_remix"),
+				h.studioURL,
+			))
+			return
+		}
+		http.Error(w, "Tool is offline", http.StatusGone)
+		return
+	}
+
+	storedHash := toolRec.GetString("access_code_hash")
+	if storedHash != "" {
+		unlocked := hasPreviewToken
+		if !unlocked {
+			if c, err := r.Cookie(passcodeCookieName(normSlug)); err == nil {
+				if _, err := h.signer.VerifyPasscodeCookie(c.Value, normSlug, passcodeCookiePrefix(storedHash)); err == nil {
+					unlocked = true
+				}
+			}
+		}
+		if !unlocked {
+			w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+			if isHTML {
+				w.Header().Set("Content-Security-Policy", scanner.BuildCSPForOrigin(true, false, selfOrigin))
+				w.Header().Set("Cache-Control", "no-store")
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				if r.Method == http.MethodHead {
+					return
+				}
+				unlockPath := "/t/" + normSlug + "/_unlock"
+				if wildcardMode {
+					unlockPath = "/_unlock"
+				}
+				_, _ = w.Write(renderPasscodePromptHTML(toolRec.GetString("name"), unlockPath))
+				return
+			}
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if hasPreviewToken && isHTML {
+			if cookieTok, err := h.signer.IssuePasscodeCookie(normSlug, passcodeCookiePrefix(storedHash), 7*24*time.Hour); err == nil {
+				setPasscodeCookie(w, r, normSlug, cookieTok)
+			}
+		}
+	}
+
+	if !indexable {
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	}
+
+	rawBytes, err := h.svc.CAS().GetBytes(fileEntry.Hash)
+	if err != nil {
+		http.Error(w, "Missing CAS blob", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Security-Policy", scanner.BuildCSPForOrigin(
+		toolRec.GetBool("strict_csp"),
+		toolRec.GetBool("allow_external_cdn"),
+		selfOrigin,
+	))
+
+	if isHTML {
+		w.Header().Set("Cache-Control", "no-store")
+		tok, err := h.signer.IssueSandboxToken(normSlug, 24*time.Hour)
+		if err != nil {
+			http.Error(w, "Failed to sign runtime token", http.StatusInternalServerError)
+			return
+		}
+		verNum := verRec.GetInt("version")
+		if !isPreview && r.Method == http.MethodGet {
+			h.svc.RecordPageViewAsync(normSlug, verNum, dailyVisitorHash(normSlug, r))
+		}
+		canonicalURL := BuildToolCanonicalURL(
+			normSlug,
+			filepathRel,
+			h.studioURL,
+			"",
+			h.wildcardScheme,
+			h.wildcardCanonicalDomain,
+			h.customDomains,
+			selfOrigin,
+		)
+		rendered := injectSDKContext(rawBytes, selfOrigin, h.studioURL, canonicalURL, toolRec, verNum, version > 0, wildcardMode, manifest, tok, isPreview, indexable)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if r.Method == http.MethodHead {
+			return
+		}
+		_, _ = w.Write(rendered)
+		return
+	}
+
+	etag := `"` + fileEntry.Hash + `"`
+	w.Header().Set("ETag", etag)
+	if targetFile == "sw.js" {
+		w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+		w.Header().Set("Service-Worker-Allowed", toolPWAScope(normSlug, wildcardMode))
+	} else if version > 0 {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	} else {
+		w.Header().Set("Cache-Control", "public, max-age=300")
+	}
+	if r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+
+	ctype := mime.TypeByExtension(ext)
+	if ext == ".webmanifest" {
+		ctype = "application/manifest+json; charset=utf-8"
+	} else if targetFile == "sw.js" {
+		ctype = "application/javascript; charset=utf-8"
+	}
+	if ctype == "" {
+		ctype = http.DetectContentType(rawBytes)
+	}
+	w.Header().Set("Content-Type", ctype)
+	if r.Method == http.MethodHead {
+		return
+	}
+	_, _ = w.Write(rawBytes)
+}
+
+func injectSDKContext(html []byte, selfOrigin, studioURL, canonicalURL string, toolRec *core.Record, version int, isPinnedVersion, wildcardMode bool, manifest map[string]cas.FileEntry, tok string, isPreview, indexable bool) []byte {
+	slug := toolRec.GetString("slug")
+	toolName := toolRec.GetString("name")
+	pwaScope := toolPWAScope(slug, wildcardMode)
+
+	iconSnippet := ""
+	if !iconLinkRe.Match(html) {
+		iconSnippet = fmt.Sprintf(`<link rel="icon" type="image/png" sizes="64x64" href="%s/_sdk/favicon.png?v=%s">`, selfOrigin, faviconHash)
+	}
+
+	pwaSnippet := BuildSandboxPWAHead(html, selfOrigin, pwaScope, toolRec, version, manifest)
+
+	seoSnippet := BuildSandboxSEOHead(html, SandboxSEOOptions{
+		ToolRec:      toolRec,
+		CanonicalURL: canonicalURL,
+		SelfOrigin:   selfOrigin,
+		StudioURL:    studioURL,
+		Version:      version,
+		Indexable:    indexable,
+	})
+
+	effLifecycle := service.EffectiveLifecycle(toolRec)
+	proxyAllow := service.ParseRecordProxyAllow(toolRec)
+	if proxyAllow == nil {
+		proxyAllow = []string{}
+	}
+	ctxPayload := map[string]any{
+		"slug":       slug,
+		"toolName":   toolName,
+		"version":    version,
+		"readOnly":   toolRec.GetBool("data_readonly") || effLifecycle == service.LifecycleArchived,
+		"kvReadOnly": toolRec.GetBool("kv_readonly"),
+		"tableAcl":   service.ParseRecordTableACL(toolRec),
+		"preview":    isPreview,
+		"studioUrl":  studioURL,
+		"apiBase":    selfOrigin + "/_data/" + slug,
+		"blobsBase":  selfOrigin + "/_blobs/" + slug,
+		"proxyBase":  selfOrigin + "/_proxy/" + slug,
+		"proxyAllow": proxyAllow,
+		"token":      tok,
+		"pwa": map[string]any{
+			"enabled":     !isPreview && !isPinnedVersion,
+			"scope":       pwaScope,
+			"manifestUrl": fmt.Sprintf("%smanifest.webmanifest?v=%d", pwaScope, version),
+			"swUrl":       fmt.Sprintf("%ssw.js?v=%d", pwaScope, version),
+		},
+		"lifecycle": map[string]any{
+			"status":      effLifecycle,
+			"sunsetAt":    toolRec.GetString("sunset_at"),
+			"notice":      toolRec.GetString("sunset_notice"),
+			"redirectUrl": sanitizeHTTPURL(toolRec.GetString("redirect_url")),
+			"allowRemix":  toolRec.GetBool("allow_remix"),
+			"backupUrl":   selfOrigin + "/_data/" + slug + "/backup?token=" + url.QueryEscape(tok),
+		},
+	}
+	ctxJSON, _ := json.Marshal(ctxPayload)
+	snippet := fmt.Sprintf(
+		`%s%s%s<script>window.__TOOLBAY_CTX__=%s;</script><script src="%s/_sdk/toolbay.js?v=%s"></script>`,
+		iconSnippet,
+		pwaSnippet,
+		seoSnippet,
+		string(ctxJSON),
+		selfOrigin,
+		sdkHash,
+	)
+
+	if loc := headCloseRe.FindIndex(html); loc != nil {
+		var buf bytes.Buffer
+		buf.Write(html[:loc[0]])
+		buf.WriteString(snippet)
+		buf.Write(html[loc[0]:])
+		return buf.Bytes()
+	}
+	if loc := bodyCloseRe.FindIndex(html); loc != nil {
+		var buf bytes.Buffer
+		buf.Write(html[:loc[0]])
+		buf.WriteString(snippet)
+		buf.Write(html[loc[0]:])
+		return buf.Bytes()
+	}
+	return append([]byte(snippet), html...)
+}
+
+func dailyVisitorHash(slug string, r *http.Request) string {
+	raw := slug + "|" + service.TodayShanghai() + "|" + ClientIP(r) + "|" + r.UserAgent()
+	sum := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(sum[:16])
+}
+
+func sanitizeHTTPURL(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return ""
+	}
+	if !strings.EqualFold(u.Scheme, "http") && !strings.EqualFold(u.Scheme, "https") {
+		return ""
+	}
+	if strings.TrimSpace(u.Host) == "" {
+		return ""
+	}
+	return u.String()
+}
+
+func renderOfflinePageHTML(toolName, slug, notice, redirectURL string, allowRemix bool, studioURL string) []byte {
+	displayName := strings.TrimSpace(toolName)
+	if displayName == "" {
+		displayName = slug
+	}
+	if displayName == "" {
+		displayName = "此微应用"
+	}
+	safeName := stdhtml.EscapeString(displayName)
+
+	var noticeBlock string
+	if trimmedNotice := strings.TrimSpace(notice); trimmedNotice != "" {
+		noticeBlock = fmt.Sprintf(`<div class="notice">%s</div>`, stdhtml.EscapeString(trimmedNotice))
+	}
+
+	var actions []string
+	if validRedirect := sanitizeHTTPURL(redirectURL); validRedirect != "" {
+		actions = append(actions, fmt.Sprintf(`<a class="btn btn-primary" href="%s" rel="noopener noreferrer">前往作者提供的新地址 →</a>`, stdhtml.EscapeString(validRedirect)))
+	}
+	cleanStudio := strings.TrimRight(strings.TrimSpace(studioURL), "/")
+	if allowRemix && cleanStudio != "" {
+		remixHref := cleanStudio + "/?remix=" + url.QueryEscape(slug)
+		actions = append(actions, fmt.Sprintf(`<a class="btn btn-secondary" href="%s" rel="noopener noreferrer">复刻副本到我的 兔贝 ToolBay</a>`, stdhtml.EscapeString(remixHref)))
+	}
+	actionsBlock := ""
+	if len(actions) > 0 {
+		actionsBlock = `<div class="actions">` + strings.Join(actions, "") + `</div>`
+	}
+
+	footerBlock := ""
+	if cleanStudio != "" {
+		footerBlock = fmt.Sprintf(`<div class="footer"><a class="home-link" href="%s">返回 兔贝 ToolBay 广场</a></div>`, stdhtml.EscapeString(cleanStudio))
+	}
+
+	page := fmt.Sprintf(`<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" type="image/png" href="/_sdk/favicon.png">
+<title>「%s」已停止服务</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:#FAF8F5;color:#171615;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;font-size:14px;line-height:1.6}
+.card{width:100%%;max-width:440px;background:#FFFFFF;border:1px solid #E5E5E2;border-radius:16px;padding:28px 24px;box-shadow:0 10px 30px rgba(23,22,21,.06)}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:#FAF8F5;color:#4B5563;font-size:13px;font-weight:600;margin-bottom:14px}
+h1{margin:0 0 10px;font-size:20px;font-weight:650;color:#171615;line-height:1.4;word-break:break-word}
+.desc{margin:0 0 16px;font-size:14px;color:#57534E}
+.notice{margin:0 0 18px;padding:12px 14px;border-radius:10px;background:#FAF8F5;border:1px solid #E7E5E4;color:#292524;font-size:14px;white-space:pre-wrap;word-break:break-word}
+.actions{display:flex;flex-direction:column;gap:10px;margin-top:6px}
+.btn{display:flex;align-items:center;justify-content:center;width:100%%;min-height:42px;padding:10px 16px;border-radius:10px;font-size:14px;font-weight:600;text-decoration:none;text-align:center;transition:opacity .15s ease}
+.btn:hover{opacity:.92}
+.btn-primary{background:#2347E5;color:#FFFFFF}
+.btn-secondary{background:#F3F4F6;color:#171615;border:1px solid #E5E7EB}
+.footer{margin-top:18px;padding-top:14px;border-top:1px solid #F1F1EE;text-align:center;font-size:13px}
+.home-link{color:#57534E;text-decoration:none;font-weight:500}
+.home-link:hover{color:#171615;text-decoration:underline}
+</style>
+</head>
+<body>
+<div class="card">
+  <img src="/_sdk/logo.png" alt="兔贝 ToolBay" width="44" height="44" style="display:block;border-radius:11px;margin-bottom:14px">
+  <div class="badge">服务已下线 · 兔贝 ToolBay</div>
+  <h1>「%s」已停止服务</h1>
+  <p class="desc">该微应用已由作者下线，当前无法继续访问其运行内容与在线数据。</p>
+  %s
+  %s
+  %s
+</div>
+</body>
+</html>`, safeName, safeName, noticeBlock, actionsBlock, footerBlock)
+	return []byte(page)
+}
+
+func renderPasscodePromptHTML(toolName, unlockPath string) []byte {
+	safeName := stdhtml.EscapeString(toolName)
+	if safeName == "" {
+		safeName = "受保护的微应用"
+	}
+	unlockJSON, _ := json.Marshal(unlockPath)
+	page := fmt.Sprintf(`<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" type="image/png" href="/_sdk/favicon.png">
+<title>%s · 访问验证</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#FAF8F5;color:#171615;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif}
+.card{width:100%%;max-width:380px;background:#ffffff;border:1px solid #e5e5e2;border-radius:16px;padding:28px 24px;box-shadow:0 10px 30px rgba(23,22,21,.06)}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:#FAF8F5;color:#57534E;font-size:12px;font-weight:600;margin-bottom:14px}
+h1{margin:0 0 8px;font-size:19px;font-weight:650;color:#171615}
+p{margin:0 0 18px;font-size:13px;line-height:1.5;color:#57534E}
+input{width:100%%;height:42px;padding:0 12px;border:1px solid #d1d5db;border-radius:10px;font-size:14px;outline:none;background:#FAF8F5;color:#171615}
+input:focus{border-color:#171615;background:#ffffff}
+button{margin-top:12px;width:100%%;height:42px;border:none;border-radius:10px;background:#171615;color:#ffffff;font-size:14px;font-weight:600;cursor:pointer}
+button:disabled{opacity:.6;cursor:not-allowed}
+.err{margin-top:10px;font-size:12px;color:#dc2626;min-height:18px}
+</style>
+</head>
+<body>
+<div class="card">
+  <img src="/_sdk/logo.png" alt="兔贝 ToolBay" width="44" height="44" style="display:block;border-radius:11px;margin-bottom:14px">
+  <div class="badge">兔贝 ToolBay 访问保护</div>
+  <h1>%s</h1>
+  <p>此微应用已设置访问密码，请输入密码后继续使用。</p>
+  <form id="unlockForm">
+    <input id="passInput" type="password" placeholder="请输入访问密码" autocomplete="current-password" required autofocus>
+    <button id="submitBtn" type="submit">验证并打开</button>
+    <div id="errMsg" class="err"></div>
+  </form>
+</div>
+<script>
+(function(){
+  var form = document.getElementById('unlockForm');
+  var input = document.getElementById('passInput');
+  var btn = document.getElementById('submitBtn');
+  var errEl = document.getElementById('errMsg');
+  var endpoint = %s;
+  form.addEventListener('submit', async function(e){
+    e.preventDefault();
+    errEl.textContent = '';
+    btn.disabled = true;
+    try {
+      var res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ passcode: input.value })
+      });
+      if (!res.ok) {
+        var data = {};
+        try { data = await res.json(); } catch(_) {}
+        errEl.textContent = data.error || '访问密码不正确';
+        btn.disabled = false;
+        input.focus();
+        return;
+      }
+      window.location.reload();
+    } catch (_) {
+      errEl.textContent = '网络请求失败，请重试';
+      btn.disabled = false;
+    }
+  });
+})();
+</script>
+</body>
+</html>`, safeName, safeName, string(unlockJSON))
+	return []byte(page)
+}

@@ -1,0 +1,432 @@
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/pocketbase/pocketbase/core"
+	"github.com/pocketbase/pocketbase/tools/router"
+	"github.com/Sivan757/toolbay/internal/cas"
+	"github.com/Sivan757/toolbay/internal/service"
+	"github.com/Sivan757/toolbay/internal/token"
+)
+
+func registerManagementToolRoutes(
+	authGroup *router.RouterGroup[*core.RequestEvent],
+	svc *service.Service,
+	signer *token.Signer,
+	limiter *rateLimiter,
+) {
+	authGroup.GET("/console/overview", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		days, _ := strconv.Atoi(e.Request.URL.Query().Get("days"))
+		overview, err := svc.GetConsoleOverview(actor, days)
+		if err != nil {
+			return handleServiceError(e, err, "failed to load console overview")
+		}
+		return e.JSON(http.StatusOK, overview)
+	})
+
+	authGroup.GET("/tools", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		scope := e.Request.URL.Query().Get("scope")
+		tools, err := svc.ListTools(actor, scope)
+		if err != nil {
+			return e.InternalServerError("failed to list tools", err)
+		}
+		return e.JSON(http.StatusOK, map[string]any{"items": tools})
+	})
+
+	authGroup.GET("/tools/{slug}", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		slug := e.Request.PathValue("slug")
+		tool, err := svc.GetTool(slug, actor)
+		if err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		var versions []service.VersionDTO
+		if tool.CanManage {
+			versions, err = svc.ListVersions(slug, actor)
+			if err != nil {
+				return handleServiceError(e, err, "failed to list versions")
+			}
+		} else {
+			versions = []service.VersionDTO{}
+		}
+		resp := map[string]any{
+			"tool":     tool,
+			"versions": versions,
+		}
+		if tool.CanManage && signer != nil {
+			if pt, ptErr := signer.IssuePreviewToken(tool.Slug, 2*time.Hour); ptErr == nil {
+				resp["preview_token"] = pt
+			}
+		}
+		return e.JSON(http.StatusOK, resp)
+	})
+
+	authGroup.POST("/tools/publish", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("deploy") {
+			return e.ForbiddenError("当前 API Token 缺少 deploy 权限", nil)
+		}
+		if !actor.IsAdmin {
+			actorKey := actor.ID
+			if actorKey == "" {
+				actorKey = ClientIP(e.Request)
+			}
+			if !limiter.allowPerHour("publish_actor", actorKey, 20, 10) {
+				return e.TooManyRequestsError("发布请求过于频繁，请稍后再试", nil)
+			}
+		}
+		in, err := parsePublishRequest(e.Request)
+		if err != nil {
+			return e.BadRequestError(err.Error(), err)
+		}
+		tool, ver, err := svc.Publish(*in, actor)
+		if err != nil {
+			if errors.Is(err, service.ErrForbidden) || errors.Is(err, service.ErrQuotaExceeded) {
+				return e.ForbiddenError(err.Error(), err)
+			}
+			return e.BadRequestError(err.Error(), err)
+		}
+		return e.JSON(http.StatusCreated, map[string]any{
+			"tool":    tool,
+			"version": ver,
+		})
+	})
+
+	authGroup.PATCH("/tools/{slug}", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("deploy") {
+			return e.ForbiddenError("当前 API Token 缺少 deploy 权限", nil)
+		}
+		slug := e.Request.PathValue("slug")
+		var in service.UpdateToolInput
+		if err := json.NewDecoder(io.LimitReader(e.Request.Body, 1<<20)).Decode(&in); err != nil {
+			return e.BadRequestError("invalid JSON payload", err)
+		}
+		tool, err := svc.UpdateTool(slug, in, actor)
+		if err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		return e.JSON(http.StatusOK, map[string]any{"tool": tool})
+	})
+
+	authGroup.PUT("/tools/{slug}/og-image", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("deploy") {
+			return e.ForbiddenError("当前 API Token 缺少 deploy 权限", nil)
+		}
+		slug := e.Request.PathValue("slug")
+		if _, err := svc.RequireManage(slug, actor); err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		data, err := readOGImageUpload(e.Request)
+		if err != nil {
+			return e.BadRequestError(err.Error(), err)
+		}
+		tool, err := svc.SetToolOGImage(slug, data, actor)
+		if err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		return e.JSON(http.StatusOK, map[string]any{"tool": tool})
+	})
+
+	authGroup.DELETE("/tools/{slug}/og-image", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("deploy") {
+			return e.ForbiddenError("当前 API Token 缺少 deploy 权限", nil)
+		}
+		slug := e.Request.PathValue("slug")
+		tool, err := svc.ClearToolOGImage(slug, actor)
+		if err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		return e.JSON(http.StatusOK, map[string]any{"tool": tool})
+	})
+
+	authGroup.DELETE("/tools/{slug}", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("delete") {
+			return e.ForbiddenError("当前 API Token 缺少 delete 权限", nil)
+		}
+		slug := e.Request.PathValue("slug")
+		force := parseOptBool(e.Request.URL.Query().Get("force"), false) && actor != nil && actor.IsAdmin
+		if err := svc.DeleteToolWithOptions(slug, actor, force); err != nil {
+			if errors.Is(err, service.ErrSunsetRequired) {
+				return e.JSON(http.StatusConflict, map[string]any{
+					"error":           err.Error(),
+					"message":         err.Error(),
+					"code":            "sunset_required",
+					"requires_sunset": true,
+				})
+			}
+			return handleServiceError(e, err, "tool not found")
+		}
+		return e.JSON(http.StatusOK, map[string]bool{"deleted": true})
+	})
+
+	authGroup.POST("/tools/{slug}/lifecycle", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("deploy") {
+			return e.ForbiddenError("当前 API Token 缺少 deploy 权限", nil)
+		}
+		slug := e.Request.PathValue("slug")
+		var in service.SetLifecycleInput
+		if err := json.NewDecoder(io.LimitReader(e.Request.Body, 64*1024)).Decode(&in); err != nil {
+			return e.BadRequestError("invalid JSON payload", err)
+		}
+		tool, err := svc.SetLifecycle(slug, in, actor)
+		if err != nil {
+			if errors.Is(err, service.ErrSunsetRequired) {
+				return e.JSON(http.StatusConflict, map[string]any{
+					"error":           err.Error(),
+					"message":         err.Error(),
+					"code":            "sunset_required",
+					"requires_sunset": true,
+				})
+			}
+			return handleServiceError(e, err, "tool not found")
+		}
+		return e.JSON(http.StatusOK, map[string]any{"tool": tool})
+	})
+
+	authGroup.POST("/tools/{slug}/remix", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("deploy") {
+			return e.ForbiddenError("当前 API Token 缺少 deploy 权限", nil)
+		}
+		if !actor.IsAdmin {
+			actorKey := actor.ID
+			if actorKey == "" {
+				actorKey = ClientIP(e.Request)
+			}
+			if !limiter.allowPerHour("publish_actor", actorKey, 20, 10) {
+				return e.TooManyRequestsError("发布请求过于频繁，请稍后再试", nil)
+			}
+		}
+		slug := e.Request.PathValue("slug")
+		var in service.RemixInput
+		if err := json.NewDecoder(io.LimitReader(e.Request.Body, 32*1024)).Decode(&in); err != nil {
+			return e.BadRequestError("invalid JSON payload", err)
+		}
+		if actor.IsScopedToken() && !actor.AllowsSlug(in.NewSlug) {
+			return e.ForbiddenError("受限 API Token 无权复刻到其他应用路径", nil)
+		}
+		tool, ver, err := svc.RemixTool(slug, in, actor)
+		if err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		return e.JSON(http.StatusCreated, map[string]any{
+			"tool":    tool,
+			"version": ver,
+		})
+	})
+
+	authGroup.GET("/tools/{slug}/versions", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		slug := e.Request.PathValue("slug")
+		versions, err := svc.ListVersions(slug, actor)
+		if err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		return e.JSON(http.StatusOK, map[string]any{"items": versions})
+	})
+
+	authGroup.POST("/tools/{slug}/versions/{version}/activate", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("deploy") {
+			return e.ForbiddenError("当前 API Token 缺少 deploy 权限", nil)
+		}
+		slug := e.Request.PathValue("slug")
+		ver, err := strconv.Atoi(e.Request.PathValue("version"))
+		if err != nil || ver <= 0 {
+			return e.BadRequestError("invalid version number", err)
+		}
+		tool, err := svc.ActivateVersion(slug, ver, actor)
+		if err != nil {
+			return handleServiceError(e, err, "tool or version not found")
+		}
+		return e.JSON(http.StatusOK, map[string]any{"tool": tool})
+	})
+}
+
+func readOGImageUpload(r *http.Request) ([]byte, error) {
+	ct := strings.ToLower(r.Header.Get("Content-Type"))
+	if strings.HasPrefix(ct, "multipart/form-data") {
+		if err := r.ParseMultipartForm(service.MaxOGImageBytes + 1024*1024); err != nil {
+			return nil, fmt.Errorf("invalid multipart upload: %w", err)
+		}
+		f, _, err := r.FormFile("file")
+		if err != nil {
+			f, _, err = r.FormFile("og_image")
+		}
+		if err != nil {
+			return nil, errors.New("missing file or og_image multipart field")
+		}
+		defer f.Close()
+		return io.ReadAll(io.LimitReader(f, service.MaxOGImageBytes+1))
+	}
+	return io.ReadAll(io.LimitReader(r.Body, service.MaxOGImageBytes+1))
+}
+
+func parsePublishRequest(r *http.Request) (*service.PublishInput, error) {
+	ct := strings.ToLower(r.Header.Get("Content-Type"))
+	if strings.HasPrefix(ct, "multipart/form-data") {
+		if err := r.ParseMultipartForm(cas.MaxZipTotalBytes + service.MaxOGImageBytes + 2*1024*1024); err != nil {
+			return nil, fmt.Errorf("invalid multipart upload: %w", err)
+		}
+		in := &service.PublishInput{
+			Slug:        r.FormValue("slug"),
+			Name:        r.FormValue("name"),
+			Description: r.FormValue("description"),
+			Category:    r.FormValue("category"),
+			Changelog:   r.FormValue("changelog"),
+			Visibility:  r.FormValue("visibility"),
+			Activate:    parseOptBool(r.FormValue("activate"), true),
+		}
+		if v := strings.TrimSpace(r.FormValue("strict_csp")); v != "" {
+			b := parseOptBool(v, true)
+			in.StrictCSP = &b
+		}
+		if v := strings.TrimSpace(r.FormValue("allow_external_cdn")); v != "" {
+			b := parseOptBool(v, false)
+			in.AllowExternalCDN = &b
+		}
+		if v := strings.TrimSpace(r.FormValue("allow_index")); v != "" {
+			b := parseOptBool(v, true)
+			in.AllowIndex = &b
+		}
+		if v := strings.TrimSpace(r.FormValue("kv_readonly")); v != "" {
+			b := parseOptBool(v, false)
+			in.KVReadOnly = &b
+		}
+		if v := strings.TrimSpace(r.FormValue("table_acl")); v != "" {
+			acl, err := service.ParseTableACLString(v)
+			if err != nil {
+				return nil, err
+			}
+			in.TableACL = acl
+		}
+		if ogFile, _, ogErr := r.FormFile("og_image"); ogErr == nil {
+			ogData, readErr := io.ReadAll(io.LimitReader(ogFile, service.MaxOGImageBytes+1))
+			_ = ogFile.Close()
+			if readErr != nil {
+				return nil, readErr
+			}
+			in.OGImageBytes = ogData
+		}
+		if r.MultipartForm != nil {
+			if vals, ok := r.MultipartForm.Value["passcode"]; ok && len(vals) > 0 {
+				p := vals[0]
+				in.Passcode = &p
+			}
+			if vals, ok := r.MultipartForm.Value["api_spec"]; ok && len(vals) > 0 {
+				in.HasExplicitAPISpec = true
+				in.APISpecRaw = vals[0]
+			}
+			if vals, ok := r.MultipartForm.Value["proxy_allow"]; ok && len(vals) > 0 {
+				var parsed []string
+				var pErr error
+				if len(vals) == 1 {
+					parsed, pErr = service.ParseProxyAllowString(vals[0])
+				} else {
+					parsed, pErr = service.NormalizeProxyAllow(vals)
+				}
+				if pErr != nil {
+					return nil, pErr
+				}
+				in.ProxyAllow = parsed
+			}
+		}
+
+		file, header, err := r.FormFile("file")
+		if err == nil {
+			defer file.Close()
+			data, readErr := io.ReadAll(io.LimitReader(file, cas.MaxZipTotalBytes+1024))
+			if readErr != nil {
+				return nil, readErr
+			}
+			lowerName := strings.ToLower(header.Filename)
+			if strings.HasSuffix(lowerName, ".zip") || (len(data) >= 4 && data[0] == 'P' && data[1] == 'K') {
+				in.ZIPBytes = data
+				in.SourceType = "zip"
+			} else {
+				in.HTMLBytes = data
+				in.SourceType = "html"
+			}
+			return in, nil
+		}
+
+		if html := r.FormValue("html"); strings.TrimSpace(html) != "" {
+			in.HTMLBytes = []byte(html)
+			in.SourceType = "html"
+			return in, nil
+		}
+		return nil, errors.New("missing uploaded file or html field")
+	}
+
+	var body struct {
+		Slug             string            `json:"slug"`
+		Name             string            `json:"name"`
+		Description      string            `json:"description"`
+		Category         string            `json:"category"`
+		Changelog        string            `json:"changelog"`
+		Visibility       string            `json:"visibility"`
+		Passcode         *string           `json:"passcode"`
+		StrictCSP        *bool             `json:"strict_csp"`
+		AllowExternalCDN *bool             `json:"allow_external_cdn"`
+		AllowIndex       *bool             `json:"allow_index"`
+		KVReadOnly       *bool             `json:"kv_readonly"`
+		TableACL         map[string]string `json:"table_acl"`
+		ProxyAllow       []string          `json:"proxy_allow"`
+		APISpec          json.RawMessage   `json:"api_spec"`
+		HTML             string            `json:"html"`
+		Activate         *bool             `json:"activate"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, cas.MaxHTMLBytes+1024*1024)).Decode(&body); err != nil {
+		return nil, errors.New("invalid JSON publish body")
+	}
+	activate := true
+	if body.Activate != nil {
+		activate = *body.Activate
+	}
+	var apiSpecRaw string
+	hasExplicitAPISpec := false
+	if len(bytes.TrimSpace(body.APISpec)) > 0 {
+		hasExplicitAPISpec = true
+		decoded, err := decodeRawOrObjectJSON(body.APISpec)
+		if err != nil {
+			return nil, errors.New("invalid api_spec field")
+		}
+		apiSpecRaw = decoded
+	}
+	return &service.PublishInput{
+		Slug:               body.Slug,
+		Name:               body.Name,
+		Description:        body.Description,
+		Category:           body.Category,
+		Changelog:          body.Changelog,
+		Visibility:         body.Visibility,
+		Passcode:           body.Passcode,
+		StrictCSP:          body.StrictCSP,
+		AllowExternalCDN:   body.AllowExternalCDN,
+		AllowIndex:         body.AllowIndex,
+		KVReadOnly:         body.KVReadOnly,
+		TableACL:           body.TableACL,
+		ProxyAllow:         body.ProxyAllow,
+		APISpecRaw:         apiSpecRaw,
+		HasExplicitAPISpec: hasExplicitAPISpec,
+		SourceType:         "html",
+		HTMLBytes:          []byte(body.HTML),
+		Activate:           activate,
+	}, nil
+}

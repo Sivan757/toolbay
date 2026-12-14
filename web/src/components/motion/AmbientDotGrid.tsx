@@ -1,14 +1,19 @@
-import React, { useEffect, useState } from 'react';
-import { useReducedMotion } from 'motion/react';
+import React, { useEffect, useRef } from 'react';
+import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
 
 export const AmbientDotGrid: React.FC = () => {
-  const prefersReduced = useReducedMotion();
-  const [pointer, setPointer] = useState({ x: 50, y: 20, active: false });
+  const prefersReduced = usePrefersReducedMotion();
+  const glowRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (prefersReduced) return;
     const onMove = (e: MouseEvent) => {
-      setPointer({ x: e.clientX, y: e.clientY, active: true });
+      const el = glowRef.current;
+      if (!el) return;
+      const mask = `radial-gradient(240px circle at ${e.clientX}px ${e.clientY - 56}px, black, transparent 75%)`;
+      el.style.maskImage = mask;
+      el.style.webkitMaskImage = mask;
+      el.style.opacity = '1';
     };
     window.addEventListener('mousemove', onMove, { passive: true });
     return () => window.removeEventListener('mousemove', onMove);
@@ -29,15 +34,15 @@ export const AmbientDotGrid: React.FC = () => {
           WebkitMaskImage: 'linear-gradient(to bottom, black 25%, transparent 100%)',
         }}
       />
-      {!prefersReduced && pointer.active && (
+      {!prefersReduced && (
         <div
+          ref={glowRef}
           className="absolute inset-0 transition-opacity duration-300"
           style={{
+            opacity: 0,
             backgroundImage:
               'radial-gradient(circle, rgba(35, 71, 229, 0.24) 1.25px, transparent 1.25px)',
             backgroundSize: '22px 22px',
-            maskImage: `radial-gradient(240px circle at ${pointer.x}px ${pointer.y - 56}px, black, transparent 75%)`,
-            WebkitMaskImage: `radial-gradient(240px circle at ${pointer.x}px ${pointer.y - 56}px, black, transparent 75%)`,
           }}
         />
       )}

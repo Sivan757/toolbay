@@ -177,6 +177,7 @@ func (s *Service) UpdateRuntimeSettings(in UpdateRuntimeSettingsInput) (RuntimeS
 	if err := s.app.Save(rec); err != nil {
 		return RuntimeSettings{}, err
 	}
+	s.BumpCatalogVersion()
 	return cur, nil
 }
 
@@ -581,6 +582,7 @@ func (s *Service) PruneOldVersions(slug string, activeVersion int, maxVersions i
 		return err
 	}
 	remaining := len(records)
+	deletedAny := false
 	for _, r := range records {
 		if remaining <= maxVersions {
 			break
@@ -591,7 +593,11 @@ func (s *Service) PruneOldVersions(slug string, activeVersion int, maxVersions i
 		if err := s.app.Delete(r); err != nil {
 			return err
 		}
+		deletedAny = true
 		remaining--
+	}
+	if deletedAny {
+		s.BumpCatalogVersion()
 	}
 	return nil
 }

@@ -1,6 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
-import QRCode from 'qrcode';
 import { Check, Copy, ExternalLink, MessageSquareShare, QrCode, X } from 'lucide-react';
 import { useToast } from './Toast';
 
@@ -31,14 +29,25 @@ export const SharePopover: React.FC<SharePopoverProps> = ({
 
   useEffect(() => {
     if (!open) return;
-    QRCode.toString(qrTarget, {
-      type: 'svg',
-      margin: 1,
-      width: 164,
-      color: { dark: '#141413', light: '#FFFFFF' },
-    })
-      .then((svg) => setQrSvg(svg))
-      .catch(() => setQrSvg(''));
+    let active = true;
+    import('qrcode')
+      .then(({ default: QRCode }) =>
+        QRCode.toString(qrTarget, {
+          type: 'svg',
+          margin: 1,
+          width: 164,
+          color: { dark: '#141413', light: '#FFFFFF' },
+        })
+      )
+      .then((svg) => {
+        if (active) setQrSvg(svg);
+      })
+      .catch(() => {
+        if (active) setQrSvg('');
+      });
+    return () => {
+      active = false;
+    };
   }, [open, qrTarget]);
 
   useEffect(() => {
@@ -81,15 +90,8 @@ export const SharePopover: React.FC<SharePopoverProps> = ({
         分享
       </button>
 
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            initial={{ opacity: 0, y: 6, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 4, scale: 0.97 }}
-            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-            className="absolute right-0 top-full z-40 mt-2 w-80 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 shadow-xl"
-          >
+      {open && (
+        <div className="tb-animate-slide-up absolute right-0 top-full z-40 mt-2 w-80 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 shadow-xl">
           <div className="flex items-center justify-between">
             <span className="t-heading">分享与扫码打开</span>
             <button
@@ -176,9 +178,8 @@ export const SharePopover: React.FC<SharePopoverProps> = ({
               </div>
             </div>
           </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+        </div>
+      )}
     </div>
   );
 };

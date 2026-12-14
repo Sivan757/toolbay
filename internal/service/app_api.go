@@ -438,6 +438,7 @@ func (s *Service) SetAppAPISpec(slug, rawJSON string) (*AppAPISpec, string, erro
 		if err := s.app.Save(rec); err != nil {
 			return nil, "", err
 		}
+		s.BumpCatalogVersion()
 		return nil, "", nil
 	}
 
@@ -449,6 +450,7 @@ func (s *Service) SetAppAPISpec(slug, rawJSON string) (*AppAPISpec, string, erro
 	if err := s.app.Save(rec); err != nil {
 		return nil, "", err
 	}
+	s.BumpCatalogVersion()
 	return spec, norm, nil
 }
 

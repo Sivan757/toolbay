@@ -1,5 +1,5 @@
-import React, { useRef, useState } from 'react';
-import { motion, useReducedMotion } from 'motion/react';
+import React, { useRef } from 'react';
+import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
 
 interface SpotlightCardProps {
   children: React.ReactNode;
@@ -12,46 +12,51 @@ export const SpotlightCard: React.FC<SpotlightCardProps> = ({
   className = '',
   index = 0,
 }) => {
-  const cardRef = useRef<HTMLDivElement>(null);
-  const prefersReduced = useReducedMotion();
-  const [spot, setSpot] = useState({ x: 0, y: 0, active: false });
+  const cardRef = useRef<HTMLElement>(null);
+  const spotRef = useRef<HTMLDivElement>(null);
+  const prefersReduced = usePrefersReducedMotion();
 
-  const handleMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (prefersReduced || !cardRef.current) return;
+  const handleMove = (e: React.MouseEvent<HTMLElement>) => {
+    if (prefersReduced || !cardRef.current || !spotRef.current) return;
     const rect = cardRef.current.getBoundingClientRect();
-    setSpot({
-      x: e.clientX - rect.left,
-      y: e.clientY - rect.top,
-      active: true,
-    });
+    spotRef.current.style.setProperty('--spot-x', `${e.clientX - rect.left}px`);
+    spotRef.current.style.setProperty('--spot-y', `${e.clientY - rect.top}px`);
+    spotRef.current.style.opacity = '1';
+  };
+
+  const handleLeave = () => {
+    if (spotRef.current) {
+      spotRef.current.style.opacity = '0';
+    }
   };
 
   return (
-    <motion.article
+    <article
       ref={cardRef}
-      initial={prefersReduced ? false : { opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{
-        duration: 0.38,
-        delay: Math.min(index * 0.055, 0.3),
-        ease: [0.22, 1, 0.36, 1],
-      }}
-      whileHover={prefersReduced ? undefined : { y: -3 }}
       onMouseMove={handleMove}
-      onMouseLeave={() => setSpot((s) => ({ ...s, active: false }))}
-      className={`group relative flex h-full flex-col overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-[0_1px_2px_rgba(20,20,19,0.03)] transition-[border-color,box-shadow] ease-studio hover:border-[var(--border-strong)] hover:shadow-[0_12px_30px_-14px_rgba(20,20,19,0.14)] ${className}`}
+      onMouseLeave={handleLeave}
+      style={
+        prefersReduced
+          ? undefined
+          : ({ '--tb-card-delay': `${Math.min(index * 55, 300)}ms` } as React.CSSProperties)
+      }
+      className={`group relative flex h-full flex-col overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-[0_1px_2px_rgba(20,20,19,0.03)] hover:border-[var(--border-strong)] hover:shadow-[0_12px_30px_-14px_rgba(20,20,19,0.14)] ${
+        prefersReduced ? 'transition-[border-color,box-shadow] ease-studio' : 'tb-card-enter'
+      } ${className}`}
     >
       {!prefersReduced && (
         <div
+          ref={spotRef}
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 z-10 transition-opacity duration-200"
           style={{
-            opacity: spot.active ? 1 : 0,
-            background: `radial-gradient(400px circle at ${spot.x}px ${spot.y}px, rgba(35, 71, 229, 0.065), transparent 65%)`,
+            opacity: 0,
+            background:
+              'radial-gradient(400px circle at var(--spot-x, 0px) var(--spot-y, 0px), rgba(35, 71, 229, 0.065), transparent 65%)',
           }}
         />
       )}
       <div className="relative z-0 flex h-full flex-col">{children}</div>
-    </motion.article>
+    </article>
   );
 };

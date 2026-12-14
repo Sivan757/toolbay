@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertCircle,
   ChevronDown,
@@ -392,22 +391,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       : '注册并登录';
 
   return (
-    <motion.div
+    <div
       onClick={onClose}
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-      className="fixed inset-0 z-[85] flex items-center justify-center bg-black/35 p-4 backdrop-blur-[3px]"
+      className="tb-animate-fade-in fixed inset-0 z-[85] flex items-center justify-center bg-black/35 p-4 backdrop-blur-[3px]"
     >
-      <motion.form
+      <form
         onClick={(e) => e.stopPropagation()}
         onSubmit={handleSubmit}
-        initial={{ opacity: 0, y: 12, scale: 0.97 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: 8, scale: 0.97 }}
-        transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-        className={`max-h-[92vh] w-full ${
+        className={`tb-animate-dialog-in max-h-[92vh] w-full ${
           mode === 'register' ? 'max-w-[440px]' : 'max-w-[392px]'
         } overflow-y-auto rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-[0_24px_60px_-16px_rgba(23,22,21,0.24)] sm:p-6`}
       >
@@ -661,36 +652,28 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </button>
               </div>
 
-              <AnimatePresence initial={false}>
-                {termsOpen && (
-                  <motion.div
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: 'auto' }}
-                    exit={{ opacity: 0, height: 0 }}
-                    transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                    className="overflow-hidden"
-                  >
-                    <div className="t-sm mt-2 max-h-40 space-y-1.5 overflow-y-auto rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2.5 leading-relaxed text-[var(--ink-secondary)]">
-                      <p>
-                        <strong className="font-medium text-[var(--ink-primary)]">1. 隐私与数据：</strong>
-                        兔贝为个人独立维护项目，不出售或向第三方共享未公开数据；请勿存放账号密码、隐私证件、商业机密或支付信息。
-                      </p>
-                      <p>
-                        <strong className="font-medium text-[var(--ink-primary)]">2. 合规使用：</strong>
-                        仅用于学习交流与轻量化创意验证，严禁发布违法违规、侵权、钓鱼诈骗或危害网络安全的内容。
-                      </p>
-                      <p>
-                        <strong className="font-medium text-[var(--ink-primary)]">3. 违规处置：</strong>
-                        发现违规将立即下架并封禁账号，欢迎通过应用右下角「反馈」渠道举报。
-                      </p>
-                      <p>
-                        <strong className="font-medium text-[var(--ink-primary)]">4. 免责声明：</strong>
-                        平台仅提供中立技术托管服务，使用者对其发布及应用内产生的内容独立承担责任。
-                      </p>
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
+              {termsOpen && (
+                <div className="tb-animate-slide-up overflow-hidden">
+                  <div className="t-sm mt-2 max-h-40 space-y-1.5 overflow-y-auto rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2.5 leading-relaxed text-[var(--ink-secondary)]">
+                    <p>
+                      <strong className="font-medium text-[var(--ink-primary)]">1. 隐私与数据：</strong>
+                      兔贝为个人独立维护项目，不出售或向第三方共享未公开数据；请勿存放账号密码、隐私证件、商业机密或支付信息。
+                    </p>
+                    <p>
+                      <strong className="font-medium text-[var(--ink-primary)]">2. 合规使用：</strong>
+                      仅用于学习交流与轻量化创意验证，严禁发布违法违规、侵权、钓鱼诈骗或危害网络安全的内容。
+                    </p>
+                    <p>
+                      <strong className="font-medium text-[var(--ink-primary)]">3. 违规处置：</strong>
+                      发现违规将立即下架并封禁账号，欢迎通过应用右下角「反馈」渠道举报。
+                    </p>
+                    <p>
+                      <strong className="font-medium text-[var(--ink-primary)]">4. 免责声明：</strong>
+                      平台仅提供中立技术托管服务，使用者对其发布及应用内产生的内容独立承担责任。
+                    </p>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -738,7 +721,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </>
           )}
         </p>
-      </motion.form>
-    </motion.div>
+      </form>
+    </div>
   );
 };
