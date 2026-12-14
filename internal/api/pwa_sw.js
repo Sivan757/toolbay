@@ -110,7 +110,29 @@
       return;
     }
 
-    // Same-origin static assets (/_sdk/*, JS, CSS, images, fonts, wasm, manifest):
+    // Versioned immutable SDK assets (e.g., /_sdk/pwa/*.png?v=..., /_sdk/toolbay.js?v=...): Cache-first
+    if (url.pathname.indexOf('/_sdk/') === 0 && url.search.indexOf('v=') !== -1) {
+      event.respondWith(
+        caches.match(req).then(function (cached) {
+          if (cached) return cached;
+          return fetch(req).then(function (res) {
+            if (res && res.ok && res.type === 'basic') {
+              var copy = res.clone();
+              caches
+                .open(CACHE_NAME)
+                .then(function (cache) {
+                  return cache.put(req, copy);
+                })
+                .catch(function () {});
+            }
+            return res;
+          });
+        })
+      );
+      return;
+    }
+
+    // Same-origin static assets (JS, CSS, images, fonts, wasm, manifest):
     // Stale-while-revalidate for fast startup and offline resilience.
     event.respondWith(
       caches.match(req).then(function (cached) {
@@ -130,7 +152,11 @@
           .catch(function () {
             return cached;
           });
-        return cached || networkPromise;
+        if (cached) {
+          event.waitUntil(networkPromise);
+          return cached;
+        }
+        return networkPromise;
       })
     );
   });

@@ -361,18 +361,21 @@
         return Boolean(deferredInstallPrompt) && !ToolBay.pwa.isStandalone();
       },
       promptInstall: async function () {
-        if (!deferredInstallPrompt) {
+        if (!deferredInstallPrompt || isInstallingPrompt) {
           return { outcome: 'unavailable' };
         }
         var ev = deferredInstallPrompt;
-        deferredInstallPrompt = null;
-        notifyInstallListeners();
+        isInstallingPrompt = true;
         try {
           await ev.prompt();
           var choice = await ev.userChoice;
           return { outcome: (choice && choice.outcome) || 'dismissed' };
         } catch (_) {
           return { outcome: 'unavailable' };
+        } finally {
+          deferredInstallPrompt = null;
+          isInstallingPrompt = false;
+          notifyInstallListeners();
         }
       },
       onInstallable: function (cb) {
@@ -390,7 +393,68 @@
   };
 
   var deferredInstallPrompt = null;
+  var isInstallingPrompt = false;
+  var pwaAssetsWarmed = false;
   var installListeners = [];
+
+  function warmMicroAppPWAAssets() {
+    if (pwaAssetsWarmed || typeof global.fetch !== 'function' || !global.document) return;
+    pwaAssetsWarmed = true;
+    var runWarm = function () {
+      try {
+        var origin = global.location && global.location.origin;
+        var seen = {};
+        var queue = [];
+        var addUrl = function (u) {
+          if (!u) return;
+          try {
+            var resolved = new URL(u, global.location.href);
+            if (origin && resolved.origin !== origin) return;
+            if (!seen[resolved.href]) {
+              seen[resolved.href] = true;
+              queue.push(resolved.href);
+            }
+          } catch (_) {}
+        };
+        var links = global.document.querySelectorAll('link[rel~="icon"],link[rel~="apple-touch-icon"]');
+        for (var i = 0; i < links.length; i++) {
+          addUrl(links[i].getAttribute('href'));
+        }
+        var mEl = global.document.querySelector('link[rel~="manifest"]');
+        var mHref = mEl && mEl.getAttribute('href');
+        if (mHref) {
+          var mUrl = new URL(mHref, global.location.href);
+          if (!origin || mUrl.origin === origin) {
+            global
+              .fetch(mUrl.href, { credentials: 'same-origin' })
+              .then(function (res) {
+                return res && res.ok ? res.json() : null;
+              })
+              .then(function (doc) {
+                if (doc && Array.isArray(doc.icons)) {
+                  for (var j = 0; j < doc.icons.length; j++) {
+                    addUrl(doc.icons[j] && doc.icons[j].src);
+                  }
+                }
+                for (var k = 0; k < queue.length; k++) {
+                  global.fetch(queue[k], { credentials: 'same-origin' }).catch(function () {});
+                }
+              })
+              .catch(function () {});
+            return;
+          }
+        }
+        for (var k = 0; k < queue.length; k++) {
+          global.fetch(queue[k], { credentials: 'same-origin' }).catch(function () {});
+        }
+      } catch (_) {}
+    };
+    if (typeof global.requestIdleCallback === 'function') {
+      global.requestIdleCallback(runWarm, { timeout: 1500 });
+    } else {
+      global.setTimeout(runWarm, 300);
+    }
+  }
 
   function notifyInstallListeners() {
     var ready = ToolBay.pwa.canInstall();
@@ -408,9 +472,11 @@
         e.preventDefault();
         deferredInstallPrompt = e;
         notifyInstallListeners();
+        warmMicroAppPWAAssets();
       });
       global.addEventListener('appinstalled', function () {
         deferredInstallPrompt = null;
+        isInstallingPrompt = false;
         notifyInstallListeners();
       });
     } catch (_) {}
@@ -606,12 +672,20 @@
       installBtn.className = 'install-btn';
       installBtn.textContent = '安装此微应用到桌面';
       installBtn.addEventListener('click', function () {
-        ToolBay.pwa.promptInstall().then(function (res) {
-          if (res && res.outcome === 'accepted') {
-            msg.className = 'msg';
-            msg.textContent = '已添加到桌面，可像原生应用一样打开。';
-          }
-        });
+        installBtn.disabled = true;
+        installBtn.textContent = '正在准备安装...';
+        ToolBay.pwa
+          .promptInstall()
+          .then(function (res) {
+            if (res && res.outcome === 'accepted') {
+              statusMsg.className = 'msg ok';
+              statusMsg.textContent = '已添加到桌面，可像原生应用一样打开。';
+            }
+          })
+          .finally(function () {
+            installBtn.disabled = false;
+            installBtn.textContent = '安装此微应用到桌面';
+          });
       });
       panel.appendChild(installBtn);
       ToolBay.pwa.onInstallable(function (ready) {

@@ -5,11 +5,46 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
+const STUDIO_PWA_WARM_URLS = [
+  '/manifest.webmanifest',
+  '/pwa-192x192.png',
+  '/pwa-512x512.png',
+  '/pwa-maskable-512x512.png',
+  '/apple-touch-icon.png',
+  '/favicon-32x32.png',
+  '/favicon-64x64.png',
+  '/favicon.ico',
+];
+
 let deferredPrompt: BeforeInstallPromptEvent | null = null;
+let isInstalling = false;
+let pwaWarmed = false;
 const listeners = new Set<() => void>();
 
 function notifyListeners() {
   listeners.forEach((fn) => fn());
+}
+
+function warmStudioPWAAssets() {
+  if (pwaWarmed || typeof window === 'undefined' || typeof fetch !== 'function') return;
+  pwaWarmed = true;
+  const runWarm = () => {
+    void Promise.allSettled(
+      STUDIO_PWA_WARM_URLS.map((url) =>
+        fetch(url, { credentials: 'same-origin' }).catch(() => undefined)
+      )
+    );
+  };
+  const ric = (
+    window as unknown as {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
+    }
+  ).requestIdleCallback;
+  if (typeof ric === 'function') {
+    ric(runWarm, { timeout: 1500 });
+  } else {
+    window.setTimeout(runWarm, 300);
+  }
 }
 
 export function isStandaloneMode(): boolean {
@@ -31,10 +66,12 @@ export function registerStudioPWA() {
     e.preventDefault();
     deferredPrompt = e as BeforeInstallPromptEvent;
     notifyListeners();
+    warmStudioPWAAssets();
   });
 
   window.addEventListener('appinstalled', () => {
     deferredPrompt = null;
+    isInstalling = false;
     notifyListeners();
   });
 
@@ -55,13 +92,17 @@ export function registerStudioPWA() {
 }
 
 export function usePWAInstall() {
-  const [canInstall, setCanInstall] = useState(
-    () => Boolean(deferredPrompt) && !isStandaloneMode()
-  );
+  const [state, setState] = useState(() => ({
+    canInstall: Boolean(deferredPrompt) && !isStandaloneMode(),
+    installing: isInstalling,
+  }));
 
   useEffect(() => {
     const sync = () => {
-      setCanInstall(Boolean(deferredPrompt) && !isStandaloneMode());
+      setState({
+        canInstall: Boolean(deferredPrompt) && !isStandaloneMode(),
+        installing: isInstalling,
+      });
     };
     listeners.add(sync);
     sync();
@@ -71,9 +112,9 @@ export function usePWAInstall() {
   }, []);
 
   const promptInstall = async (): Promise<'accepted' | 'dismissed' | 'unavailable'> => {
-    if (!deferredPrompt) return 'unavailable';
+    if (!deferredPrompt || isInstalling) return 'unavailable';
     const promptEvent = deferredPrompt;
-    deferredPrompt = null;
+    isInstalling = true;
     notifyListeners();
     try {
       await promptEvent.prompt();
@@ -81,8 +122,12 @@ export function usePWAInstall() {
       return choice.outcome;
     } catch {
       return 'unavailable';
+    } finally {
+      deferredPrompt = null;
+      isInstalling = false;
+      notifyListeners();
     }
   };
 
-  return { canInstall, promptInstall };
+  return { canInstall: state.canInstall, installing: state.installing, promptInstall };
 }

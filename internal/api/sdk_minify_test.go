@@ -57,11 +57,16 @@ func TestMinifyJSAndPrecompressedAssets(t *testing.T) {
 		"canInstall:",
 		"promptInstall:",
 		"onInstallable:",
+		"isInstallingPrompt",
+		"warmMicroAppPWAAssets",
 		"credentials: 'same-origin'",
 	} {
 		if !strings.Contains(sdkStr, tok) {
 			t.Fatalf("minified sdk.js missing %q", tok)
 		}
+	}
+	if strings.Contains(sdkStr, "msg.textContent") {
+		t.Fatal("minified sdk.js still contains stale msg.textContent typo")
 	}
 
 	swStr := string(pwaSWJS)

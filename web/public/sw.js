@@ -1,11 +1,17 @@
 /* ToolBay Studio Service Worker */
 const CACHE_PREFIX = 'toolbay-studio-';
-const CACHE_NAME = CACHE_PREFIX + 'v1';
+const CACHE_NAME = CACHE_PREFIX + 'v2';
 
 const PRECACHE_URLS = [
   '/',
   '/manifest.webmanifest',
-  '/favicon.ico'
+  '/favicon.ico',
+  '/favicon-32x32.png',
+  '/favicon-64x64.png',
+  '/apple-touch-icon.png',
+  '/pwa-192x192.png',
+  '/pwa-512x512.png',
+  '/pwa-maskable-512x512.png'
 ];
 
 const OFFLINE_HTML = `<!doctype html>
@@ -147,8 +153,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Hashed Vite assets: Cache-first (immutable)
-  if (url.pathname.startsWith('/assets/')) {
+  // Hashed Vite assets & static brand/PWA icons: Cache-first for instant WebAppIconDownloader hits
+  if (url.pathname.startsWith('/assets/') || /\.(?:png|ico|webp)$/i.test(url.pathname)) {
     event.respondWith(
       caches.match(req).then((cached) => {
         if (cached) return cached;
@@ -164,7 +170,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static icons, manifest, etc.: Stale-while-revalidate
+  // Manifest and other same-origin shell assets: Stale-while-revalidate
   event.respondWith(
     caches.match(req).then((cached) => {
       const networkFetch = fetch(req)
@@ -176,7 +182,11 @@ self.addEventListener('fetch', (event) => {
           return res;
         })
         .catch(() => cached);
-      return cached || networkFetch;
+      if (cached) {
+        event.waitUntil(networkFetch);
+        return cached;
+      }
+      return networkFetch;
     })
   );
 });

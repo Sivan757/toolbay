@@ -134,6 +134,45 @@ function withPreviewQuery(targetURL) {
   return u.toString();
 }
 
+function runConverter(bin, args, timeoutMs = 10000) {
+  return new Promise((resolve) => {
+    execFile(bin, args, { timeout: timeoutMs, killSignal: 'SIGKILL' }, (err) => {
+      resolve(!err);
+    });
+  });
+}
+
+async function optimizeCapturedThumbnail(tmpDir, pngPath, rawBuf) {
+  if (!Buffer.isBuffer(rawBuf) || rawBuf.length <= 65536) {
+    return { buffer: rawBuf, mime: 'image/png', filename: 'thumbnail.png' };
+  }
+  const outWebp = path.join(tmpDir, 'opt.webp');
+  const outJpg = path.join(tmpDir, 'opt.jpg');
+  const candidates = [
+    { bin: 'cwebp', args: ['-q', '82', '-resize', '960', '0', pngPath, '-o', outWebp], out: outWebp, filename: 'thumbnail.webp' },
+    { bin: '/opt/homebrew/bin/cwebp', args: ['-q', '82', '-resize', '960', '0', pngPath, '-o', outWebp], out: outWebp, filename: 'thumbnail.webp' },
+    { bin: 'magick', args: [pngPath, '-resize', '960x600>', '-quality', '82', outWebp], out: outWebp, filename: 'thumbnail.webp' },
+    { bin: '/opt/homebrew/bin/magick', args: [pngPath, '-resize', '960x600>', '-quality', '82', outWebp], out: outWebp, filename: 'thumbnail.webp' },
+    ...(process.platform === 'darwin'
+      ? [{ bin: '/usr/bin/sips', args: ['-s', 'format', 'jpeg', '-s', 'formatOptions', '82', '--resampleWidth', '960', pngPath, '--out', outJpg], out: outJpg, filename: 'thumbnail.jpg' }]
+      : []),
+  ];
+  for (const c of candidates) {
+    const ok = await runConverter(c.bin, c.args);
+    if (!ok) continue;
+    try {
+      const optBuf = await fs.readFile(c.out);
+      const mime = detectThumbnailMime(optBuf, c.filename);
+      if (optBuf.length > 0 && optBuf.length < rawBuf.length) {
+        return { buffer: optBuf, mime, filename: c.filename };
+      }
+    } catch {
+      // Fall back to next converter or raw PNG
+    }
+  }
+  return { buffer: rawBuf, mime: 'image/png', filename: 'thumbnail.png' };
+}
+
 export async function captureURLThumbnail(targetURL, opts = {}) {
   const width = Number.isFinite(opts.width) && opts.width > 0 ? Math.round(opts.width) : 1120;
   const height = Number.isFinite(opts.height) && opts.height > 0 ? Math.round(opts.height) : 700;
@@ -205,13 +244,14 @@ export async function captureURLThumbnail(targetURL, opts = {}) {
       );
     });
 
-    const buf = await fs.readFile(outFile);
-    const mime = detectThumbnailMime(buf, 'thumbnail.png');
+    const rawBuf = await fs.readFile(outFile);
+    detectThumbnailMime(rawBuf, 'thumbnail.png');
+    const optimized = await optimizeCapturedThumbnail(tmpDir, outFile, rawBuf);
     return {
       ok: true,
-      buffer: buf,
-      mime,
-      filename: 'thumbnail.png',
+      buffer: optimized.buffer,
+      mime: optimized.mime,
+      filename: optimized.filename,
       chromePath,
     };
   } catch (err) {

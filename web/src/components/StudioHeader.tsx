@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, ChevronDown, Download, Plus, Search } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, Download, Loader2, Plus, Search } from 'lucide-react';
 import type { AppView } from '../hooks/useStudioRouter';
 import { usePWAInstall } from '../pwa';
 import type { UserActor } from '../types';
@@ -31,7 +31,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
   onPrefetch,
 }) => {
   const { notify } = useToast();
-  const { canInstall, promptInstall } = usePWAInstall();
+  const { canInstall, installing, promptInstall } = usePWAInstall();
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
 
@@ -122,9 +122,11 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
             {view === 'mcp' ? '广场' : 'AI 接入'}
           </button>
 
-          {canInstall && (
+          {(canInstall || installing) && (
             <button
               type="button"
+              disabled={installing}
+              aria-busy={installing}
               onClick={async () => {
                 const outcome = await promptInstall();
                 if (outcome === 'accepted') {
@@ -132,10 +134,19 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
                 }
               }}
               title="安装兔贝 ToolBay 到桌面"
-              className="t-sm inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
+              className="t-sm inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)] disabled:cursor-wait disabled:opacity-75"
             >
-              <Download className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">安装应用</span>
+              {installing ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>准备安装...</span>
+                </>
+              ) : (
+                <>
+                  <Download className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">安装应用</span>
+                </>
+              )}
             </button>
           )}
 

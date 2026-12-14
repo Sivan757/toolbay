@@ -181,7 +181,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                     hasPasscode={tool.has_passcode}
                     thumbnailTag={tool.thumbnail_tag}
                     ogImageTag={tool.og_image_tag}
-                    eager={index < 6}
+                    eager={index < 3}
                   />
 
                   <div className="flex flex-1 flex-col p-5">

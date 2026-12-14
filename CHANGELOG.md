@@ -6,6 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.10.1] - 2026-12-14
+
+### English
+
+#### Fixed
+- **Instant PWA Install Prompt & Loading Feedback (Studio + Micro-Apps)**:
+  - Fixed `usePWAInstall()` (`web/src/pwa.ts`) and `ToolBay.pwa.promptInstall()` (`internal/api/sdk.js`) clearing `deferredPrompt` prematurely before `prompt()` / `userChoice` completed, causing the install button to vanish immediately with no progress state. Both Studio Header and the sandbox floating widget now keep the button visible in a disabled loading state (`准备安装...` / `正在准备安装...`) until the native browser dialog resolves, and fixed a `ReferenceError` (`msg` vs `statusMsg`) in the sandbox widget.
+  - Eliminated ~1 minute PWA install dialog stalls by precaching all Studio manifest & document icons in `web/public/sw.js` (`v2`) and warming same-origin icons on `beforeinstallprompt` idle in both Studio and `sdk.js`, switching versioned `/_sdk/` and image icon fetches in `sw.js` / `pwa_sw.js` to cache-first, and lowering eager gallery thumbnails to the first 3 cards.
+- **Compact WebP/JPEG Thumbnail Compression in CLI**:
+  - Updated `toolbay thumbnail capture` / `deploy` auto-capture (`cli/src/thumbnail.mjs`) to resize/compress large screenshots into WebP or JPEG (when `cwebp`, `magick`, or macOS `sips` is available, transparently falling back to PNG), cutting gallery thumbnail transfer sizes cleanly without saturating HTTP/2 startup bandwidth.
+
+### 中文
+
+#### 修复
+- **PWA 安装确认框响应延迟与按钮点击瞬间消失修复（Studio + 微应用沙箱）**：
+  - 修复 `usePWAInstall()`（`web/src/pwa.ts`）与 `ToolBay.pwa.promptInstall()`（`internal/api/sdk.js`）在调用 `prompt()`/`userChoice` 前就清空 `deferredPrompt` 导致按钮点击后立刻消失且无任何反馈的问题；现在安装弹窗就绪期间按钮会保留并显示加载提示（`准备安装...` / `正在准备安装...`），并同步修复沙箱悬浮窗成功提示中 `msg` 未定义变量笔误。
+  - 在 `web/public/sw.js`（升级至 `v2`）中预缓存全部 Manifest 与桌面图标（`pwa-192x192`、`pwa-512x512`、`pwa-maskable-512x512`、`apple-touch-icon`、`favicon-*`），并在 `beforeinstallprompt` 空闲期预热图标资源、将静态图标与带版本 `/_sdk/` 资源改为 Cache-First 策略、将广场首屏 `eager` 缩略图收敛至前 3 张，彻底消除跨区链路下 `WebAppIconDownloader` 拉取图标导致的约 1 分钟弹窗延迟。
+- **CLI 缩略图自动压缩**：
+  - `cli/src/thumbnail.mjs` 在本机存在 `cwebp`、`magick` 或 macOS `sips` 时自动将大图缩略图压缩为更轻量的 WebP / JPEG（无工具时平滑回退 PNG），大幅降低首页卡片图片体积并避免挤占 HTTP/2 带宽。
+
+---
+
 ## [0.10.0] - 2026-12-14
 
 ### English
