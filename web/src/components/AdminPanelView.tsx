@@ -1,17 +1,20 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Building2,
   ChevronDown,
   ChevronUp,
   Copy,
   Download,
   HardDrive,
   KeyRound,
+  MessageSquare,
   Plus,
   RefreshCw,
   Shield,
   ShieldCheck,
   Sparkles,
   Trash2,
+  User,
   Users,
 } from 'lucide-react';
 import { api } from '../api';
@@ -20,8 +23,12 @@ import type {
   AdminUserProfile,
   InviteCodeItem,
   SystemHealthStats,
+  WorkspaceDTO,
 } from '../types';
+import { AdminOIDCPanel } from './AdminOIDCPanel';
 import { ConfirmDialog } from './ConfirmDialog';
+import { ConnectionsPanel } from './ConnectionsPanel';
+import { SpringTabs } from './motion';
 import { useToast } from './Toast';
 
 function formatDateTime(value?: string): string {
@@ -56,8 +63,11 @@ interface UserDraft {
   can_invite: boolean;
 }
 
+type AdminSectionTab = 'overview' | 'oidc' | 'connections' | 'workspaces_users';
+
 export const AdminPanelView: React.FC = () => {
   const { notify } = useToast();
+  const [sectionTab, setSectionTab] = useState<AdminSectionTab>('overview');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -86,7 +96,8 @@ export const AdminPanelView: React.FC = () => {
   const [deleteTarget, setDeleteTarget] = useState<InviteCodeItem | null>(null);
   const [deletingInvite, setDeletingInvite] = useState(false);
 
-  // Section 3: Users
+  // Section 3: Global Workspaces & Users
+  const [allWorkspaces, setAllWorkspaces] = useState<WorkspaceDTO[]>([]);
   const [users, setUsers] = useState<AdminUserProfile[]>([]);
   const [userDrafts, setUserDrafts] = useState<Record<string, UserDraft>>({});
   const [savingUserId, setSavingUserId] = useState('');
@@ -107,11 +118,12 @@ export const AdminPanelView: React.FC = () => {
     setLoading(true);
     setError('');
     try {
-      const [settingsRes, invitesRes, usersRes, systemRes] = await Promise.all([
+      const [settingsRes, invitesRes, usersRes, systemRes, wsRes] = await Promise.all([
         api.getAdminSettings(),
         api.listAdminInvites(),
         api.listAdminUsers(),
         api.getAdminSystem().catch(() => null),
+        api.listWorkspaces(true).catch(() => ({ items: [] as WorkspaceDTO[] })),
       ]);
       setSettings(settingsRes);
       setRequireInvite(settingsRes.require_invite);
@@ -122,6 +134,7 @@ export const AdminPanelView: React.FC = () => {
       setUsers(userItems);
       syncUserDrafts(userItems);
       setSystemStats(systemRes);
+      setAllWorkspaces(wsRes.items || []);
     } catch (err) {
       setError(err instanceof Error ? err.message : '加载管理面板失败');
     } finally {
@@ -349,6 +362,40 @@ export const AdminPanelView: React.FC = () => {
 
   return (
     <div className="mt-6 space-y-6">
+      {/* Platform Admin Sub-navigation */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="max-w-full overflow-x-auto">
+          <SpringTabs
+            layoutId="admin-section-tabs"
+            size="sm"
+            value={sectionTab}
+            onChange={setSectionTab}
+            options={[
+              { value: 'overview', label: '运维与准入', icon: <HardDrive className="h-3.5 w-3.5" /> },
+              { value: 'oidc', label: 'OIDC / SSO 登录', icon: <KeyRound className="h-3.5 w-3.5" /> },
+              {
+                value: 'connections',
+                label: '平台通知通道',
+                icon: <MessageSquare className="h-3.5 w-3.5" />,
+              },
+              {
+                value: 'workspaces_users',
+                label: `空间 (${allWorkspaces.length}) 与用户 (${users.length})`,
+                icon: <Users className="h-3.5 w-3.5" />,
+              },
+            ]}
+          />
+        </div>
+      </div>
+
+      {sectionTab === 'oidc' && <AdminOIDCPanel />}
+
+      {sectionTab === 'connections' && (
+        <ConnectionsPanel mode="platform_admin" isAdmin />
+      )}
+
+      {sectionTab === 'overview' && (
+        <>
       {/* Section 0: System Storage & Maintenance */}
       <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
@@ -758,6 +805,76 @@ export const AdminPanelView: React.FC = () => {
           </div>
         )}
       </section>
+        </>
+      )}
+
+      {sectionTab === 'workspaces_users' && (
+        <>
+          {/* Global Workspaces Directory */}
+          <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
+              <div className="min-w-0">
+                <h2 className="t-heading flex items-center gap-2">
+                  <Building2 className="h-4 w-4 text-[var(--ink-secondary)]" />
+                  <span>全平台工作空间总览 ({allWorkspaces.length})</span>
+                </h2>
+                <p className="t-sm mt-1 text-[var(--ink-secondary)]">
+                  展示平台内所有个人空间、团队空间与官方系统空间及其成员和应用统计
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadAll()}
+                className="t-sm inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 font-medium text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
+              >
+                <RefreshCw className="h-3.5 w-3.5" /> 刷新
+              </button>
+            </div>
+
+            {allWorkspaces.length === 0 ? (
+              <div className="mt-4 rounded-xl border border-dashed border-[var(--border-strong)] px-4 py-10 text-center">
+                <p className="t-body text-[var(--ink-secondary)]">暂无工作空间数据</p>
+              </div>
+            ) : (
+              <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
+                {allWorkspaces.map((ws) => (
+                  <div
+                    key={ws.id}
+                    className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)]/60 p-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
+                        {ws.is_system ? (
+                          <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--coral)]" />
+                        ) : ws.kind === 'personal' ? (
+                          <User className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+                        ) : (
+                          <Building2 className="h-4 w-4 shrink-0 text-[var(--ok)]" />
+                        )}
+                        <span className="t-body truncate font-semibold text-[var(--ink-primary)]">
+                          {ws.name}
+                        </span>
+                      </div>
+                      <span className="t-sm rounded-md bg-[var(--bg-surface)] px-2 py-0.5 font-medium text-[var(--ink-secondary)]">
+                        {ws.is_system ? '官方系统' : ws.kind === 'personal' ? '个人空间' : '团队空间'}
+                      </span>
+                    </div>
+                    <div className="t-sm mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[var(--ink-muted)]">
+                      <span className="t-mono text-[var(--ink-secondary)]">{ws.slug}</span>
+                      <span className="t-num">{ws.member_count ?? 0} 成员</span>
+                      <span className="t-num">{ws.tool_count ?? 0} 应用</span>
+                      <span className="t-num">创建于 {formatDateTime(ws.created)}</span>
+                    </div>
+                    {ws.description && (
+                      <p className="t-sm mt-1.5 line-clamp-2 text-[var(--ink-secondary)]">
+                        {ws.description}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
 
       {/* Section 3: User Quota Management */}
       <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6">
@@ -900,6 +1017,8 @@ export const AdminPanelView: React.FC = () => {
           </div>
         )}
       </section>
+        </>
+      )}
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}

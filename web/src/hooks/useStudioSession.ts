@@ -1,9 +1,32 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, getStoredJWT, setStoredJWT } from '../api';
 import { getBootstrapData } from '../bootstrap';
-import type { PublicConfig, QuotaSummary, ToolItem, UserActor } from '../types';
+import type { PublicConfig, QuotaSummary, ToolItem, UserActor, WorkspaceDTO } from '../types';
+
+const ACTIVE_WORKSPACE_KEY = 'toolbay_active_workspace';
+
+function getStoredWorkspaceId(): string {
+  try {
+    return localStorage.getItem(ACTIVE_WORKSPACE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function setStoredWorkspaceId(id: string) {
+  try {
+    if (id) {
+      localStorage.setItem(ACTIVE_WORKSPACE_KEY, id);
+    } else {
+      localStorage.removeItem(ACTIVE_WORKSPACE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
 
 interface UseStudioSessionOptions {
+  skipInitialHydration?: boolean;
   consumePendingInvite: () => string;
   consumePendingRemix: () => string;
   peekPendingRemix: () => string;
@@ -14,6 +37,7 @@ interface UseStudioSessionOptions {
 }
 
 export function useStudioSession({
+  skipInitialHydration = false,
   consumePendingInvite,
   consumePendingRemix,
   peekPendingRemix,
@@ -25,6 +49,7 @@ export function useStudioSession({
   const initialBootstrap = getBootstrapData();
   const initialJWT = Boolean(getStoredJWT());
   const canHydrateAnonymously =
+    !skipInitialHydration &&
     !initialJWT &&
     Boolean(initialBootstrap?.config) &&
     Array.isArray(initialBootstrap?.publicTools);
@@ -35,11 +60,59 @@ export function useStudioSession({
   const configRef = useRef<PublicConfig | null>(initialBootstrap?.config ?? null);
   const [user, setUser] = useState<UserActor | null>(null);
   const [quota, setQuota] = useState<QuotaSummary | null>(null);
+  const [workspaces, setWorkspaces] = useState<WorkspaceDTO[]>([]);
+  const [defaultWorkspaceId, setDefaultWorkspaceId] = useState('');
+  const [activeWorkspaceId, setActiveWorkspaceIdState] = useState<string>(() =>
+    getStoredWorkspaceId()
+  );
   const [tools, setTools] = useState<ToolItem[]>(() =>
     Array.isArray(initialBootstrap?.publicTools) ? initialBootstrap.publicTools : []
   );
   const [scope, setScope] = useState<'all' | 'mine'>('all');
   const [loading, setLoading] = useState<boolean>(() => !canHydrateAnonymously);
+
+  const reconcileWorkspaces = useCallback((list: WorkspaceDTO[], fallbackDefaultId = '') => {
+    setWorkspaces(list);
+    if (fallbackDefaultId) {
+      setDefaultWorkspaceId(fallbackDefaultId);
+    }
+    setActiveWorkspaceIdState((prev) => {
+      const candidate = prev || getStoredWorkspaceId();
+      if (candidate && list.some((w) => w.id === candidate)) {
+        setStoredWorkspaceId(candidate);
+        return candidate;
+      }
+      if (fallbackDefaultId && list.some((w) => w.id === fallbackDefaultId)) {
+        setStoredWorkspaceId(fallbackDefaultId);
+        return fallbackDefaultId;
+      }
+      const firstId = list[0]?.id || '';
+      setStoredWorkspaceId(firstId);
+      return firstId;
+    });
+  }, []);
+
+  const setActiveWorkspaceId = useCallback((id: string) => {
+    setActiveWorkspaceIdState(id);
+    setStoredWorkspaceId(id);
+  }, []);
+
+  const refreshWorkspaces = useCallback(async () => {
+    if (!getStoredJWT()) {
+      setWorkspaces([]);
+      setDefaultWorkspaceId('');
+      setActiveWorkspaceId('');
+      return [];
+    }
+    try {
+      const res = await api.listWorkspaces();
+      const items = res.items || [];
+      reconcileWorkspaces(items, defaultWorkspaceId);
+      return items;
+    } catch {
+      return [];
+    }
+  }, [defaultWorkspaceId, reconcileWorkspaces, setActiveWorkspaceId]);
 
   const handleAnonymousPendingParams = useCallback(() => {
     const inviteCode = consumePendingInvite();
@@ -77,6 +150,12 @@ export function useStudioSession({
             const [me, toolsRes] = authResult;
             setUser(me.user);
             setQuota(me.quota ?? null);
+            let wsItems = me.workspaces;
+            if (!Array.isArray(wsItems) || wsItems.length === 0) {
+              const wsRes = await api.listWorkspaces().catch(() => ({ items: [] as WorkspaceDTO[] }));
+              wsItems = wsRes.items || [];
+            }
+            reconcileWorkspaces(wsItems, me.default_workspace_id || '');
             consumePendingInvite();
             setTools(toolsRes.items);
             const targetRemix = consumePendingRemix();
@@ -90,6 +169,8 @@ export function useStudioSession({
 
         setUser(null);
         setQuota(null);
+        setWorkspaces([]);
+        setDefaultWorkspaceId('');
         setScope('all');
         handleAnonymousPendingParams();
 
@@ -109,12 +190,14 @@ export function useStudioSession({
       consumePendingRemix,
       handleAnonymousPendingParams,
       onRemixReady,
+      reconcileWorkspaces,
       scope,
     ]
   );
 
   const didHydrateRef = useRef(false);
   useEffect(() => {
+    if (skipInitialHydration) return;
     if (didHydrateRef.current) return;
     didHydrateRef.current = true;
 
@@ -123,23 +206,37 @@ export function useStudioSession({
       return;
     }
     void refresh('all');
-  }, [canHydrateAnonymously, handleAnonymousPendingParams, refresh]);
+  }, [canHydrateAnonymously, handleAnonymousPendingParams, refresh, skipInitialHydration]);
 
   const clearAuth = useCallback(() => {
     setStoredJWT('');
     setUser(null);
     setQuota(null);
+    setWorkspaces([]);
+    setDefaultWorkspaceId('');
+    setActiveWorkspaceId('');
     setScope('all');
-  }, []);
+  }, [setActiveWorkspaceId]);
+
+  const activeWorkspace = useMemo(
+    () => workspaces.find((w) => w.id === activeWorkspaceId) || workspaces[0] || null,
+    [workspaces, activeWorkspaceId]
+  );
 
   return {
     config,
     user,
     quota,
+    workspaces,
+    defaultWorkspaceId,
+    activeWorkspaceId,
+    activeWorkspace,
     tools,
     scope,
     loading,
     setScope,
+    setActiveWorkspaceId,
+    refreshWorkspaces,
     refresh,
     clearAuth,
   };

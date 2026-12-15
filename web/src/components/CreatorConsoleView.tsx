@@ -1,9 +1,11 @@
-import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
   BarChart3,
+  Bell,
   Bot,
+  Building2,
   Check,
   Database,
   Eye,
@@ -15,83 +17,156 @@ import {
   Plus,
   RefreshCw,
   Settings,
+  Shield,
+  Users,
 } from 'lucide-react';
 import { api, buildToolURL } from '../api';
 import {
   buildFeedbackAIPrompt,
   FEEDBACK_KIND_META,
   formatFeedbackTime,
-  type WorkspaceTab,
 } from '../feedbackHelpers';
-import type { ConsoleOverview, FeedbackItem, PublicConfig } from '../types';
+import type {
+  ConsoleOverview,
+  FeedbackItem,
+  PublicConfig,
+  StudioWorkspaceTab,
+  ToolItem,
+  UserActor,
+  WorkspaceDTO,
+} from '../types';
 import { SpringTabs } from './motion';
 import { useToast } from './Toast';
+import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 
 const loadAdminPanelView = () => import('./AdminPanelView');
+const loadConnectionsPanel = () => import('./ConnectionsPanel');
+const loadWorkspaceSettingsView = () => import('./WorkspaceSettingsView');
+
 const AdminPanelView = lazy(() =>
   loadAdminPanelView().then((m) => ({ default: m.AdminPanelView }))
+);
+const ConnectionsPanel = lazy(() =>
+  loadConnectionsPanel().then((m) => ({ default: m.ConnectionsPanel }))
+);
+const WorkspaceSettingsView = lazy(() =>
+  loadWorkspaceSettingsView().then((m) => ({ default: m.WorkspaceSettingsView }))
 );
 const SharePopover = lazy(() =>
   import('./SharePopover').then((m) => ({ default: m.SharePopover }))
 );
 
+export type ConsoleTab = 'apps' | 'connections' | 'workspace_settings' | 'admin';
+
 interface CreatorConsoleViewProps {
   config: PublicConfig | null;
+  user: UserActor | null;
   isAdmin?: boolean;
-  onOpenTool: (slug: string, tab?: WorkspaceTab) => void;
+  workspaces: WorkspaceDTO[];
+  activeWorkspace: WorkspaceDTO | null;
+  onSelectWorkspace: (workspaceId: string) => void;
+  onRefreshWorkspaces: () => Promise<WorkspaceDTO[]>;
+  initialTab?: ConsoleTab;
+  onTabChange?: (tab: ConsoleTab) => void;
+  onOpenTool: (slug: string, tab?: StudioWorkspaceTab) => void;
   onOpenPublish: () => void;
 }
 
 type AppFilter = 'all' | 'feedback' | 'passcode';
-type ConsoleTab = 'workspace' | 'admin';
 
 export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = ({
   config,
+  user,
   isAdmin = false,
+  workspaces,
+  activeWorkspace,
+  onSelectWorkspace,
+  onRefreshWorkspaces,
+  initialTab = 'apps',
+  onTabChange,
   onOpenTool,
   onOpenPublish,
 }) => {
   const { notify } = useToast();
-  const [consoleTab, setConsoleTab] = useState<ConsoleTab>('workspace');
+  const [consoleTab, setConsoleTabState] = useState<ConsoleTab>(initialTab);
   const [overview, setOverview] = useState<ConsoleOverview | null>(null);
+  const [workspaceTools, setWorkspaceTools] = useState<ToolItem[] | null>(null);
+  const [showAllWorkspacesTools, setShowAllWorkspacesTools] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState<AppFilter>('all');
   const [resolvingId, setResolvingId] = useState('');
 
-  const loadOverview = async () => {
+  useEffect(() => {
+    setConsoleTabState(initialTab);
+  }, [initialTab]);
+
+  const setConsoleTab = useCallback(
+    (next: ConsoleTab) => {
+      setConsoleTabState(next);
+      onTabChange?.(next);
+    },
+    [onTabChange]
+  );
+
+  const loadOverview = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const data = await api.getConsoleOverview(7);
+      const [data, wsToolsRes] = await Promise.all([
+        api.getConsoleOverview(7),
+        activeWorkspace?.id
+          ? api
+              .listTools('all', activeWorkspace.id)
+              .then((r) => r.items || [])
+              .catch(() => null)
+          : Promise.resolve(null),
+      ]);
       setOverview(data);
+      setWorkspaceTools(wsToolsRes);
     } catch (err) {
       setError(err instanceof Error ? err.message : '加载工作台失败');
     } finally {
       setLoading(false);
     }
-  };
+  }, [activeWorkspace?.id]);
 
   useEffect(() => {
     void loadOverview();
-  }, []);
+  }, [loadOverview]);
 
   useEffect(() => {
     if (!isAdmin && consoleTab === 'admin') {
-      setConsoleTab('workspace');
+      setConsoleTab('apps');
     }
-  }, [isAdmin, consoleTab]);
+  }, [isAdmin, consoleTab, setConsoleTab]);
+
+  const scopedTools = useMemo(() => {
+    const overviewTools = overview?.tools || [];
+    if (showAllWorkspacesTools || !activeWorkspace) {
+      return overviewTools;
+    }
+    const overviewById = new Map(overviewTools.map((t) => [t.id, t]));
+    if (workspaceTools) {
+      return workspaceTools.map((t) => {
+        const stats = overviewById.get(t.id);
+        return stats ? { ...t, ...stats, workspace_id: t.workspace_id || stats.workspace_id, workspace_name: t.workspace_name || stats.workspace_name } : t;
+      });
+    }
+    return overviewTools.filter(
+      (t) => !t.workspace_id || t.workspace_id === activeWorkspace.id
+    );
+  }, [overview, workspaceTools, showAllWorkspacesTools, activeWorkspace]);
 
   const filteredTools = useMemo(() => {
-    const list = overview?.tools || [];
     if (filter === 'feedback') {
-      return list.filter((t) => (t.open_feedback_count || 0) > 0);
+      return scopedTools.filter((t) => (t.open_feedback_count || 0) > 0);
     }
     if (filter === 'passcode') {
-      return list.filter((t) => t.has_passcode);
+      return scopedTools.filter((t) => t.has_passcode);
     }
-    return list;
-  }, [overview, filter]);
+    return scopedTools;
+  }, [scopedTools, filter]);
 
   const handleCopyPrompt = async (item: FeedbackItem) => {
     try {
@@ -133,7 +208,7 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = ({
     }
   };
 
-  const activeTab: ConsoleTab = isAdmin ? consoleTab : 'workspace';
+  const activeTab: ConsoleTab = !isAdmin && consoleTab === 'admin' ? 'apps' : consoleTab;
 
   const renderWorkspaceBody = () => {
     if (loading) {
@@ -171,14 +246,14 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = ({
       );
     }
 
-    const { totals, tools, recent_feedback: recentFeedback, quota } = overview;
+    const { totals, recent_feedback: recentFeedback, quota } = overview;
 
-    if (tools.length === 0) {
+    if (scopedTools.length === 0 && (overview.tools || []).length === 0) {
       return (
         <div className="mt-6 rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-20 text-center">
           <p className="t-heading">还没有发布过微应用</p>
           <p className="t-body mt-2 text-[var(--ink-secondary)]">
-            上传单个 HTML 文件或前端构建压缩包到 兔贝 ToolBay，即可获得在线数据表、访问统计、口令保护与反馈收件箱。
+            上传单个 HTML 文件或前端构建压缩包到 兔贝 ToolBay，即可获得在线数据表、访问统计、口令保护与定时通知。
           </p>
           <button
             type="button"
@@ -258,7 +333,22 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = ({
           {/* My Apps */}
           <section className="min-w-0 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="t-heading">我的微应用 ({filteredTools.length})</h2>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="t-heading">
+                  {showAllWorkspacesTools || !activeWorkspace
+                    ? `全部可管理微应用 (${filteredTools.length})`
+                    : `${activeWorkspace.name} · 微应用 (${filteredTools.length})`}
+                </h2>
+                {activeWorkspace && workspaces.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllWorkspacesTools((v) => !v)}
+                    className="t-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 font-medium text-[var(--ink-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
+                  >
+                    {showAllWorkspacesTools ? '仅看当前空间' : '查看全部空间'}
+                  </button>
+                )}
+              </div>
               <SpringTabs
                 layoutId="console-app-filter"
                 size="sm"
@@ -274,7 +364,20 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = ({
 
             {filteredTools.length === 0 ? (
               <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-6 py-12 text-center">
-                <p className="t-body text-[var(--ink-secondary)]">当前筛选条件下没有匹配的应用</p>
+                <p className="t-body text-[var(--ink-secondary)]">
+                  {scopedTools.length === 0 && activeWorkspace && !showAllWorkspacesTools
+                    ? `工作空间「${activeWorkspace.name}」内暂无微应用`
+                    : '当前筛选条件下没有匹配的应用'}
+                </p>
+                {scopedTools.length === 0 && activeWorkspace && !showAllWorkspacesTools && (
+                  <button
+                    type="button"
+                    onClick={onOpenPublish}
+                    className="t-sm mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[var(--ink-primary)] px-4 py-2 font-medium text-white hover:opacity-90"
+                  >
+                    <Plus className="h-4 w-4" /> 发布到此空间
+                  </button>
+                )}
               </div>
             ) : (
               <div className="space-y-3">
@@ -301,6 +404,12 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = ({
                             <span className="t-sm t-mono t-num rounded-md bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[var(--ink-secondary)]">
                               v{tool.active_version}
                             </span>
+                            {tool.workspace_name && (
+                              <span className="t-sm inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[var(--ink-secondary)]">
+                                <Building2 className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
+                                {tool.workspace_name}
+                              </span>
+                            )}
                             <span
                               className={`t-sm rounded-md px-2 py-0.5 font-medium ${
                                 tool.visibility === 'public'
@@ -411,6 +520,13 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = ({
                         </button>
                         <button
                           type="button"
+                          onClick={() => onOpenTool(tool.slug, 'notifications')}
+                          className="t-sm inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
+                        >
+                          <Bell className="h-3.5 w-3.5" /> 通知
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => onOpenTool(tool.slug, 'versions')}
                           className="t-sm inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
                         >
@@ -517,31 +633,35 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = ({
     <main className="mx-auto max-w-[1400px] px-4 py-8 sm:px-6 sm:py-10">
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-hairline)] pb-6">
-        <div>
-          <h1 className="t-display">兔贝创作者工作台</h1>
-          <p className="t-body mt-1.5 text-[var(--ink-secondary)]">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="t-display">
+              {activeTab === 'admin' ? '平台管理中心' : '开发者工作台'}
+            </h1>
+            {activeTab !== 'admin' && (
+              <WorkspaceSwitcher
+                workspaces={workspaces}
+                activeWorkspace={activeWorkspace}
+                onSelect={onSelectWorkspace}
+                onCreated={async () => {
+                  await onRefreshWorkspaces();
+                }}
+                onOpenSettings={() => setConsoleTab('workspace_settings')}
+              />
+            )}
+          </div>
+          <p className="t-body mt-2 text-[var(--ink-secondary)]">
             {activeTab === 'admin'
-              ? '管理全站注册准入策略、邀请码分发归因与用户配额上限'
-              : `集中查看你在 兔贝 ToolBay 发布的微应用近 ${overview?.days ?? 7} 日流量、口令与安全检查，并处理来自团队成员的反馈`}
+              ? '管理全平台 OIDC/飞书统一登录、平台共享通知通道、系统存储运维、工作空间与用户配额'
+              : activeTab === 'connections'
+                ? '管理个人、工作空间与平台级可复用通知通道（飞书群机器人与通用 Webhook）'
+                : activeTab === 'workspace_settings'
+                  ? '维护当前工作空间信息与团队成员角色权限（Owner / Admin / Developer / Viewer）'
+                  : `集中管理当前工作空间微应用、近 ${overview?.days ?? 7} 日流量数据、定时提醒与用户反馈`}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          {isAdmin && (
-            <SpringTabs
-              layoutId="console-admin-tab"
-              size="sm"
-              value={activeTab}
-              onChange={setConsoleTab}
-              onOptionHover={(v) => {
-                if (v === 'admin') void loadAdminPanelView();
-              }}
-              options={[
-                { value: 'workspace', label: '我的应用与数据' },
-                { value: 'admin', label: '平台管理' },
-              ]}
-            />
-          )}
-          {activeTab === 'workspace' && (
+        <div className="flex max-w-full flex-wrap items-center gap-2.5">
+          {activeTab === 'apps' && (
             <button
               type="button"
               onClick={() => void loadOverview()}
@@ -560,6 +680,39 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = ({
         </div>
       </div>
 
+      {/* Console Top Navigation Tabs */}
+      <div className="mt-5 flex max-w-full items-center justify-between gap-3 overflow-x-auto pb-1">
+        <SpringTabs
+          layoutId="console-main-tab"
+          size="sm"
+          value={activeTab}
+          onChange={setConsoleTab}
+          onOptionHover={(v) => {
+            if (v === 'admin') void loadAdminPanelView();
+            else if (v === 'connections') void loadConnectionsPanel();
+            else if (v === 'workspace_settings') void loadWorkspaceSettingsView();
+          }}
+          options={[
+            { value: 'apps', label: '应用与数据', icon: <Layers className="h-3.5 w-3.5" /> },
+            { value: 'connections', label: '通知通道', icon: <Bell className="h-3.5 w-3.5" /> },
+            {
+              value: 'workspace_settings',
+              label: '空间与成员',
+              icon: <Users className="h-3.5 w-3.5" />,
+            },
+            ...(isAdmin
+              ? [
+                  {
+                    value: 'admin' as const,
+                    label: '平台管理',
+                    icon: <Shield className="h-3.5 w-3.5" />,
+                  },
+                ]
+              : []),
+          ]}
+        />
+      </div>
+
       {activeTab === 'admin' && isAdmin ? (
         <Suspense
           fallback={
@@ -569,6 +722,42 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = ({
           }
         >
           <AdminPanelView />
+        </Suspense>
+      ) : activeTab === 'connections' ? (
+        <Suspense
+          fallback={
+            <div className="t-sm py-16 text-center text-[var(--ink-muted)]">
+              正在加载通知通道管理...
+            </div>
+          }
+        >
+          <ConnectionsPanel
+            mode="console"
+            activeWorkspace={activeWorkspace}
+            workspaces={workspaces}
+            isAdmin={isAdmin}
+          />
+        </Suspense>
+      ) : activeTab === 'workspace_settings' ? (
+        <Suspense
+          fallback={
+            <div className="t-sm py-16 text-center text-[var(--ink-muted)]">
+              正在加载工作空间与成员...
+            </div>
+          }
+        >
+          <WorkspaceSettingsView
+            workspace={activeWorkspace}
+            currentUser={user}
+            isAdmin={isAdmin}
+            onWorkspaceUpdated={async () => {
+              await onRefreshWorkspaces();
+            }}
+            onWorkspaceDeleted={async () => {
+              await onRefreshWorkspaces();
+              setConsoleTab('apps');
+            }}
+          />
         </Suspense>
       ) : (
         renderWorkspaceBody()

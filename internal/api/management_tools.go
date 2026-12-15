@@ -37,9 +37,13 @@ func registerManagementToolRoutes(
 	authGroup.GET("/tools", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
 		scope := e.Request.URL.Query().Get("scope")
-		tools, err := svc.ListTools(actor, scope)
+		workspace := strings.TrimSpace(e.Request.URL.Query().Get("workspace"))
+		if workspace == "" {
+			workspace = strings.TrimSpace(e.Request.URL.Query().Get("workspace_id"))
+		}
+		tools, err := svc.ListToolsWithWorkspace(actor, scope, workspace)
 		if err != nil {
-			return e.InternalServerError("failed to list tools", err)
+			return handleServiceError(e, err, "workspace not found")
 		}
 		return e.JSON(http.StatusOK, map[string]any{"items": tools})
 	})
@@ -157,10 +161,10 @@ func registerManagementToolRoutes(
 		actor := ActorFromEvent(e)
 		slug := e.Request.PathValue("slug")
 		toolRec, err := svc.FindToolRecord(slug)
-		if err != nil || !service.CanView(actor, toolRec) {
+		if err != nil || !svc.CanViewTool(actor, toolRec) {
 			return e.NotFoundError("thumbnail not found", nil)
 		}
-		if toolRec.GetString("access_code_hash") != "" && !service.CanManage(actor, toolRec) {
+		if toolRec.GetString("access_code_hash") != "" && !svc.CanManageTool(actor, toolRec) {
 			return e.NotFoundError("thumbnail not found", nil)
 		}
 		hash, mimeType, ok := svc.ResolveToolThumbnail(toolRec)
@@ -393,13 +397,15 @@ func parsePublishRequest(r *http.Request) (*service.PublishInput, error) {
 			return nil, fmt.Errorf("invalid multipart upload: %w", err)
 		}
 		in := &service.PublishInput{
-			Slug:        r.FormValue("slug"),
-			Name:        r.FormValue("name"),
-			Description: r.FormValue("description"),
-			Category:    r.FormValue("category"),
-			Changelog:   r.FormValue("changelog"),
-			Visibility:  r.FormValue("visibility"),
-			Activate:    parseOptBool(r.FormValue("activate"), true),
+			Slug:          r.FormValue("slug"),
+			Name:          r.FormValue("name"),
+			Description:   r.FormValue("description"),
+			Category:      r.FormValue("category"),
+			Changelog:     r.FormValue("changelog"),
+			Visibility:    r.FormValue("visibility"),
+			WorkspaceID:   r.FormValue("workspace_id"),
+			WorkspaceSlug: r.FormValue("workspace_slug"),
+			Activate:      parseOptBool(r.FormValue("activate"), true),
 		}
 		if v := strings.TrimSpace(r.FormValue("strict_csp")); v != "" {
 			b := parseOptBool(v, true)
@@ -500,6 +506,8 @@ func parsePublishRequest(r *http.Request) (*service.PublishInput, error) {
 		Category         string            `json:"category"`
 		Changelog        string            `json:"changelog"`
 		Visibility       string            `json:"visibility"`
+		WorkspaceID      string            `json:"workspace_id"`
+		WorkspaceSlug    string            `json:"workspace_slug"`
 		Passcode         *string           `json:"passcode"`
 		StrictCSP        *bool             `json:"strict_csp"`
 		AllowExternalCDN *bool             `json:"allow_external_cdn"`
@@ -535,6 +543,8 @@ func parsePublishRequest(r *http.Request) (*service.PublishInput, error) {
 		Category:           body.Category,
 		Changelog:          body.Changelog,
 		Visibility:         body.Visibility,
+		WorkspaceID:        body.WorkspaceID,
+		WorkspaceSlug:      body.WorkspaceSlug,
 		Passcode:           body.Passcode,
 		StrictCSP:          body.StrictCSP,
 		AllowExternalCDN:   body.AllowExternalCDN,

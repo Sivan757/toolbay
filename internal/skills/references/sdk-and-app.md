@@ -49,8 +49,8 @@ await ToolBay.feedback({
   contact: 'alice@example.com', // optional
 });
 
-// Sandbox user auth (cookieless-safe identity for personalized or owner-bound flows)
-const user = await ToolBay.auth.getUser(); // -> { id, email, name, ... } | null
+// Sandbox user auth (cookieless-safe identity; includes OIDC/Feishu-synced avatar, never leaks Studio cookies or emails)
+const user = await ToolBay.auth.getUser(); // -> { id, name, handle, avatar } | null
 if (!user) ToolBay.auth.login();           // or ToolBay.auth.login('/?tab=publish')
 await ToolBay.auth.logout();
 
@@ -95,14 +95,14 @@ const off = ToolBay.pwa.onInstallable((ready) => { /* toggle custom install butt
 ## 4. Deploy, Versions, Thumbnails & Sharing CLI
 
 ```bash
-# Deploy single HTML or static directory (directories are zipped automatically)
-toolbay deploy ./index.html --slug team-lunch --name "团队午餐拼单" --desc "多人在线午餐点单与 AA 统计工具" --category "团队协作" --allow-index true --json
+# Deploy single HTML or static directory (optionally target an explicit workspace via --workspace)
+toolbay deploy ./index.html --slug team-lunch --workspace zealwon --name "团队午餐拼单" --desc "多人在线午餐点单与 AA 统计工具" --category "团队协作" --allow-index true --json
 toolbay deploy ./dist --slug plugin-market --table-acl "submissions:append_only" --kv-readonly true --proxy-allow "api.github.com/repos/*" --og-image ./og.png --thumbnail ./thumb.webp --api-spec ./toolbay.api.json --json
 toolbay deploy ./dist --slug weekly-report --changelog "v2 polish" --visibility public --passcode 8899 --allow-index false --no-thumbnail --json
 
-# List tools, immutable versions, rollback, thumbnails & sharing options
+# List tools (optionally filtered by --workspace), immutable versions, rollback, thumbnails & sharing options
 toolbay ls --json
-toolbay ls --mine --json
+toolbay ls --mine --workspace zealwon --json
 toolbay versions team-lunch --json
 toolbay rollback team-lunch 1 --json
 toolbay share team-lunch --visibility private --passcode 8899 --json

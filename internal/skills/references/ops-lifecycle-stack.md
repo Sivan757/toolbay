@@ -58,13 +58,26 @@ toolbay rm team-lunch --json              # returns 409 if active sunset guard t
 toolbay rm team-lunch --force --json      # force immediate deletion
 ```
 
-## 4. Admin Maintenance & Self-Hosted Stack Orchestration
+## 4. Explicit Workspaces, Admin Maintenance & Self-Hosted Stack Orchestration
+
+ToolBay uses an explicit `Platform -> Workspace -> Member -> App` hierarchy (`owner`, `admin`, `developer`, `viewer` roles). Every user has a `personal` workspace and can create/join `team` workspaces; use `--workspace <ws-slug>` with `toolbay deploy` and `toolbay ls`, or migrate an existing tool via `toolbay share <slug> --workspace <ws-id>`.
 
 ```bash
-# Admin health, orphan CAS GC & DB backup (requires is_admin: true)
+# Workspaces & team members (alias: toolbay workspaces)
+toolbay ws ls [--all] --json
+toolbay ws create --slug zealwon --name "Zealwon Team" --desc "Internal micro-apps" --json
+toolbay ws show zealwon --json
+toolbay ws members zealwon --json
+toolbay ws member add zealwon --email bob@example.com --role developer --json
+toolbay ws member role zealwon <user-id> --role admin --json
+toolbay ws member rm zealwon <user-id> --json
+
+# Admin health, orphan CAS GC, DB backup & OIDC providers (requires is_admin: true)
 toolbay admin status --json
 toolbay admin gc [--min-age-minutes 60] --json
 toolbay admin backup [-o ./toolbay-backup.db] --json
+toolbay admin oidc ls --json
+toolbay admin oidc test <provider-id> --json
 
 # Self-hosted Docker Compose orchestration (no login required)
 toolbay stack up [--dir ./toolbay-stack] [--mode stack|standalone] [--port 6080] [--sandbox-port 6081] [--pb-port 8090] [--json]

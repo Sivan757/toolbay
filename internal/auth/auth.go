@@ -16,7 +16,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
+	"github.com/Sivan757/toolbay/internal/schema"
+	"github.com/Sivan757/toolbay/internal/token"
 )
 
 var handleRegex = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,31}$`)
@@ -27,16 +30,30 @@ type Actor struct {
 	Email        string   `json:"email"`
 	Name         string   `json:"name"`
 	Handle       string   `json:"handle,omitempty"`
+	Avatar       string   `json:"avatar,omitempty"`
 	Role         string   `json:"role"`
 	IsAdmin      bool     `json:"is_admin"`
 	ViaToken     bool     `json:"via_token,omitempty"`
 	TokenScopes  []string `json:"token_scopes,omitempty"`
 	AllowedSlugs []string `json:"allowed_slugs,omitempty"`
+	WorkspaceID  string   `json:"workspace_id,omitempty"`
 }
 
 // IsScopedToken reports whether the actor authenticated with an API token restricted to specific slugs.
 func (a *Actor) IsScopedToken() bool {
 	return a != nil && a.ViaToken && len(a.AllowedSlugs) > 0
+}
+
+// AllowsWorkspace reports whether actor is permitted to operate on the given workspace ID.
+func (a *Actor) AllowsWorkspace(workspaceID string) bool {
+	if a == nil {
+		return false
+	}
+	if !a.ViaToken || strings.TrimSpace(a.WorkspaceID) == "" {
+		return true
+	}
+	target := strings.TrimSpace(workspaceID)
+	return target != "" && target == strings.TrimSpace(a.WorkspaceID)
 }
 
 // AllowsSlug reports whether actor is permitted to operate on the given tool slug.
@@ -125,11 +142,13 @@ type cachedEntry struct {
 	expiresAt time.Time
 }
 
-// Provider authenticates users against an online shared PocketBase instance (or local PocketBase fallback).
+// Provider authenticates users against local PocketBase, ToolBay Studio Session JWTs,
+// and an optional remote shared PocketBase instance.
 type Provider struct {
-	app        core.App
-	remoteURL  string
-	httpClient *http.Client
+	app           core.App
+	remoteURL     string
+	httpClient    *http.Client
+	sessionSigner *token.Signer
 
 	mu    sync.RWMutex
 	cache map[string]cachedEntry
@@ -145,6 +164,26 @@ func NewProvider(app core.App, remotePBURL string) *Provider {
 		},
 		cache: make(map[string]cachedEntry),
 	}
+}
+
+// SetSessionSigner attaches the platform Signer used to verify ToolBay Studio Session JWTs.
+func (p *Provider) SetSessionSigner(signer *token.Signer) {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	p.sessionSigner = signer
+	p.mu.Unlock()
+}
+
+func (p *Provider) getSessionSigner() *token.Signer {
+	if p == nil {
+		return nil
+	}
+	p.mu.RLock()
+	s := p.sessionSigner
+	p.mu.RUnlock()
+	return s
 }
 
 // Mode returns "remote_pb" or "local_pb".
@@ -286,7 +325,7 @@ func (p *Provider) Login(ctx context.Context, identity, password string) (*AuthR
 	return nil, errors.New("邮箱或密码错误")
 }
 
-// VerifyJWT validates a user or superuser JWT and returns the corresponding Actor.
+// VerifyJWT validates a local PocketBase JWT, ToolBay Studio Session JWT, or remote PocketBase JWT.
 func (p *Provider) VerifyJWT(ctx context.Context, rawToken string) (*Actor, error) {
 	tok := strings.TrimSpace(rawToken)
 	if tok == "" {
@@ -298,7 +337,42 @@ func (p *Provider) VerifyJWT(ctx context.Context, rawToken string) (*Actor, erro
 		if rec, err := p.app.FindAuthRecordByToken(tok, core.TokenTypeAuth); err == nil && rec != nil {
 			isSU := rec.Collection().Name == core.CollectionNameSuperusers
 			a := actorFromLocalRecord(rec, isSU)
+			if !isSU {
+				enriched, enrichErr := p.enrichActorFromProfile(a)
+				if enrichErr != nil {
+					return nil, enrichErr
+				}
+				a = enriched
+			}
 			return &a, nil
+		}
+	}
+
+	// 2. Check ToolBay Studio Session JWT (HS256, 30s short cache, live profile check).
+	if signer := p.getSessionSigner(); signer != nil {
+		if claims, err := signer.VerifyStudioSession(tok); err == nil && claims != nil {
+			if cached, ok := p.getCached(tok); ok {
+				return &cached, nil
+			}
+			role := strings.ToLower(strings.TrimSpace(claims.Role))
+			if role == "" {
+				role = "user"
+			}
+			actor := Actor{
+				ID:      claims.UserID,
+				Email:   claims.Email,
+				Name:    claims.Name,
+				Handle:  claims.Handle,
+				Avatar:  claims.Avatar,
+				Role:    role,
+				IsAdmin: role == "admin",
+			}
+			enriched, enrichErr := p.enrichActorFromProfile(actor)
+			if enrichErr != nil {
+				return nil, enrichErr
+			}
+			p.cacheActorWithTTL(tok, enriched, 30*time.Second)
+			return &enriched, nil
 		}
 	}
 
@@ -306,12 +380,12 @@ func (p *Provider) VerifyJWT(ctx context.Context, rawToken string) (*Actor, erro
 		return nil, errors.New("invalid or expired token")
 	}
 
-	// 2. Check short-lived in-memory cache.
+	// 3. Check short-lived in-memory cache for remote PocketBase.
 	if cached, ok := p.getCached(tok); ok {
 		return &cached, nil
 	}
 
-	// 3. Verify against remote PocketBase auth-refresh.
+	// 4. Verify against remote PocketBase auth-refresh.
 	status, body, err := p.doJSON(
 		ctx,
 		http.MethodPost,
@@ -329,8 +403,46 @@ func (p *Provider) VerifyJWT(ctx context.Context, rawToken string) (*Actor, erro
 	if err != nil {
 		return nil, err
 	}
-	p.cacheActor(tok, res.User)
-	return &res.User, nil
+	enriched, enrichErr := p.enrichActorFromProfile(res.User)
+	if enrichErr != nil {
+		return nil, enrichErr
+	}
+	p.cacheActor(tok, enriched)
+	return &enriched, nil
+}
+
+func (p *Provider) enrichActorFromProfile(base Actor) (Actor, error) {
+	if p == nil || p.app == nil || base.ID == "" || strings.HasPrefix(base.ID, "superuser:") {
+		return base, nil
+	}
+	prof, err := p.app.FindFirstRecordByFilter(
+		schema.ColUserProfiles,
+		"user_id = {:uid}",
+		dbx.Params{"uid": base.ID},
+	)
+	if err != nil || prof == nil {
+		return base, nil
+	}
+	if strings.EqualFold(strings.TrimSpace(prof.GetString("status")), "suspended") {
+		return Actor{}, errors.New("该账号已被停用")
+	}
+	if v := strings.TrimSpace(prof.GetString("name")); v != "" {
+		base.Name = v
+	}
+	if v := strings.TrimSpace(prof.GetString("email")); v != "" {
+		base.Email = v
+	}
+	if v := strings.TrimSpace(prof.GetString("handle")); v != "" {
+		base.Handle = v
+	}
+	if v := strings.TrimSpace(prof.GetString("avatar_url")); v != "" {
+		base.Avatar = v
+	}
+	if pr := strings.ToLower(strings.TrimSpace(prof.GetString("platform_role"))); pr != "" {
+		base.Role = pr
+		base.IsAdmin = pr == "admin"
+	}
+	return base, nil
 }
 
 func (p *Provider) loginLocalCollection(colName, email, password string, isSuperuser bool) (*AuthResult, error) {
@@ -338,13 +450,21 @@ func (p *Provider) loginLocalCollection(colName, email, password string, isSuper
 	if err != nil || rec == nil || !rec.ValidatePassword(password) {
 		return nil, errors.New("invalid credentials")
 	}
+	actor := actorFromLocalRecord(rec, isSuperuser)
+	if !isSuperuser {
+		enriched, enrichErr := p.enrichActorFromProfile(actor)
+		if enrichErr != nil {
+			return nil, enrichErr
+		}
+		actor = enriched
+	}
 	tok, err := rec.NewAuthToken()
 	if err != nil {
 		return nil, err
 	}
 	return &AuthResult{
 		Token: tok,
-		User:  actorFromLocalRecord(rec, isSuperuser),
+		User:  actor,
 	}, nil
 }
 
@@ -374,12 +494,14 @@ func actorFromLocalRecord(rec *core.Record, isSuperuser bool) Actor {
 type pbAuthPayload struct {
 	Token  string `json:"token"`
 	Record struct {
-		ID     string `json:"id"`
-		Email  string `json:"email"`
-		Name   string `json:"name"`
-		Handle string `json:"handle"`
-		Role   string `json:"role"`
-		Status string `json:"status"`
+		ID        string `json:"id"`
+		Email     string `json:"email"`
+		Name      string `json:"name"`
+		Handle    string `json:"handle"`
+		Avatar    string `json:"avatar"`
+		AvatarURL string `json:"avatar_url"`
+		Role      string `json:"role"`
+		Status    string `json:"status"`
 	} `json:"record"`
 }
 
@@ -405,6 +527,12 @@ func parseRemoteAuthResponse(body []byte) (*AuthResult, error) {
 	if name == "" {
 		name = strings.Split(parsed.Record.Email, "@")[0]
 	}
+	avatar := strings.TrimSpace(parsed.Record.AvatarURL)
+	if avatar == "" {
+		if a := strings.TrimSpace(parsed.Record.Avatar); strings.HasPrefix(a, "http://") || strings.HasPrefix(a, "https://") {
+			avatar = a
+		}
+	}
 	return &AuthResult{
 		Token: parsed.Token,
 		User: Actor{
@@ -412,6 +540,7 @@ func parseRemoteAuthResponse(body []byte) (*AuthResult, error) {
 			Email:   parsed.Record.Email,
 			Name:    name,
 			Handle:  parsed.Record.Handle,
+			Avatar:  avatar,
 			Role:    role,
 			IsAdmin: role == "admin",
 		},
@@ -477,6 +606,10 @@ func tokenDigest(tok string) string {
 }
 
 func (p *Provider) cacheActor(tok string, actor Actor) {
+	p.cacheActorWithTTL(tok, actor, 60*time.Second)
+}
+
+func (p *Provider) cacheActorWithTTL(tok string, actor Actor, ttl time.Duration) {
 	if tok == "" {
 		return
 	}
@@ -484,7 +617,7 @@ func (p *Provider) cacheActor(tok string, actor Actor) {
 	p.mu.Lock()
 	p.cache[key] = cachedEntry{
 		actor:     actor,
-		expiresAt: time.Now().Add(60 * time.Second),
+		expiresAt: time.Now().Add(ttl),
 	}
 	p.mu.Unlock()
 }

@@ -89,6 +89,11 @@ type AdminUserProfile struct {
 	UserID               string `json:"user_id"`
 	Email                string `json:"email"`
 	Name                 string `json:"name"`
+	Handle               string `json:"handle,omitempty"`
+	AvatarURL            string `json:"avatar_url,omitempty"`
+	PlatformRole         string `json:"platform_role,omitempty"`
+	Status               string `json:"status,omitempty"`
+	DefaultWorkspaceID   string `json:"default_workspace_id,omitempty"`
 	InvitedByCode        string `json:"invited_by_code"`
 	ToolCount            int    `json:"tool_count"`
 	MaxTools             int    `json:"max_tools"`
@@ -99,11 +104,13 @@ type AdminUserProfile struct {
 	Created              string `json:"created"`
 }
 
-// UpdateUserProfileQuotaInput captures per-user quota and invite permission overrides.
+// UpdateUserProfileQuotaInput captures per-user quota, invite, role, and status overrides.
 type UpdateUserProfileQuotaInput struct {
-	MaxTools    *int  `json:"max_tools"`
-	MaxVersions *int  `json:"max_versions"`
-	CanInvite   *bool `json:"can_invite"`
+	MaxTools     *int    `json:"max_tools"`
+	MaxVersions  *int    `json:"max_versions"`
+	CanInvite    *bool   `json:"can_invite"`
+	PlatformRole *string `json:"platform_role"`
+	Status       *string `json:"status"`
 }
 
 // GetRuntimeSettings returns runtime quota/invite settings from tb_settings or configured defaults.
@@ -192,6 +199,8 @@ func (s *Service) EnsureUserProfile(actor *auth.Actor, invitedByCode string) (*c
 	uid := strings.TrimSpace(actor.ID)
 	email := strings.TrimSpace(actor.Email)
 	name := strings.TrimSpace(actor.Name)
+	handle := strings.TrimSpace(actor.Handle)
+	avatar := strings.TrimSpace(actor.Avatar)
 	if name == "" {
 		name = email
 	}
@@ -210,6 +219,26 @@ func (s *Service) EnsureUserProfile(actor *auth.Actor, invitedByCode string) (*c
 		}
 		if name != "" && rec.GetString("name") != name {
 			rec.Set("name", name)
+			changed = true
+		}
+		if handle != "" && rec.GetString("handle") != handle {
+			rec.Set("handle", handle)
+			changed = true
+		}
+		if avatar != "" && rec.GetString("avatar_url") != avatar {
+			rec.Set("avatar_url", avatar)
+			changed = true
+		}
+		if rec.GetString("platform_role") == "" {
+			if actor.IsAdmin {
+				rec.Set("platform_role", "admin")
+			} else {
+				rec.Set("platform_role", "user")
+			}
+			changed = true
+		}
+		if rec.GetString("status") == "" {
+			rec.Set("status", "active")
 			changed = true
 		}
 		if normInvite != "" && rec.GetString("invited_by_code") == "" {
@@ -235,6 +264,14 @@ func (s *Service) EnsureUserProfile(actor *auth.Actor, invitedByCode string) (*c
 	rec.Set("user_id", uid)
 	rec.Set("email", email)
 	rec.Set("name", name)
+	rec.Set("handle", handle)
+	rec.Set("avatar_url", avatar)
+	if actor.IsAdmin {
+		rec.Set("platform_role", "admin")
+	} else {
+		rec.Set("platform_role", "user")
+	}
+	rec.Set("status", "active")
 	rec.Set("invited_by_code", normInvite)
 	rec.Set("max_tools", 0)
 	rec.Set("max_versions", 0)
@@ -554,6 +591,20 @@ func (s *Service) UpdateUserProfileQuota(userID string, in UpdateUserProfileQuot
 	if in.CanInvite != nil {
 		rec.Set("can_invite", *in.CanInvite)
 	}
+	if in.PlatformRole != nil {
+		pr := strings.ToLower(strings.TrimSpace(*in.PlatformRole))
+		if pr != "user" && pr != "admin" {
+			return nil, errors.New("platform_role 仅支持 user 或 admin")
+		}
+		rec.Set("platform_role", pr)
+	}
+	if in.Status != nil {
+		st := strings.ToLower(strings.TrimSpace(*in.Status))
+		if st != "active" && st != "suspended" {
+			return nil, errors.New("status 仅支持 active 或 suspended")
+		}
+		rec.Set("status", st)
+	}
 	if err := s.app.Save(rec); err != nil {
 		return nil, err
 	}
@@ -743,10 +794,23 @@ func recordToInviteCodeItem(r *core.Record, users []InviteCodeUser) InviteCodeIt
 func recordToAdminUserProfile(r *core.Record, toolCount int, settings RuntimeSettings) AdminUserProfile {
 	maxTools := r.GetInt("max_tools")
 	maxVersions := r.GetInt("max_versions")
+	role := strings.TrimSpace(r.GetString("platform_role"))
+	if role == "" {
+		role = "user"
+	}
+	status := strings.TrimSpace(r.GetString("status"))
+	if status == "" {
+		status = "active"
+	}
 	return AdminUserProfile{
 		UserID:               r.GetString("user_id"),
 		Email:                r.GetString("email"),
 		Name:                 r.GetString("name"),
+		Handle:               r.GetString("handle"),
+		AvatarURL:            r.GetString("avatar_url"),
+		PlatformRole:         role,
+		Status:               status,
+		DefaultWorkspaceID:   r.GetString("default_workspace_id"),
 		InvitedByCode:        r.GetString("invited_by_code"),
 		ToolCount:            toolCount,
 		MaxTools:             maxTools,

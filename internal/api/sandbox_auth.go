@@ -29,7 +29,7 @@ func (h *sandboxHandler) extractVisitorIdentity(r *http.Request, normSlug string
 		ID:     claims.UserID,
 		Name:   claims.Name,
 		Handle: claims.Handle,
-		Avatar: "",
+		Avatar: claims.Avatar,
 	}
 }
 
@@ -63,7 +63,7 @@ func (h *sandboxHandler) handleDataAuth(w http.ResponseWriter, r *http.Request, 
 			writeJSONError(w, http.StatusUnauthorized, "invalid or expired auth code")
 			return
 		}
-		sessTok, err := h.signer.IssueVisitorSession(normSlug, claims.UserID, claims.Name, claims.Handle, 7*24*time.Hour)
+		sessTok, err := h.signer.IssueVisitorSession(normSlug, claims.UserID, claims.Name, claims.Handle, claims.Avatar, 7*24*time.Hour)
 		if err != nil {
 			writeJSONError(w, http.StatusInternalServerError, "failed to issue visitor session")
 			return
@@ -82,7 +82,7 @@ func (h *sandboxHandler) handleDataAuth(w http.ResponseWriter, r *http.Request, 
 				ID:     claims.UserID,
 				Name:   claims.Name,
 				Handle: claims.Handle,
-				Avatar: "",
+				Avatar: claims.Avatar,
 			},
 		})
 	case "logout":

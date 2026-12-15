@@ -501,7 +501,7 @@ func (s *Service) DeleteBlobRelease(slug, packageID, version string, actor *auth
 		return err
 	}
 
-	isManager := actor != nil && CanManage(actor, toolRec)
+	isManager := actor != nil && s.CanManageTool(actor, toolRec)
 	isVisitorOwner := visitor != nil && strings.TrimSpace(visitor.ID) != "" &&
 		(pkgRec.GetString("owner_id") == visitor.ID ||
 			(toolRec.GetString("owner_id") != "" && toolRec.GetString("owner_id") == visitor.ID))

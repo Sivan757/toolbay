@@ -144,8 +144,13 @@ export class ToolBayClient {
     return this.request('/api/toolbay/me');
   }
 
-  listTools(scope = 'all') {
-    return this.request(`/api/toolbay/tools?scope=${encodeURIComponent(scope)}`);
+  listTools(scope = 'all', workspace = '') {
+    const params = new URLSearchParams();
+    params.set('scope', scope);
+    if (workspace && String(workspace).trim()) {
+      params.set('workspace', String(workspace).trim());
+    }
+    return this.request(`/api/toolbay/tools?${params.toString()}`);
   }
 
   getTool(slug) {
@@ -508,6 +513,187 @@ export class ToolBayClient {
     );
   }
 
+  listPublicOIDCProviders() {
+    return this.request('/api/toolbay/auth/oidc/providers');
+  }
+
+  listAuthIdentities() {
+    return this.request('/api/toolbay/auth/identities');
+  }
+
+  listAdminOIDCProviders() {
+    return this.request('/api/toolbay/admin/oidc/providers');
+  }
+
+  createAdminOIDCProvider(payload) {
+    return this.request('/api/toolbay/admin/oidc/providers', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  updateAdminOIDCProvider(id, patch) {
+    return this.request(`/api/toolbay/admin/oidc/providers/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  }
+
+  deleteAdminOIDCProvider(id) {
+    return this.request(`/api/toolbay/admin/oidc/providers/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  testAdminOIDCProvider(id) {
+    return this.request(`/api/toolbay/admin/oidc/providers/${encodeURIComponent(id)}/test`, {
+      method: 'POST',
+    });
+  }
+
+  listWorkspaces({ all = false } = {}) {
+    return this.request(`/api/toolbay/workspaces${all ? '?all=true' : ''}`);
+  }
+
+  createWorkspace(payload) {
+    return this.request('/api/toolbay/workspaces', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  getWorkspace(idOrSlug) {
+    return this.request(`/api/toolbay/workspaces/${encodeURIComponent(idOrSlug)}`);
+  }
+
+  updateWorkspace(idOrSlug, patch) {
+    return this.request(`/api/toolbay/workspaces/${encodeURIComponent(idOrSlug)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  }
+
+  deleteWorkspace(idOrSlug) {
+    return this.request(`/api/toolbay/workspaces/${encodeURIComponent(idOrSlug)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  listWorkspaceMembers(idOrSlug) {
+    return this.request(`/api/toolbay/workspaces/${encodeURIComponent(idOrSlug)}/members`);
+  }
+
+  addWorkspaceMember(idOrSlug, payload) {
+    return this.request(`/api/toolbay/workspaces/${encodeURIComponent(idOrSlug)}/members`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  updateWorkspaceMember(idOrSlug, userId, role) {
+    return this.request(
+      `/api/toolbay/workspaces/${encodeURIComponent(idOrSlug)}/members/${encodeURIComponent(userId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ role }),
+      }
+    );
+  }
+
+  removeWorkspaceMember(idOrSlug, userId) {
+    return this.request(
+      `/api/toolbay/workspaces/${encodeURIComponent(idOrSlug)}/members/${encodeURIComponent(userId)}`,
+      { method: 'DELETE' }
+    );
+  }
+
+  listConnections({ scope = '', workspaceId = '' } = {}) {
+    const params = new URLSearchParams();
+    if (scope && String(scope).trim()) {
+      params.set('scope', String(scope).trim());
+    }
+    if (workspaceId && String(workspaceId).trim()) {
+      params.set('workspace_id', String(workspaceId).trim());
+    }
+    const qs = params.toString();
+    return this.request(`/api/toolbay/connections${qs ? `?${qs}` : ''}`);
+  }
+
+  createConnection(payload) {
+    return this.request('/api/toolbay/connections', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  updateConnection(id, patch) {
+    return this.request(`/api/toolbay/connections/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  }
+
+  deleteConnection(id) {
+    return this.request(`/api/toolbay/connections/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  testConnection(id) {
+    return this.request(`/api/toolbay/connections/${encodeURIComponent(id)}/test`, {
+      method: 'POST',
+    });
+  }
+
+  listNotifyRules(slug) {
+    return this.request(`/api/toolbay/tools/${encodeURIComponent(slug)}/notifications/rules`);
+  }
+
+  createNotifyRule(slug, payload) {
+    return this.request(`/api/toolbay/tools/${encodeURIComponent(slug)}/notifications/rules`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  updateNotifyRule(slug, id, patch) {
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/notifications/rules/${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      }
+    );
+  }
+
+  deleteNotifyRule(slug, id) {
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/notifications/rules/${encodeURIComponent(id)}`,
+      { method: 'DELETE' }
+    );
+  }
+
+  testNotifyRule(slug, id) {
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/notifications/rules/${encodeURIComponent(id)}/test`,
+      { method: 'POST' }
+    );
+  }
+
+  listNotifyDeliveries(slug, { ruleId = '', limit = 0 } = {}) {
+    const params = new URLSearchParams();
+    if (ruleId && String(ruleId).trim()) {
+      params.set('rule_id', String(ruleId).trim());
+    }
+    if (Number.isInteger(limit) && limit > 0) {
+      params.set('limit', String(limit));
+    }
+    const qs = params.toString();
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/notifications/deliveries${qs ? `?${qs}` : ''}`
+    );
+  }
+
   getAdminSystem() {
     return this.request('/api/toolbay/admin/system');
   }
@@ -562,6 +748,8 @@ export class ToolBayClient {
     if (opts.category) form.set('category', opts.category);
     if (opts.changelog) form.set('changelog', opts.changelog);
     if (opts.visibility) form.set('visibility', opts.visibility);
+    if (opts.workspaceId) form.set('workspace_id', String(opts.workspaceId).trim());
+    if (opts.workspace) form.set('workspace_slug', String(opts.workspace).trim());
     if (opts.passcode !== undefined) form.set('passcode', String(opts.passcode));
     if (opts.allowCdn) form.set('allow_external_cdn', 'true');
     if (opts.strictCsp === false) form.set('strict_csp', 'false');

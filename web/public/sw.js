@@ -1,6 +1,6 @@
 /* ToolBay Studio Service Worker */
 const CACHE_PREFIX = 'toolbay-studio-';
-const CACHE_NAME = CACHE_PREFIX + 'v2';
+const CACHE_NAME = CACHE_PREFIX + 'v3';
 
 const PRECACHE_URLS = [
   '/',
@@ -107,6 +107,9 @@ function shouldBypass(url) {
   const p = url.pathname;
   return (
     p.startsWith('/api/') ||
+    p.startsWith('/api/toolbay/auth/oidc/') ||
+    p === '/auth/callback' ||
+    p.startsWith('/auth/callback/') ||
     p.startsWith('/_/') ||
     p === '/_' ||
     p === '/mcp' ||

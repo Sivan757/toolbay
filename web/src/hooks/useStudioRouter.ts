@@ -1,7 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { WorkspaceTab } from '../feedbackHelpers';
+import type { StudioWorkspaceTab } from '../types';
 
 export type AppView = 'gallery' | 'console' | 'mcp' | 'detail' | 'terms' | 'privacy';
+
+function sanitizeReturnPath(raw: string | undefined): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//')) {
+    return '/';
+  }
+  if (trimmed.startsWith('/api/')) {
+    return '/';
+  }
+  return trimmed;
+}
 
 function getInitialView(): AppView {
   const p = window.location.pathname;
@@ -28,7 +39,7 @@ export function useStudioRouter() {
   const [routePath, setRoutePath] = useState(() => window.location.pathname);
   const [view, setView] = useState<AppView>(getInitialView);
   const [selectedSlug, setSelectedSlug] = useState('');
-  const [detailInitialTab, setDetailInitialTab] = useState<WorkspaceTab>('preview');
+  const [detailInitialTab, setDetailInitialTab] = useState<StudioWorkspaceTab>('preview');
   const [detailReturnView, setDetailReturnView] = useState<'gallery' | 'console'>('gallery');
 
   const navigateToView = useCallback((nextView: AppView) => {
@@ -60,7 +71,7 @@ export function useStudioRouter() {
   const openToolDetail = useCallback(
     (
       slug: string,
-      tab: WorkspaceTab = 'preview',
+      tab: StudioWorkspaceTab = 'preview',
       returnTo: 'gallery' | 'console' = 'gallery'
     ) => {
       setSelectedSlug(slug);
@@ -71,9 +82,27 @@ export function useStudioRouter() {
     [navigateToView]
   );
 
+  const navigateToPath = useCallback((rawPath: string) => {
+    const safePath = sanitizeReturnPath(rawPath);
+    const parsed = new URL(safePath, window.location.origin);
+    window.history.replaceState({}, '', `${parsed.pathname}${parsed.search}${parsed.hash}`);
+    setRoutePath(parsed.pathname);
+    if (parsed.pathname === '/console' || parsed.searchParams.get('view') === 'console') {
+      setView('console');
+    } else if (parsed.pathname === '/terms') {
+      setView('terms');
+    } else if (parsed.pathname === '/privacy') {
+      setView('privacy');
+    } else {
+      setView('gallery');
+    }
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
+
   const goHomeFromOAuth = useCallback(() => {
     window.history.pushState({}, '', '/');
     setRoutePath('/');
+    setView('gallery');
   }, []);
 
   useEffect(() => {
@@ -147,6 +176,8 @@ export function useStudioRouter() {
     routePath === '/device' ||
     routePath === '/oauth/sandbox';
 
+  const isOIDCCallbackRoute = routePath === '/auth/callback';
+
   return {
     routePath,
     view,
@@ -154,7 +185,9 @@ export function useStudioRouter() {
     detailInitialTab,
     detailReturnView,
     isOAuthRoute,
+    isOIDCCallbackRoute,
     navigateToView,
+    navigateToPath,
     openToolDetail,
     goHomeFromOAuth,
     consumePendingInvite,

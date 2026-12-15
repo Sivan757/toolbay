@@ -6,6 +6,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.11.0] - 2026-12-15
+
+### English
+
+#### Added
+- **Architecture Decision Records (`docs/adr/`)**:
+  - Added [ADR-0001](docs/adr/0001-backend-function-runtime.md) (P0 declarative rule engine first; P1 pure-Go `wazero` + QuickJS-in-Wasm capability sandbox preserving `CGO_ENABLED=0`, strict SSRF isolation, and explicit non-goals) and [ADR-0002](docs/adr/0002-resource-hierarchy-auth-notifications.md) (explicit Workspaces + RBAC, Platform OIDC/Feishu OAuth2 login, reusable Connections & Cron/Event Notification engine, and cross-layer contract).
+- **Explicit Workspaces & Team RBAC (`Platform -> Workspace -> Member -> App`)**:
+  - Added `tb_workspaces` (`personal` / `team`, plus `official` system workspace) and `tb_workspace_members` (`owner`, `admin`, `developer`, `viewer`), attaching `workspace_id` to `tb_tools` while keeping app `slug` globally unique and backfilling existing users and apps cleanly without altering URLs or persisted data.
+  - Added `/api/toolbay/workspaces` CRUD & member management endpoints, `?workspace=` filtering on tool listings, workspace assignment on publish/update, and an always-visible Workspace switcher & member management UI in Studio.
+- **Platform OIDC & Feishu OAuth2 Login + Visitor Avatar Passthrough**:
+  - Added `tb_oidc_providers` and `tb_external_identities` supporting generic OpenID Connect (dynamic Discovery endpoints incl. custom `userinfo_endpoint`, PKCE `S256`, `state`/`nonce`, and JWKS verification across `ES256`/`ES384`/`ES512`/`RS*`/`EdDSA`, plus empty-email social users) and direct Feishu OAuth2 (`type: "feishu"`), with AES-256-GCM secret encryption (`internal/secretbox`), Studio Session JWT issuance, environment variable bootstrap (`TOOLBAY_OIDC_*`), and Platform Admin CRUD/test endpoints.
+  - Propagated synced user `avatar` through `auth.Actor`, `/api/toolbay/me`, sandbox visitor auth codes/sessions, and `window.ToolBay.auth.getUser()` (`{ id, name, handle, avatar }`).
+- **Reusable Notification Channels (Connections) & Cron / Event Notification Engine**:
+  - Added `tb_connections` (`user` / `workspace` / `platform` scopes) supporting `feishu_webhook` (with optional HMAC-SHA256 signing, interactive cards, `mention_all`, and JSON `code == 0` checks), `generic_webhook`, and reserved `feishu_app_bot`, with encrypted credentials, masked previews, and default-deny SSRF protection.
+  - Added `tb_notify_rules` (5-field Cron with IANA timezone, persisted `last_run_at`/`next_run_at`, 5-minute missed-run grace window, and event triggers) and `tb_notify_deliveries` with safe `{{...}}` placeholder templates, optional read-only KV/table `data_context`, declarative conditions (including `kv_contains_today_weekday`), synchronous test send, async retry workers, and Studio configuration panels.
+- **CLI (`toolbay-cli@0.11.0`), Agent Skill & Documentation Sync**:
+  - Added `toolbay ws|workspaces`, `toolbay conn|connections`, `toolbay notify`, `toolbay admin oidc`, and `--workspace` support on `deploy`, `ls`, and `share`; updated `cli/README.md`, `skills/toolbay/` progressive references, `deploy/.env.example`, `README.md`, and `README_zh.md`.
+
+### 中文
+
+#### 新增
+- **架构决策记录（`docs/adr/`）**：
+  - 新增 [ADR-0001](docs/adr/0001-backend-function-runtime.md)（P0 声明式规则引擎先行，P1 采用纯 Go `wazero` + QuickJS-Wasm 能力沙箱以保持 `CGO_ENABLED=0`、默认拒绝 SSRF 与清晰非目标）与 [ADR-0002](docs/adr/0002-resource-hierarchy-auth-notifications.md)（显式工作空间与 RBAC、平台 OIDC/飞书 OAuth2 登录、可复用通知连接器与定时/事件通知跨层契约）。
+- **显式工作空间与团队权限体系（`Platform → Workspace → Member → App`）**：
+  - 新增 `tb_workspaces`（`personal` 个人空间 / `team` 团队空间及系统 `official` 空间）与 `tb_workspace_members`（`owner` / `admin` / `developer` / `viewer` 角色），在 `tb_tools` 新增 `workspace_id` 并保持应用 `slug` 全局唯一；启动时自动幂等回填存量用户与存量微应用，零数据改动、零访问链接变更。
+  - 新增 `/api/toolbay/workspaces` 及成员管理接口、按 `?workspace=` 过滤工具列表、发布/更新指定工作空间，并在 Studio 顶栏与工作台提供常显的工作空间切换器与成员管理界面。
+- **平台级 OIDC / 飞书 OAuth2 登录与沙箱访客头像透传**：
+  - 新增 `tb_oidc_providers` 与 `tb_external_identities`，支持通用 OIDC（动态解析 Discovery 端点与自定义 `userinfo_endpoint`、PKCE `S256`、`state`/`nonce` 校验、JWKS 验签覆盖 `ES256`/`ES384`/`ES512`/`RS*`/`EdDSA`、兼容无邮箱社交用户）及飞书直连 OAuth2（`type: "feishu"`），配套 AES-256-GCM 凭据加密（`internal/secretbox`）、Studio Session JWT、环境变量启动引导（`TOOLBAY_OIDC_*`）与管理员后台配置/拨测面板。
+  - 打通同步头像在 `auth.Actor`、`/api/toolbay/me`、沙盒访客授权码/会话与 `window.ToolBay.auth.getUser()`（`{ id, name, handle, avatar }`）全链路透传。
+- **可复用通知连接器（Connections）与定时/事件通知规则引擎**：
+  - 新增 `tb_connections`（`user` / `workspace` / `platform` 三级作用域），内置 `feishu_webhook`（支持飞书签名密钥校验、富文本卡片、`mention_all` 及响应 `code == 0` 校验）与 `generic_webhook`（并预留 `feishu_app_bot` 扩展位），实现凭据加密存储、脱敏展示与默认私网 SSRF 防护。
+  - 新增 `tb_notify_rules`（支持 IANA 时区的 5 段 Cron 调度、持久化 `last_run_at`/`next_run_at`、5 分钟重启防雪崩窗口及数据事件触发）与 `tb_notify_deliveries`，支持安全 `{{...}}` 占位符模板、可选只读 KV/表摘要（`data_context`）、声明式条件（含 `kv_contains_today_weekday`）、同步测试发送、失败重试及 Studio 配置与投递日志面板。
+- **CLI（`toolbay-cli@0.11.0`）、Agent Skill 与文档全栈同步**：
+  - 新增 `toolbay ws|workspaces`、`toolbay conn|connections`、`toolbay notify`、`toolbay admin oidc` 子命令及 `deploy`/`ls`/`share` 的 `--workspace` 参数；同步更新 `cli/README.md`、`skills/toolbay/` 渐进式参考文档、`deploy/.env.example`、`README.md` 与 `README_zh.md`。
+
+---
+
 ## [0.10.1] - 2026-12-14
 
 ### English

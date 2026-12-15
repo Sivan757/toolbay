@@ -20,6 +20,7 @@ import (
 	"github.com/Sivan757/toolbay/internal/cas"
 	"github.com/Sivan757/toolbay/internal/config"
 	"github.com/Sivan757/toolbay/internal/mcp"
+	"github.com/Sivan757/toolbay/internal/notify"
 	"github.com/Sivan757/toolbay/internal/schema"
 	"github.com/Sivan757/toolbay/internal/seed"
 	"github.com/Sivan757/toolbay/internal/service"
@@ -57,10 +58,15 @@ func main() {
 	svc.ConfigureQuotas(cfg.MaxToolsPerUser, cfg.MaxVersionsPerTool, cfg.RequireInviteCode)
 	svc.ConfigureBlobLimits(cfg.MaxBlobBytes, cfg.MaxBlobTotalBytes)
 	svc.ConfigureWebhooks(cfg.AllowPrivateWebhooks)
+	svc.ConfigureOIDC(cfg)
 	authProvider := auth.NewProvider(app, cfg.AuthPBURL)
 	signer := token.NewSigner(cfg.Secret)
+	authProvider.SetSessionSigner(signer)
 
-	var sandboxSrv *http.Server
+	var (
+		sandboxSrv *http.Server
+		notifySvc  *notify.Service
+	)
 
 	app.OnBootstrap().BindFunc(func(e *core.BootstrapEvent) error {
 		if err := e.Next(); err != nil {
@@ -68,6 +74,12 @@ func main() {
 		}
 		if err := schema.EnsureSchema(app, cfg); err != nil {
 			return fmt.Errorf("ensure schema: %w", err)
+		}
+		if err := svc.BackfillWorkspaces(); err != nil {
+			return fmt.Errorf("backfill workspaces: %w", err)
+		}
+		if err := svc.BootstrapOIDCProviders(cfg); err != nil {
+			return fmt.Errorf("bootstrap oidc providers: %w", err)
 		}
 		if cfg.SeedDemos {
 			if err := seed.EnsureDemos(svc); err != nil {
@@ -78,7 +90,30 @@ func main() {
 	})
 
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
+		notifySvc = notify.NewService(app, notify.ServiceOptions{
+			Secret:               cfg.Secret,
+			AllowPrivateWebhooks: cfg.AllowPrivateWebhooks,
+			TickInterval:         notify.ClampTickSeconds(cfg.NotifyTickSeconds),
+			Access:               svc,
+			ToolURLBuilder: func(slug string) string {
+				fallback := fmt.Sprintf("http://127.0.0.1:%d", cfg.SandboxPort)
+				return api.BuildToolCanonicalURL(
+					slug,
+					"",
+					cfg.StudioURL,
+					cfg.SandboxBaseURL,
+					cfg.SandboxWildcardScheme,
+					cfg.SandboxWildcardDomain,
+					cfg.CustomDomains,
+					fallback,
+				)
+			},
+		})
+		svc.SetEventHook(notifySvc.EmitEvent)
+		svc.SetToolDeleteHook(notifySvc.DeleteToolNotifications)
+
 		api.RegisterManagementRoutes(se.Router, svc, authProvider, signer, cfg)
+		api.RegisterNotificationRoutes(se.Router, notifySvc, authProvider, svc)
 		api.RegisterStudioSEORoutes(se.Router, svc, cfg)
 		mcp.RegisterMCPRoutes(se.Router, svc, authProvider, cfg)
 
@@ -157,11 +192,17 @@ func main() {
 		}()
 
 		svc.StartBackgroundWorkers(context.Background())
+		if notifySvc != nil {
+			notifySvc.Start(context.Background())
+		}
 
 		return se.Next()
 	})
 
 	app.OnTerminate().BindFunc(func(te *core.TerminateEvent) error {
+		if notifySvc != nil {
+			notifySvc.Stop()
+		}
 		svc.StopBackgroundWorkers()
 		if sandboxSrv != nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

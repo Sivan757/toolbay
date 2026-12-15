@@ -21,11 +21,14 @@
 - **双 Origin 隔离沙箱（`:6080` + `:6081`）**：控制面 Studio 与用户登录态运行在 `:6080`，微应用运行在无 Cookie 的 `:6081`（或泛域名 `https://{slug}.app.<domain>/`），默认下发严格 CSP（`connect-src 'self'`）并自动注入 `window.ToolBay` SDK 与默认品牌图标兜底。
 - **免后端 KV、结构化数据表与乐观锁**：通过 `ToolBay.kv` 与 `ToolBay.table(name)` 持久化业务数据，由 Tool-Scoped HMAC Token（`/_data/{slug}/*`）严格隔离跨应用访问，支持 Studio 可视化编辑、条件过滤分页查询（`where`、`q`、`sort`、`offset`）、乐观并发控制（`expected_updated`、`expect`，冲突返回 `409 Conflict`）以及 CSV / JSON / 全量备份导出。
 - **声明式应用 API、OpenAPI 3.1 与独立 MCP（`/mcp/{slug}`）**：通过 `toolbay.api.json`（支持 HTML 内嵌 `<script type="application/toolbay-api+json">`、ZIP 根目录或 `--api-spec`）即可将任意微应用暴露为强类型后端服务，自动生成 OpenAPI 3.1（`/api/apps/{slug}/openapi.json`）、REST 语义化 Action（`/api/apps/{slug}/actions/{action}`）以及单应用专属 Streamable HTTP MCP 端点（`/mcp/{slug}`）。
+- **显式多工作空间与团队 RBAC**：采用显式 `Platform → Workspace → Member → App` 四层资源架构（`personal` 个人空间与 `team` 团队空间，支持 `owner` / `admin` / `developer` / `viewer` 角色），保留全局唯一应用 `slug` 并无损自动回填存量应用。
+- **平台级 OIDC 与飞书 OAuth2 统一登录**：支持通用 OIDC（如 Logto、Keycloak，动态解析 Discovery 与 ES256/ES384/ES512/RS*/EdDSA JWKS + PKCE `S256`）及飞书网页 OAuth2，可通过管理后台或环境变量引导配置；登录仅负责身份认证与基础资料/头像同步（`ToolBay.auth.getUser()` 返回 `{ id, name, handle, avatar }`）。
+- **可复用通知连接器与定时/事件通知规则**：支持按个人/工作空间/平台作用域配置加密存储的复用连接器（飞书自定义群机器人 Webhook 含签名校验与富文本卡片、通用 Webhook，并预留飞书自建应用扩展），应用可配置支持 IANA 时区的 5 段 Cron 或事件触发规则、安全 `{{...}}` 模板、可选轻量 KV/表摘要、同步测试发送、投递审计日志与默认拒绝私网 SSRF 防护。
 - **HMAC 签名出站 Webhook**：支持订阅 `row.*`、`kv.updated`、`action.executed` 与 `feedback.created` 事件，携带 `X-ToolBay-Signature: sha256=<hex>`（基于 `<timestamp>.<rawBody>` 计算），提供投递记录、同步测试拨测与默认内网 SSRF 防护。
-- **沙箱认证、版本化资产托管与安全 GitHub 代理**：内置沙箱用户认证（`ToolBay.auth`）、作者绑定的不可变 `.zip`/`.tar.gz`/`.tgz` 发布包托管（`ToolBay.blobs`、公开 `/_blobs/{slug}/{pkg}/versions.json` 清单及 `toolbay blobs ls|rm`），以及默认关闭、按 `--proxy-allow` 显式放行的缓存 GitHub 仓库代理（`ToolBay.proxy.githubRepo`）。
+- **沙箱认证、版本化资产托管与安全 GitHub 代理**：内置沙箱用户认证（`ToolBay.auth` 支持头像透传）、作者绑定的不可变 `.zip`/`.tar.gz`/`.tgz` 发布包托管（`ToolBay.blobs`、公开 `/_blobs/{slug}/{pkg}/versions.json` 清单及 `toolbay blobs ls|rm`），以及默认关闭、按 `--proxy-allow` 显式放行的缓存 GitHub 仓库代理（`ToolBay.proxy.githubRepo`）。
 - **精细权限控制与优雅日落（Graceful Sunset）**：支持 `public` / `private`（仅限链接）可见性、4–32 位访问口令、数据只读模式、按需开启的二创复用（`allow_remix` / `toolbay remix`），以及 `active` / `archived` / `sunsetting` / `offline` 四态生命周期与 `409` 删除保护。
 - **内置 PV/UV 统计与版本化反馈**：自动统计访问量与独立访客，支持 `ToolBay.track(event)` 自定义事件埋点与 `ToolBay.feedback()` 分版本用户反馈流转（`open` / `resolved`）。
-- **AI 原生 CLI、Agent Skill 与 MCP**：提供零依赖 `toolbay` CLI（`v0.6.0`，支持浏览器 OAuth2 PKCE 与无头 `--device` 授权）、面向 Claude Code / Cursor / Codex / Antigravity 的标准 `SKILL.md`，以及 Streamable HTTP MCP 服务（`/mcp`）。
+- **AI 原生 CLI、Agent Skill 与 MCP**：提供零依赖 `toolbay` CLI（`v0.11.0`，支持浏览器 OAuth2 PKCE 与无头 `--device` 授权）、面向 Claude Code / Cursor / Codex / Antigravity 的标准 `SKILL.md`，以及 Streamable HTTP MCP 服务（`/mcp`）。
 - **全栈 SEO、卡片缩略图缓存与专题发现**：支持应用级 `allow_index` 收录开关、自动归一化 `canonical`、纯 Go 生成的 `1200×630` 动态 OG 分享卡片（`/_sdk/og/{slug}.png`）、按版本缓存的 CAS 广场卡片缩略图（`PNG`/`JPG`/`WebP` `immutable` 强缓存、CLI 发布自动本地截图及卡片按需实时预览）、`/robots.txt`、动态 `/sitemap.xml`、服务端渲染专题目录页 `/explore`，以及私有/退场页面的 `noindex` 严格隔离。
 - **开箱即用 PWA 支持（Studio 与托管微应用）**：ToolBay Studio 与所有托管微应用均自动提供 `manifest.webmanifest`、带离线回退与版本缓存清理的 `sw.js` Service Worker、桌面/主屏幕图标兜底、CSP `worker-src`/`manifest-src` 放行以及 `ToolBay.pwa` 安装辅助 API（`isStandalone()`、`canInstall()`、`promptInstall()`、`onInstallable()`）。
 - **单节点运维套件**：支持批量合并刷盘统计、CAS 孤儿文件垃圾回收、SQLite `VACUUM INTO` 在线热备份（`toolbay admin status|gc|backup` 与管理台 **系统存储与维护** 面板），以及内置 PoW / Cloudflare Turnstile 防刷与邀请码配额体系。
@@ -224,8 +227,8 @@ window.open(orders.exportUrl('csv'), '_blank');
 ToolBay.track('submit');
 await ToolBay.feedback({ kind: 'idea', rating: 5, content: '希望能按日期筛选' });
 
-// 5. 沙箱认证、版本化资产托管与安全 GitHub 代理
-const user = await ToolBay.auth.getUser();
+// 5. 沙箱认证（含 OIDC/飞书同步头像）、版本化资产托管与安全 GitHub 代理
+const user = await ToolBay.auth.getUser(); // { id, name, handle, avatar } | null
 await ToolBay.blobs.upload('my-pkg', '1.0.0', archiveFile);
 const versions = await ToolBay.blobs.versions('my-pkg');
 const repo = await ToolBay.proxy.githubRepo('Sivan757', 'toolbay'); // 需开启 --proxy-allow
@@ -280,7 +283,22 @@ ToolBay 同时提供全局 Streamable HTTP MCP 端点 `/mcp`（覆盖读写与 A
 | `TOOLBAY_GITHUB_TOKEN` | `""` | 可选：GitHub Personal Access Token，用于提升 `GET /_proxy/github/repos/{owner}/{repo}` 代理速率限制。 |
 | `TOOLBAY_MAX_BLOB_BYTES` | `15728640` *(15 MiB)* | 可选：单次 `ToolBay.blobs` 发布包上传的最大字节数限制。 |
 | `TOOLBAY_MAX_BLOB_TOTAL_BYTES` | `209715200` *(200 MiB)* | 可选：单个微应用下所有 `ToolBay.blobs` 发布包的累计存储容量上限（字节）。 |
-| `TOOLBAY_ALLOW_PRIVATE_WEBHOOKS` | `false` | 是否允许出站 Webhook 访问环回/内网/保留 IP（默认 `false` 开启 SSRF 防护）。 |
+| `TOOLBAY_ALLOW_PRIVATE_WEBHOOKS` | `false` | 是否允许出站 Webhook 与用户级通知连接器访问环回/内网/保留 IP（默认 `false` 开启 SSRF 防护；不影响平台管理员配置的 OIDC IdP）。 |
+| `TOOLBAY_OIDC_SLUG` | `oidc` | 环境变量引导 OIDC/OAuth2 登录源的 `slug`（回调地址：`{TOOLBAY_STUDIO_URL}/api/toolbay/auth/oidc/{slug}/callback`）。 |
+| `TOOLBAY_OIDC_NAME` | `SSO 登录` | 登录弹窗中展示的外部登录按钮名称。 |
+| `TOOLBAY_OIDC_TYPE` | `oidc` | 登录协议类型：`oidc`（通用 OIDC Discovery/JWKS，如 Logto）或 `feishu`（飞书 OAuth2）。 |
+| `TOOLBAY_OIDC_ISSUER` | `""` | OIDC Issuer URL（如 `https://sso.example.com/oidc`）；配合 Client ID/Secret 启动自动幂等引导。 |
+| `TOOLBAY_OIDC_CLIENT_ID` | `""` | OIDC / 飞书 OAuth2 Client ID / App ID。 |
+| `TOOLBAY_OIDC_CLIENT_SECRET` | `""` | OIDC / 飞书 OAuth2 Client Secret / App Secret（基于 `TOOLBAY_SECRET` 使用 AES-256-GCM 加密入库）。 |
+| `TOOLBAY_OIDC_SCOPES` | `openid profile email` | 空格分隔的 OAuth2/OIDC 授权 scopes。 |
+| `TOOLBAY_OIDC_AUTO_REGISTER` | `true` | 首次外部登录自动创建用户档案与个人工作空间。 |
+| `TOOLBAY_OIDC_AUTO_LINK_EMAIL` | `true` | 当 IdP 返回已验证邮箱（`email_verified=true`）时自动关联存量账号。 |
+| `TOOLBAY_OIDC_ADMIN_EMAILS` | `""` | 逗号分隔邮箱白名单，OIDC 登录命中时授予平台管理员角色。 |
+| `TOOLBAY_OIDC_ADMIN_ROLES` | `""` | 逗号分隔 OIDC `roles` Claim 白名单，命中时授予平台管理员角色。 |
+| `TOOLBAY_OIDC_PROVIDERS_JSON` | `""` | 可选：一次引导多个 OIDC/飞书登录源的 JSON 数组。 |
+| `TOOLBAY_DISABLE_PASSWORD_LOGIN` | `false` | 设为 `true` 时前端隐藏普通邮箱密码表单，仅展示 OIDC 登录按钮。 |
+| `TOOLBAY_SESSION_TTL_HOURS` | `168` | Studio Session JWT 有效期（小时，默认 7 天）。 |
+| `TOOLBAY_NOTIFY_TICK_SECONDS` | `15` | 定时通知 Cron 调度轮询周期（秒，范围 `5..60`）。 |
 
 ---
 
@@ -311,6 +329,7 @@ toolbay admin backup --json
 - [发布与双语发行规范 (Releasing)](RELEASING.md)
 - [安全架构与漏洞报告 (Security)](SECURITY.md)
 - [版本路线图 (Roadmap)](ROADMAP.md)
+- [架构决策记录 (ADRs)](docs/adr/README.md)
 - [双语更新日志 (Changelog · English / 中文)](CHANGELOG.md)
 
 ## 开源协议

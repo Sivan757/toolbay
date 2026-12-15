@@ -37,9 +37,10 @@ type SetLifecycleInput struct {
 
 // RemixInput captures parameters for remixing an existing tool into a new slug.
 type RemixInput struct {
-	NewSlug    string `json:"new_slug"`
-	Name       string `json:"name"`
-	Visibility string `json:"visibility"`
+	NewSlug     string `json:"new_slug"`
+	Name        string `json:"name"`
+	Visibility  string `json:"visibility"`
+	WorkspaceID string `json:"workspace_id,omitempty"`
 }
 
 // EffectiveLifecycle computes the current lifecycle status, lazily transitioning expired sunsetting tools to offline.
@@ -99,6 +100,9 @@ func (s *Service) SetLifecycle(slug string, in SetLifecycleInput, actor *auth.Ac
 	case LifecycleActive, LifecycleArchived, LifecycleSunsetting, LifecycleOffline:
 	default:
 		return nil, errors.New("无效的生命周期状态，仅支持 active / archived / sunsetting / offline")
+	}
+	if (status == LifecycleSunsetting || status == LifecycleOffline) && !s.CanDeleteTool(actor, toolRec) {
+		return nil, fmt.Errorf("%w: 仅应用创建者、工作空间管理员或平台管理员可设置下线生命周期", ErrForbidden)
 	}
 
 	if in.RedirectURL != nil {
@@ -170,9 +174,12 @@ func (s *Service) SetLifecycle(slug string, in SetLifecycleInput, actor *auth.Ac
 
 // DeleteToolWithOptions deletes a tool unless active usage requires a sunset grace period first.
 func (s *Service) DeleteToolWithOptions(slug string, actor *auth.Actor, force bool) error {
-	toolRec, err := s.RequireManage(slug, actor)
+	toolRec, err := s.FindToolRecord(slug)
 	if err != nil {
 		return err
+	}
+	if !s.CanDeleteTool(actor, toolRec) {
+		return ErrForbidden
 	}
 	normSlug := toolRec.GetString("slug")
 
@@ -198,6 +205,7 @@ func (s *Service) DeleteToolWithOptions(slug string, actor *auth.Actor, force bo
 		s.deleteRecordsByToolSlug(col, normSlug)
 	}
 	s.deleteWebhooksByToolID(toolRec.Id)
+	s.invokeToolDeleteHook(toolRec.Id)
 	if err := s.app.Delete(toolRec); err != nil {
 		return err
 	}
@@ -224,7 +232,7 @@ func (s *Service) RemixTool(sourceSlug string, in RemixInput, actor *auth.Actor)
 	}
 
 	eff := EffectiveLifecycle(sourceRec)
-	if sourceRec.GetString("visibility") != "public" && eff != LifecycleSunsetting && eff != LifecycleOffline && !CanManage(actor, sourceRec) {
+	if sourceRec.GetString("visibility") != "public" && eff != LifecycleSunsetting && eff != LifecycleOffline && !s.CanViewTool(actor, sourceRec) {
 		return nil, nil, fmt.Errorf("%w: 无权复刻此私有应用", ErrForbidden)
 	}
 
@@ -273,6 +281,10 @@ func (s *Service) RemixTool(sourceSlug string, in RemixInput, actor *auth.Actor)
 	}
 
 	_, _ = s.EnsureUserProfile(actor, "")
+	targetWorkspaceID, wsErr := s.resolvePublishTargetWorkspace(PublishInput{WorkspaceID: in.WorkspaceID}, actor)
+	if wsErr != nil {
+		return nil, nil, wsErr
+	}
 
 	name := strings.TrimSpace(in.Name)
 	if name == "" {
@@ -313,6 +325,9 @@ func (s *Service) RemixTool(sourceSlug string, in RemixInput, actor *auth.Actor)
 	newToolRec.Set("owner_id", actor.ID)
 	newToolRec.Set("owner_name", ownerName)
 	newToolRec.Set("owner_email", actor.Email)
+	if targetWorkspaceID != "" {
+		newToolRec.Set("workspace_id", targetWorkspaceID)
+	}
 	newToolRec.Set("visibility", vis)
 	newToolRec.Set("allow_remix", false)
 	newToolRec.Set("lifecycle_status", LifecycleActive)

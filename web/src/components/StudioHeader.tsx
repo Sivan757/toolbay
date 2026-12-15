@@ -2,14 +2,21 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, ChevronDown, Download, Loader2, Plus, Search } from 'lucide-react';
 import type { AppView } from '../hooks/useStudioRouter';
 import { usePWAInstall } from '../pwa';
-import type { UserActor } from '../types';
+import type { UserActor, WorkspaceDTO } from '../types';
 import { BrandMark } from './BrandMark';
 import { Magnet, SpringTabs } from './motion';
 import { useToast } from './Toast';
+import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 
 interface StudioHeaderProps {
   view: AppView;
   user: UserActor | null;
+  workspaces: WorkspaceDTO[];
+  activeWorkspace: WorkspaceDTO | null;
+  onSelectWorkspace: (workspaceId: string) => void;
+  onWorkspaceCreated: (workspace: WorkspaceDTO) => void | Promise<void>;
+  onOpenWorkspaceSettings: () => void;
+  onOpenConsoleTab?: (tab: 'apps' | 'connections' | 'workspace_settings' | 'admin') => void;
   onNavigate: (view: AppView) => void;
   onOpenCmd: () => void;
   onOpenAuth: () => void;
@@ -22,6 +29,12 @@ interface StudioHeaderProps {
 export const StudioHeader: React.FC<StudioHeaderProps> = ({
   view,
   user,
+  workspaces,
+  activeWorkspace,
+  onSelectWorkspace,
+  onWorkspaceCreated,
+  onOpenWorkspaceSettings,
+  onOpenConsoleTab,
   onNavigate,
   onOpenCmd,
   onOpenAuth,
@@ -33,7 +46,12 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
   const { notify } = useToast();
   const { canInstall, installing, promptInstall } = usePWAInstall();
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [avatarFailed, setAvatarFailed] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [user?.avatar]);
 
   const isLoggedIn = Boolean(user);
   const isAdmin = Boolean(user?.is_admin);
@@ -66,17 +84,30 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
 
   return (
     <header className="sticky top-0 z-30 h-14 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 backdrop-blur-md">
-      <div className="mx-auto flex h-full max-w-[1400px] items-center justify-between gap-2 px-4 sm:gap-4 sm:px-6">
-        <div className="flex min-w-0 items-center gap-4 sm:gap-6">
+      <div className="mx-auto flex h-full max-w-[1400px] items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-4">
           <Magnet strength={0.14} maxOffset={3}>
             <button
               type="button"
               onClick={() => onNavigate('gallery')}
-              className="tubei-ear-hover flex items-center text-left"
+              className="tubei-ear-hover flex shrink-0 items-center text-left"
             >
               <BrandMark size={26} showWordmark />
             </button>
           </Magnet>
+
+          {isLoggedIn && (
+            <div className="min-w-0">
+              <WorkspaceSwitcher
+                compact
+                workspaces={workspaces}
+                activeWorkspace={activeWorkspace}
+                onSelect={onSelectWorkspace}
+                onCreated={onWorkspaceCreated}
+                onOpenSettings={onOpenWorkspaceSettings}
+              />
+            </div>
+          )}
 
           <nav className="hidden md:flex items-center gap-2">
             <SpringTabs
@@ -103,24 +134,26 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+          {!isLoggedIn && (
+            <button
+              type="button"
+              onMouseEnter={() => onPrefetch('mcp')}
+              onClick={() => onNavigate(view === 'mcp' ? 'gallery' : 'mcp')}
+              className="t-sm md:hidden shrink-0 whitespace-nowrap rounded-lg px-2 py-1 font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+            >
+              {view === 'mcp' ? '广场' : 'AI 接入'}
+            </button>
+          )}
           {isLoggedIn && (
             <button
               type="button"
               onMouseEnter={() => onPrefetch('console')}
               onClick={() => onNavigate(view === 'console' ? 'gallery' : 'console')}
-              className="t-sm md:hidden shrink-0 whitespace-nowrap rounded-lg px-2 py-1 font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+              className="t-sm hidden sm:inline-flex md:hidden shrink-0 whitespace-nowrap rounded-lg px-2 py-1 font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
             >
               {view === 'console' ? '广场' : '工作台'}
             </button>
           )}
-          <button
-            type="button"
-            onMouseEnter={() => onPrefetch('mcp')}
-            onClick={() => onNavigate(view === 'mcp' ? 'gallery' : 'mcp')}
-            className="t-sm md:hidden shrink-0 whitespace-nowrap rounded-lg px-2 py-1 font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-          >
-            {view === 'mcp' ? '广场' : 'AI 接入'}
-          </button>
 
           {(canInstall || installing) && (
             <button
@@ -185,22 +218,56 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
                   aria-label="用户菜单"
                   className="t-sm inline-flex items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]"
                 >
-                  <span className="flex h-5 w-5 items-center justify-center rounded-md bg-[var(--ink-primary)] text-[13px] font-semibold text-white">
-                    {avatarInitial}
-                  </span>
+                  {user.avatar && !avatarFailed ? (
+                    <img
+                      src={user.avatar}
+                      alt={user.name || user.email}
+                      onError={() => setAvatarFailed(true)}
+                      className="h-5 w-5 rounded-md object-cover"
+                    />
+                  ) : (
+                    <span className="flex h-5 w-5 items-center justify-center rounded-md bg-[var(--ink-primary)] text-[13px] font-semibold text-white">
+                      {avatarInitial}
+                    </span>
+                  )}
                   <span className="hidden sm:inline max-w-[110px] truncate">{user.name}</span>
                   <ChevronDown className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
                 </button>
 
                 {userMenuOpen && (
-                  <div className="tb-animate-slide-up absolute right-0 top-full z-40 mt-2 w-60 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2 shadow-xl">
+                  <div className="tb-animate-slide-up absolute right-0 top-full z-40 mt-2 w-64 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2 shadow-xl">
                     <div className="border-b border-[var(--border-hairline)] px-3 py-2.5">
-                      <div className="t-body truncate font-semibold text-[var(--ink-primary)]">
-                        {user.name}
+                      <div className="flex items-center gap-2.5">
+                        {user.avatar && !avatarFailed ? (
+                          <img
+                            src={user.avatar}
+                            alt={user.name || user.email}
+                            onError={() => setAvatarFailed(true)}
+                            className="h-9 w-9 shrink-0 rounded-xl border border-[var(--border-hairline)] object-cover"
+                          />
+                        ) : (
+                          <span className="t-sm flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--ink-primary)] font-semibold text-white">
+                            {avatarInitial}
+                          </span>
+                        )}
+                        <div className="min-w-0">
+                          <div className="t-body truncate font-semibold text-[var(--ink-primary)]">
+                            {user.name}
+                          </div>
+                          <div className="t-sm truncate text-[var(--ink-muted)]">
+                            {user.email || (user.handle ? `@${user.handle}` : user.id)}
+                          </div>
+                        </div>
                       </div>
-                      <div className="t-sm truncate text-[var(--ink-muted)]">{user.email}</div>
-                      <div className="t-sm mt-1 text-[var(--ink-secondary)]">
-                        身份：{user.is_admin ? '平台管理员' : '团队成员'}
+                      <div className="t-sm mt-2 flex flex-wrap items-center gap-1.5 text-[var(--ink-secondary)]">
+                        <span className="rounded-md bg-[var(--bg-subtle)] px-2 py-0.2">
+                          {user.is_admin ? '平台管理员' : '开发者'}
+                        </span>
+                        {activeWorkspace && (
+                          <span className="truncate rounded-md bg-[var(--accent-soft)] px-2 py-0.2 text-[var(--accent)]">
+                            {activeWorkspace.name}
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -210,12 +277,50 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
                         onMouseEnter={() => onPrefetch('console')}
                         onClick={() => {
                           setUserMenuOpen(false);
-                          onNavigate('console');
+                          if (onOpenConsoleTab) onOpenConsoleTab('apps');
+                          else onNavigate('console');
                         }}
                         className="t-sm flex w-full items-center rounded-lg px-3 py-2 text-left font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
                       >
-                        我的工作台
+                        开发者工作台
                       </button>
+                      <button
+                        type="button"
+                        onMouseEnter={() => onPrefetch('console')}
+                        onClick={() => {
+                          setUserMenuOpen(false);
+                          if (onOpenConsoleTab) onOpenConsoleTab('connections');
+                          else onNavigate('console');
+                        }}
+                        className="t-sm flex w-full items-center rounded-lg px-3 py-2 text-left text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
+                      >
+                        通知通道 (飞书 / Webhook)
+                      </button>
+                      <button
+                        type="button"
+                        onMouseEnter={() => onPrefetch('console')}
+                        onClick={() => {
+                          setUserMenuOpen(false);
+                          onOpenWorkspaceSettings();
+                        }}
+                        className="t-sm flex w-full items-center rounded-lg px-3 py-2 text-left text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
+                      >
+                        工作空间与成员
+                      </button>
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onMouseEnter={() => onPrefetch('console')}
+                          onClick={() => {
+                            setUserMenuOpen(false);
+                            if (onOpenConsoleTab) onOpenConsoleTab('admin');
+                            else onNavigate('console');
+                          }}
+                          className="t-sm flex w-full items-center rounded-lg px-3 py-2 text-left font-medium text-[var(--accent)] transition-colors ease-studio hover:bg-[var(--accent-soft)]"
+                        >
+                          平台管理 (OIDC / 全局通道)
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {

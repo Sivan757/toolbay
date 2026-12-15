@@ -124,6 +124,9 @@ func registerManagementAuthRoutes(
 
 	// Auth endpoints (register & login via remote shared PocketBase or local fallback)
 	r.POST("/api/toolbay/auth/register", func(e *core.RequestEvent) error {
+		if cfg != nil && cfg.DisablePasswordLogin {
+			return e.ForbiddenError("已禁用邮箱密码注册，请使用统一登录", nil)
+		}
 		ip := ClientIP(e.Request)
 		if !limiter.allowPerHour("register_ip", ip, 3, 2) {
 			return e.TooManyRequestsError("当前 IP 注册请求过于频繁，请稍后再试", nil)
@@ -189,6 +192,7 @@ func registerManagementAuthRoutes(
 			_ = svc.ConsumeInviteCode(normInviteCode)
 		}
 		_, _ = svc.EnsureUserProfile(&res.User, normInviteCode)
+		_, _ = svc.EnsurePersonalWorkspace(res.User.ID, res.User.Name)
 		_ = svc.RecordTermsAcceptance(&res.User, service.CurrentTermsVersion)
 		return e.JSON(http.StatusCreated, res)
 	})
@@ -209,13 +213,19 @@ func registerManagementAuthRoutes(
 		if err != nil {
 			return e.UnauthorizedError(err.Error(), err)
 		}
+		if cfg != nil && cfg.DisablePasswordLogin && !res.User.IsAdmin {
+			return e.ForbiddenError("已禁用普通邮箱密码登录，请使用统一登录", nil)
+		}
 		_, _ = svc.EnsureUserProfile(&res.User, "")
+		if !strings.HasPrefix(res.User.ID, "superuser:") {
+			_, _ = svc.EnsurePersonalWorkspace(res.User.ID, res.User.Name)
+		}
 		return e.JSON(http.StatusOK, res)
 	})
 
 	authGroup.POST("/oauth/authorize", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
-		if actor != nil && actor.IsScopedToken() {
+		if actor == nil || actor.IsScopedToken() || strings.TrimSpace(actor.WorkspaceID) != "" {
 			return e.ForbiddenError("受限 API Token 无权进行 OAuth 授权", nil)
 		}
 		var body struct {
@@ -271,7 +281,7 @@ func registerManagementAuthRoutes(
 
 	authGroup.POST("/oauth/device/approve", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
-		if actor != nil && actor.IsScopedToken() {
+		if actor == nil || actor.IsScopedToken() || strings.TrimSpace(actor.WorkspaceID) != "" {
 			return e.ForbiddenError("受限 API Token 无权审批设备授权", nil)
 		}
 		var body struct {
@@ -294,7 +304,7 @@ func registerManagementAuthRoutes(
 
 	authGroup.POST("/oauth/sandbox-authorize", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
-		if actor == nil || actor.IsScopedToken() {
+		if actor == nil || actor.IsScopedToken() || strings.TrimSpace(actor.WorkspaceID) != "" {
 			return e.ForbiddenError("受限 API Token 无权进行沙盒访客授权", nil)
 		}
 		var body struct {
@@ -321,7 +331,7 @@ func registerManagementAuthRoutes(
 		if signer == nil {
 			return e.InternalServerError("token signer is unavailable", nil)
 		}
-		code, err := signer.IssueVisitorCode(normSlug, actor.ID, actor.Name, actor.Handle, 2*time.Minute)
+		code, err := signer.IssueVisitorCode(normSlug, actor.ID, actor.Name, actor.Handle, actor.Avatar, 2*time.Minute)
 		if err != nil {
 			return e.InternalServerError("failed to issue visitor auth code", err)
 		}
@@ -333,7 +343,7 @@ func registerManagementAuthRoutes(
 				ID:     actor.ID,
 				Name:   actor.Name,
 				Handle: actor.Handle,
-				Avatar: "",
+				Avatar: actor.Avatar,
 			},
 		})
 	})
@@ -342,11 +352,18 @@ func registerManagementAuthRoutes(
 		actor := ActorFromEvent(e)
 		_, _ = svc.EnsureUserProfile(actor, "")
 		quota, _ := svc.ResolveUserQuota(actor)
+		workspaces, _ := svc.ListWorkspaces(actor, false)
+		if workspaces == nil {
+			workspaces = []service.WorkspaceDTO{}
+		}
+		defaultWSID := svc.ResolveActorDefaultWorkspaceID(actor)
 		resp := map[string]any{
-			"authenticated": true,
-			"user":          actor,
-			"auth_mode":     authProvider.Mode(),
-			"quota":         quota,
+			"authenticated":        true,
+			"user":                 actor,
+			"auth_mode":            authProvider.Mode(),
+			"quota":                quota,
+			"workspaces":           workspaces,
+			"default_workspace_id": defaultWSID,
 		}
 		if actor != nil && actor.IsAdmin {
 			resp["auth_pb_host"] = authProvider.RemoteHost()
@@ -357,7 +374,7 @@ func registerManagementAuthRoutes(
 	// Personal API Tokens management (scoped per user; admins see all)
 	authGroup.GET("/tokens", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
-		if actor == nil || actor.IsScopedToken() {
+		if actor == nil || actor.IsScopedToken() || strings.TrimSpace(actor.WorkspaceID) != "" {
 			return e.ForbiddenError("受限 API Token 无权查看或管理 API Token", nil)
 		}
 		items, err := svc.ListAPITokens(actor)
@@ -369,7 +386,7 @@ func registerManagementAuthRoutes(
 
 	authGroup.POST("/tokens", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
-		if actor == nil || actor.IsScopedToken() {
+		if actor == nil || actor.IsScopedToken() || strings.TrimSpace(actor.WorkspaceID) != "" {
 			return e.ForbiddenError("受限 API Token 无权创建新的 API Token", nil)
 		}
 		var body struct {
@@ -377,6 +394,7 @@ func registerManagementAuthRoutes(
 			Scopes       []string `json:"scopes"`
 			Slug         string   `json:"slug"`
 			AllowedSlugs []string `json:"allowed_slugs"`
+			WorkspaceID  string   `json:"workspace_id"`
 		}
 		if err := json.NewDecoder(io.LimitReader(e.Request.Body, 64*1024)).Decode(&body); err != nil {
 			return e.BadRequestError("invalid JSON payload", err)
@@ -385,16 +403,16 @@ func registerManagementAuthRoutes(
 		if strings.TrimSpace(body.Slug) != "" {
 			allowedSlugs = append(allowedSlugs, body.Slug)
 		}
-		res, err := svc.CreateAPITokenWithOptions(body.Name, body.Scopes, allowedSlugs, actor)
+		res, err := svc.CreateAPITokenWithWorkspace(body.Name, body.Scopes, allowedSlugs, body.WorkspaceID, actor)
 		if err != nil {
-			return handleServiceError(e, err, "tool not found")
+			return handleServiceError(e, err, "tool or workspace not found")
 		}
 		return e.JSON(http.StatusCreated, res)
 	})
 
 	authGroup.DELETE("/tokens/{id}", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
-		if actor == nil || actor.IsScopedToken() {
+		if actor == nil || actor.IsScopedToken() || strings.TrimSpace(actor.WorkspaceID) != "" {
 			return e.ForbiddenError("受限 API Token 无权吊销 API Token", nil)
 		}
 		id := e.Request.PathValue("id")

@@ -29,6 +29,12 @@ func RegisterManagementRoutes(
 	oauthStore := oauth.NewStore()
 	limiter := newRateLimiter()
 	antiSpam := NewAntiSpam(cfg.Secret, cfg.TurnstileSiteKey, cfg.TurnstileSecretKey)
+	if authProvider != nil && signer != nil {
+		authProvider.SetSessionSigner(signer)
+	}
+	if svc != nil && cfg != nil {
+		svc.ConfigureOIDC(cfg)
+	}
 
 	// Public discovery, skill, and CLI distribution routes
 	r.GET("/.well-known/oauth-authorization-server", func(e *core.RequestEvent) error {
@@ -138,13 +144,15 @@ func RegisterManagementRoutes(
 	adminGroup := authGroup.Group("/admin")
 	adminGroup.BindFunc(func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
-		if actor == nil || !actor.IsAdmin || actor.IsScopedToken() {
+		if actor == nil || !actor.IsAdmin || actor.IsScopedToken() || strings.TrimSpace(actor.WorkspaceID) != "" {
 			return e.ForbiddenError("需要管理员权限", nil)
 		}
 		return e.Next()
 	})
 
 	registerManagementAuthRoutes(r, authGroup, svc, authProvider, signer, cfg, oauthStore, limiter, antiSpam)
+	registerManagementOIDCRoutes(r, authGroup, adminGroup, svc, signer, cfg, limiter)
+	registerManagementWorkspaceRoutes(authGroup, svc)
 	registerManagementToolRoutes(authGroup, svc, signer, limiter)
 	registerManagementDataRoutes(authGroup, svc, cfg)
 	registerManagementAppAPIRoutes(authGroup, appsGroup, svc)
@@ -261,6 +269,7 @@ func buildPublicConfigMap(cfg *config.Config, svc *service.Service) map[string]a
 		sandboxWildcardScheme string
 		turnstileSiteKey      string
 		authMode              = "local_pb"
+		passwordLoginEnabled  = true
 		customDomains         = map[string]string{}
 	)
 	if cfg != nil {
@@ -269,11 +278,18 @@ func buildPublicConfigMap(cfg *config.Config, svc *service.Service) map[string]a
 		sandboxWildcardDomain = cfg.SandboxWildcardDomain
 		sandboxWildcardScheme = cfg.SandboxWildcardScheme
 		turnstileSiteKey = strings.TrimSpace(cfg.TurnstileSiteKey)
+		passwordLoginEnabled = !cfg.DisablePasswordLogin
 		if strings.TrimSpace(cfg.AuthPBURL) != "" {
 			authMode = "remote_pb"
 		}
 		if cfg.CustomDomains != nil {
 			customDomains = cfg.CustomDomains
+		}
+	}
+	oidcProviders := []service.PublicOIDCProviderDTO{}
+	if svc != nil {
+		if items, err := svc.ListPublicOIDCProviders(); err == nil && items != nil {
+			oidcProviders = items
 		}
 	}
 	return map[string]any{
@@ -284,7 +300,9 @@ func buildPublicConfigMap(cfg *config.Config, svc *service.Service) map[string]a
 		"custom_domains":          customDomains,
 		"version":                 config.AppVersion,
 		"auth_mode":               authMode,
-		"registration_enabled":    true,
+		"registration_enabled":    passwordLoginEnabled,
+		"password_login_enabled":  passwordLoginEnabled,
+		"oidc_providers":          oidcProviders,
 		"turnstile_site_key":      turnstileSiteKey,
 		"require_invite":          settings.RequireInvite,
 		"default_max_tools":       settings.DefaultMaxTools,

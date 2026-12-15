@@ -80,6 +80,12 @@ func EnsureSchema(app core.App, cfg *config.Config) error {
 	if err := ensureWebhookDeliveriesCollection(app); err != nil {
 		return err
 	}
+	if err := EnsureAuthWorkspaceSchema(app); err != nil {
+		return err
+	}
+	if err := EnsureNotificationSchema(app); err != nil {
+		return err
+	}
 	if cfg.AuthPBURL == "" {
 		if err := ensureLocalUsersRegistration(app); err != nil {
 			return err
@@ -205,8 +211,16 @@ func ensureToolsCollection(app core.App) (*core.Collection, error) {
 			existing.Fields.Add(&core.TextField{Name: "api_spec", Max: 131072})
 			changed = true
 		}
+		if existing.Fields.GetByName("workspace_id") == nil {
+			existing.Fields.Add(&core.TextField{Name: "workspace_id", Max: 80})
+			changed = true
+		}
 		if ownerAdded {
 			existing.AddIndex("idx_tb_tools_owner", false, "owner_id", "")
+		}
+		if existing.GetIndex("idx_tb_tools_workspace") == "" {
+			existing.AddIndex("idx_tb_tools_workspace", false, "workspace_id", "")
+			changed = true
 		}
 		if existing.GetIndex("idx_tb_tools_vis_pin_upd") == "" {
 			existing.AddIndex("idx_tb_tools_vis_pin_upd", false, "visibility, pinned, updated", "")
@@ -229,6 +243,7 @@ func ensureToolsCollection(app core.App) (*core.Collection, error) {
 		&core.TextField{Name: "owner_id", Max: 80},
 		&core.TextField{Name: "owner_name", Max: 120},
 		&core.TextField{Name: "owner_email", Max: 160},
+		&core.TextField{Name: "workspace_id", Max: 80},
 		&core.TextField{Name: "access_code_hash", Max: 128},
 		&core.NumberField{Name: "active_version", OnlyInt: true},
 		&core.NumberField{Name: "latest_version", OnlyInt: true},
@@ -256,6 +271,7 @@ func ensureToolsCollection(app core.App) (*core.Collection, error) {
 	)
 	col.AddIndex("idx_tb_tools_slug", true, "slug", "")
 	col.AddIndex("idx_tb_tools_owner", false, "owner_id", "")
+	col.AddIndex("idx_tb_tools_workspace", false, "workspace_id", "")
 	col.AddIndex("idx_tb_tools_vis_pin_upd", false, "visibility, pinned, updated", "")
 
 	if err := app.Save(col); err != nil {
@@ -387,6 +403,10 @@ func ensureAPITokensCollection(app core.App) error {
 			existing.Fields.Add(&core.JSONField{Name: "allowed_slugs", MaxSize: 32768})
 			changed = true
 		}
+		if existing.Fields.GetByName("workspace_id") == nil {
+			existing.Fields.Add(&core.TextField{Name: "workspace_id", Max: 80})
+			changed = true
+		}
 		if ownerAdded {
 			existing.AddIndex("idx_tb_api_tokens_owner", false, "owner_id", "")
 		}
@@ -407,6 +427,7 @@ func ensureAPITokensCollection(app core.App) error {
 		&core.TextField{Name: "owner_role", Max: 32},
 		&core.JSONField{Name: "scopes", MaxSize: 65536},
 		&core.JSONField{Name: "allowed_slugs", MaxSize: 32768},
+		&core.TextField{Name: "workspace_id", Max: 80},
 		&core.TextField{Name: "last_used_at", Max: 64},
 		&core.AutodateField{Name: "created", OnCreate: true},
 	)
@@ -514,6 +535,30 @@ func ensureUserProfilesCollection(app core.App) error {
 			existing.Fields.Add(&core.TextField{Name: "terms_version", Max: 32})
 			changed = true
 		}
+		if existing.Fields.GetByName("handle") == nil {
+			existing.Fields.Add(&core.TextField{Name: "handle", Max: 64})
+			changed = true
+		}
+		if existing.Fields.GetByName("avatar_url") == nil {
+			existing.Fields.Add(&core.TextField{Name: "avatar_url", Max: 500})
+			changed = true
+		}
+		if existing.Fields.GetByName("platform_role") == nil {
+			existing.Fields.Add(&core.SelectField{Name: "platform_role", Values: []string{"user", "admin"}, MaxSelect: 1})
+			changed = true
+		}
+		if existing.Fields.GetByName("status") == nil {
+			existing.Fields.Add(&core.SelectField{Name: "status", Values: []string{"active", "suspended"}, MaxSelect: 1})
+			changed = true
+		}
+		if existing.Fields.GetByName("default_workspace_id") == nil {
+			existing.Fields.Add(&core.TextField{Name: "default_workspace_id", Max: 80})
+			changed = true
+		}
+		if existing.GetIndex("idx_tb_user_profiles_email") == "" {
+			existing.AddIndex("idx_tb_user_profiles_email", false, "email", "")
+			changed = true
+		}
 		if changed {
 			return app.Save(existing)
 		}
@@ -525,6 +570,11 @@ func ensureUserProfilesCollection(app core.App) error {
 		&core.TextField{Name: "user_id", Required: true, Max: 80},
 		&core.TextField{Name: "email", Max: 160},
 		&core.TextField{Name: "name", Max: 120},
+		&core.TextField{Name: "handle", Max: 64},
+		&core.TextField{Name: "avatar_url", Max: 500},
+		&core.SelectField{Name: "platform_role", Values: []string{"user", "admin"}, MaxSelect: 1},
+		&core.SelectField{Name: "status", Values: []string{"active", "suspended"}, MaxSelect: 1},
+		&core.TextField{Name: "default_workspace_id", Max: 80},
 		&core.TextField{Name: "invited_by_code", Max: 64},
 		&core.TextField{Name: "terms_accepted_at", Max: 64},
 		&core.TextField{Name: "terms_version", Max: 32},
@@ -536,6 +586,7 @@ func ensureUserProfilesCollection(app core.App) error {
 	)
 	col.AddIndex("idx_tb_user_profiles_user_id", true, "user_id", "")
 	col.AddIndex("idx_tb_user_profiles_invited_by", false, "invited_by_code", "")
+	col.AddIndex("idx_tb_user_profiles_email", false, "email", "")
 	return app.Save(col)
 }
 

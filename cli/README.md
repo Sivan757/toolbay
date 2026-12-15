@@ -67,13 +67,14 @@ toolbay login --server https://toolbay.kapukapu.cn --device
 ## Deploy & Manage Micro-Apps
 
 ```bash
-# Deploy (optionally protect with a 4-32 char passcode, ACLs, proxy allowlist, OG image, cached card thumbnail, search indexing, or declarative API spec)
-toolbay deploy ./index.html --slug team-lunch --name "团队午餐拼单" --allow-index true
+# Deploy (optionally target a workspace or configure passcode, ACLs, proxy allowlist, OG image, cached card thumbnail, search indexing, or declarative API spec)
+toolbay deploy ./index.html --slug team-lunch --workspace zealwon --name "团队午餐拼单" --allow-index true
 toolbay deploy ./dist --slug plugin-market --table-acl "submissions:append_only" --kv-readonly true --proxy-allow "api.github.com/repos/*" --og-image ./og.png --thumbnail ./thumb.webp --api-spec ./toolbay.api.json
 toolbay deploy ./dist --slug weekly-report --visibility private --passcode 8899 --allow-index false --no-thumbnail
 
 # List, inspect versions, rollback, and configure sharing, remix, proxy allowlist, OG card, cached thumbnails & search indexing opt-in
 toolbay ls --json
+toolbay ls --workspace zealwon --json
 toolbay versions team-lunch
 toolbay rollback team-lunch 1
 toolbay share team-lunch --visibility public --clear-passcode --readonly false --kv-readonly true --allow-remix true --allow-index true
@@ -131,6 +132,34 @@ toolbay webhook toggle team-lunch <id> --disable   # or --enable / --enabled tru
 toolbay webhook test team-lunch <id>
 toolbay webhook rm team-lunch <id>
 
+# Explicit Workspaces & Team RBAC (owner | admin | developer | viewer)
+toolbay ws ls --json                                      # alias: toolbay workspaces
+toolbay ws create --slug zealwon --name "Zealwon Team" --json
+toolbay ws members zealwon --json
+toolbay ws member add zealwon --email bob@example.com --role developer --json
+toolbay ws member role zealwon <user-id> --role admin --json
+toolbay ws member rm zealwon <user-id> --json
+
+# Reusable Notification Channels (Connections: user | workspace | platform)
+toolbay conn ls --scope workspace --workspace <ws-id> --json   # alias: toolbay connections
+toolbay conn add --name "拼好饭通知群" --type feishu_webhook --scope workspace --workspace <ws-id> \
+                 --url "https://open.feishu.cn/open-apis/bot/v2/hook/..." --secret "<optional-sign-secret>" --json
+toolbay conn test <conn-id> --json
+toolbay conn rm <conn-id> --json
+
+# Scheduled Cron & Event Notification Rules + Delivery Logs
+toolbay notify ls meal --json
+toolbay notify add meal --name "拼好饭点餐提醒" --conn <conn-id> \
+                   --cron "30 10 * * 1,2,4" --tz Asia/Shanghai --format card \
+                   --title "🍱 拼好饭提醒 · {{now.weekday}}" \
+                   --body "今天（{{now.date}}）记得及时登记拼好饭！当前已登记：{{table.count}} 条" \
+                   --link "https://toolbay-app.example.com/t/meal/" --link-text "立即打开拼好饭" \
+                   --kv-keys config --table orders --json
+toolbay notify test meal <rule-id> --json
+toolbay notify logs meal --rule <rule-id> --limit 20 --json
+toolbay notify toggle meal <rule-id> --disable --json
+toolbay notify rm meal <rule-id> --json
+
 # Scoped Personal API Tokens for CI/CD
 toolbay token ls --json
 toolbay token create --name "ci-market" --slug plugin-market --scope deploy,data:read --json
@@ -140,10 +169,12 @@ toolbay token revoke <id> --json
 toolbay blobs ls plugin-market --json
 toolbay blobs rm plugin-market eslint-helper 1.0.0 --json
 
-# Admin system health, storage GC & SQLite backup (admin role required)
+# Admin system health, storage GC, SQLite backup & OIDC providers (admin role required)
 toolbay admin status --json
 toolbay admin gc --min-age-minutes 60 --json
 toolbay admin backup -o ./toolbay-backup.db --json
+toolbay admin oidc ls --json
+toolbay admin oidc test <provider-id> --json
 ```
 
 ## `window.ToolBay` Key SDK Additions
@@ -153,7 +184,7 @@ toolbay admin backup -o ./toolbay-backup.db --json
 - Custom Domains: `custom_domains` from `/api/toolbay/public/config` (configured via `TOOLBAY_CUSTOM_DOMAINS`) is automatically honored by `toolbay ls`, `deploy`, `share`, and `remix`.
 - `ToolBay.track(event, props?)` — record 2–3 key interaction events with optional structured dimension properties (e.g. `ToolBay.track('one_click_import', { plugin, mode })`) for multi-dimensional `toolbay stats --group-by` funnels.
 - `await ToolBay.feedback({ kind, rating, content, contact })` — submit versioned user feedback viewable via `toolbay feedback`.
-- `ToolBay.auth` (`getUser()`, `login(redirectPath?)`, `logout()`) — sandbox-aware user identity helpers (`await ToolBay.auth.getUser()` returns the signed-in user or `null`) without exposing Studio cookies to third-party scripts.
+- `ToolBay.auth` (`getUser()`, `login(redirectPath?)`, `logout()`) — sandbox-aware user identity helpers (`await ToolBay.auth.getUser()` returns `{ id, name, handle, avatar }` or `null`, with profile avatars synced from Platform OIDC / Feishu OAuth2 login) without exposing Studio cookies to third-party scripts.
 - `ToolBay.blobs` (`upload(packageId, version, file)`, `versions(packageId)`, `list()`, `remove(packageId, version)`) — owner-bound immutable `.zip` / `.tar.gz` / `.tgz` package release hosting with public `GET /_blobs/{slug}/{pkg}/versions.json` manifests and CLI inspection (`toolbay blobs ls|rm`).
 - `await ToolBay.proxy.githubRepo(owner, repo)` — safe cached GitHub repository metadata proxy (`GET /_proxy/github/repos/{owner}/{repo}`) gated by per-app `proxy_allow` allowlists (`--proxy-allow api.github.com/repos/*` or `--proxy-allow none`).
 - `ToolBay.pwa` (`isStandalone()`, `canInstall()`, `promptInstall()`, `onInstallable(cb)`) — built-in PWA installability helpers paired with auto-generated micro-app `manifest.webmanifest` and versioned `sw.js` offline caching.

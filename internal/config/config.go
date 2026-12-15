@@ -38,6 +38,21 @@ type Config struct {
 	MaxBlobBytes          int64
 	MaxBlobTotalBytes     int64
 	AllowPrivateWebhooks  bool
+	OIDCSlug              string
+	OIDCName              string
+	OIDCType              string
+	OIDCIssuer            string
+	OIDCClientID          string
+	OIDCClientSecret      string
+	OIDCScopes            string
+	OIDCAutoRegister      bool
+	OIDCAutoLinkEmail     bool
+	OIDCAdminEmails       []string
+	OIDCAdminRoles        []string
+	OIDCProvidersJSON     string
+	DisablePasswordLogin  bool
+	SessionTTLHours       int
+	NotifyTickSeconds     int
 }
 
 // Load reads configuration from environment variables and ensures persistent secret setup.
@@ -93,6 +108,21 @@ func Load() (*Config, error) {
 		MaxBlobBytes:          envInt64("TOOLBAY_MAX_BLOB_BYTES", 15*1024*1024),
 		MaxBlobTotalBytes:     envInt64("TOOLBAY_MAX_BLOB_TOTAL_BYTES", 200*1024*1024),
 		AllowPrivateWebhooks:  envBool("TOOLBAY_ALLOW_PRIVATE_WEBHOOKS", false),
+		OIDCSlug:              strings.ToLower(envOrDefault("TOOLBAY_OIDC_SLUG", "oidc")),
+		OIDCName:              envOrDefault("TOOLBAY_OIDC_NAME", "SSO 登录"),
+		OIDCType:              strings.ToLower(envOrDefault("TOOLBAY_OIDC_TYPE", "oidc")),
+		OIDCIssuer:            strings.TrimRight(strings.TrimSpace(os.Getenv("TOOLBAY_OIDC_ISSUER")), "/"),
+		OIDCClientID:          strings.TrimSpace(os.Getenv("TOOLBAY_OIDC_CLIENT_ID")),
+		OIDCClientSecret:      strings.TrimSpace(os.Getenv("TOOLBAY_OIDC_CLIENT_SECRET")),
+		OIDCScopes:            envOrDefault("TOOLBAY_OIDC_SCOPES", "openid profile email"),
+		OIDCAutoRegister:      envBool("TOOLBAY_OIDC_AUTO_REGISTER", true),
+		OIDCAutoLinkEmail:     envBool("TOOLBAY_OIDC_AUTO_LINK_EMAIL", true),
+		OIDCAdminEmails:       ParseCSVList(os.Getenv("TOOLBAY_OIDC_ADMIN_EMAILS"), true),
+		OIDCAdminRoles:        ParseCSVList(os.Getenv("TOOLBAY_OIDC_ADMIN_ROLES"), false),
+		OIDCProvidersJSON:     strings.TrimSpace(os.Getenv("TOOLBAY_OIDC_PROVIDERS_JSON")),
+		DisablePasswordLogin:  envBool("TOOLBAY_DISABLE_PASSWORD_LOGIN", false),
+		SessionTTLHours:       envInt("TOOLBAY_SESSION_TTL_HOURS", 168),
+		NotifyTickSeconds:     clampInt(envInt("TOOLBAY_NOTIFY_TICK_SECONDS", 15), 5, 60),
 	}, nil
 }
 
@@ -211,4 +241,39 @@ func envBool(key string, fallback bool) bool {
 		return fallback
 	}
 	return v == "1" || v == "true" || v == "yes" || v == "on"
+}
+
+// ParseCSVList splits a comma-separated string into unique trimmed non-empty entries.
+func ParseCSVList(raw string, lower bool) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	seen := make(map[string]struct{}, len(parts))
+	for _, part := range parts {
+		v := strings.TrimSpace(part)
+		if lower {
+			v = strings.ToLower(v)
+		}
+		if v == "" {
+			continue
+		}
+		if _, dup := seen[v]; dup {
+			continue
+		}
+		seen[v] = struct{}{}
+		out = append(out, v)
+	}
+	return out
+}
+
+func clampInt(v, minVal, maxVal int) int {
+	if v < minVal {
+		return minVal
+	}
+	if v > maxVal {
+		return maxVal
+	}
+	return v
 }

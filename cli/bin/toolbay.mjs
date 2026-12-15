@@ -45,6 +45,8 @@ const BOOLEAN_FLAGS = new Set([
   'disable',
   'offline',
   'no-skill',
+  'all',
+  'mention-all',
 ]);
 
 const REPEATABLE_FLAGS = new Set(['where']);
@@ -114,20 +116,21 @@ Usage:
   toolbay logout
   toolbay whoami [--json]
 
-  toolbay deploy <file-or-dir> --slug <slug> [--name <title>] [--desc <text>]
-                 [--category <cat>] [--changelog <text>] [--visibility public|private]
-                 [--passcode <code>] [--allow-cdn] [--allow-index true|false]
-                 [--table-acl <table:mode,...>] [--kv-readonly true|false]
-                 [--proxy-allow <pattern|none>] [--og-image <file>]
-                 [--thumbnail <file> | --auto-thumbnail | --no-thumbnail]
+  toolbay deploy <file-or-dir> --slug <slug> [--workspace <ws-slug>] [--name <title>]
+                 [--desc <text>] [--category <cat>] [--changelog <text>]
+                 [--visibility public|private] [--passcode <code>] [--allow-cdn]
+                 [--allow-index true|false] [--table-acl <table:mode,...>]
+                 [--kv-readonly true|false] [--proxy-allow <pattern|none>]
+                 [--og-image <file>] [--thumbnail <file> | --auto-thumbnail | --no-thumbnail]
                  [--chrome <path>] [--wait <ms>] [--api-spec <file>] [--json]
-  toolbay ls [--mine] [--json]
+  toolbay ls [--mine] [--workspace <ws-slug>] [--json]
   toolbay versions <slug> [--json]
   toolbay rollback <slug> <version> [--json]
-  toolbay share <slug> [--visibility public|private] [--passcode <code>]
-                [--clear-passcode] [--readonly true|false] [--kv-readonly true|false]
-                [--allow-remix true|false] [--allow-index true|false]
-                [--proxy-allow <patterns|none>] [--og-image <file>] [--clear-og-image]
+  toolbay share <slug> [--visibility public|private] [--workspace <ws-id>]
+                [--passcode <code>] [--clear-passcode] [--readonly true|false]
+                [--kv-readonly true|false] [--allow-remix true|false]
+                [--allow-index true|false] [--proxy-allow <patterns|none>]
+                [--og-image <file>] [--clear-og-image]
                 [--thumbnail <file>] [--clear-thumbnail] [--json]
   toolbay thumbnail set <slug> <file> [--version <n>] [--json]
   toolbay thumbnail capture <slug> [--version <n>] [--wait <ms>] [--chrome <path>] [--json]
@@ -171,6 +174,36 @@ Usage:
   toolbay webhook test <slug> <id> [--json]
   toolbay webhook rm <slug> <id> [--json]
 
+  toolbay ws|workspaces ls [--all] [--json]
+  toolbay ws|workspaces create --slug <slug> --name <name> [--desc <text>] [--json]
+  toolbay ws|workspaces show <ws-slug> [--json]
+  toolbay ws|workspaces update <ws-slug> [--name <name>] [--desc <text>] [--json]
+  toolbay ws|workspaces rm <ws-slug> [--json]
+  toolbay ws|workspaces members <ws-slug> [--json]
+  toolbay ws|workspaces member add <ws-slug> (--email <email>|--user-id <id>) --role <owner|admin|developer|viewer> [--json]
+  toolbay ws|workspaces member role <ws-slug> <user-id> --role <owner|admin|developer|viewer> [--json]
+  toolbay ws|workspaces member rm <ws-slug> <user-id> [--json]
+
+  toolbay conn|connections ls [--scope user|workspace|platform] [--workspace <ws-id>] [--json]
+  toolbay conn|connections add --name <name> --type <feishu_webhook|generic_webhook>
+                               --scope <user|workspace|platform> [--workspace <ws-id>]
+                               --url <url> [--secret <secret>] [--desc <text>] [--disable] [--json]
+  toolbay conn|connections toggle <id> (--enable|--disable|--enabled true|false) [--json]
+  toolbay conn|connections test <id> [--json]
+  toolbay conn|connections rm <id> [--json]
+
+  toolbay notify ls <slug> [--json]
+  toolbay notify add <slug> --name <name> --conn <conn-id>
+                     (--cron "<5-field>" [--tz Asia/Shanghai] | --events <e1,e2>)
+                     [--format card|text|markdown] --title <title> --body <body>
+                     [--link <url>] [--link-text <label>] [--mention-all]
+                     [--kv-keys <k1,k2>] [--table <name>] [--table-limit <n>]
+                     [--condition <json|@file>] [--desc <text>] [--disable] [--json]
+  toolbay notify toggle <slug> <rule-id> (--enable|--disable|--enabled true|false) [--json]
+  toolbay notify test <slug> <rule-id> [--json]
+  toolbay notify logs <slug> [--rule <rule-id>] [--limit <n>] [--json]
+  toolbay notify rm <slug> <rule-id> [--json]
+
   toolbay token ls [--json]
   toolbay token create [--name "..."] [--slug <slug>] [--scope <s1,s2>] [--json]
   toolbay token revoke <id> [--json]
@@ -181,6 +214,9 @@ Usage:
   toolbay admin status [--json]
   toolbay admin gc [--min-age-minutes <n>] [--json]
   toolbay admin backup [-o, --output <file>] [--json]
+  toolbay admin oidc ls [--json]
+  toolbay admin oidc test <id> [--json]
+  toolbay admin oidc rm <id> [--json]
 
   toolbay stack <up|init|status|logs|stop|restart|upgrade|down>
                 [--dir ./toolbay-stack] [--mode stack|standalone]
@@ -248,8 +284,8 @@ function printSDKGuide() {
   ToolBay.track(event, props?)                               -> send custom analytics event (with optional props)
   await ToolBay.feedback({ kind, rating, content, contact }) -> kind: 'bug'|'idea'|'praise'|'other'
 
-  await ToolBay.auth.getUser()                               -> current authenticated ToolBay user or null
-  ToolBay.auth.login(redirectPath?)                          -> redirect / start ToolBay login flow
+  await ToolBay.auth.getUser()                               -> { id, name, handle, avatar } | null
+  ToolBay.auth.login(redirectPath?)                          -> redirect / start ToolBay login flow (supports OIDC/Feishu SSO)
   await ToolBay.auth.logout()                                -> clear sandbox auth session
 
   await ToolBay.blobs.upload(packageId, version, file)       -> upload owner-bound immutable .zip/.tar.gz/.tgz release
@@ -503,7 +539,13 @@ async function main() {
           update_available: updateAvailable,
         });
       } else {
-        console.log(`${me.user.name} <${me.user.email}> [${me.user.role}] @ ${server}`);
+        console.log(`${me.user.name} <${me.user.email || '-'}> [${me.user.role}] @ ${server}`);
+        if (Array.isArray(me.workspaces) && me.workspaces.length > 0) {
+          const wsSummary = me.workspaces
+            .map((w) => `${w.slug}(${w.my_role || w.kind || 'member'})`)
+            .join(', ');
+          console.log(`工作空间：${wsSummary}`);
+        }
         if (me.quota) {
           if (me.quota.is_unlimited) {
             console.log(`配额：不限（管理员 · 当前已有 ${me.quota.used_tools} 个应用）`);
@@ -547,6 +589,18 @@ async function main() {
         visibility: typeof flags.visibility === 'string' ? flags.visibility : '',
         allowCdn: Boolean(flags['allow-cdn']),
       };
+      if (flags.workspace !== undefined) {
+        if (typeof flags.workspace !== 'string' || !flags.workspace.trim()) {
+          throw new Error('--workspace requires a workspace slug');
+        }
+        deployOpts.workspace = flags.workspace.trim();
+      }
+      if (flags['workspace-id'] !== undefined) {
+        if (typeof flags['workspace-id'] !== 'string' || !flags['workspace-id'].trim()) {
+          throw new Error('--workspace-id requires a workspace ID');
+        }
+        deployOpts.workspaceId = flags['workspace-id'].trim();
+      }
       if (typeof flags.passcode === 'string') {
         deployOpts.passcode = flags.passcode;
       }
@@ -667,9 +721,13 @@ async function main() {
       requireToken(cfg);
       const client = new ToolBayClient(server, cfg.token);
       const scope = flags.mine ? 'mine' : 'all';
+      if (flags.workspace === true) {
+        throw new Error('--workspace requires a workspace ID or slug');
+      }
+      const workspace = typeof flags.workspace === 'string' ? flags.workspace.trim() : '';
       const [pubCfg, res] = await Promise.all([
         client.getPublicConfig().catch(() => null),
-        client.listTools(scope),
+        client.listTools(scope, workspace),
       ]);
       if (flags.json) {
         outJSON(res);
@@ -677,9 +735,12 @@ async function main() {
       }
       for (const t of res.items || []) {
         const url = buildToolURL(pubCfg, t.slug, 0, server);
+        const wsBadge = t.workspace_slug ? ` @${t.workspace_slug}` : '';
         const statusBadge =
           t.lifecycle_status && t.lifecycle_status !== 'active' ? ` [${t.lifecycle_status}]` : '';
-        console.log(`${t.slug.padEnd(20)} v${String(t.active_version).padEnd(3)} ${t.name}${statusBadge}  ->  ${url}`);
+        console.log(
+          `${t.slug.padEnd(20)} v${String(t.active_version).padEnd(3)} ${t.name}${wsBadge}${statusBadge}  ->  ${url}`
+        );
       }
       return;
     }
@@ -766,6 +827,12 @@ async function main() {
       if (flags['proxy-allow'] !== undefined) {
         patch.proxy_allow = parseProxyAllowFlag(flags['proxy-allow']);
       }
+      if (flags.workspace !== undefined) {
+        if (typeof flags.workspace !== 'string' || !flags.workspace.trim()) {
+          throw new Error('--workspace requires a target workspace ID');
+        }
+        patch.workspace_id = flags.workspace.trim();
+      }
       let ogImagePath = '';
       if (flags['og-image'] !== undefined) {
         if (typeof flags['og-image'] !== 'string' || !flags['og-image'].trim()) {
@@ -777,7 +844,7 @@ async function main() {
       const hasPatch = Object.keys(patch).length > 0;
       if (!hasPatch && !ogImagePath && !clearOgImage && !thumbImagePath && !clearThumbImage) {
         throw new Error(
-          'Specify at least one option: --visibility, --passcode, --clear-passcode, --readonly, --kv-readonly, --allow-remix, --allow-index, --proxy-allow, --og-image, --clear-og-image, --thumbnail, or --clear-thumbnail'
+          'Specify at least one option: --visibility, --workspace, --passcode, --clear-passcode, --readonly, --kv-readonly, --allow-remix, --allow-index, --proxy-allow, --og-image, --clear-og-image, --thumbnail, or --clear-thumbnail'
         );
       }
       const client = new ToolBayClient(server, cfg.token);
@@ -1676,6 +1743,618 @@ async function main() {
       );
     }
 
+    case 'ws':
+    case 'workspace':
+    case 'workspaces': {
+      requireToken(cfg);
+      const sub = positionals[1];
+      const client = new ToolBayClient(server, cfg.token);
+
+      if (sub === 'ls' || sub === 'list') {
+        const res = await client.listWorkspaces({ all: Boolean(flags.all) });
+        if (flags.json) {
+          outJSON(res);
+          return;
+        }
+        const items = res.items || [];
+        if (items.length === 0) {
+          console.log('暂无工作空间');
+          return;
+        }
+        for (const ws of items) {
+          const role = ws.my_role ? ` role=${ws.my_role}` : '';
+          const counts =
+            ws.tool_count !== undefined || ws.member_count !== undefined
+              ? `  apps=${ws.tool_count ?? 0} members=${ws.member_count ?? 0}`
+              : '';
+          const sys = ws.is_system ? ' [system]' : '';
+          console.log(
+            `${ws.slug.padEnd(22)} ${String(ws.kind || 'team').padEnd(9)} ${ws.name}${sys}${role}${counts}  (id=${ws.id})`
+          );
+        }
+        return;
+      }
+
+      if (sub === 'create') {
+        const slug = typeof flags.slug === 'string' ? flags.slug.trim() : '';
+        const name = typeof flags.name === 'string' ? flags.name.trim() : '';
+        if (!slug || !name) {
+          throw new Error(
+            'Usage: toolbay ws create --slug <slug> --name <name> [--desc <text>] [--json]'
+          );
+        }
+        const desc =
+          typeof flags.desc === 'string'
+            ? flags.desc.trim()
+            : typeof flags.description === 'string'
+              ? flags.description.trim()
+              : '';
+        const payload = { slug, name };
+        if (desc) payload.description = desc;
+        const res = await client.createWorkspace(payload);
+        if (flags.json) {
+          outJSON(res);
+          return;
+        }
+        const ws = res.workspace || res;
+        console.log(`已创建工作空间：${ws.name} (${ws.slug}, id=${ws.id})`);
+        return;
+      }
+
+      if (sub === 'show' || sub === 'get') {
+        const target = positionals[2];
+        if (!target) throw new Error('Usage: toolbay ws show <id-or-slug> [--json]');
+        const res = await client.getWorkspace(target);
+        if (flags.json) {
+          outJSON(res);
+          return;
+        }
+        const ws = res.workspace || res;
+        console.log(`${ws.name} (${ws.slug}) [${ws.kind || 'team'}]`);
+        console.log(`  ID:     ${ws.id}`);
+        if (ws.my_role) console.log(`  角色:   ${ws.my_role}`);
+        if (ws.description) console.log(`  描述:   ${ws.description}`);
+        console.log(`  成员数: ${ws.member_count ?? '-'} · 应用数: ${ws.tool_count ?? '-'}`);
+        return;
+      }
+
+      if (sub === 'update') {
+        const target = positionals[2];
+        if (!target) {
+          throw new Error('Usage: toolbay ws update <id-or-slug> [--name <name>] [--desc <text>] [--json]');
+        }
+        const patch = {};
+        if (typeof flags.name === 'string' && flags.name.trim()) patch.name = flags.name.trim();
+        if (typeof flags.desc === 'string') patch.description = flags.desc.trim();
+        else if (typeof flags.description === 'string') patch.description = flags.description.trim();
+        if (Object.keys(patch).length === 0) {
+          throw new Error('Specify --name and/or --desc to update workspace');
+        }
+        const res = await client.updateWorkspace(target, patch);
+        if (flags.json) {
+          outJSON(res);
+          return;
+        }
+        const ws = res.workspace || res;
+        console.log(`已更新工作空间：${ws.name} (${ws.slug})`);
+        return;
+      }
+
+      if (sub === 'rm' || sub === 'delete') {
+        const target = positionals[2];
+        if (!target) throw new Error('Usage: toolbay ws rm <id-or-slug> [--json]');
+        const res = await client.deleteWorkspace(target);
+        if (flags.json) {
+          outJSON(res);
+        } else {
+          console.log(`已删除工作空间：${target}`);
+        }
+        return;
+      }
+
+      if (sub === 'members' && positionals[2] && !['add', 'role', 'rm'].includes(positionals[2])) {
+        const wsTarget = positionals[2];
+        const res = await client.listWorkspaceMembers(wsTarget);
+        if (flags.json) {
+          outJSON(res);
+          return;
+        }
+        const items = res.items || [];
+        if (items.length === 0) {
+          console.log(`工作空间 ${wsTarget} 暂无成员`);
+          return;
+        }
+        for (const m of items) {
+          console.log(
+            `${String(m.role || '').padEnd(10)} ${m.name || m.email || m.user_id} <${m.email || '-'}>  (user_id=${m.user_id})`
+          );
+        }
+        return;
+      }
+
+      if (sub === 'member' || (sub === 'members' && ['add', 'role', 'rm'].includes(positionals[2]))) {
+        const action = positionals[2];
+        const wsTarget = positionals[3];
+        const validRoles = ['owner', 'admin', 'developer', 'viewer'];
+
+        if (action === 'add' && wsTarget) {
+          const email = typeof flags.email === 'string' ? flags.email.trim() : '';
+          const userId = typeof flags['user-id'] === 'string' ? flags['user-id'].trim() : '';
+          const role = typeof flags.role === 'string' ? flags.role.trim().toLowerCase() : 'developer';
+          if (!email && !userId) {
+            throw new Error(
+              'Usage: toolbay ws member add <ws-slug> (--email <email> | --user-id <id>) --role <owner|admin|developer|viewer> [--json]'
+            );
+          }
+          if (!validRoles.includes(role)) {
+            throw new Error(`Invalid --role "${role}". Expected one of: ${validRoles.join(', ')}`);
+          }
+          const payload = { role };
+          if (email) payload.email = email;
+          if (userId) payload.user_id = userId;
+          const res = await client.addWorkspaceMember(wsTarget, payload);
+          if (flags.json) {
+            outJSON(res);
+            return;
+          }
+          const m = res.member || res;
+          console.log(
+            `已添加成员到 ${wsTarget}：${m.name || m.email || m.user_id} [${m.role}]`
+          );
+          return;
+        }
+
+        if (action === 'role' && wsTarget && positionals[4]) {
+          const userId = positionals[4];
+          const role = typeof flags.role === 'string' ? flags.role.trim().toLowerCase() : '';
+          if (!validRoles.includes(role)) {
+            throw new Error(`Invalid --role "${role}". Expected one of: ${validRoles.join(', ')}`);
+          }
+          const res = await client.updateWorkspaceMember(wsTarget, userId, role);
+          if (flags.json) {
+            outJSON(res);
+            return;
+          }
+          const m = res.member || res;
+          console.log(`已更新成员角色 (${wsTarget})：${m.user_id || userId} -> ${m.role || role}`);
+          return;
+        }
+
+        if (action === 'rm' && wsTarget && positionals[4]) {
+          const userId = positionals[4];
+          const res = await client.removeWorkspaceMember(wsTarget, userId);
+          if (flags.json) {
+            outJSON(res);
+          } else {
+            console.log(`已从 ${wsTarget} 移除成员：${userId}`);
+          }
+          return;
+        }
+      }
+
+      throw new Error(
+        'Usage:\n  toolbay ws ls [--all] [--json]\n  toolbay ws create --slug <slug> --name <name> [--desc <text>] [--json]\n  toolbay ws show <ws-slug> [--json]\n  toolbay ws update <ws-slug> [--name <name>] [--desc <text>] [--json]\n  toolbay ws rm <ws-slug> [--json]\n  toolbay ws members <ws-slug> [--json]\n  toolbay ws member add <ws-slug> (--email <email>|--user-id <id>) --role <owner|admin|developer|viewer> [--json]\n  toolbay ws member role <ws-slug> <user-id> --role <owner|admin|developer|viewer> [--json]\n  toolbay ws member rm <ws-slug> <user-id> [--json]'
+      );
+    }
+
+    case 'conn':
+    case 'connection':
+    case 'connections': {
+      requireToken(cfg);
+      const sub = positionals[1];
+      const client = new ToolBayClient(server, cfg.token);
+      const validScopes = ['user', 'workspace', 'platform'];
+      const validProviders = ['feishu_webhook', 'generic_webhook', 'feishu_app_bot'];
+
+      if (sub === 'ls' || sub === 'list') {
+        const scopeVal = typeof flags.scope === 'string' ? flags.scope.trim().toLowerCase() : '';
+        if (scopeVal && !validScopes.includes(scopeVal)) {
+          throw new Error(`Invalid --scope "${scopeVal}". Expected one of: ${validScopes.join(', ')}`);
+        }
+        const wsId =
+          typeof flags['workspace-id'] === 'string'
+            ? flags['workspace-id'].trim()
+            : typeof flags.workspace === 'string'
+              ? flags.workspace.trim()
+              : '';
+        const res = await client.listConnections({ scope: scopeVal, workspaceId: wsId });
+        if (flags.json) {
+          outJSON(res);
+          return;
+        }
+        const items = res.items || [];
+        if (items.length === 0) {
+          console.log('暂无通知连接器');
+          return;
+        }
+        for (const c of items) {
+          const state = c.enabled === false ? 'disabled' : 'enabled';
+          const preview = c.config_preview?.url_masked ? `  ${c.config_preview.url_masked}` : '';
+          const wsPart = c.workspace_id ? ` ws=${c.workspace_id}` : '';
+          console.log(
+            `${c.id}  [${state}]  ${c.provider_type}  scope=${c.scope}${wsPart}  ${c.name}${preview}`
+          );
+        }
+        return;
+      }
+
+      if (sub === 'add' || sub === 'create') {
+        const name = typeof flags.name === 'string' ? flags.name.trim() : '';
+        const providerType = typeof flags.type === 'string' ? flags.type.trim().toLowerCase() : '';
+        const scopeVal =
+          typeof flags.scope === 'string' ? flags.scope.trim().toLowerCase() : 'user';
+        const urlVal = typeof flags.url === 'string' ? flags.url.trim() : '';
+        const secretVal = typeof flags.secret === 'string' ? flags.secret.trim() : '';
+        const wsId =
+          typeof flags['workspace-id'] === 'string'
+            ? flags['workspace-id'].trim()
+            : typeof flags.workspace === 'string'
+              ? flags.workspace.trim()
+              : '';
+        const desc =
+          typeof flags.desc === 'string'
+            ? flags.desc.trim()
+            : typeof flags.description === 'string'
+              ? flags.description.trim()
+              : '';
+
+        if (!name || !providerType) {
+          throw new Error(
+            'Usage: toolbay conn add --name <name> --type <feishu_webhook|generic_webhook> --scope <user|workspace|platform> [--workspace <ws-id>] --url <url> [--secret <sec>] [--desc <text>] [--json]'
+          );
+        }
+        if (!validProviders.includes(providerType)) {
+          throw new Error(
+            `Invalid --type "${providerType}". Expected one of: ${validProviders.join(', ')}`
+          );
+        }
+        if (!validScopes.includes(scopeVal)) {
+          throw new Error(
+            `Invalid --scope "${scopeVal}". Expected one of: ${validScopes.join(', ')}`
+          );
+        }
+        if (scopeVal === 'workspace' && !wsId) {
+          throw new Error('--workspace <ws-id> is required when --scope workspace');
+        }
+
+        let configObj;
+        if (providerType === 'feishu_webhook') {
+          if (!urlVal) throw new Error('--url <feishu-webhook-url> is required for feishu_webhook');
+          configObj = { webhook_url: urlVal };
+          if (secretVal) configObj.sign_secret = secretVal;
+        } else if (providerType === 'generic_webhook') {
+          if (!urlVal) throw new Error('--url <webhook-url> is required for generic_webhook');
+          configObj = { url: urlVal };
+          if (secretVal) configObj.secret = secretVal;
+        } else {
+          configObj = {};
+          if (urlVal) configObj.url = urlVal;
+        }
+
+        const payload = {
+          name,
+          scope: scopeVal,
+          provider_type: providerType,
+          config: configObj,
+          enabled: !flags.disable,
+        };
+        if (desc) payload.description = desc;
+        if (wsId) payload.workspace_id = wsId;
+
+        const res = await client.createConnection(payload);
+        if (flags.json) {
+          outJSON(res);
+          return;
+        }
+        const c = res.connection || res;
+        console.log(`已创建通知连接器：${c.name} (${c.id})`);
+        console.log(`  类型: ${c.provider_type} · 作用域: ${c.scope}`);
+        if (c.config_preview?.url_masked) {
+          console.log(`  目标: ${c.config_preview.url_masked}`);
+        }
+        return;
+      }
+
+      if (sub === 'toggle' && positionals[2]) {
+        const id = positionals[2];
+        if (flags.enable && flags.disable) {
+          throw new Error('Cannot combine --enable and --disable');
+        }
+        let enabled;
+        if (flags.enable) enabled = true;
+        else if (flags.disable) enabled = false;
+        else if (flags.enabled !== undefined) enabled = parseBoolFlag(flags.enabled, '--enabled');
+        else throw new Error('Specify --enable, --disable, or --enabled true|false');
+
+        const res = await client.updateConnection(id, { enabled });
+        if (flags.json) {
+          outJSON(res);
+        } else {
+          console.log(`已${enabled ? '启用' : '停用'}通知连接器：${id}`);
+        }
+        return;
+      }
+
+      if (sub === 'test' && positionals[2]) {
+        const id = positionals[2];
+        const res = await client.testConnection(id);
+        if (flags.json) {
+          outJSON(res);
+          return;
+        }
+        const d = res.delivery || res;
+        const status = d?.status || (d?.status_code >= 200 && d?.status_code < 300 ? 'success' : 'failed');
+        console.log(
+          `连接器测试发送 (${id}): ${String(status).toUpperCase()}  status=${d?.status_code ?? '-'}  duration=${d?.duration_ms ?? '-'}ms`
+        );
+        if (d?.error) console.log(`  error: ${d.error}`);
+        return;
+      }
+
+      if ((sub === 'rm' || sub === 'delete') && positionals[2]) {
+        const id = positionals[2];
+        const res = await client.deleteConnection(id);
+        if (flags.json) {
+          outJSON(res);
+        } else {
+          console.log(`已删除通知连接器：${id}`);
+        }
+        return;
+      }
+
+      throw new Error(
+        'Usage:\n  toolbay conn ls [--scope user|workspace|platform] [--workspace <ws-id>] [--json]\n  toolbay conn add --name <name> --type <feishu_webhook|generic_webhook> --scope <user|workspace|platform> [--workspace <ws-id>] --url <url> [--secret <sec>] [--desc <text>] [--disable] [--json]\n  toolbay conn toggle <id> --enable|--disable|--enabled true|false [--json]\n  toolbay conn test <id> [--json]\n  toolbay conn rm <id> [--json]'
+      );
+    }
+
+    case 'notify':
+    case 'notification':
+    case 'notifications': {
+      requireToken(cfg);
+      const sub = positionals[1];
+      const slug = positionals[2];
+      const client = new ToolBayClient(server, cfg.token);
+
+      if ((sub === 'ls' || sub === 'list') && slug) {
+        const res = await client.listNotifyRules(slug);
+        if (flags.json) {
+          outJSON(res);
+          return;
+        }
+        const rules = res.rules || res.items || [];
+        if (rules.length === 0) {
+          console.log(`暂无通知规则 (${slug})`);
+          return;
+        }
+        console.log(`通知规则 (${slug}, 共 ${rules.length} 条):`);
+        for (const r of rules) {
+          const state = r.enabled === false ? 'disabled' : 'enabled';
+          const trigger =
+            r.trigger_type === 'cron'
+              ? `cron="${r.cron_expr}" (${r.timezone || 'Asia/Shanghai'})`
+              : `events=${Array.isArray(r.events) ? r.events.join(',') : '*'}`;
+          const next = r.next_run_at ? `  next=${r.next_run_at}` : '';
+          const last = r.last_status ? `  last=${r.last_status}` : '';
+          console.log(
+            `  ${r.id}  [${state}]  ${r.name}  conn=${r.connection_name || r.connection_id}  ${trigger}${next}${last}`
+          );
+        }
+        return;
+      }
+
+      if ((sub === 'add' || sub === 'create') && slug) {
+        const name = typeof flags.name === 'string' ? flags.name.trim() : '';
+        const connId =
+          typeof flags.conn === 'string'
+            ? flags.conn.trim()
+            : typeof flags.connection === 'string'
+              ? flags.connection.trim()
+              : '';
+        const cronExpr = typeof flags.cron === 'string' ? flags.cron.trim() : '';
+        const rawEvents = typeof flags.events === 'string' ? flags.events.trim() : '';
+        const title = typeof flags.title === 'string' ? flags.title.trim() : '';
+        const body = typeof flags.body === 'string' ? flags.body : '';
+        const format =
+          typeof flags.format === 'string' ? flags.format.trim().toLowerCase() : 'card';
+        const validFormats = ['card', 'text', 'markdown'];
+
+        if (!name || !connId) {
+          throw new Error(
+            'Usage: toolbay notify add <slug> --name <name> --conn <conn-id> (--cron "<5-field>" [--tz Asia/Shanghai] | --events <e1,e2>) [--format card|text|markdown] --title <title> --body <body> [--link <url>] [--link-text <label>] [--mention-all] [--kv-keys <k1,k2>] [--table <name>] [--json]'
+          );
+        }
+        if ((cronExpr && rawEvents) || (!cronExpr && !rawEvents)) {
+          throw new Error('Specify exactly one trigger: either --cron "<5-field>" or --events <e1,e2>');
+        }
+        if (!validFormats.includes(format)) {
+          throw new Error(
+            `Invalid --format "${format}". Expected one of: ${validFormats.join(', ')}`
+          );
+        }
+        if (!title && !body) {
+          throw new Error('At least --title or --body is required for notification template');
+        }
+
+        const template = { format, title, body };
+        const linkUrl =
+          typeof flags.link === 'string'
+            ? flags.link.trim()
+            : typeof flags['link-url'] === 'string'
+              ? flags['link-url'].trim()
+              : '';
+        if (linkUrl) template.link_url = linkUrl;
+        if (typeof flags['link-text'] === 'string' && flags['link-text'].trim()) {
+          template.link_text = flags['link-text'].trim();
+        }
+        if (flags['mention-all']) {
+          template.mention_all = true;
+        }
+
+        const payload = {
+          name,
+          connection_id: connId,
+          enabled: !flags.disable,
+          trigger_type: cronExpr ? 'cron' : 'event',
+          template,
+        };
+        const desc =
+          typeof flags.desc === 'string'
+            ? flags.desc.trim()
+            : typeof flags.description === 'string'
+              ? flags.description.trim()
+              : '';
+        if (desc) payload.description = desc;
+
+        if (cronExpr) {
+          payload.cron_expr = cronExpr;
+          const tz =
+            typeof flags.tz === 'string' && flags.tz.trim()
+              ? flags.tz.trim()
+              : typeof flags.timezone === 'string' && flags.timezone.trim()
+                ? flags.timezone.trim()
+                : 'Asia/Shanghai';
+          payload.timezone = tz;
+        } else {
+          payload.events = rawEvents
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean);
+          const filter = {};
+          if (typeof flags['table-filter'] === 'string' && flags['table-filter'].trim()) {
+            filter.table_name = flags['table-filter'].trim();
+          }
+          if (typeof flags['key-filter'] === 'string' && flags['key-filter'].trim()) {
+            filter.key = flags['key-filter'].trim();
+          }
+          if (Object.keys(filter).length > 0) payload.event_filter = filter;
+        }
+
+        const dataCtx = {};
+        if (typeof flags['kv-keys'] === 'string' && flags['kv-keys'].trim()) {
+          dataCtx.kv_keys = flags['kv-keys']
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean);
+        }
+        if (typeof flags.table === 'string' && flags.table.trim()) {
+          const tableSpec = { table: flags.table.trim() };
+          if (flags['table-limit'] !== undefined) {
+            const lim = Number(flags['table-limit']);
+            if (!Number.isInteger(lim) || lim <= 0 || lim > 20) {
+              throw new Error('--table-limit must be an integer between 1 and 20');
+            }
+            tableSpec.limit = lim;
+          }
+          dataCtx.table_summary = tableSpec;
+        }
+        if (Object.keys(dataCtx).length > 0) {
+          payload.data_context = dataCtx;
+        }
+
+        if (flags.condition !== undefined) {
+          if (typeof flags.condition !== 'string' || !flags.condition.trim()) {
+            throw new Error('--condition requires a JSON object or @file.json');
+          }
+          payload.condition = await parseJSONArg(flags.condition, { requireObject: true });
+        }
+
+        const res = await client.createNotifyRule(slug, payload);
+        if (flags.json) {
+          outJSON(res);
+          return;
+        }
+        const r = res.rule || res;
+        console.log(`已创建通知规则：${r.name || name} (${r.id || '-'}) @ ${slug}`);
+        if (r.trigger_type === 'cron') {
+          console.log(`  定时: ${r.cron_expr} (${r.timezone || 'Asia/Shanghai'})`);
+          if (r.next_run_at) console.log(`  下次执行: ${r.next_run_at}`);
+        } else {
+          console.log(`  事件: ${Array.isArray(r.events) ? r.events.join(', ') : rawEvents}`);
+        }
+        return;
+      }
+
+      if (sub === 'toggle' && slug && positionals[3]) {
+        const id = positionals[3];
+        if (flags.enable && flags.disable) {
+          throw new Error('Cannot combine --enable and --disable');
+        }
+        let enabled;
+        if (flags.enable) enabled = true;
+        else if (flags.disable) enabled = false;
+        else if (flags.enabled !== undefined) enabled = parseBoolFlag(flags.enabled, '--enabled');
+        else throw new Error('Specify --enable, --disable, or --enabled true|false');
+
+        const res = await client.updateNotifyRule(slug, id, { enabled });
+        if (flags.json) {
+          outJSON(res);
+        } else {
+          console.log(`已${enabled ? '启用' : '停用'}通知规则：${id} (${slug})`);
+        }
+        return;
+      }
+
+      if (sub === 'test' && slug && positionals[3]) {
+        const id = positionals[3];
+        const res = await client.testNotifyRule(slug, id);
+        if (flags.json) {
+          outJSON(res);
+          return;
+        }
+        const d = res.delivery || res;
+        console.log(
+          `通知规则测试投递 (${id}): ${String(d?.status || '-').toUpperCase()}  status=${d?.status_code ?? '-'}  duration=${d?.duration_ms ?? '-'}ms`
+        );
+        if (d?.rendered_title) console.log(`  标题: ${d.rendered_title}`);
+        if (d?.error) console.log(`  错误: ${d.error}`);
+        return;
+      }
+
+      if (sub === 'logs' && slug) {
+        const ruleId = typeof flags.rule === 'string' ? flags.rule.trim() : '';
+        let limit = 0;
+        if (flags.limit !== undefined) {
+          const n = Number(flags.limit);
+          if (!Number.isInteger(n) || n <= 0) {
+            throw new Error('--limit must be a positive integer');
+          }
+          limit = n;
+        }
+        const res = await client.listNotifyDeliveries(slug, { ruleId, limit });
+        if (flags.json) {
+          outJSON(res);
+          return;
+        }
+        const items = res.items || [];
+        if (items.length === 0) {
+          console.log(`暂无通知投递日志 (${slug})`);
+          return;
+        }
+        for (const d of items) {
+          const errPart = d.error ? `  err="${d.error}"` : '';
+          console.log(
+            `${d.created || '-'}  [${String(d.status || '-').toUpperCase()}]  ${d.trigger_source}  http=${d.status_code ?? 0}  ${d.duration_ms ?? 0}ms  rule=${d.rule_id || '-'}${errPart}`
+          );
+        }
+        return;
+      }
+
+      if ((sub === 'rm' || sub === 'delete') && slug && positionals[3]) {
+        const id = positionals[3];
+        const res = await client.deleteNotifyRule(slug, id);
+        if (flags.json) {
+          outJSON(res);
+        } else {
+          console.log(`已删除通知规则：${id} (${slug})`);
+        }
+        return;
+      }
+
+      throw new Error(
+        'Usage:\n  toolbay notify ls <slug> [--json]\n  toolbay notify add <slug> --name <name> --conn <conn-id> (--cron "<5-field>" [--tz Asia/Shanghai] | --events <e1,e2>) [--format card|text|markdown] --title <title> --body <body> [--link <url>] [--link-text <label>] [--mention-all] [--kv-keys <k1,k2>] [--table <name>] [--condition <json|@file>] [--json]\n  toolbay notify toggle <slug> <rule-id> --enable|--disable|--enabled true|false [--json]\n  toolbay notify test <slug> <rule-id> [--json]\n  toolbay notify logs <slug> [--rule <rule-id>] [--limit <n>] [--json]\n  toolbay notify rm <slug> <rule-id> [--json]'
+      );
+    }
+
     case 'token': {
       requireToken(cfg);
       const sub = positionals[1];
@@ -1919,7 +2598,62 @@ async function main() {
         return;
       }
 
-      throw new Error('Usage: toolbay admin <status|gc|backup> [options]');
+      if (sub === 'oidc') {
+        const action = positionals[2];
+        if (action === 'ls' || action === 'list') {
+          const res = await client.listAdminOIDCProviders();
+          if (flags.json) {
+            outJSON(res);
+            return;
+          }
+          const items = res.items || [];
+          if (items.length === 0) {
+            console.log('暂无 OIDC / OAuth2 登录提供商');
+            return;
+          }
+          for (const p of items) {
+            const state = p.enabled ? 'enabled' : 'disabled';
+            const src = p.source ? ` [${p.source}]` : '';
+            console.log(
+              `${p.id}  [${state}]  ${p.slug} (${p.provider_type})${src}  ${p.name}  issuer=${p.issuer_url || '-'}`
+            );
+            if (p.callback_url) {
+              console.log(`    callback: ${p.callback_url}`);
+            }
+          }
+          return;
+        }
+
+        if (action === 'test' && positionals[3]) {
+          const id = positionals[3];
+          const res = await client.testAdminOIDCProvider(id);
+          if (flags.json) {
+            outJSON(res);
+            return;
+          }
+          console.log(`OIDC 连通性测试 (${id}): ${res.ok ? 'OK' : 'FAILED'}`);
+          if (res.issuer) console.log(`  Issuer: ${res.issuer}`);
+          if (res.error) console.log(`  Error:  ${res.error}`);
+          return;
+        }
+
+        if ((action === 'rm' || action === 'delete') && positionals[3]) {
+          const id = positionals[3];
+          const res = await client.deleteAdminOIDCProvider(id);
+          if (flags.json) {
+            outJSON(res);
+          } else {
+            console.log(`已删除 OIDC 提供商：${id}`);
+          }
+          return;
+        }
+
+        throw new Error(
+          'Usage:\n  toolbay admin oidc ls [--json]\n  toolbay admin oidc test <id> [--json]\n  toolbay admin oidc rm <id> [--json]'
+        );
+      }
+
+      throw new Error('Usage: toolbay admin <status|gc|backup|oidc> [options]');
     }
 
     case 'stack': {

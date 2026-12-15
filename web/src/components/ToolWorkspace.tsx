@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  Building2,
   Monitor,
   Plus,
   RefreshCw,
@@ -8,11 +9,11 @@ import {
   Smartphone,
 } from 'lucide-react';
 import { api, buildPreviewURL, buildToolURL } from '../api';
-import type { WorkspaceTab as BaseWorkspaceTab } from '../feedbackHelpers';
 import { SpringTabs } from './motion';
 import { useToast } from './Toast';
 import type {
   PublicConfig,
+  StudioWorkspaceTab,
   ToolAnalyticsResponse,
   ToolItem,
   ToolLifecycleStatus,
@@ -24,6 +25,7 @@ const loadDataWorkspace = () => import('./DataWorkspace');
 const loadSharePopover = () => import('./SharePopover');
 const loadToolAnalyticsPanel = () => import('./ToolAnalyticsPanel');
 const loadToolFeedbackPanel = () => import('./ToolFeedbackPanel');
+const loadToolNotificationsPanel = () => import('./ToolNotificationsPanel');
 const loadToolVersionsPanel = () => import('./ToolVersionsPanel');
 const loadToolSettingsPanel = () => import('./ToolSettingsPanel');
 
@@ -42,6 +44,9 @@ const ToolAnalyticsPanel = lazy(() =>
 const ToolFeedbackPanel = lazy(() =>
   loadToolFeedbackPanel().then((m) => ({ default: m.ToolFeedbackPanel }))
 );
+const ToolNotificationsPanel = lazy(() =>
+  loadToolNotificationsPanel().then((m) => ({ default: m.ToolNotificationsPanel }))
+);
 const ToolVersionsPanel = lazy(() =>
   loadToolVersionsPanel().then((m) => ({ default: m.ToolVersionsPanel }))
 );
@@ -53,7 +58,7 @@ const PanelSuspenseFallback: React.FC<{ label?: string }> = ({ label = '正在�
   <div className="t-sm py-16 text-center text-[var(--ink-muted)]">{label}</div>
 );
 
-export type WorkspaceTab = BaseWorkspaceTab | 'api';
+export type WorkspaceTab = StudioWorkspaceTab;
 
 interface ToolWorkspaceProps {
   slug: string;
@@ -63,6 +68,7 @@ interface ToolWorkspaceProps {
   initialTab?: WorkspaceTab;
   onBack: () => void;
   onOpenPublishModal: (tool: ToolItem) => void;
+  onOpenConsoleConnections?: () => void;
   onDeleted: () => void;
 }
 
@@ -74,6 +80,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
   initialTab = 'preview',
   onBack,
   onOpenPublishModal,
+  onOpenConsoleConnections,
   onDeleted,
 }) => {
   const { notify } = useToast();
@@ -254,8 +261,15 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
               </span>
             )}
 
+            {tool.workspace_name && (
+              <span className="t-sm hidden sm:inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[var(--ink-secondary)]">
+                <Building2 className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
+                {tool.workspace_name}
+              </span>
+            )}
+
             {tool.owner_name && (
-              <span className="t-sm hidden sm:inline text-[var(--ink-muted)]">
+              <span className="t-sm hidden md:inline text-[var(--ink-muted)]">
                 作者：{tool.owner_name}
               </span>
             )}
@@ -292,6 +306,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
                   else if (nextTab === 'feedback') void loadToolFeedbackPanel();
                   else if (nextTab === 'data') void loadDataWorkspace();
                   else if (nextTab === 'api') void loadAppAPIPanel();
+                  else if (nextTab === 'notifications') void loadToolNotificationsPanel();
                   else if (nextTab === 'versions') void loadToolVersionsPanel();
                   else if (nextTab === 'settings') void loadToolSettingsPanel();
                 }}
@@ -309,6 +324,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
                       ? `接口与自动化 (${tool.api_action_count})`
                       : '接口与自动化',
                   },
+                  { value: 'notifications', label: '通知' },
                   { value: 'versions', label: `版本 (${versions.length})` },
                   { value: 'settings', label: '设置' },
                 ]}
@@ -626,6 +642,19 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
                     : prev
                 )
               }
+            />
+          </Suspense>
+        </div>
+      )}
+
+      {tab === 'notifications' && canManage && (
+        <div key="tab-notifications" className="tb-animate-slide-up">
+          <Suspense fallback={<PanelSuspenseFallback label="正在加载通知与定时规则..." />}>
+            <ToolNotificationsPanel
+              slug={slug}
+              tool={tool}
+              config={config}
+              onOpenConnections={onOpenConsoleConnections}
             />
           </Suspense>
         </div>

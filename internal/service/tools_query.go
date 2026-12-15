@@ -115,6 +115,49 @@ func (s *Service) ListIndexableToolRecords() ([]*core.Record, error) {
 
 // ListTools returns tools visible to actor. scope can be "all" or "mine".
 func (s *Service) ListTools(actor *auth.Actor, scope string) ([]ToolDTO, error) {
+	return s.ListToolsWithWorkspace(actor, scope, "")
+}
+
+// ListToolsWithWorkspace returns tools visible to actor, optionally scoped to an explicit workspace ID or slug.
+func (s *Service) ListToolsWithWorkspace(actor *auth.Actor, scope string, workspaceRef string) ([]ToolDTO, error) {
+	wsRef := strings.TrimSpace(workspaceRef)
+	if wsRef != "" {
+		ws, err := s.FindWorkspaceRecord(wsRef)
+		if err != nil {
+			return nil, err
+		}
+		if actor != nil && !s.CanViewWorkspace(actor, ws.Id) {
+			return nil, ErrForbidden
+		}
+		filter := "workspace_id = {:ws}"
+		if actor == nil {
+			filter = "workspace_id = {:ws} && visibility = 'public'"
+		}
+		records, err := s.app.FindRecordsByFilter(schema.ColTools, filter, "-pinned,-updated", 200, 0, dbx.Params{"ws": ws.Id})
+		if err != nil {
+			return nil, err
+		}
+		filtered := make([]*core.Record, 0, len(records))
+		canManageFlags := make([]bool, 0, len(records))
+		for _, rec := range records {
+			if actor != nil && !s.CanViewTool(actor, rec) {
+				continue
+			}
+			canManage := s.CanManageTool(actor, rec)
+			if scope == "mine" && actor != nil && !actor.IsAdmin && !canManage && rec.GetString("owner_id") != actor.ID {
+				continue
+			}
+			filtered = append(filtered, rec)
+			canManageFlags = append(canManageFlags, canManage)
+		}
+		return s.buildToolDTOs(filtered, canManageFlags, actor != nil && actor.IsAdmin), nil
+	}
+
+	// Token constrained to a single workspace: enforce workspace boundary automatically.
+	if actor != nil && strings.TrimSpace(actor.WorkspaceID) != "" {
+		return s.ListToolsWithWorkspace(actor, scope, actor.WorkspaceID)
+	}
+
 	var (
 		filter string
 		params dbx.Params
@@ -123,13 +166,34 @@ func (s *Service) ListTools(actor *auth.Actor, scope string) ([]ToolDTO, error) 
 	case actor == nil:
 		filter = "visibility = 'public'"
 	case scope == "mine":
-		filter = "owner_id = {:uid}"
-		params = dbx.Params{"uid": actor.ID}
+		wsIDs := s.listMemberWorkspaceIDs(actor.ID)
+		if len(wsIDs) > 0 {
+			params = dbx.Params{"uid": actor.ID}
+			parts := make([]string, 0, len(wsIDs)+1)
+			parts = append(parts, "owner_id = {:uid}")
+			for i, wid := range wsIDs {
+				key := "ws" + strconv.Itoa(i)
+				parts = append(parts, "workspace_id = {:"+key+"}")
+				params[key] = wid
+			}
+			filter = strings.Join(parts, " || ")
+		} else {
+			filter = "owner_id = {:uid}"
+			params = dbx.Params{"uid": actor.ID}
+		}
 	case actor.IsAdmin:
 		filter = ""
 	default:
-		filter = "visibility = 'public' || owner_id = {:uid}"
+		wsIDs := s.listMemberWorkspaceIDs(actor.ID)
 		params = dbx.Params{"uid": actor.ID}
+		parts := make([]string, 0, len(wsIDs)+2)
+		parts = append(parts, "visibility = 'public'", "owner_id = {:uid}")
+		for i, wid := range wsIDs {
+			key := "ws" + strconv.Itoa(i)
+			parts = append(parts, "workspace_id = {:"+key+"}")
+			params[key] = wid
+		}
+		filter = strings.Join(parts, " || ")
 	}
 
 	var (
@@ -151,8 +215,11 @@ func (s *Service) ListTools(actor *auth.Actor, scope string) ([]ToolDTO, error) 
 		if actor != nil && actor.IsScopedToken() && scope == "mine" && !actor.AllowsSlug(rec.GetString("slug")) {
 			continue
 		}
+		if actor != nil && !s.CanViewTool(actor, rec) {
+			continue
+		}
 		filtered = append(filtered, rec)
-		canManageFlags = append(canManageFlags, CanManage(actor, rec))
+		canManageFlags = append(canManageFlags, s.CanManageTool(actor, rec))
 	}
 	return s.buildToolDTOs(filtered, canManageFlags, actor != nil && actor.IsAdmin), nil
 }
@@ -163,21 +230,33 @@ func (s *Service) GetTool(slug string, actor *auth.Actor) (*ToolDTO, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !CanView(actor, rec) {
+	if !s.CanViewTool(actor, rec) {
 		return nil, ErrForbidden
 	}
-	canManage := CanManage(actor, rec)
+	canManage := s.CanManageTool(actor, rec)
 	dtos := s.buildToolDTOs([]*core.Record{rec}, []bool{canManage}, actor != nil && actor.IsAdmin)
 	return &dtos[0], nil
 }
 
-// RequireManage verifies that actor owns the tool or is an admin.
+// RequireView verifies that actor can view the tool (public, owner, workspace member, or admin).
+func (s *Service) RequireView(slug string, actor *auth.Actor) (*core.Record, error) {
+	rec, err := s.FindToolRecord(slug)
+	if err != nil {
+		return nil, err
+	}
+	if !s.CanViewTool(actor, rec) {
+		return nil, ErrForbidden
+	}
+	return rec, nil
+}
+
+// RequireManage verifies that actor owns the tool, has developer+ role in its workspace, or is an admin.
 func (s *Service) RequireManage(slug string, actor *auth.Actor) (*core.Record, error) {
 	rec, err := s.FindToolRecord(slug)
 	if err != nil {
 		return nil, err
 	}
-	if !CanManage(actor, rec) {
+	if !s.CanManageTool(actor, rec) {
 		return nil, ErrForbidden
 	}
 	return rec, nil
@@ -369,6 +448,7 @@ func (s *Service) buildToolDTOs(records []*core.Record, canManageFlags []bool, i
 
 	activePairs := make([]slugVersionPair, 0, len(records))
 	manageSlugs := make([]string, 0, len(records))
+	wsIDs := make([]string, 0, len(records))
 	for i, rec := range records {
 		slug := rec.GetString("slug")
 		if activeVer := rec.GetInt("active_version"); activeVer > 0 {
@@ -377,13 +457,24 @@ func (s *Service) buildToolDTOs(records []*core.Record, canManageFlags []bool, i
 		if i < len(canManageFlags) && canManageFlags[i] {
 			manageSlugs = append(manageSlugs, slug)
 		}
+		if wsID := strings.TrimSpace(rec.GetString("workspace_id")); wsID != "" {
+			wsIDs = append(wsIDs, wsID)
+		}
 	}
 
 	stats := s.collectBatchToolStats(activePairs, manageSlugs)
+	wsBriefs := s.batchWorkspaceBriefs(wsIDs)
 	out := make([]ToolDTO, len(records))
 	for i, rec := range records {
 		canManage := i < len(canManageFlags) && canManageFlags[i]
-		out[i] = projectToolDTO(rec, canManage, includeOwnerEmail, stats)
+		dto := projectToolDTO(rec, canManage, includeOwnerEmail, stats)
+		if dto.WorkspaceID != "" {
+			if b, ok := wsBriefs[dto.WorkspaceID]; ok {
+				dto.WorkspaceSlug = b.slug
+				dto.WorkspaceName = b.name
+			}
+		}
+		out[i] = dto
 	}
 	return out
 }
@@ -403,6 +494,7 @@ func projectToolDTO(rec *core.Record, canManage bool, includeOwnerEmail bool, st
 		Category:         rec.GetString("category"),
 		OwnerID:          rec.GetString("owner_id"),
 		OwnerName:        ownerName,
+		WorkspaceID:      strings.TrimSpace(rec.GetString("workspace_id")),
 		CanManage:        canManage,
 		ActiveVersion:    activeVer,
 		LatestVersion:    rec.GetInt("latest_version"),

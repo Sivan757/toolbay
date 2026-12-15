@@ -51,6 +51,9 @@ type ToolDTO struct {
 	OwnerID              string                    `json:"owner_id,omitempty"`
 	OwnerName            string                    `json:"owner_name,omitempty"`
 	OwnerEmail           string                    `json:"owner_email,omitempty"`
+	WorkspaceID          string                    `json:"workspace_id,omitempty"`
+	WorkspaceSlug        string                    `json:"workspace_slug,omitempty"`
+	WorkspaceName        string                    `json:"workspace_name,omitempty"`
 	CanManage            bool                      `json:"can_manage"`
 	ActiveVersion        int                       `json:"active_version"`
 	LatestVersion        int                       `json:"latest_version"`
@@ -115,13 +118,15 @@ type VersionDTO struct {
 
 // PublishInput captures HTML or ZIP publish parameters.
 type PublishInput struct {
-	Slug             string
-	Name             string
-	Description      string
-	Category         string
-	Changelog        string
-	Visibility       string
-	Passcode         *string
+	Slug               string
+	Name               string
+	Description        string
+	Category           string
+	Changelog          string
+	Visibility         string
+	WorkspaceID        string
+	WorkspaceSlug      string
+	Passcode           *string
 	Pinned           *bool
 	StrictCSP        *bool
 	AllowExternalCDN *bool
@@ -155,6 +160,7 @@ type UpdateToolInput struct {
 	AllowRemix       *bool             `json:"allow_remix"`
 	AllowIndex       *bool             `json:"allow_index"`
 	ProxyAllow       []string          `json:"proxy_allow"`
+	WorkspaceID      *string           `json:"workspace_id"`
 }
 
 // Service coordinates ToolBay tools, immutable versions, data tables, and tokens.
@@ -185,6 +191,17 @@ type Service struct {
 	catalogVersion       atomic.Uint64
 	versionCacheMu       sync.Mutex
 	versionCache         map[string]*cachedVersionEntry
+	wsMu                 sync.Mutex
+	oidcMu               sync.Mutex
+	oidcSecret           string
+	oidcStudioURL        string
+	oidcSessionTTL       time.Duration
+	oidcClient           *auth.OIDCClient
+	oidcTxs              map[string]oidcAuthTx
+	oidcExchanges        map[string]oidcExchangeEntry
+	hookMu               sync.RWMutex
+	eventHook            func(toolID, slug, event string, data map[string]any)
+	toolDeleteHook       func(toolID string)
 }
 
 // New creates a ToolBay Service.
@@ -211,6 +228,50 @@ func (s *Service) ConfigureWebhooks(allowPrivate bool) {
 		return
 	}
 	s.allowPrivateWebhooks = allowPrivate
+}
+
+// SetEventHook registers an optional callback invoked when tool lifecycle/data events occur (e.g. tool.published).
+func (s *Service) SetEventHook(fn func(toolID, slug, event string, data map[string]any)) {
+	if s == nil {
+		return
+	}
+	s.hookMu.Lock()
+	s.eventHook = fn
+	s.hookMu.Unlock()
+}
+
+// SetToolDeleteHook registers an optional callback invoked when a tool is deleted (for cascade cleanup).
+func (s *Service) SetToolDeleteHook(fn func(toolID string)) {
+	if s == nil {
+		return
+	}
+	s.hookMu.Lock()
+	s.toolDeleteHook = fn
+	s.hookMu.Unlock()
+}
+
+func (s *Service) invokeEventHook(toolID, slug, event string, data map[string]any) {
+	if s == nil {
+		return
+	}
+	s.hookMu.RLock()
+	fn := s.eventHook
+	s.hookMu.RUnlock()
+	if fn != nil {
+		fn(toolID, slug, event, data)
+	}
+}
+
+func (s *Service) invokeToolDeleteHook(toolID string) {
+	if s == nil {
+		return
+	}
+	s.hookMu.RLock()
+	fn := s.toolDeleteHook
+	s.hookMu.RUnlock()
+	if fn != nil {
+		fn(toolID)
+	}
 }
 
 // ConfigureBlobLimits sets per-file and per-tool total size limits for versioned blobs.
@@ -532,6 +593,12 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 				return nil, nil, fmt.Errorf("%w: 当前最多允许创建 %d 个应用，请删除旧应用或联系管理员扩容", ErrQuotaExceeded, quota.MaxTools)
 			}
 		}
+
+		targetWorkspaceID, wsErr := s.resolvePublishTargetWorkspace(in, actor)
+		if wsErr != nil {
+			return nil, nil, wsErr
+		}
+
 		isNew = true
 		toolRec = core.NewRecord(toolsCol)
 		toolRec.Set("slug", slug)
@@ -554,6 +621,9 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 			}
 			toolRec.Set("owner_name", ownerName)
 			toolRec.Set("owner_email", actor.Email)
+		}
+		if targetWorkspaceID != "" {
+			toolRec.Set("workspace_id", targetWorkspaceID)
 		}
 		vis := in.Visibility
 		if vis != "private" {
@@ -613,7 +683,7 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 			return nil, nil, err
 		}
 	} else {
-		if actor != nil && !CanManage(actor, toolRec) {
+		if actor != nil && !s.CanManageTool(actor, toolRec) {
 			return nil, nil, fmt.Errorf("%w: 访问路径 %s 已被其他成员使用，请更换一个新的 slug", ErrForbidden, slug)
 		}
 	}
@@ -712,11 +782,50 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 		}
 	}
 	s.BumpCatalogVersion()
+	s.invokeEventHook(toolRec.Id, slug, "tool.published", map[string]any{
+		"slug":    slug,
+		"version": nextVersion,
+		"name":    toolRec.GetString("name"),
+	})
 
-	canManage := actor == nil || CanManage(actor, toolRec)
+	canManage := actor == nil || s.CanManageTool(actor, toolRec)
 	toolDTO := s.recordToToolDTO(toolRec, canManage, actor != nil && actor.IsAdmin)
 	verDTO := recordToVersionDTO(verRec, toolRec.GetInt("active_version"), true)
 	return &toolDTO, &verDTO, nil
+}
+
+func (s *Service) resolvePublishTargetWorkspace(in PublishInput, actor *auth.Actor) (string, error) {
+	explicitRef := strings.TrimSpace(in.WorkspaceID)
+	if explicitRef == "" {
+		explicitRef = strings.TrimSpace(in.WorkspaceSlug)
+	}
+	if explicitRef != "" {
+		ws, err := s.FindWorkspaceRecord(explicitRef)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return "", fmt.Errorf("%w: 目标工作空间 %q 不存在", ErrValidation, explicitRef)
+			}
+			return "", err
+		}
+		if actor != nil && !s.CanPublishInWorkspace(actor, ws.Id) {
+			return "", fmt.Errorf("%w: 您在目标工作空间没有发布微应用的权限", ErrForbidden)
+		}
+		return ws.Id, nil
+	}
+
+	if actor == nil {
+		if ws, err := s.EnsureOfficialWorkspace(); err == nil && ws != nil {
+			return ws.Id, nil
+		}
+		return "", nil
+	}
+	if strings.TrimSpace(actor.WorkspaceID) != "" {
+		if !s.CanPublishInWorkspace(actor, actor.WorkspaceID) {
+			return "", fmt.Errorf("%w: 当前 API Token 无权在该工作空间发布微应用", ErrForbidden)
+		}
+		return strings.TrimSpace(actor.WorkspaceID), nil
+	}
+	return s.ResolveActorDefaultWorkspaceID(actor), nil
 }
 
 // ActivateVersion switches the active version pointer (for promotion or rollback).
@@ -800,6 +909,26 @@ func (s *Service) UpdateTool(slug string, in UpdateToolInput, actor *auth.Actor)
 		}
 		toolRec.Set("pinned", *in.Pinned)
 	}
+	if in.WorkspaceID != nil {
+		targetRef := strings.TrimSpace(*in.WorkspaceID)
+		if targetRef == "" {
+			return nil, fmt.Errorf("%w: workspace_id 不能为空", ErrValidation)
+		}
+		targetWS, wsErr := s.FindWorkspaceRecord(targetRef)
+		if wsErr != nil {
+			if errors.Is(wsErr, sql.ErrNoRows) {
+				return nil, fmt.Errorf("%w: 目标工作空间不存在", ErrValidation)
+			}
+			return nil, wsErr
+		}
+		curWSID := strings.TrimSpace(toolRec.GetString("workspace_id"))
+		if targetWS.Id != curWSID {
+			if err := s.requireToolWorkspaceTransfer(actor, toolRec, targetWS.Id); err != nil {
+				return nil, err
+			}
+			toolRec.Set("workspace_id", targetWS.Id)
+		}
+	}
 	if err := applyPasscode(toolRec, toolRec.GetString("slug"), in.Passcode); err != nil {
 		return nil, err
 	}
@@ -809,6 +938,42 @@ func (s *Service) UpdateTool(slug string, in UpdateToolInput, actor *auth.Actor)
 	s.BumpCatalogVersion()
 	dto := s.recordToToolDTO(toolRec, true, actor != nil && actor.IsAdmin)
 	return &dto, nil
+}
+
+func (s *Service) requireToolWorkspaceTransfer(actor *auth.Actor, toolRec *core.Record, targetWSID string) error {
+	if actor == nil {
+		return ErrForbidden
+	}
+	if !actor.AllowsWorkspace(targetWSID) {
+		return fmt.Errorf("%w: 当前令牌无权访问目标工作空间", ErrForbidden)
+	}
+	if actor.IsAdmin {
+		return nil
+	}
+	curWSID := strings.TrimSpace(toolRec.GetString("workspace_id"))
+	isCreator := toolRec.GetString("owner_id") != "" && toolRec.GetString("owner_id") == actor.ID
+
+	curRole := ""
+	if curWSID != "" {
+		curRole, _ = s.WorkspaceRole(actor, curWSID)
+	}
+	switch curRole {
+	case WorkspaceRoleOwner, WorkspaceRoleAdmin:
+		if s.CanManageWorkspace(actor, targetWSID) || (isCreator && s.CanPublishInWorkspace(actor, targetWSID)) {
+			return nil
+		}
+		return fmt.Errorf("%w: 跨空间迁移应用需要具备目标工作空间的管理权", ErrForbidden)
+	case WorkspaceRoleDeveloper:
+		if isCreator && s.CanPublishInWorkspace(actor, targetWSID) {
+			return nil
+		}
+		return fmt.Errorf("%w: 开发者仅可将本人创建的应用迁移至具备发布权的目标空间", ErrForbidden)
+	default:
+		if curWSID == "" && isCreator && s.CanPublishInWorkspace(actor, targetWSID) {
+			return nil
+		}
+		return fmt.Errorf("%w: 无权跨空间迁移此应用", ErrForbidden)
+	}
 }
 
 // SetTableACL updates a single table's (or `*` wildcard's) access control mode on a tool.

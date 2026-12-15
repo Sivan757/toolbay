@@ -118,3 +118,39 @@ export function verifyToolBayWebhook({ rawBody, timestamp, signatureHeader, secr
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 ```
+
+## 5. Reusable Notification Channels (`conn`) & Cron / Event Notification Rules (`notify`)
+
+Separate from platform login and low-level `tb_webhooks`, ToolBay provides reusable **Connections** (`user` / `workspace` / `platform` scopes) and per-app **Notification Rules** (`cron` with IANA timezone + `event` triggers) with AES-256-GCM encrypted credentials, SSRF protection, safe `{{...}}` placeholders, optional read-only KV/table `data_context`, synchronous test send, and delivery logs.
+
+- **Connection Types**: `feishu_webhook` (Feishu custom group bot with optional HMAC signing secret, interactive cards, and `--mention-all`), `generic_webhook` (JSON + optional `X-ToolBay-Signature`), and reserved `feishu_app_bot`.
+- **Safe Template Placeholders**: `{{app.slug}}`, `{{app.name}}`, `{{app.url}}`, `{{now.date}}`, `{{now.time}}`, `{{now.weekday}}`, `{{now.iso}}`, `{{trigger.type}}`, `{{trigger.event}}`, `{{kv.<key>}}`, `{{table.count}}`, `{{table.summary}}`.
+- **Optional Conditions (`--condition`)**: `always`, `kv_equals`, `kv_contains_today_weekday` (e.g. `{"kind":"kv_contains_today_weekday","key":"config","path":"days"}`), `row_count_gt`.
+
+```bash
+# 1. Create & verify a reusable Feishu group bot connection (alias: toolbay connections)
+toolbay conn add --name "拼好饭通知群" --type feishu_webhook --scope workspace --workspace <ws-id> \
+                 --url "https://open.feishu.cn/open-apis/bot/v2/hook/..." --secret "<optional-sign-secret>" --json
+toolbay conn ls --scope workspace --workspace <ws-id> --json
+toolbay conn test <conn-id> --json
+
+# 2. Bind a scheduled cron rule (5-field cron + IANA timezone) with optional KV/table context
+toolbay notify add meal --name "拼好饭点餐提醒" --conn <conn-id> \
+                   --cron "30 10 * * 1,2,4" --tz Asia/Shanghai --format card \
+                   --title "🍱 拼好饭提醒 · {{now.weekday}}" \
+                   --body "今天（{{now.date}}）记得及时登记拼好饭！当前已登记：{{table.count}} 条" \
+                   --link "https://toolbay-app.example.com/t/meal/" --link-text "立即打开拼好饭" \
+                   --kv-keys config --table orders --json
+
+# 3. Or bind an event-driven rule
+toolbay notify add meal --name "新反馈提醒" --conn <conn-id> \
+                   --events feedback.created --format text \
+                   --title "收到新反馈" --body "{{app.name}} 收到新反馈：{{app.url}}" --json
+
+# 4. Test synchronously, inspect delivery logs, toggle, or remove
+toolbay notify ls meal --json
+toolbay notify test meal <rule-id> --json
+toolbay notify logs meal --rule <rule-id> --limit 20 --json
+toolbay notify toggle meal <rule-id> --disable --json
+toolbay notify rm meal <rule-id> --json
+```

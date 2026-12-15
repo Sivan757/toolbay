@@ -21,11 +21,14 @@
 - **Dual-Origin Isolated Sandbox (`:6080` + `:6081`)**: Management Studio & user sessions live on `:6080`, while hosted apps execute on `:6081` (or per-app wildcard subdomains `https://{slug}.app.<domain>/`) with strict CSP (`connect-src 'self'`) and automatic `window.ToolBay` SDK + fallback favicon injection.
 - **Zero-Backend KV, Structured Tables & Optimistic Locking**: Hosted apps persist state via `ToolBay.kv` and `ToolBay.table(name)` with automatic owner-scoped / tool-scoped HMAC tokens (`/_data/{slug}/*`), Studio Data Hub grid editing, filtered/sorted queries (`where`, `q`, `sort`, `offset`), optimistic concurrency (`expected_updated`, `expect` returning `409 Conflict`), and CSV/JSON/full-backup export.
 - **Declarative App APIs, OpenAPI 3.1 & Per-App MCP (`/mcp/{slug}`)**: Turn any micro-app into an agent-ready backend via `toolbay.api.json` (embedded `<script type="application/toolbay-api+json">`, ZIP root, or `--api-spec`). Automatically generates OpenAPI 3.1 (`/api/apps/{slug}/openapi.json`), REST semantic actions (`/api/apps/{slug}/actions/{action}`), and dedicated per-app Streamable HTTP MCP endpoints (`/mcp/{slug}`).
+- **Explicit Workspaces & Team RBAC**: Organize apps under an explicit `Platform -> Workspace -> Member -> App` hierarchy (`personal` and `team` workspaces with `owner`, `admin`, `developer`, `viewer` roles), keeping globally unique app slugs and seamless migration of existing apps.
+- **Platform OIDC & Feishu OAuth2 Login**: Configure generic OIDC providers (e.g. Logto, Keycloak — full Discovery + ES256/ES384/ES512/RS*/EdDSA JWKS + PKCE `S256`) and Feishu OAuth2 via Admin UI or environment bootstrap; login strictly handles identity + profile/avatar sync (`ToolBay.auth.getUser()` exposes `{ id, name, handle, avatar }`).
+- **Reusable Notification Channels & Cron/Event Rules**: Define encrypted, reusable Connections (`user` / `workspace` / `platform` scopes — Feishu custom group bot webhook with HMAC signing & interactive cards, generic webhook, extensible to Feishu app bot) and attach timezone-aware 5-field Cron or Event notification rules with safe `{{...}}` templates, optional KV/table summaries, synchronous test send, delivery logs, and default-deny SSRF protection.
 - **Signed Outbound Webhooks**: Subscribe external workflows to `row.*`, `kv.updated`, `action.executed`, and `feedback.created` events with HMAC-SHA256 signatures (`X-ToolBay-Signature: sha256=<hex>` over `<timestamp>.<rawBody>`), delivery history, synchronous test pings, and built-in SSRF protection.
-- **Sandbox Auth, Versioned Blob Hosting & Safe GitHub Proxy**: Built-in sandbox identity helpers (`ToolBay.auth`), owner-bound immutable `.zip`/`.tar.gz`/`.tgz` package releases (`ToolBay.blobs`, public `/_blobs/{slug}/{pkg}/versions.json`, `toolbay blobs ls|rm`), and an opt-in cached GitHub metadata proxy (`ToolBay.proxy.githubRepo`, gated by `--proxy-allow`).
+- **Sandbox Auth, Versioned Blob Hosting & Safe GitHub Proxy**: Built-in sandbox identity helpers (`ToolBay.auth` with avatar passthrough), owner-bound immutable `.zip`/`.tar.gz`/`.tgz` package releases (`ToolBay.blobs`, public `/_blobs/{slug}/{pkg}/versions.json`, `toolbay blobs ls|rm`), and an opt-in cached GitHub metadata proxy (`ToolBay.proxy.githubRepo`, gated by `--proxy-allow`).
 - **Controlled Sharing & Graceful Sunset**: Support `public` or `private` (link-only) visibility, `4–32` char passcodes, data read-only mode, opt-in remixing (`allow_remix`), and a 4-stage lifecycle (`active`, `archived`, `sunsetting`, `offline`) with Shadow DOM notices and `409` delete protection.
 - **Built-in Analytics & Versioned Feedback**: Automatic PV/UV tracking, custom `ToolBay.track(event)` funnels, and version-scoped `ToolBay.feedback()` workflows (`open` / `resolved`).
-- **AI-Native CLI, Agent Skill & MCP**: First-class `toolbay` CLI (`v0.6.0`) with browser OAuth2 PKCE / headless `--device` flow, canonical Agent `SKILL.md` for Claude Code / Cursor / Codex / Antigravity, and a built-in Streamable HTTP MCP server (`/mcp`).
+- **AI-Native CLI, Agent Skill & MCP**: First-class `toolbay` CLI (`v0.11.0`) with browser OAuth2 PKCE / headless `--device` flow, canonical Agent `SKILL.md` for Claude Code / Cursor / Codex / Antigravity, and a built-in Streamable HTTP MCP server (`/mcp`).
 - **Built-in SEO, Cached Thumbnails & Social Discovery**: Per-app `allow_index` controls, prioritized `canonical`, dynamic `1200×630` PNG/SVG Open Graph cards (`/_sdk/og/{slug}.png`), version-cached CAS card thumbnails (`PNG`/`JPG`/`WebP` with `immutable` caching, local CLI Chrome auto-capture, and on-demand live card preview), `/robots.txt`, dynamic `/sitemap.xml`, server-rendered `/explore` topic hub, and strict `noindex` isolation for private or sunsetting apps.
 - **Built-in PWA Support (Studio & Micro-Apps)**: Both ToolBay Studio and every hosted micro-app automatically ship web app manifests (`manifest.webmanifest`), Service Workers (`sw.js`) with offline fallback, adaptive/maskable icons, CSP `worker-src`/`manifest-src` support, and the `ToolBay.pwa` install helper API (`isStandalone()`, `canInstall()`, `promptInstall()`, `onInstallable()`).
 - **Production Single-Node Ops**: Batched analytics writes, CAS orphan garbage collection, SQLite `VACUUM INTO` hot backups (`toolbay admin status|gc|backup` and Admin Web UI **系统存储与维护**), plus built-in PoW / Cloudflare Turnstile anti-spam and optional invite-only quotas.
@@ -224,8 +227,8 @@ window.open(orders.exportUrl('csv'), '_blank');
 ToolBay.track('submit');
 await ToolBay.feedback({ kind: 'idea', rating: 5, content: 'Add date filter' });
 
-// 5. Sandbox auth, versioned blob releases & safe cached GitHub proxy
-const user = await ToolBay.auth.getUser();
+// 5. Sandbox auth (includes avatar synced from OIDC/Feishu), versioned blob releases & safe cached GitHub proxy
+const user = await ToolBay.auth.getUser(); // { id, name, handle, avatar } | null
 await ToolBay.blobs.upload('my-pkg', '1.0.0', archiveFile);
 const versions = await ToolBay.blobs.versions('my-pkg');
 const repo = await ToolBay.proxy.githubRepo('Sivan757', 'toolbay'); // requires --proxy-allow
@@ -280,7 +283,22 @@ All settings are configured via environment variables (see [`internal/config/con
 | `TOOLBAY_GITHUB_TOKEN` | `""` | Optional GitHub Personal Access Token to raise rate limits for `GET /_proxy/github/repos/{owner}/{repo}`. |
 | `TOOLBAY_MAX_BLOB_BYTES` | `15728640` *(15 MiB)* | Optional max archive size in bytes per `ToolBay.blobs` release upload. |
 | `TOOLBAY_MAX_BLOB_TOTAL_BYTES` | `209715200` *(200 MiB)* | Optional total `ToolBay.blobs` storage cap in bytes per tool. |
-| `TOOLBAY_ALLOW_PRIVATE_WEBHOOKS` | `false` | Allow outbound webhooks to target loopback/private/RFC1918 IPs (`false` enforces SSRF protection). |
+| `TOOLBAY_ALLOW_PRIVATE_WEBHOOKS` | `false` | Allow outbound webhooks & user notification connections to target loopback/private/RFC1918 IPs (`false` enforces SSRF protection; does not block platform OIDC IdPs). |
+| `TOOLBAY_OIDC_SLUG` | `oidc` | Env-bootstrapped OIDC/OAuth2 provider slug (callback URI: `{TOOLBAY_STUDIO_URL}/api/toolbay/auth/oidc/{slug}/callback`). |
+| `TOOLBAY_OIDC_NAME` | `SSO 登录` | Display label for the env-bootstrapped SSO button. |
+| `TOOLBAY_OIDC_TYPE` | `oidc` | Provider protocol: `oidc` (generic OIDC Discovery/JWKS, e.g. Logto) or `feishu` (Feishu OAuth2). |
+| `TOOLBAY_OIDC_ISSUER` | `""` | OIDC Issuer URL (e.g. `https://sso.example.com/oidc`). Triggers env bootstrap when paired with Client ID/Secret. |
+| `TOOLBAY_OIDC_CLIENT_ID` | `""` | OIDC / Feishu OAuth2 Client ID / App ID. |
+| `TOOLBAY_OIDC_CLIENT_SECRET` | `""` | OIDC / Feishu OAuth2 Client Secret / App Secret (stored encrypted via AES-256-GCM derived from `TOOLBAY_SECRET`). |
+| `TOOLBAY_OIDC_SCOPES` | `openid profile email` | Space-separated OAuth2/OIDC scopes. |
+| `TOOLBAY_OIDC_AUTO_REGISTER` | `true` | Automatically provision user profile & personal workspace on first external login. |
+| `TOOLBAY_OIDC_AUTO_LINK_EMAIL` | `true` | Automatically link to an existing user when IdP returns a verified email (`email_verified=true`). |
+| `TOOLBAY_OIDC_ADMIN_EMAILS` | `""` | Comma-separated email allowlist granted `platform_admin` on OIDC login. |
+| `TOOLBAY_OIDC_ADMIN_ROLES` | `""` | Comma-separated OIDC `roles` claim values granted `platform_admin` on login. |
+| `TOOLBAY_OIDC_PROVIDERS_JSON` | `""` | Optional JSON array to bootstrap multiple OIDC/Feishu providers simultaneously. |
+| `TOOLBAY_DISABLE_PASSWORD_LOGIN` | `false` | Hide standard email/password form in Studio UI and show only OIDC login buttons. |
+| `TOOLBAY_SESSION_TTL_HOURS` | `168` | Studio Session JWT lifetime in hours (default 7 days). |
+| `TOOLBAY_NOTIFY_TICK_SECONDS` | `15` | Cron notification scheduler polling interval in seconds (`5..60`). |
 
 ---
 
@@ -311,6 +329,7 @@ Administrators can also trigger status checks, CAS GC, and hot backups directly 
 - [Release & Versioning Policy](RELEASING.md)
 - [Security Policy](SECURITY.md)
 - [Product Roadmap](ROADMAP.md)
+- [Architecture Decision Records (ADRs)](docs/adr/README.md)
 - [Bilingual Changelog (English / 中文)](CHANGELOG.md)
 
 ## License

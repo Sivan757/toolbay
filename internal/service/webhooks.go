@@ -370,7 +370,7 @@ func (s *Service) TestWebhook(slug, id string) (*WebhookDeliveryDTO, error) {
 
 // EmitWebhookEventBySlug resolves the tool ID for slug and enqueues matching webhooks asynchronously.
 func (s *Service) EmitWebhookEventBySlug(slug, event string, data map[string]any) {
-	if s == nil || s.app == nil || s.webhookQueue == nil {
+	if s == nil || s.app == nil {
 		return
 	}
 	toolRec, err := s.FindToolRecord(slug)
@@ -380,9 +380,9 @@ func (s *Service) EmitWebhookEventBySlug(slug, event string, data map[string]any
 	s.EmitWebhookEvent(toolRec.Id, toolRec.GetString("slug"), event, data)
 }
 
-// EmitWebhookEvent enqueues matching enabled webhooks for async signed delivery without blocking callers.
+// EmitWebhookEvent enqueues matching enabled webhooks and fires any registered event hook (e.g. notification rules) without blocking callers.
 func (s *Service) EmitWebhookEvent(toolID, slug, event string, data map[string]any) {
-	if s == nil || s.app == nil || s.webhookQueue == nil {
+	if s == nil || s.app == nil {
 		return
 	}
 	if strings.TrimSpace(toolID) == "" && strings.TrimSpace(slug) != "" {
@@ -392,6 +392,11 @@ func (s *Service) EmitWebhookEvent(toolID, slug, event string, data map[string]a
 		}
 	}
 	if strings.TrimSpace(toolID) == "" {
+		return
+	}
+	// Always dispatch to registered event hooks (e.g., notification rules) even if no legacy tb_webhooks exist.
+	s.invokeEventHook(toolID, slug, event, data)
+	if s.webhookQueue == nil {
 		return
 	}
 	hooks, err := s.app.FindRecordsByFilter(

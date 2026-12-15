@@ -121,8 +121,9 @@ func TestPasscodeAndPreviewTokenIsolation(t *testing.T) {
 func TestVisitorAuthTokens(t *testing.T) {
 	signer := NewSigner("super-secret-key-for-testing")
 	slug := "plugin-hub"
+	avatar := "https://cdn.example.com/avatars/alice.png"
 
-	code, err := signer.IssueVisitorCode(slug, "u_123", "Alice", "alice", 2*time.Minute)
+	code, err := signer.IssueVisitorCode(slug, "u_123", "Alice", "alice", avatar, 2*time.Minute)
 	if err != nil {
 		t.Fatalf("issue visitor code: %v", err)
 	}
@@ -130,11 +131,11 @@ func TestVisitorAuthTokens(t *testing.T) {
 	if err != nil {
 		t.Fatalf("verify visitor code: %v", err)
 	}
-	if claims.Slug != slug || claims.UserID != "u_123" || claims.Name != "Alice" || claims.Handle != "alice" || claims.Kind != "vcode" {
+	if claims.Slug != slug || claims.UserID != "u_123" || claims.Name != "Alice" || claims.Handle != "alice" || claims.Avatar != avatar || claims.Kind != "vcode" {
 		t.Fatalf("unexpected visitor code claims: %+v", claims)
 	}
 
-	sess, err := signer.IssueVisitorSession(slug, "u_123", "Alice", "alice", 7*24*time.Hour)
+	sess, err := signer.IssueVisitorSession(slug, "u_123", "Alice", "alice", avatar, 7*24*time.Hour)
 	if err != nil {
 		t.Fatalf("issue visitor session: %v", err)
 	}
@@ -142,7 +143,7 @@ func TestVisitorAuthTokens(t *testing.T) {
 	if err != nil {
 		t.Fatalf("verify visitor session: %v", err)
 	}
-	if sessClaims.Slug != slug || sessClaims.UserID != "u_123" || sessClaims.Name != "Alice" || sessClaims.Handle != "alice" || sessClaims.Kind != "vsess" {
+	if sessClaims.Slug != slug || sessClaims.UserID != "u_123" || sessClaims.Name != "Alice" || sessClaims.Handle != "alice" || sessClaims.Avatar != avatar || sessClaims.Kind != "vsess" {
 		t.Fatalf("unexpected visitor session claims: %+v", sessClaims)
 	}
 
@@ -179,14 +180,14 @@ func TestVisitorAuthTokens(t *testing.T) {
 	}
 
 	// Expired token rejection
-	expiredCode, err := signer.IssueVisitorCode(slug, "u_123", "Alice", "alice", -time.Minute)
+	expiredCode, err := signer.IssueVisitorCode(slug, "u_123", "Alice", "alice", "", -time.Minute)
 	if err != nil {
 		t.Fatalf("issue expired code: %v", err)
 	}
 	if _, err := signer.VerifyVisitorCode(expiredCode, slug); err == nil {
 		t.Fatal("expected expired visitor code to be rejected")
 	}
-	expiredSess, err := signer.IssueVisitorSession(slug, "u_123", "Alice", "alice", -time.Minute)
+	expiredSess, err := signer.IssueVisitorSession(slug, "u_123", "Alice", "alice", "", -time.Minute)
 	if err != nil {
 		t.Fatalf("issue expired session: %v", err)
 	}
@@ -203,7 +204,61 @@ func TestVisitorAuthTokens(t *testing.T) {
 	}
 
 	// Missing user ID rejection
-	if _, err := signer.IssueVisitorCode(slug, "", "Alice", "alice", time.Minute); err == nil {
+	if _, err := signer.IssueVisitorCode(slug, "", "Alice", "alice", "", time.Minute); err == nil {
 		t.Fatal("expected empty userID to be rejected")
+	}
+}
+
+func TestStudioSessionJWT(t *testing.T) {
+	signer := NewSigner("studio-session-test-secret-0123456789")
+	otherSigner := NewSigner("different-secret-9876543210")
+
+	jwtStr, err := signer.IssueStudioSession(StudioSessionClaims{
+		UserID: "usr_abc123456789012",
+		Email:  "alice@example.com",
+		Name:   "Alice",
+		Handle: "alice",
+		Avatar: "https://cdn.example.com/a.png",
+		Role:   "admin",
+	}, time.Hour)
+	if err != nil {
+		t.Fatalf("IssueStudioSession: %v", err)
+	}
+	if len(strings.Split(jwtStr, ".")) != 3 {
+		t.Fatalf("expected 3-segment JWT, got %q", jwtStr)
+	}
+
+	claims, err := signer.VerifyStudioSession(jwtStr)
+	if err != nil {
+		t.Fatalf("VerifyStudioSession: %v", err)
+	}
+	if claims.UserID != "usr_abc123456789012" || claims.Email != "alice@example.com" || claims.Avatar != "https://cdn.example.com/a.png" || claims.Role != "admin" {
+		t.Fatalf("unexpected studio session claims: %+v", claims)
+	}
+
+	// Wrong secret rejected.
+	if _, err := otherSigner.VerifyStudioSession(jwtStr); err == nil {
+		t.Fatal("expected wrong secret to reject studio session")
+	}
+	// Tampered signature rejected.
+	if _, err := signer.VerifyStudioSession(jwtStr + "x"); err == nil {
+		t.Fatal("expected tampered JWT to be rejected")
+	}
+	// Expired token rejected.
+	expiredJWT, err := signer.IssueStudioSession(StudioSessionClaims{UserID: "usr_1"}, -time.Minute)
+	if err != nil {
+		t.Fatalf("issue expired studio session: %v", err)
+	}
+	if _, err := signer.VerifyStudioSession(expiredJWT); err == nil {
+		t.Fatal("expected expired studio session to be rejected")
+	}
+	// Alg=none rejected.
+	if _, err := signer.VerifyStudioSession("eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJ0eXAiOiJ0Yl9zdHVkaW9fc2Vzc2lvbiIsInN1YiI6InVzcl8xIiwiZXhwIjo5OTk5OTk5OTk5fQ."); err == nil {
+		t.Fatal("expected alg=none to be rejected")
+	}
+	// Sandbox/visitor tokens rejected as studio session.
+	vSess, _ := signer.IssueVisitorSession("meal", "usr_1", "A", "a", "", time.Hour)
+	if _, err := signer.VerifyStudioSession(vSess); err == nil {
+		t.Fatal("expected visitor session to be rejected as studio session")
 	}
 }

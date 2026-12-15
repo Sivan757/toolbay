@@ -7,6 +7,13 @@ import (
 	"io"
 	"net/http"
 	"testing"
+	"time"
+
+	"github.com/pocketbase/pocketbase"
+	"github.com/pocketbase/pocketbase/core"
+	"github.com/Sivan757/toolbay/internal/config"
+	"github.com/Sivan757/toolbay/internal/schema"
+	"github.com/Sivan757/toolbay/internal/token"
 )
 
 type mockRoundTripper func(*http.Request) (*http.Response, error)
@@ -83,5 +90,85 @@ func TestRemotePocketBaseRegisterLoginAndVerify(t *testing.T) {
 
 	if _, err := p.VerifyJWT(context.Background(), "jwt_suspended"); err == nil {
 		t.Fatal("expected suspended user token to be rejected")
+	}
+}
+
+func TestStudioSessionJWTVerificationAndProfileEnrichment(t *testing.T) {
+	dir := t.TempDir()
+	app := pocketbase.NewWithConfig(pocketbase.Config{DefaultDataDir: dir})
+	if err := app.Bootstrap(); err != nil {
+		t.Fatalf("bootstrap: %v", err)
+	}
+	t.Cleanup(func() { _ = app.ResetBootstrapState() })
+
+	cfg := &config.Config{
+		DataDir:       dir,
+		AdminEmail:    "admin@toolbay.local",
+		AdminPassword: "test-password-123",
+		Secret:        "0123456789abcdef0123456789abcdef",
+	}
+	if err := schema.EnsureSchema(app, cfg); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+
+	profCol, err := app.FindCollectionByNameOrId(schema.ColUserProfiles)
+	if err != nil {
+		t.Fatalf("find profiles col: %v", err)
+	}
+	prof := core.NewRecord(profCol)
+	prof.Set("user_id", "usr_oidc_001")
+	prof.Set("email", "")
+	prof.Set("name", "Social User")
+	prof.Set("handle", "social_u")
+	prof.Set("avatar_url", "https://cdn.example.com/avatar.png")
+	prof.Set("platform_role", "admin")
+	prof.Set("status", "active")
+	if err := app.Save(prof); err != nil {
+		t.Fatalf("save profile: %v", err)
+	}
+
+	signer := token.NewSigner(cfg.Secret)
+	p := NewProvider(app, "")
+	p.SetSessionSigner(signer)
+
+	sessJWT, err := signer.IssueStudioSession(token.StudioSessionClaims{
+		UserID: "usr_oidc_001",
+		Name:   "Old Name",
+		Role:   "user",
+	}, time.Hour)
+	if err != nil {
+		t.Fatalf("issue session: %v", err)
+	}
+
+	actor, err := p.VerifyJWT(context.Background(), sessJWT)
+	if err != nil {
+		t.Fatalf("VerifyJWT studio session: %v", err)
+	}
+	if actor.ID != "usr_oidc_001" || actor.Name != "Social User" || actor.Handle != "social_u" || actor.Avatar != "https://cdn.example.com/avatar.png" || !actor.IsAdmin || actor.Role != "admin" {
+		t.Fatalf("expected live profile enrichment on studio session, got %+v", actor)
+	}
+
+	// Suspend user and verify a fresh JWT is rejected.
+	prof.Set("status", "suspended")
+	if err := app.Save(prof); err != nil {
+		t.Fatalf("suspend profile: %v", err)
+	}
+	sessJWT2, _ := signer.IssueStudioSession(token.StudioSessionClaims{
+		UserID: "usr_oidc_001",
+		Name:   "Social User",
+		Role:   "admin",
+	}, 2*time.Hour)
+	if _, err := p.VerifyJWT(context.Background(), sessJWT2); err == nil {
+		t.Fatal("expected suspended user studio session to be rejected")
+	}
+
+	// Workspace token boundary helper test.
+	scoped := &Actor{ID: "u1", ViaToken: true, WorkspaceID: "ws_team_1"}
+	if !scoped.AllowsWorkspace("ws_team_1") || scoped.AllowsWorkspace("ws_other") || scoped.AllowsWorkspace("") {
+		t.Fatalf("unexpected AllowsWorkspace behavior for scoped token: %+v", scoped)
+	}
+	unscoped := &Actor{ID: "u1", ViaToken: true}
+	if !unscoped.AllowsWorkspace("ws_any") {
+		t.Fatal("unscoped token must allow any workspace")
 	}
 }

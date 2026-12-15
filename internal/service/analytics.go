@@ -1028,7 +1028,9 @@ func (s *Service) GetConsoleOverview(actor *auth.Actor, days int) (*ConsoleOverv
 		records []*core.Record
 		err     error
 	)
-	if actor.IsAdmin {
+	if wsID := strings.TrimSpace(actor.WorkspaceID); wsID != "" {
+		records, err = s.app.FindRecordsByFilter(schema.ColTools, "workspace_id = {:ws}", "-updated", 200, 0, dbx.Params{"ws": wsID})
+	} else if actor.IsAdmin {
 		records, err = s.app.FindRecordsByFilter(schema.ColTools, "", "-updated", 200, 0)
 	} else {
 		records, err = s.app.FindRecordsByFilter(schema.ColTools, "owner_id = {:uid}", "-updated", 200, 0, dbx.Params{"uid": actor.ID})
@@ -1044,6 +1046,12 @@ func (s *Service) GetConsoleOverview(actor *auth.Actor, days int) (*ConsoleOverv
 
 	for _, rec := range records {
 		if actor.IsScopedToken() && !actor.AllowsSlug(rec.GetString("slug")) {
+			continue
+		}
+		if strings.TrimSpace(actor.WorkspaceID) != "" && !actor.AllowsWorkspace(rec.GetString("workspace_id")) {
+			continue
+		}
+		if !s.CanManageTool(actor, rec) {
 			continue
 		}
 		dto := s.recordToToolDTO(rec, true, actor.IsAdmin)

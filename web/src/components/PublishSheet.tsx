@@ -1,15 +1,17 @@
-import React, { useEffect, useState } from 'react';
-import { ChevronDown, ChevronRight, FileCode2, Upload, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Building2, ChevronDown, ChevronRight, FileCode2, Upload, X } from 'lucide-react';
 import { api } from '../api';
 import { SpringTabs } from './motion';
 import { useToast } from './Toast';
-import type { QuotaSummary, ToolItem, VersionItem } from '../types';
+import type { QuotaSummary, ToolItem, VersionItem, WorkspaceDTO } from '../types';
 
 interface PublishSheetProps {
   existingTool?: ToolItem | null;
   initialFile?: File | null;
   isAdmin?: boolean;
   quota?: QuotaSummary | null;
+  workspaces?: WorkspaceDTO[];
+  defaultWorkspaceId?: string;
   onClose: () => void;
   onPublished: (tool: ToolItem, version: VersionItem) => void;
 }
@@ -68,11 +70,33 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
   initialFile,
   isAdmin = false,
   quota = null,
+  workspaces = [],
+  defaultWorkspaceId = '',
   onClose,
   onPublished,
 }) => {
   const { notify } = useToast();
+  const publishableWorkspaces = useMemo(
+    () =>
+      workspaces.filter(
+        (w) =>
+          isAdmin ||
+          !w.my_role ||
+          w.my_role === 'owner' ||
+          w.my_role === 'admin' ||
+          w.my_role === 'developer'
+      ),
+    [workspaces, isAdmin]
+  );
+
   const [mode, setMode] = useState<'file' | 'paste'>('file');
+  const [workspaceId, setWorkspaceId] = useState<string>(
+    () =>
+      existingTool?.workspace_id ||
+      defaultWorkspaceId ||
+      publishableWorkspaces[0]?.id ||
+      ''
+  );
   const [slug, setSlug] = useState(existingTool?.slug || '');
   const [name, setName] = useState(existingTool?.name || '');
   const [description, setDescription] = useState(existingTool?.description || '');
@@ -119,6 +143,17 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
   };
 
   useEffect(() => {
+    if (!workspaceId) {
+      const fallback =
+        existingTool?.workspace_id ||
+        defaultWorkspaceId ||
+        publishableWorkspaces[0]?.id ||
+        '';
+      if (fallback) setWorkspaceId(fallback);
+    }
+  }, [workspaceId, existingTool?.workspace_id, defaultWorkspaceId, publishableWorkspaces]);
+
+  useEffect(() => {
     if (initialFile) {
       void handleFilePick(initialFile);
     }
@@ -149,6 +184,9 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
         form.append('visibility', visibility);
         form.append('strict_csp', String(strictCSP));
         form.append('allow_external_cdn', String(allowExternalCDN));
+        if (workspaceId) {
+          form.append('workspace_id', workspaceId);
+        }
         if (passcode) {
           form.append('passcode', passcode);
         }
@@ -174,6 +212,7 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
           visibility,
           strict_csp: strictCSP,
           allow_external_cdn: allowExternalCDN,
+          ...(workspaceId ? { workspace_id: workspaceId } : {}),
           ...(passcode ? { passcode } : {}),
           html,
         });
@@ -295,6 +334,33 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
 
           {/* Essential fields */}
           <div className="space-y-3.5">
+            {publishableWorkspaces.length > 0 && (
+              <div>
+                <label className="t-sm mb-1.5 flex items-center gap-1.5 font-medium text-[var(--ink-primary)]">
+                  <Building2 className="h-4 w-4 text-[var(--ink-secondary)]" />
+                  <span>发布到工作空间</span>
+                </label>
+                <select
+                  value={workspaceId}
+                  disabled={Boolean(existingTool)}
+                  onChange={(e) => setWorkspaceId(e.target.value)}
+                  className="t-body w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none disabled:bg-[var(--bg-subtle)] disabled:text-[var(--ink-secondary)]"
+                >
+                  {publishableWorkspaces.map((ws) => (
+                    <option key={ws.id} value={ws.id}>
+                      {ws.name} ({ws.is_system ? '官方' : ws.kind === 'personal' ? '个人' : '团队'} ·{' '}
+                      {ws.slug})
+                    </option>
+                  ))}
+                </select>
+                {existingTool && (
+                  <p className="t-sm mt-1 text-[var(--ink-muted)]">
+                    更新版本保持原所属空间；如需跨空间迁移，可在应用设置或 CLI 调整
+                  </p>
+                )}
+              </div>
+            )}
+
             <div>
               <label className="t-sm mb-1.5 block font-medium text-[var(--ink-primary)]">
                 工具名称

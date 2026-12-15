@@ -1,12 +1,15 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  ArrowRight,
   ChevronDown,
   Eye,
   EyeOff,
+  KeyRound,
   Loader2,
   Lock,
   Mail,
+  MessageSquare,
   ShieldCheck,
   Ticket,
   User,
@@ -16,12 +19,13 @@ import { api, buildToolURL } from '../api';
 import { BrandMark } from './BrandMark';
 import { SpringTabs } from './motion';
 import { useToast } from './Toast';
-import type { PublicConfig, UserActor } from '../types';
+import type { PublicConfig, PublicOIDCProviderDTO, UserActor } from '../types';
 
 interface AuthModalProps {
   config: PublicConfig | null;
   initialMode?: 'login' | 'register';
   initialInviteCode?: string;
+  returnTo?: string;
   onClose: () => void;
   onSuccess: (user: UserActor) => void;
 }
@@ -165,14 +169,31 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   config,
   initialMode = 'login',
   initialInviteCode,
+  returnTo,
   onClose,
   onSuccess,
 }) => {
   const { notify } = useToast();
+  const passwordLoginEnabled = config?.password_login_enabled !== false;
+  const registrationAllowed =
+    passwordLoginEnabled && config?.registration_enabled !== false;
   const normalizedInitialInvite = (initialInviteCode || '').trim().toUpperCase();
-  const [mode, setMode] = useState<'login' | 'register'>(
-    normalizedInitialInvite ? 'register' : initialMode
+  const [mode, setMode] = useState<'login' | 'register'>(() =>
+    registrationAllowed && normalizedInitialInvite
+      ? 'register'
+      : registrationAllowed
+        ? initialMode
+        : 'login'
   );
+  const [oidcProviders, setOidcProviders] = useState<PublicOIDCProviderDTO[]>(
+    () => config?.oidc_providers || []
+  );
+  const [loadingProviders, setLoadingProviders] = useState<boolean>(
+    () => !config?.oidc_providers
+  );
+  const [redirectingSlug, setRedirectingSlug] = useState('');
+  const [showEmergencyPassword, setShowEmergencyPassword] = useState(false);
+
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [inviteCode, setInviteCode] = useState(normalizedInitialInvite);
@@ -196,6 +217,58 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const turnstileSiteKey = config?.turnstile_site_key?.trim() || '';
   const termsUrl = config ? buildToolURL(config, 'terms') : '/terms';
   const privacyUrl = config ? buildToolURL(config, 'privacy') : '/privacy';
+
+  const effectiveReturnTo = useMemo(() => {
+    if (returnTo && returnTo.startsWith('/') && !returnTo.startsWith('//')) {
+      return returnTo;
+    }
+    const current = `${window.location.pathname}${window.location.search}`;
+    if (!current || current.startsWith('/auth/callback')) {
+      return '/';
+    }
+    return current;
+  }, [returnTo]);
+
+  useEffect(() => {
+    if (Array.isArray(config?.oidc_providers) && config.oidc_providers.length > 0) {
+      setOidcProviders(config.oidc_providers);
+    }
+  }, [config?.oidc_providers]);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .listPublicOIDCProviders()
+      .then((res) => {
+        if (!active) return;
+        if (Array.isArray(res?.items)) {
+          setOidcProviders(res.items);
+        }
+      })
+      .catch(() => {
+        // Keep config-provided OIDC providers when endpoint is unavailable.
+      })
+      .finally(() => {
+        if (active) setLoadingProviders(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!registrationAllowed && mode === 'register') {
+      setMode('login');
+    }
+  }, [mode, registrationAllowed]);
+
+  const handleStartOIDC = (provider: PublicOIDCProviderDTO) => {
+    setError('');
+    setRedirectingSlug(provider.slug);
+    window.location.href = api.buildOIDCStartURL(provider.slug, effectiveReturnTo);
+  };
+
+  const showPasswordForm = passwordLoginEnabled || showEmergencyPassword || oidcProviders.length === 0;
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -429,35 +502,129 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </button>
         </div>
 
-        {/* Mode Switcher */}
-        <div className="mt-4">
-          <SpringTabs
-            layoutId="auth-modal-mode"
-            size="sm"
-            value={mode}
-            onChange={switchMode}
-            className="grid w-full grid-cols-2"
-            options={[
-              { value: 'login', label: '登录' },
-              { value: 'register', label: '注册账号' },
-            ]}
-          />
-        </div>
+        {/* OIDC / Feishu One-Click SSO Section */}
+        {(oidcProviders.length > 0 || loadingProviders) && (
+          <div className="mt-4 space-y-2.5">
+            {loadingProviders && oidcProviders.length === 0 ? (
+              <div className="t-sm flex items-center justify-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-[var(--ink-muted)]">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>正在加载统一登录方式...</span>
+              </div>
+            ) : (
+              oidcProviders.map((provider) => {
+                const isFeishu =
+                  provider.provider_type === 'feishu' ||
+                  provider.icon === 'feishu' ||
+                  provider.slug.toLowerCase().includes('feishu');
+                const isRedirecting = redirectingSlug === provider.slug;
+                return (
+                  <button
+                    key={provider.slug}
+                    type="button"
+                    disabled={Boolean(redirectingSlug) || submitting}
+                    onClick={() => handleStartOIDC(provider)}
+                    className={`t-body group flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 font-medium transition-all ease-studio disabled:cursor-wait disabled:opacity-60 ${
+                      !passwordLoginEnabled
+                        ? 'border-[var(--ink-primary)] bg-[var(--ink-primary)] text-white shadow-sm hover:opacity-92'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)]/70 text-[var(--ink-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]'
+                    }`}
+                  >
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      <span
+                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
+                          !passwordLoginEnabled
+                            ? 'bg-white/15 text-white'
+                            : isFeishu
+                              ? 'bg-[var(--mint-soft)] text-[var(--ok)]'
+                              : 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                        }`}
+                      >
+                        {isRedirecting ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : isFeishu ? (
+                          <MessageSquare className="h-4 w-4" />
+                        ) : (
+                          <KeyRound className="h-4 w-4" />
+                        )}
+                      </span>
+                      <span className="truncate">
+                        {isRedirecting ? '正在跳转身份认证...' : `使用 ${provider.name} 登录`}
+                      </span>
+                    </span>
+                    <ArrowRight
+                      className={`h-4 w-4 shrink-0 transition-transform ease-studio group-hover:translate-x-0.5 ${
+                        !passwordLoginEnabled ? 'text-white/80' : 'text-[var(--ink-muted)]'
+                      }`}
+                    />
+                  </button>
+                );
+              })
+            )}
+          </div>
+        )}
 
-        {/* Honeypot field */}
-        <input
-          type="text"
-          name="website"
-          value={website}
-          onChange={(e) => setWebsite(e.target.value)}
-          tabIndex={-1}
-          autoComplete="off"
-          className="hidden"
-          aria-hidden="true"
-        />
+        {!passwordLoginEnabled && oidcProviders.length > 0 && (
+          <div className="mt-4 border-t border-[var(--border-hairline)] pt-3 text-center">
+            <button
+              type="button"
+              onClick={() => {
+                setShowEmergencyPassword((v) => !v);
+                setMode('login');
+                setError('');
+              }}
+              className="t-sm inline-flex items-center gap-1 text-[var(--ink-muted)] transition-colors hover:text-[var(--ink-primary)]"
+            >
+              <span>{showEmergencyPassword ? '收起管理员应急密码登录' : '管理员应急邮箱密码登录'}</span>
+              <ChevronDown
+                className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                  showEmergencyPassword ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+          </div>
+        )}
 
-        {/* Form Fields */}
-        <div className="mt-4 space-y-3">
+        {passwordLoginEnabled && oidcProviders.length > 0 && (
+          <div className="relative my-4 flex items-center">
+            <div className="flex-1 border-t border-[var(--border-hairline)]" />
+            <span className="t-sm shrink-0 px-3 text-[var(--ink-muted)]">或使用邮箱密码</span>
+            <div className="flex-1 border-t border-[var(--border-hairline)]" />
+          </div>
+        )}
+
+        {showPasswordForm && (
+          <>
+            {/* Mode Switcher */}
+            {registrationAllowed && (
+              <div className="mt-4">
+                <SpringTabs
+                  layoutId="auth-modal-mode"
+                  size="sm"
+                  value={mode}
+                  onChange={switchMode}
+                  className="grid w-full grid-cols-2"
+                  options={[
+                    { value: 'login', label: '登录' },
+                    { value: 'register', label: '注册账号' },
+                  ]}
+                />
+              </div>
+            )}
+
+            {/* Honeypot field */}
+            <input
+              type="text"
+              name="website"
+              value={website}
+              onChange={(e) => setWebsite(e.target.value)}
+              tabIndex={-1}
+              autoComplete="off"
+              className="hidden"
+              aria-hidden="true"
+            />
+
+            {/* Form Fields */}
+            <div className="mt-4 space-y-3">
           {mode === 'register' && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
@@ -696,31 +863,35 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         </button>
 
         {/* Footer switch hint */}
-        <p className="t-sm mt-3.5 text-center text-[var(--ink-muted)]">
-          {mode === 'login' ? (
-            <>
-              还没有账号？{' '}
-              <button
-                type="button"
-                onClick={() => switchMode('register')}
-                className="font-medium text-[var(--ink-primary)] hover:text-[var(--accent)] hover:underline"
-              >
-                立即注册
-              </button>
-            </>
-          ) : (
-            <>
-              已有账号？{' '}
-              <button
-                type="button"
-                onClick={() => switchMode('login')}
-                className="font-medium text-[var(--ink-primary)] hover:text-[var(--accent)] hover:underline"
-              >
-                直接登录
-              </button>
-            </>
-          )}
-        </p>
+        {registrationAllowed && (
+          <p className="t-sm mt-3.5 text-center text-[var(--ink-muted)]">
+            {mode === 'login' ? (
+              <>
+                还没有账号？{' '}
+                <button
+                  type="button"
+                  onClick={() => switchMode('register')}
+                  className="font-medium text-[var(--ink-primary)] hover:text-[var(--accent)] hover:underline"
+                >
+                  立即注册
+                </button>
+              </>
+            ) : (
+              <>
+                已有账号？{' '}
+                <button
+                  type="button"
+                  onClick={() => switchMode('login')}
+                  className="font-medium text-[var(--ink-primary)] hover:text-[var(--accent)] hover:underline"
+                >
+                  直接登录
+                </button>
+              </>
+            )}
+          </p>
+        )}
+          </>
+        )}
       </form>
     </div>
   );

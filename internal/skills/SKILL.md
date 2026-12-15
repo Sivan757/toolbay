@@ -1,6 +1,6 @@
 ---
 name: toolbay
-description: Build, publish, version, and manage single-HTML or static micro-apps and their online KV/table data, declarative APIs, MCP endpoints, and webhooks on 兔贝 ToolBay using the toolbay CLI with OAuth2 login.
+description: Build, publish, version, and manage single-HTML or static micro-apps, workspaces, KV/tables, declarative APIs, MCP endpoints, webhooks, and scheduled/event notifications on 兔贝 ToolBay using the toolbay CLI.
 metadata:
   bootstrap: "true"
   progressive_disclosure: "true"
@@ -34,10 +34,10 @@ toolbay deploy ./index.html --slug <kebab-case-slug> --name "<Title>" --desc "<1
 
 | Topic | Read Only When... | Local Reference | Online URL / Dynamic CLI |
 |---|---|---|---|
-| `install-and-auth` | CLI missing, unauthenticated, `Unknown command`, CLI outdated, or CI tokens needed | [install-and-auth.md](references/install-and-auth.md) | `https://toolbay.kapukapu.cn/skills/toolbay/references/install-and-auth.md`<br>`toolbay skill show install-and-auth` |
-| `sdk-and-app` | Writing `window.ToolBay` JS (`kv`, `table`, `auth`, `blobs`, `proxy`), quotas, SEO, versions | [sdk-and-app.md](references/sdk-and-app.md) | `https://toolbay.kapukapu.cn/skills/toolbay/references/sdk-and-app.md`<br>`toolbay skill show sdk-and-app` |
-| `api-mcp-webhooks` | Exposing `toolbay.api.json`, OpenAPI 3.1, `/mcp/{slug}`, query/optimistic locks, or webhooks | [api-mcp-webhooks.md](references/api-mcp-webhooks.md) | `https://toolbay.kapukapu.cn/skills/toolbay/references/api-mcp-webhooks.md`<br>`toolbay skill show api-mcp-webhooks` |
-| `ops-lifecycle-stack` | Table ACLs / `kv_readonly`, sunset/remix, feedback loop, `--group-by` stats, `admin`, or `stack` | [ops-lifecycle-stack.md](references/ops-lifecycle-stack.md) | `https://toolbay.kapukapu.cn/skills/toolbay/references/ops-lifecycle-stack.md`<br>`toolbay skill show ops-lifecycle-stack` |
+| `install-and-auth` | CLI missing, unauthenticated (OIDC/Feishu), outdated CLI, or CI tokens | [install-and-auth.md](references/install-and-auth.md) | `https://toolbay.kapukapu.cn/skills/toolbay/references/install-and-auth.md`<br>`toolbay skill show install-and-auth` |
+| `sdk-and-app` | `window.ToolBay` JS (`kv`, `table`, `auth` avatar, `blobs`, `proxy`), `--workspace`, SEO | [sdk-and-app.md](references/sdk-and-app.md) | `https://toolbay.kapukapu.cn/skills/toolbay/references/sdk-and-app.md`<br>`toolbay skill show sdk-and-app` |
+| `api-mcp-webhooks` | `toolbay.api.json`, OpenAPI 3.1, `/mcp/{slug}`, webhooks, connections & cron/event `notify` | [api-mcp-webhooks.md](references/api-mcp-webhooks.md) | `https://toolbay.kapukapu.cn/skills/toolbay/references/api-mcp-webhooks.md`<br>`toolbay skill show api-mcp-webhooks` |
+| `ops-lifecycle-stack` | Workspaces/RBAC, ACLs, sunset/remix, feedback, `--group-by`, `admin oidc`, `stack` | [ops-lifecycle-stack.md](references/ops-lifecycle-stack.md) | `https://toolbay.kapukapu.cn/skills/toolbay/references/ops-lifecycle-stack.md`<br>`toolbay skill show ops-lifecycle-stack` |
 
 ## 4. Dynamic Fetch & Truncation Guard
 

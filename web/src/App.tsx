@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { Upload } from 'lucide-react';
 import { useStudioRouter } from './hooks/useStudioRouter';
 import { useStudioSession } from './hooks/useStudioSession';
+import type { ConsoleTab } from './components/CreatorConsoleView';
 import { GalleryView } from './components/GalleryView';
 import { StudioHeader } from './components/StudioHeader';
 import { ClickSpark } from './components/motion';
@@ -12,6 +13,7 @@ const loadCreatorConsoleView = () => import('./components/CreatorConsoleView');
 const loadToolWorkspace = () => import('./components/ToolWorkspace');
 const loadMCPView = () => import('./components/MCPView');
 const loadOAuthAuthorizeView = () => import('./components/OAuthAuthorizeView');
+const loadOIDCCallbackView = () => import('./components/OIDCCallbackView');
 const loadAuthModal = () => import('./components/AuthModal');
 const loadPublishSheet = () => import('./components/PublishSheet');
 const loadCommandPalette = () => import('./components/CommandPalette');
@@ -27,6 +29,9 @@ const ToolWorkspace = lazy(() =>
 const MCPView = lazy(() => loadMCPView().then((m) => ({ default: m.MCPView })));
 const OAuthAuthorizeView = lazy(() =>
   loadOAuthAuthorizeView().then((m) => ({ default: m.OAuthAuthorizeView }))
+);
+const OIDCCallbackView = lazy(() =>
+  loadOIDCCallbackView().then((m) => ({ default: m.OIDCCallbackView }))
 );
 const AuthModal = lazy(() => loadAuthModal().then((m) => ({ default: m.AuthModal })));
 const PublishSheet = lazy(() =>
@@ -50,11 +55,20 @@ function StudioShell() {
 
   const [cmdOpen, setCmdOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register' | null>(null);
+  const [consoleTab, setConsoleTab] = useState<ConsoleTab>('apps');
   const [initialInviteCode, setInitialInviteCode] = useState('');
   const [remixSourceSlug, setRemixSourceSlug] = useState('');
   const [publishTarget, setPublishTarget] = useState<ToolItem | null | undefined>(undefined);
   const [droppedFile, setDroppedFile] = useState<File | null>(null);
   const [windowDragging, setWindowDragging] = useState(false);
+
+  const openConsoleTab = useCallback(
+    (tab: ConsoleTab) => {
+      setConsoleTab(tab);
+      router.navigateToView('console');
+    },
+    [router]
+  );
 
   const openRemixModal = useCallback((sourceSlug: string) => {
     const normalized = sourceSlug.trim().toLowerCase();
@@ -72,6 +86,7 @@ function StudioShell() {
   }, [notify]);
 
   const session = useStudioSession({
+    skipInitialHydration: router.isOIDCCallbackRoute,
     consumePendingInvite: router.consumePendingInvite,
     consumePendingRemix: router.consumePendingRemix,
     peekPendingRemix: router.peekPendingRemix,
@@ -169,7 +184,26 @@ function StudioShell() {
     else if (target === 'publish') void loadPublishSheet();
   };
 
+  if (router.isOIDCCallbackRoute) {
+    return (
+      <Suspense fallback={<ViewFallback />}>
+        <OIDCCallbackView
+          onSuccess={(returnTo) => {
+            router.navigateToPath(returnTo);
+            void session.refresh('all');
+          }}
+          onBackHome={() => {
+            router.navigateToPath('/');
+            void session.refresh('all');
+          }}
+          onOpenAuth={() => setAuthModalMode('login')}
+        />
+      </Suspense>
+    );
+  }
+
   if (router.isOAuthRoute) {
+    const oauthReturnTo = `${window.location.pathname}${window.location.search}`;
     return (
       <>
         <Suspense fallback={<ViewFallback />}>
@@ -192,6 +226,7 @@ function StudioShell() {
               config={session.config}
               initialMode={authModalMode}
               initialInviteCode={initialInviteCode}
+              returnTo={oauthReturnTo}
               onClose={() => {
                 setAuthModalMode(null);
                 setInitialInviteCode('');
@@ -213,6 +248,14 @@ function StudioShell() {
       <StudioHeader
         view={router.view}
         user={session.user}
+        workspaces={session.workspaces}
+        activeWorkspace={session.activeWorkspace}
+        onSelectWorkspace={session.setActiveWorkspaceId}
+        onWorkspaceCreated={async () => {
+          await session.refreshWorkspaces();
+        }}
+        onOpenWorkspaceSettings={() => openConsoleTab('workspace_settings')}
+        onOpenConsoleTab={openConsoleTab}
         onNavigate={router.navigateToView}
         onOpenCmd={() => setCmdOpen(true)}
         onOpenAuth={() => setAuthModalMode('login')}
@@ -246,7 +289,14 @@ function StudioShell() {
           <Suspense fallback={<ViewFallback />}>
             <CreatorConsoleView
               config={session.config}
+              user={session.user}
               isAdmin={isAdmin}
+              workspaces={session.workspaces}
+              activeWorkspace={session.activeWorkspace}
+              onSelectWorkspace={session.setActiveWorkspaceId}
+              onRefreshWorkspaces={session.refreshWorkspaces}
+              initialTab={consoleTab}
+              onTabChange={setConsoleTab}
               onOpenTool={(slug, tab) => router.openToolDetail(slug, tab || 'preview', 'console')}
               onOpenPublish={() => {
                 setDroppedFile(null);
@@ -313,6 +363,7 @@ function StudioShell() {
               setDroppedFile(null);
               setPublishTarget(t);
             }}
+            onOpenConsoleConnections={() => openConsoleTab('connections')}
             onDeleted={() => {
               router.navigateToView(router.detailReturnView);
               void session.refresh(session.scope);
@@ -380,6 +431,8 @@ function StudioShell() {
             initialFile={droppedFile}
             isAdmin={isAdmin}
             quota={session.quota}
+            workspaces={session.workspaces}
+            defaultWorkspaceId={session.activeWorkspace?.id || session.defaultWorkspaceId}
             onClose={() => {
               setPublishTarget(undefined);
               setDroppedFile(null);

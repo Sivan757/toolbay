@@ -1,4 +1,7 @@
 import type {
+  AdminOIDCProviderDTO,
+  AdminOIDCProviderInput,
+  AdminOIDCTestResult,
   AdminSettings,
   AdminUserProfile,
   APITokenItem,
@@ -7,12 +10,22 @@ import type {
   AuthChallenge,
   BlobListResponse,
   CASGCResult,
+  ConnectionCreateInput,
+  ConnectionDTO,
+  ConnectionScope,
+  ConnectionUpdateInput,
   ConsoleOverview,
   DataSummary,
+  ExternalIdentityDTO,
   FeedbackItem,
   FeedbackListResponse,
   InviteCodeItem,
+  NotifyDeliveryDTO,
+  NotifyRuleDTO,
+  NotifyRuleInput,
+  NotifyRulesListResponse,
   PublicConfig,
+  PublicOIDCProviderDTO,
   QuotaSummary,
   RowItem,
   SystemHealthStats,
@@ -26,6 +39,9 @@ import type {
   WebhookDeliveryItem,
   WebhookItem,
   WebhooksListResponse,
+  WorkspaceDTO,
+  WorkspaceMemberDTO,
+  WorkspaceRole,
 } from './types';
 
 export class ApiError extends Error {
@@ -198,10 +214,209 @@ export const api = {
       auth_mode: string;
       auth_pb_host?: string;
       quota?: QuotaSummary;
+      workspaces?: WorkspaceDTO[];
+      default_workspace_id?: string;
     }>('/api/toolbay/me'),
 
-  listTools: (scope: 'all' | 'mine' = 'all') =>
-    req<{ items: ToolItem[] }>(`/api/toolbay/tools?scope=${scope}`),
+  listPublicOIDCProviders: () =>
+    req<{ items: PublicOIDCProviderDTO[] }>('/api/toolbay/auth/oidc/providers'),
+
+  buildOIDCStartURL: (slug: string, returnTo?: string) => {
+    const base = `/api/toolbay/auth/oidc/${encodeURIComponent(slug)}/start`;
+    if (returnTo && returnTo.startsWith('/') && !returnTo.startsWith('//')) {
+      return `${base}?return_to=${encodeURIComponent(returnTo)}`;
+    }
+    return base;
+  },
+
+  exchangeOIDCCode: async (code: string) => {
+    const data = await req<{ token: string; user: UserActor; return_to?: string }>(
+      '/api/toolbay/auth/oidc/exchange',
+      {
+        method: 'POST',
+        body: JSON.stringify({ code }),
+      }
+    );
+    setStoredJWT(data.token);
+    return data;
+  },
+
+  listMyIdentities: () =>
+    req<{ items: ExternalIdentityDTO[] }>('/api/toolbay/auth/identities'),
+
+  listAdminOIDCProviders: () =>
+    req<{ items: AdminOIDCProviderDTO[] }>('/api/toolbay/admin/oidc/providers'),
+
+  createAdminOIDCProvider: (payload: AdminOIDCProviderInput) =>
+    req<{ item: AdminOIDCProviderDTO }>('/api/toolbay/admin/oidc/providers', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateAdminOIDCProvider: (id: string, patch: AdminOIDCProviderInput) =>
+    req<{ item: AdminOIDCProviderDTO }>(
+      `/api/toolbay/admin/oidc/providers/${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      }
+    ),
+
+  deleteAdminOIDCProvider: (id: string) =>
+    req<{ deleted: boolean }>(`/api/toolbay/admin/oidc/providers/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  testAdminOIDCProvider: (id: string) =>
+    req<AdminOIDCTestResult>(
+      `/api/toolbay/admin/oidc/providers/${encodeURIComponent(id)}/test`,
+      { method: 'POST' }
+    ),
+
+  listWorkspaces: (all = false) =>
+    req<{ items: WorkspaceDTO[] }>(`/api/toolbay/workspaces${all ? '?all=true' : ''}`),
+
+  createWorkspace: (payload: { slug: string; name: string; description?: string }) =>
+    req<{ workspace: WorkspaceDTO }>('/api/toolbay/workspaces', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  getWorkspace: (idOrSlug: string) =>
+    req<{ workspace: WorkspaceDTO }>(`/api/toolbay/workspaces/${encodeURIComponent(idOrSlug)}`),
+
+  updateWorkspace: (idOrSlug: string, patch: { name?: string; description?: string }) =>
+    req<{ workspace: WorkspaceDTO }>(`/api/toolbay/workspaces/${encodeURIComponent(idOrSlug)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+
+  deleteWorkspace: (idOrSlug: string) =>
+    req<{ deleted: boolean }>(`/api/toolbay/workspaces/${encodeURIComponent(idOrSlug)}`, {
+      method: 'DELETE',
+    }),
+
+  listWorkspaceMembers: (idOrSlug: string) =>
+    req<{ items: WorkspaceMemberDTO[] }>(
+      `/api/toolbay/workspaces/${encodeURIComponent(idOrSlug)}/members`
+    ),
+
+  addWorkspaceMember: (
+    idOrSlug: string,
+    payload: { user_id?: string; email?: string; role: WorkspaceRole }
+  ) =>
+    req<{ member: WorkspaceMemberDTO }>(
+      `/api/toolbay/workspaces/${encodeURIComponent(idOrSlug)}/members`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  updateWorkspaceMember: (idOrSlug: string, userId: string, role: WorkspaceRole) =>
+    req<{ member: WorkspaceMemberDTO }>(
+      `/api/toolbay/workspaces/${encodeURIComponent(idOrSlug)}/members/${encodeURIComponent(userId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ role }),
+      }
+    ),
+
+  removeWorkspaceMember: (idOrSlug: string, userId: string) =>
+    req<{ deleted: boolean }>(
+      `/api/toolbay/workspaces/${encodeURIComponent(idOrSlug)}/members/${encodeURIComponent(userId)}`,
+      {
+        method: 'DELETE',
+      }
+    ),
+
+  listConnections: (opts?: { scope?: ConnectionScope; workspace_id?: string }) => {
+    const params = new URLSearchParams();
+    if (opts?.scope) params.set('scope', opts.scope);
+    if (opts?.workspace_id) params.set('workspace_id', opts.workspace_id);
+    const qs = params.toString();
+    return req<{ items: ConnectionDTO[] }>(`/api/toolbay/connections${qs ? `?${qs}` : ''}`);
+  },
+
+  createConnection: (payload: ConnectionCreateInput) =>
+    req<{ connection: ConnectionDTO }>('/api/toolbay/connections', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateConnection: (id: string, patch: ConnectionUpdateInput) =>
+    req<{ connection: ConnectionDTO }>(`/api/toolbay/connections/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+
+  deleteConnection: (id: string) =>
+    req<{ deleted: boolean }>(`/api/toolbay/connections/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  testConnection: (id: string) =>
+    req<{ delivery: NotifyDeliveryDTO }>(
+      `/api/toolbay/connections/${encodeURIComponent(id)}/test`,
+      { method: 'POST' }
+    ),
+
+  listToolNotificationRules: (slug: string) =>
+    req<NotifyRulesListResponse>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/notifications/rules`
+    ),
+
+  createToolNotificationRule: (slug: string, payload: NotifyRuleInput) =>
+    req<{ rule: NotifyRuleDTO }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/notifications/rules`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  updateToolNotificationRule: (slug: string, id: string, patch: Partial<NotifyRuleInput>) =>
+    req<{ rule: NotifyRuleDTO }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/notifications/rules/${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      }
+    ),
+
+  deleteToolNotificationRule: (slug: string, id: string) =>
+    req<{ deleted: boolean }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/notifications/rules/${encodeURIComponent(id)}`,
+      { method: 'DELETE' }
+    ),
+
+  testToolNotificationRule: (slug: string, id: string) =>
+    req<{ delivery: NotifyDeliveryDTO }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/notifications/rules/${encodeURIComponent(id)}/test`,
+      { method: 'POST' }
+    ),
+
+  listToolNotificationDeliveries: (
+    slug: string,
+    opts?: { rule_id?: string; limit?: number }
+  ) => {
+    const params = new URLSearchParams();
+    if (opts?.rule_id) params.set('rule_id', opts.rule_id);
+    if (typeof opts?.limit === 'number' && opts.limit > 0) {
+      params.set('limit', String(opts.limit));
+    }
+    const qs = params.toString();
+    return req<{ items: NotifyDeliveryDTO[] }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/notifications/deliveries${qs ? `?${qs}` : ''}`
+    );
+  },
+
+  listTools: (scope: 'all' | 'mine' = 'all', workspace?: string) => {
+    const params = new URLSearchParams();
+    params.set('scope', scope);
+    if (workspace) params.set('workspace', workspace);
+    return req<{ items: ToolItem[] }>(`/api/toolbay/tools?${params.toString()}`);
+  },
 
   getTool: (slug: string) =>
     req<{ tool: ToolItem; versions: VersionItem[]; preview_token?: string }>(
@@ -224,6 +439,8 @@ export const api = {
     strict_csp?: boolean;
     allow_external_cdn?: boolean;
     passcode?: string;
+    workspace_id?: string;
+    workspace_slug?: string;
     html: string;
     api_spec?: AppAPISpec | string;
   }) =>
@@ -250,6 +467,7 @@ export const api = {
         | 'allow_remix'
         | 'allow_index'
         | 'proxy_allow'
+        | 'workspace_id'
       >
     > & { passcode?: string }
   ) =>

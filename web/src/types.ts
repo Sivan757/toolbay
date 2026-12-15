@@ -1,10 +1,271 @@
+export type StudioWorkspaceTab =
+  | 'preview'
+  | 'analytics'
+  | 'feedback'
+  | 'data'
+  | 'api'
+  | 'notifications'
+  | 'versions'
+  | 'settings';
+
+export type WorkspaceKind = 'personal' | 'team';
+export type WorkspaceRole = 'owner' | 'admin' | 'developer' | 'viewer';
+
+export interface WorkspaceDTO {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  kind: WorkspaceKind;
+  owner_user_id: string;
+  is_system: boolean;
+  my_role?: WorkspaceRole;
+  member_count?: number;
+  tool_count?: number;
+  created: string;
+  updated: string;
+}
+
+export interface WorkspaceMemberDTO {
+  id: string;
+  workspace_id: string;
+  user_id: string;
+  email: string;
+  name: string;
+  handle?: string;
+  avatar?: string;
+  role: WorkspaceRole;
+  created: string;
+  updated: string;
+}
+
+export type OIDCProviderType = 'oidc' | 'feishu';
+
+export interface PublicOIDCProviderDTO {
+  slug: string;
+  name: string;
+  provider_type: OIDCProviderType;
+  icon?: string;
+}
+
+export interface AdminOIDCProviderDTO {
+  id: string;
+  slug: string;
+  name: string;
+  provider_type: OIDCProviderType;
+  enabled: boolean;
+  issuer_url: string;
+  client_id: string;
+  has_client_secret: boolean;
+  client_secret_preview: string;
+  scopes: string;
+  auth_url?: string;
+  token_url?: string;
+  userinfo_url?: string;
+  jwks_url?: string;
+  auto_register: boolean;
+  auto_link_email: boolean;
+  admin_emails: string[];
+  admin_roles: string[];
+  icon?: string;
+  display_order: number;
+  source: 'db' | 'env';
+  callback_url?: string;
+  created: string;
+  updated: string;
+}
+
+export interface AdminOIDCProviderInput {
+  slug?: string;
+  name?: string;
+  provider_type?: OIDCProviderType;
+  enabled?: boolean;
+  issuer_url?: string;
+  client_id?: string;
+  client_secret?: string;
+  scopes?: string;
+  auth_url?: string;
+  token_url?: string;
+  userinfo_url?: string;
+  jwks_url?: string;
+  auto_register?: boolean;
+  auto_link_email?: boolean;
+  admin_emails?: string[];
+  admin_roles?: string[];
+  icon?: string;
+  display_order?: number;
+}
+
+export interface AdminOIDCTestResult {
+  ok: boolean;
+  issuer?: string;
+  endpoints?: Record<string, string>;
+  error?: string;
+}
+
+export interface ExternalIdentityDTO {
+  id: string;
+  provider_slug: string;
+  subject: string;
+  email: string;
+  name: string;
+  avatar_url?: string;
+  last_login_at: string;
+  created: string;
+}
+
+export type ConnectionScope = 'user' | 'workspace' | 'platform';
+export type ConnectionProviderType = 'feishu_webhook' | 'generic_webhook' | 'feishu_app_bot';
+
+export interface ConnectionDTO {
+  id: string;
+  name: string;
+  description: string;
+  scope: ConnectionScope;
+  workspace_id?: string;
+  owner_id: string;
+  owner_name: string;
+  provider_type: ConnectionProviderType;
+  config_preview: Record<string, unknown>;
+  enabled: boolean;
+  can_manage: boolean;
+  last_test_status?: 'ok' | 'error' | '';
+  last_test_error?: string;
+  last_tested_at?: string;
+  created: string;
+  updated: string;
+}
+
+export interface ConnectionCreateInput {
+  name: string;
+  description?: string;
+  scope: ConnectionScope;
+  workspace_id?: string;
+  provider_type: ConnectionProviderType;
+  config: Record<string, unknown>;
+  enabled?: boolean;
+}
+
+export interface ConnectionUpdateInput {
+  name?: string;
+  description?: string;
+  config?: Record<string, unknown>;
+  enabled?: boolean;
+}
+
+export type NotifyTriggerType = 'cron' | 'event';
+export type NotifyTemplateFormat = 'text' | 'markdown' | 'card';
+export type NotifyConditionKind =
+  | 'always'
+  | 'kv_equals'
+  | 'kv_contains_today_weekday'
+  | 'row_count_gt';
+
+export interface NotifyTableSummarySpec {
+  table: string;
+  where?: Record<string, string>;
+  limit?: number;
+}
+
+export interface NotifyDataContext {
+  kv_keys?: string[];
+  table_summary?: NotifyTableSummarySpec;
+}
+
+export interface NotifyCondition {
+  kind: NotifyConditionKind;
+  key?: string;
+  path?: string;
+  expected?: unknown;
+  threshold?: number;
+}
+
+export interface NotifyTemplate {
+  format: NotifyTemplateFormat;
+  title: string;
+  body: string;
+  link_url?: string;
+  link_text?: string;
+  mention_all?: boolean;
+}
+
+export interface NotifyRuleDTO {
+  id: string;
+  tool_id: string;
+  tool_slug: string;
+  workspace_id?: string;
+  connection_id: string;
+  connection_name?: string;
+  provider_type?: ConnectionProviderType;
+  name: string;
+  description: string;
+  enabled: boolean;
+  trigger_type: NotifyTriggerType;
+  cron_expr?: string;
+  timezone?: string;
+  events?: string[];
+  event_filter?: Record<string, string>;
+  data_context?: NotifyDataContext;
+  condition?: NotifyCondition;
+  template: NotifyTemplate;
+  created_by: string;
+  last_run_at?: string;
+  next_run_at?: string;
+  last_status?: 'ok' | 'error' | 'skipped' | '';
+  last_error?: string;
+  created: string;
+  updated: string;
+}
+
+export interface NotifyRuleInput {
+  name: string;
+  description?: string;
+  connection_id: string;
+  enabled?: boolean;
+  trigger_type: NotifyTriggerType;
+  cron_expr?: string;
+  timezone?: string;
+  events?: string[];
+  event_filter?: Record<string, string>;
+  data_context?: NotifyDataContext | null;
+  condition?: NotifyCondition | null;
+  template: NotifyTemplate;
+}
+
+export interface NotifyDeliveryDTO {
+  id: string;
+  rule_id?: string;
+  connection_id: string;
+  tool_id?: string;
+  tool_slug?: string;
+  delivery_id: string;
+  trigger_source: 'cron' | 'event' | 'manual_test' | 'connection_test';
+  event_name?: string;
+  status: 'success' | 'failed' | 'skipped';
+  status_code: number;
+  attempts: number;
+  duration_ms: number;
+  error?: string;
+  rendered_title?: string;
+  rendered_excerpt?: string;
+  response_excerpt?: string;
+  created: string;
+}
+
+export interface NotifyRulesListResponse {
+  rules: NotifyRuleDTO[];
+  deliveries: NotifyDeliveryDTO[];
+}
+
 export interface UserActor {
   id: string;
   email: string;
   name: string;
   handle?: string;
+  avatar?: string;
   role: string;
   is_admin: boolean;
+  workspace_id?: string;
 }
 
 export interface PublicConfig {
@@ -20,6 +281,8 @@ export interface PublicConfig {
   require_invite: boolean;
   default_max_tools: number;
   default_max_versions: number;
+  oidc_providers?: PublicOIDCProviderDTO[];
+  password_login_enabled?: boolean;
 }
 
 export interface QuotaSummary {
@@ -67,6 +330,11 @@ export interface AdminUserProfile {
   user_id: string;
   email: string;
   name: string;
+  handle?: string;
+  avatar_url?: string;
+  platform_role?: 'user' | 'admin';
+  status?: 'active' | 'suspended';
+  default_workspace_id?: string;
   invited_by_code: string;
   tool_count: number;
   max_tools: number;
@@ -97,6 +365,9 @@ export interface ToolItem {
   owner_id?: string;
   owner_name?: string;
   owner_email?: string;
+  workspace_id?: string;
+  workspace_slug?: string;
+  workspace_name?: string;
   can_manage: boolean;
   active_version: number;
   latest_version: number;
@@ -275,6 +546,7 @@ export interface APITokenItem {
   owner_name?: string;
   scopes: string[];
   allowed_slugs?: string[];
+  workspace_id?: string;
   last_used_at: string;
   created: string;
 }

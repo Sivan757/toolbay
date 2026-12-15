@@ -33,6 +33,7 @@ type APITokenDTO struct {
 	OwnerName    string   `json:"owner_name,omitempty"`
 	Scopes       []string `json:"scopes"`
 	AllowedSlugs []string `json:"allowed_slugs"`
+	WorkspaceID  string   `json:"workspace_id,omitempty"`
 	LastUsedAt   string   `json:"last_used_at"`
 	Created      string   `json:"created"`
 }
@@ -45,7 +46,7 @@ type CreateAPITokenResult struct {
 
 // ListAPITokens lists API tokens visible to actor (admins see all, users see their own).
 func (s *Service) ListAPITokens(actor *auth.Actor) ([]APITokenDTO, error) {
-	if actor == nil || actor.IsScopedToken() {
+	if actor == nil || actor.IsScopedToken() || strings.TrimSpace(actor.WorkspaceID) != "" {
 		return nil, ErrForbidden
 	}
 	var (
@@ -80,6 +81,7 @@ func (s *Service) ListAPITokens(actor *auth.Actor) ([]APITokenDTO, error) {
 			OwnerName:    r.GetString("owner_name"),
 			Scopes:       scopes,
 			AllowedSlugs: allowedSlugs,
+			WorkspaceID:  strings.TrimSpace(r.GetString("workspace_id")),
 			LastUsedAt:   r.GetString("last_used_at"),
 			Created:      r.GetDateTime("created").String(),
 		})
@@ -94,12 +96,29 @@ func (s *Service) CreateAPIToken(name string, scopes []string, actor *auth.Actor
 
 // CreateAPITokenWithOptions generates and persists a hashed API token with optional scope and slug restrictions.
 func (s *Service) CreateAPITokenWithOptions(name string, scopes, allowedSlugs []string, actor *auth.Actor) (*CreateAPITokenResult, error) {
-	if actor == nil || actor.IsScopedToken() {
+	return s.CreateAPITokenWithWorkspace(name, scopes, allowedSlugs, "", actor)
+}
+
+// CreateAPITokenWithWorkspace generates and persists a hashed API token with optional scope, slug, and workspace restrictions.
+func (s *Service) CreateAPITokenWithWorkspace(name string, scopes, allowedSlugs []string, workspaceRef string, actor *auth.Actor) (*CreateAPITokenResult, error) {
+	if actor == nil || actor.IsScopedToken() || strings.TrimSpace(actor.WorkspaceID) != "" {
 		return nil, ErrForbidden
 	}
 	trimmed := strings.TrimSpace(name)
 	if trimmed == "" {
 		return nil, errors.New("token name is required")
+	}
+
+	resolvedWorkspaceID := ""
+	if wsRef := strings.TrimSpace(workspaceRef); wsRef != "" {
+		ws, err := s.FindWorkspaceRecord(wsRef)
+		if err != nil {
+			return nil, err
+		}
+		if !s.CanViewWorkspace(actor, ws.Id) {
+			return nil, ErrForbidden
+		}
+		resolvedWorkspaceID = ws.Id
 	}
 
 	normSlugs := []string{}
@@ -116,8 +135,12 @@ func (s *Service) CreateAPITokenWithOptions(name string, scopes, allowedSlugs []
 		if _, exists := seenSlugs[norm]; exists {
 			continue
 		}
-		if _, err := s.RequireManage(norm, actor); err != nil {
+		toolRec, err := s.RequireManage(norm, actor)
+		if err != nil {
 			return nil, err
+		}
+		if resolvedWorkspaceID != "" && strings.TrimSpace(toolRec.GetString("workspace_id")) != resolvedWorkspaceID {
+			return nil, fmt.Errorf("%w: 应用 %s 不属于所选工作空间", ErrForbidden, norm)
 		}
 		seenSlugs[norm] = struct{}{}
 		normSlugs = append(normSlugs, norm)
@@ -147,6 +170,7 @@ func (s *Service) CreateAPITokenWithOptions(name string, scopes, allowedSlugs []
 	rec.Set("owner_role", actor.Role)
 	rec.Set("scopes", normScopes)
 	rec.Set("allowed_slugs", normSlugs)
+	rec.Set("workspace_id", resolvedWorkspaceID)
 	if err := s.app.Save(rec); err != nil {
 		return nil, err
 	}
@@ -161,6 +185,7 @@ func (s *Service) CreateAPITokenWithOptions(name string, scopes, allowedSlugs []
 			OwnerName:    actor.Name,
 			Scopes:       normScopes,
 			AllowedSlugs: normSlugs,
+			WorkspaceID:  resolvedWorkspaceID,
 			LastUsedAt:   "",
 			Created:      rec.GetDateTime("created").String(),
 		},
@@ -195,7 +220,7 @@ func normalizeTokenScopes(rawScopes []string, isSlugScoped bool) ([]string, erro
 
 // DeleteAPIToken revokes an API token if actor owns it or is admin.
 func (s *Service) DeleteAPIToken(id string, actor *auth.Actor) error {
-	if actor == nil || actor.IsScopedToken() {
+	if actor == nil || actor.IsScopedToken() || strings.TrimSpace(actor.WorkspaceID) != "" {
 		return ErrForbidden
 	}
 	rec, err := s.app.FindRecordById(schema.ColAPITokens, id)
@@ -233,20 +258,44 @@ func (s *Service) ValidateAPIToken(raw string) (*auth.Actor, error) {
 	}
 
 	ownerID := rec.GetString("owner_id")
+	ownerEmail := rec.GetString("owner_email")
+	ownerName := rec.GetString("owner_name")
+	ownerHandle := ""
+	ownerAvatar := ""
 	ownerRole := rec.GetString("owner_role")
 	if ownerID == "" {
 		// Legacy bootstrap tokens without owner_id default to admin.
 		ownerRole = "admin"
+	} else if !strings.HasPrefix(ownerID, "superuser:") {
+		if prof, pErr := s.app.FindFirstRecordByFilter(schema.ColUserProfiles, "user_id = {:uid}", dbx.Params{"uid": ownerID}); pErr == nil && prof != nil {
+			if strings.EqualFold(strings.TrimSpace(prof.GetString("status")), "suspended") {
+				return nil, errors.New("account suspended")
+			}
+			if v := strings.TrimSpace(prof.GetString("email")); v != "" {
+				ownerEmail = v
+			}
+			if v := strings.TrimSpace(prof.GetString("name")); v != "" {
+				ownerName = v
+			}
+			ownerHandle = strings.TrimSpace(prof.GetString("handle"))
+			ownerAvatar = strings.TrimSpace(prof.GetString("avatar_url"))
+			if pr := strings.ToLower(strings.TrimSpace(prof.GetString("platform_role"))); pr != "" {
+				ownerRole = pr
+			}
+		}
 	}
 	isAdmin := ownerRole == "admin" || strings.HasPrefix(ownerID, "superuser:")
 	return &auth.Actor{
 		ID:           ownerID,
-		Email:        rec.GetString("owner_email"),
-		Name:         rec.GetString("owner_name"),
+		Email:        ownerEmail,
+		Name:         ownerName,
+		Handle:       ownerHandle,
+		Avatar:       ownerAvatar,
 		Role:         ownerRole,
 		IsAdmin:      isAdmin,
 		ViaToken:     true,
 		TokenScopes:  scopes,
 		AllowedSlugs: allowedSlugs,
+		WorkspaceID:  strings.TrimSpace(rec.GetString("workspace_id")),
 	}, nil
 }

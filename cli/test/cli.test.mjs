@@ -2253,3 +2253,405 @@ fs.writeFileSync(outFile, png);
   assert.equal(rmRes.code, 0, rmRes.stderr);
   assert.ok(requests.some((r) => r.method === 'DELETE' && r.url === '/api/toolbay/tools/thumb-cli/thumbnail?version=2'));
 });
+
+test('CLI workspaces (ws / workspaces) CRUD, member management, and --workspace deploy/ls/share', async (t) => {
+  const { requests, runCLI } = await withMockCLI(t, (req, res) => {
+    if (req.url === '/api/toolbay/public/config') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ sandbox_base_url: 'https://toolbay-app.example.com' }));
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/api/toolbay/workspaces') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          items: [
+            { id: 'ws_1', slug: 'zealwon', name: 'Zealwon 团队', kind: 'team', my_role: 'owner', member_count: 3, tool_count: 2 },
+          ],
+        })
+      );
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/api/toolbay/workspaces?all=true') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ items: [{ id: 'ws_sys', slug: 'official', name: '兔贝官方', kind: 'team', is_system: true }] }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/toolbay/workspaces') {
+      res.writeHead(201, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ workspace: { id: 'ws_2', slug: req.json.slug, name: req.json.name, description: req.json.description || '', kind: 'team' } }));
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/api/toolbay/workspaces/zealwon/members') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ items: [{ id: 'm1', user_id: 'usr_1', email: 'alice@example.com', name: 'Alice', role: 'owner' }] }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/toolbay/workspaces/zealwon/members') {
+      res.writeHead(201, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ member: { id: 'm2', user_id: 'usr_2', email: req.json.email, name: 'Bob', role: req.json.role } }));
+      return;
+    }
+    if (req.method === 'PATCH' && req.url === '/api/toolbay/workspaces/zealwon/members/usr_2') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ member: { id: 'm2', user_id: 'usr_2', role: req.json.role } }));
+      return;
+    }
+    if (req.method === 'DELETE' && req.url === '/api/toolbay/workspaces/zealwon/members/usr_2') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ deleted: true }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/toolbay/tools/publish') {
+      res.writeHead(201, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ tool: { slug: 'meal', name: '拼好饭', workspace_id: 'ws_1', workspace_slug: 'zealwon' }, version: { version: 3 } }));
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/api/toolbay/tools?scope=all&workspace=zealwon') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ items: [{ slug: 'meal', name: '拼好饭', active_version: 3, workspace_slug: 'zealwon' }] }));
+      return;
+    }
+    if (req.method === 'PATCH' && req.url === '/api/toolbay/tools/meal') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ tool: { slug: 'meal', name: '拼好饭', workspace_id: req.json.workspace_id } }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  const lsWs = await runCLI(['ws', 'ls']);
+  assert.equal(lsWs.code, 0, lsWs.stderr);
+  assert.match(lsWs.stdout, /zealwon/);
+
+  const lsAll = await runCLI(['workspaces', 'ls', '--all', '--json']);
+  assert.equal(lsAll.code, 0, lsAll.stderr);
+  assert.equal(JSON.parse(lsAll.stdout).items[0].slug, 'official');
+
+  const createWs = await runCLI(['workspaces', 'create', '--slug', 'team-a', '--name', 'Team A', '--desc', 'Core apps', '--json']);
+  assert.equal(createWs.code, 0, createWs.stderr);
+  assert.equal(JSON.parse(createWs.stdout).workspace.slug, 'team-a');
+
+  const members = await runCLI(['ws', 'members', 'zealwon', '--json']);
+  assert.equal(members.code, 0, members.stderr);
+  assert.equal(JSON.parse(members.stdout).items[0].email, 'alice@example.com');
+
+  const addMember = await runCLI(['ws', 'member', 'add', 'zealwon', '--email', 'bob@example.com', '--role', 'developer', '--json']);
+  assert.equal(addMember.code, 0, addMember.stderr);
+  assert.equal(JSON.parse(addMember.stdout).member.role, 'developer');
+
+  const roleUpdate = await runCLI(['ws', 'member', 'role', 'zealwon', 'usr_2', '--role', 'admin', '--json']);
+  assert.equal(roleUpdate.code, 0, roleUpdate.stderr);
+  assert.equal(JSON.parse(roleUpdate.stdout).member.role, 'admin');
+
+  const rmMember = await runCLI(['ws', 'member', 'rm', 'zealwon', 'usr_2', '--json']);
+  assert.equal(rmMember.code, 0, rmMember.stderr);
+  assert.equal(JSON.parse(rmMember.stdout).deleted, true);
+
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tb-ws-deploy-'));
+  t.after(async () => {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  });
+  const htmlPath = path.join(tmpDir, 'index.html');
+  await fs.writeFile(htmlPath, '<h1>Meal</h1>', 'utf8');
+
+  const deployRes = await runCLI(['deploy', htmlPath, '--slug', 'meal', '--workspace', 'zealwon', '--json']);
+  assert.equal(deployRes.code, 0, deployRes.stderr);
+  const pubReq = requests.find((r) => r.method === 'POST' && r.url === '/api/toolbay/tools/publish');
+  assert.match(pubReq.rawBody, /name="workspace_slug"\r\n\r\nzealwon/);
+
+  const lsFiltered = await runCLI(['ls', '--workspace', 'zealwon']);
+  assert.equal(lsFiltered.code, 0, lsFiltered.stderr);
+  assert.match(lsFiltered.stdout, /@zealwon/);
+
+  const moveRes = await runCLI(['share', 'meal', '--workspace', 'ws_1', '--json']);
+  assert.equal(moveRes.code, 0, moveRes.stderr);
+  assert.equal(JSON.parse(moveRes.stdout).tool.workspace_id, 'ws_1');
+});
+
+test('CLI connections (conn / connections), notify rules (cron & event), and admin oidc work end-to-end', async (t) => {
+  const { requests, runCLI } = await withMockCLI(t, (req, res) => {
+    if (req.method === 'GET' && req.url === '/api/toolbay/connections?scope=workspace&workspace_id=ws_1') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          items: [
+            {
+              id: 'conn_1',
+              name: '拼好饭通知群',
+              scope: 'workspace',
+              workspace_id: 'ws_1',
+              provider_type: 'feishu_webhook',
+              enabled: true,
+              config_preview: { url_masked: 'https://open.feishu.cn/open-apis/bot/v2/hook/••••1234', has_sign_secret: true },
+            },
+          ],
+        })
+      );
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/toolbay/connections') {
+      res.writeHead(201, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          connection: {
+            id: 'conn_1',
+            name: req.json.name,
+            scope: req.json.scope,
+            provider_type: req.json.provider_type,
+            enabled: req.json.enabled,
+            config_preview: { url_masked: 'https://open.feishu.cn/open-apis/bot/v2/hook/••••1234' },
+          },
+        })
+      );
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/toolbay/connections/conn_1/test') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ delivery: { id: 'del_c1', status: 'success', status_code: 200, duration_ms: 85 } }));
+      return;
+    }
+    if (req.method === 'DELETE' && req.url === '/api/toolbay/connections/conn_1') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ deleted: true }));
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/api/toolbay/tools/meal/notifications/rules') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          rules: [
+            {
+              id: 'rule_1',
+              name: '拼好饭点餐提醒',
+              connection_id: 'conn_1',
+              connection_name: '拼好饭通知群',
+              enabled: true,
+              trigger_type: 'cron',
+              cron_expr: '30 10 * * 1,2,4',
+              timezone: 'Asia/Shanghai',
+              next_run_at: '2026-12-17T02:30:00Z',
+              last_status: 'ok',
+            },
+          ],
+          deliveries: [],
+        })
+      );
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/toolbay/tools/meal/notifications/rules') {
+      res.writeHead(201, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ rule: { id: 'rule_1', ...req.json, next_run_at: '2026-12-17T02:30:00Z' } }));
+      return;
+    }
+    if (req.method === 'PATCH' && req.url === '/api/toolbay/tools/meal/notifications/rules/rule_1') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ rule: { id: 'rule_1', enabled: req.json.enabled } }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/toolbay/tools/meal/notifications/rules/rule_1/test') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          delivery: {
+            id: 'del_r1',
+            rule_id: 'rule_1',
+            status: 'success',
+            status_code: 200,
+            duration_ms: 112,
+            rendered_title: '🍱 拼好饭提醒 · 周二',
+          },
+        })
+      );
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/api/toolbay/tools/meal/notifications/deliveries?rule_id=rule_1&limit=10') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          items: [
+            {
+              id: 'del_r1',
+              rule_id: 'rule_1',
+              trigger_source: 'manual_test',
+              status: 'success',
+              status_code: 200,
+              duration_ms: 112,
+              created: '2026-12-15T08:30:00Z',
+            },
+          ],
+        })
+      );
+      return;
+    }
+    if (req.method === 'DELETE' && req.url === '/api/toolbay/tools/meal/notifications/rules/rule_1') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ deleted: true }));
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/api/toolbay/admin/oidc/providers') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          items: [
+            {
+              id: 'oidc_1',
+              slug: 'logto',
+              name: 'Zealwon SSO',
+              provider_type: 'oidc',
+              enabled: true,
+              issuer_url: 'https://sso.example.com/oidc',
+              source: 'env',
+              callback_url: 'https://toolbay.example.com/api/toolbay/auth/oidc/logto/callback',
+            },
+          ],
+        })
+      );
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/toolbay/admin/oidc/providers/oidc_1/test') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, issuer: 'https://sso.example.com/oidc' }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  // Connections
+  const connAdd = await runCLI([
+    'conn',
+    'add',
+    '--name',
+    '拼好饭通知群',
+    '--type',
+    'feishu_webhook',
+    '--scope',
+    'workspace',
+    '--workspace',
+    'ws_1',
+    '--url',
+    'https://open.feishu.cn/open-apis/bot/v2/hook/test-1234',
+    '--secret',
+    'sign_sec_abc',
+    '--json',
+  ]);
+  assert.equal(connAdd.code, 0, connAdd.stderr);
+  const connReq = requests.find((r) => r.method === 'POST' && r.url === '/api/toolbay/connections');
+  assert.deepEqual(connReq.json.config, {
+    webhook_url: 'https://open.feishu.cn/open-apis/bot/v2/hook/test-1234',
+    sign_secret: 'sign_sec_abc',
+  });
+  assert.equal(connReq.json.workspace_id, 'ws_1');
+
+  const connLs = await runCLI(['connections', 'ls', '--scope', 'workspace', '--workspace', 'ws_1']);
+  assert.equal(connLs.code, 0, connLs.stderr);
+  assert.match(connLs.stdout, /feishu_webhook/);
+
+  const connTest = await runCLI(['conn', 'test', 'conn_1']);
+  assert.equal(connTest.code, 0, connTest.stderr);
+  assert.match(connTest.stdout, /SUCCESS/);
+
+  // Notify Cron Rule (meal)
+  const notifyAdd = await runCLI([
+    'notify',
+    'add',
+    'meal',
+    '--name',
+    '拼好饭点餐提醒',
+    '--conn',
+    'conn_1',
+    '--cron',
+    '30 10 * * 1,2,4',
+    '--tz',
+    'Asia/Shanghai',
+    '--format',
+    'card',
+    '--title',
+    '🍱 拼好饭提醒 · {{now.weekday}}',
+    '--body',
+    '今天记得点餐！当前已登记：{{table.count}} 条',
+    '--link',
+    'https://toolbay-app.platform.zealwon.com/t/meal/',
+    '--link-text',
+    '立即打开拼好饭',
+    '--mention-all',
+    '--kv-keys',
+    'config',
+    '--table',
+    'orders',
+    '--table-limit',
+    '5',
+    '--condition',
+    '{"kind":"kv_contains_today_weekday","key":"config","path":"days"}',
+    '--json',
+  ]);
+  assert.equal(notifyAdd.code, 0, notifyAdd.stderr);
+  const ruleReq = requests.find((r) => r.method === 'POST' && r.url === '/api/toolbay/tools/meal/notifications/rules');
+  assert.equal(ruleReq.json.trigger_type, 'cron');
+  assert.equal(ruleReq.json.cron_expr, '30 10 * * 1,2,4');
+  assert.equal(ruleReq.json.timezone, 'Asia/Shanghai');
+  assert.equal(ruleReq.json.template.mention_all, true);
+  assert.deepEqual(ruleReq.json.data_context, {
+    kv_keys: ['config'],
+    table_summary: { table: 'orders', limit: 5 },
+  });
+  assert.deepEqual(ruleReq.json.condition, {
+    kind: 'kv_contains_today_weekday',
+    key: 'config',
+    path: 'days',
+  });
+
+  const notifyLs = await runCLI(['notify', 'ls', 'meal']);
+  assert.equal(notifyLs.code, 0, notifyLs.stderr);
+  assert.match(notifyLs.stdout, /30 10 \* \* 1,2,4/);
+
+  const notifyToggle = await runCLI(['notify', 'toggle', 'meal', 'rule_1', '--disable', '--json']);
+  assert.equal(notifyToggle.code, 0, notifyToggle.stderr);
+  assert.equal(JSON.parse(notifyToggle.stdout).rule.enabled, false);
+
+  const notifyTest = await runCLI(['notify', 'test', 'meal', 'rule_1']);
+  assert.equal(notifyTest.code, 0, notifyTest.stderr);
+  assert.match(notifyTest.stdout, /SUCCESS/);
+
+  const notifyLogs = await runCLI(['notify', 'logs', 'meal', '--rule', 'rule_1', '--limit', '10']);
+  assert.equal(notifyLogs.code, 0, notifyLogs.stderr);
+  assert.match(notifyLogs.stdout, /manual_test/);
+
+  const notifyRm = await runCLI(['notify', 'rm', 'meal', 'rule_1', '--json']);
+  assert.equal(notifyRm.code, 0, notifyRm.stderr);
+  assert.equal(JSON.parse(notifyRm.stdout).deleted, true);
+
+  const connRm = await runCLI(['conn', 'rm', 'conn_1', '--json']);
+  assert.equal(connRm.code, 0, connRm.stderr);
+  assert.equal(JSON.parse(connRm.stdout).deleted, true);
+
+  // Admin OIDC
+  const oidcLs = await runCLI(['admin', 'oidc', 'ls']);
+  assert.equal(oidcLs.code, 0, oidcLs.stderr);
+  assert.match(oidcLs.stdout, /logto \(oidc\)/);
+
+  const oidcTest = await runCLI(['admin', 'oidc', 'test', 'oidc_1', '--json']);
+  assert.equal(oidcTest.code, 0, oidcTest.stderr);
+  assert.equal(JSON.parse(oidcTest.stdout).ok, true);
+
+  // Validation: mutually exclusive --cron and --events
+  const badTrigger = await runCLI([
+    'notify',
+    'add',
+    'meal',
+    '--name',
+    'bad',
+    '--conn',
+    'conn_1',
+    '--cron',
+    '0 9 * * *',
+    '--events',
+    'row.created',
+    '--title',
+    't',
+    '--body',
+    'b',
+  ]);
+  assert.equal(badTrigger.code, 1);
+  assert.match(badTrigger.stderr, /either --cron.*or --events/i);
+});

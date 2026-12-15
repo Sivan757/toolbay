@@ -20,9 +20,9 @@ toolbay upgrade
 toolbay upgrade --dry-run --json
 ```
 
-## 2. Authenticate via OAuth2 (PKCE or Device Flow)
+## 2. Authenticate via OAuth2 (PKCE or Device Flow, incl. Platform OIDC / Feishu SSO)
 
-Interactive browser login (opens `{server}/oauth/authorize`; ask the user to click **确认授权**):
+Interactive browser login (opens `{server}/oauth/authorize`; supports both password login and Platform OIDC / Logto / Feishu OAuth2 SSO — ask the user to sign in and click **确认授权**):
 
 ```bash
 toolbay login --server https://toolbay.kapukapu.cn
@@ -34,11 +34,11 @@ Headless / SSH environments without a local browser — pass `--device` and disp
 toolbay login --server https://toolbay.kapukapu.cn --device
 ```
 
-Check current identity, quota, and CLI/server version parity anytime:
+Check current identity (including `avatar`, `workspaces`, `default_workspace_id`), quota, and CLI/server version parity anytime:
 
 ```bash
 toolbay whoami --json
-# Includes: server, user, quota, cli_version, server_version, update_available
+# Includes: server, user (id, email, name, handle, avatar), workspaces, default_workspace_id, quota, cli_version, server_version, update_available
 ```
 
 ## 3. Refresh Local Agent Skills (`SKILL.md` + `references/*.md`)
