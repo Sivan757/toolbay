@@ -1314,12 +1314,15 @@ func (s *Service) executeRuleJob(ctx context.Context, job deliveryJob) (*NotifyD
 	_ = ruleRec.UnmarshalJSONField("template", &tpl)
 
 	var extraKV []string
-	if cond != nil && (cond.Kind == "kv_equals" || cond.Kind == "kv_contains_today_weekday") && cond.Key != "" {
-		extraKV = append(extraKV, cond.Key)
+	if cond != nil && cond.Key != "" {
+		switch strings.ToLower(strings.TrimSpace(cond.Kind)) {
+		case "kv_equals", "kv_contains_today_weekday", "kv_contains_tomorrow_weekday":
+			extraKV = append(extraKV, cond.Key)
+		}
 	}
 
 	toolSlug := toolRec.GetString("slug")
-	dataVals, dataErr := LoadDataContext(s.app, toolSlug, dataCtxSpec, extraKV...)
+	dataVals, dataErr := LoadDataContextAt(s.app, toolSlug, dataCtxSpec, now.In(loc), extraKV...)
 	if dataErr != nil {
 		dto := s.recordRuleFailure(ruleRec, toolRec, job, "failed to load data_context: "+dataErr.Error(), 0, 0, "", "", "")
 		return dto, nil

@@ -56,7 +56,7 @@ type NotifyTableSummarySpec struct {
 
 // NotifyCondition declares an optional skip predicate evaluated before delivery.
 type NotifyCondition struct {
-	Kind      string `json:"kind"` // "always" | "kv_equals" | "kv_contains_today_weekday" | "row_count_gt"
+	Kind      string `json:"kind"` // "always" | "kv_equals" | "kv_contains_today_weekday" | "kv_contains_tomorrow_weekday" | "row_count_gt"
 	Key       string `json:"key,omitempty"`
 	Path      string `json:"path,omitempty"`
 	Expected  any    `json:"expected,omitempty"`
@@ -168,7 +168,7 @@ func ValidateCondition(cond *NotifyCondition, dc *NotifyDataContext) (*NotifyCon
 		return &NotifyCondition{Kind: "always"}, nil
 	}
 	switch kind {
-	case "kv_equals", "kv_contains_today_weekday":
+	case "kv_equals", "kv_contains_today_weekday", "kv_contains_tomorrow_weekday":
 		key := strings.TrimSpace(cond.Key)
 		if !safeIdentRegex.MatchString(key) {
 			return nil, fmt.Errorf("%w: condition %q requires a valid kv key", ErrValidation, kind)
@@ -244,8 +244,15 @@ func ValidateTemplate(tpl NotifyTemplate) (NotifyTemplate, error) {
 	}, nil
 }
 
-// LoadDataContext fetches read-only KV values and optional table summary for toolSlug.
+// LoadDataContext fetches read-only KV values and optional table summary for toolSlug using UTC time.
 func LoadDataContext(app core.App, toolSlug string, dc *NotifyDataContext, extraKVKeys ...string) (*DataContextValues, error) {
+	return LoadDataContextAt(app, toolSlug, dc, time.Now().UTC(), extraKVKeys...)
+}
+
+// LoadDataContextAt fetches read-only KV values and optional table summary for toolSlug,
+// safely interpolating {{now.date}} and {{tomorrow.date}} inside table_summary.where string values
+// using nowInTZ (in the rule's target timezone).
+func LoadDataContextAt(app core.App, toolSlug string, dc *NotifyDataContext, nowInTZ time.Time, extraKVKeys ...string) (*DataContextValues, error) {
 	res := &DataContextValues{
 		KV: make(map[string]any),
 	}
@@ -255,6 +262,9 @@ func LoadDataContext(app core.App, toolSlug string, dc *NotifyDataContext, extra
 	normSlug := strings.ToLower(strings.TrimSpace(toolSlug))
 	if normSlug == "" {
 		return res, nil
+	}
+	if nowInTZ.IsZero() {
+		nowInTZ = time.Now().UTC()
 	}
 
 	keysToLoad := make([]string, 0, MaxDataContextKVKeys+len(extraKVKeys))
@@ -323,12 +333,13 @@ func LoadDataContext(app core.App, toolSlug string, dc *NotifyDataContext, extra
 			return nil, err
 		}
 
+		effectiveWhere := interpolateWhereDatePlaceholders(dc.TableSummary.Where, nowInTZ)
 		matchedRows := make([]map[string]any, 0, limit)
 		total := 0
 		for _, rec := range records {
 			rowData := make(map[string]any)
 			_ = rec.UnmarshalJSONField("data", &rowData)
-			if len(dc.TableSummary.Where) > 0 && !matchesRowWhere(rowData, dc.TableSummary.Where) {
+			if len(effectiveWhere) > 0 && !matchesRowWhere(rowData, effectiveWhere) {
 				continue
 			}
 			total++
@@ -378,9 +389,9 @@ func EvaluateCondition(cond *NotifyCondition, data *DataContextValues, now time.
 		}
 		return true, ""
 
-	case "kv_contains_today_weekday":
+	case "kv_contains_today_weekday", "kv_contains_tomorrow_weekday":
 		if data == nil {
-			return false, "condition_not_met: kv_contains_today_weekday (missing kv context)"
+			return false, fmt.Sprintf("condition_not_met: %s (missing kv context)", kind)
 		}
 		rawVal, ok := data.KV[cond.Key]
 		if !ok {
@@ -390,11 +401,17 @@ func EvaluateCondition(cond *NotifyCondition, data *DataContextValues, now time.
 		if !ok {
 			return false, fmt.Sprintf("condition_not_met: kv path %q.%q not found", cond.Key, cond.Path)
 		}
-		wd := now.In(loc).Weekday()
+		targetTime := now.In(loc)
+		dayLabel := "today"
+		if kind == "kv_contains_tomorrow_weekday" {
+			targetTime = targetTime.AddDate(0, 0, 1)
+			dayLabel = "tomorrow"
+		}
+		wd := targetTime.Weekday()
 		if containsWeekday(targetVal, wd) {
 			return true, ""
 		}
-		return false, fmt.Sprintf("condition_not_met: today (%s) not in %s", zhWeekdays[wd], cond.Key)
+		return false, fmt.Sprintf("condition_not_met: %s (%s) not in %s", dayLabel, zhWeekdays[wd], cond.Key)
 
 	case "row_count_gt":
 		count := 0
@@ -504,6 +521,10 @@ func resolveWhitelistedPlaceholder(expr string, vars RenderVars, nowInTZ time.Ti
 		return zhWeekdays[nowInTZ.Weekday()], true
 	case "now.iso":
 		return nowInTZ.Format(time.RFC3339), true
+	case "tomorrow.date":
+		return nowInTZ.AddDate(0, 0, 1).Format("2006-01-02"), true
+	case "tomorrow.weekday":
+		return zhWeekdays[nowInTZ.AddDate(0, 0, 1).Weekday()], true
 	case "trigger.type":
 		return vars.TriggerSource, true
 	case "trigger.event":
@@ -728,6 +749,36 @@ func formatScalarOrJSON(v any) string {
 		}
 		return string(raw)
 	}
+}
+
+func interpolateWhereDatePlaceholders(where map[string]string, nowInTZ time.Time) map[string]string {
+	if len(where) == 0 {
+		return nil
+	}
+	nowDate := nowInTZ.Format("2006-01-02")
+	tomorrowDate := nowInTZ.AddDate(0, 0, 1).Format("2006-01-02")
+	resolved := make(map[string]string, len(where))
+	for k, v := range where {
+		if !strings.Contains(v, "{{") {
+			resolved[k] = v
+			continue
+		}
+		resolved[k] = placeholderTokenExpr.ReplaceAllStringFunc(v, func(match string) string {
+			sub := placeholderTokenExpr.FindStringSubmatch(match)
+			if len(sub) < 2 {
+				return match
+			}
+			switch sub[1] {
+			case "now.date":
+				return nowDate
+			case "tomorrow.date":
+				return tomorrowDate
+			default:
+				return match
+			}
+		})
+	}
+	return resolved
 }
 
 func matchesRowWhere(data map[string]any, where map[string]string) bool {

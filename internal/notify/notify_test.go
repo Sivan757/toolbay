@@ -1644,3 +1644,245 @@ func TestWorkspaceScopedAdminTokenIsolation(t *testing.T) {
 		t.Fatalf("expected wsA-scoped admin token to list app-a deliveries, got len=%d err=%v", len(delivs), err)
 	}
 }
+
+func TestTomorrowWeekdayConditionPlaceholdersAndWhereFilter(t *testing.T) {
+	app := newTestApp(t)
+	owner := &auth.Actor{ID: "u1", Email: "u1@example.com", Name: "Owner"}
+	createTestTool(t, app, "meal", "拼好饭", owner.ID, "")
+
+	seedTestKV(t, app, "meal", "config", map[string]any{
+		"days": []int{1, 2, 4}, // Mon, Tue, Thu
+	})
+	seedTestKV(t, app, "meal", "defaults", map[string]any{
+		"group": "g1",
+	})
+	seedTestRow(t, app, "meal", "orders", map[string]any{"member": "周日甲", "dish": "拌面", "day": "2026-12-13", "group": "g1"})
+	seedTestRow(t, app, "meal", "orders", map[string]any{"member": "周一甲", "dish": "黄焖鸡", "day": "2026-12-14", "group": "g1"})
+	seedTestRow(t, app, "meal", "orders", map[string]any{"member": "周一乙", "dish": "猪脚饭", "day": "2026-12-14", "group": "g1"})
+	seedTestRow(t, app, "meal", "orders", map[string]any{"member": "周一丙", "dish": "牛肉面", "day": "2026-12-14", "group": "other"})
+	seedTestRow(t, app, "meal", "orders", map[string]any{"member": "周二甲", "dish": "轻食沙拉", "day": "2026-12-15", "group": "g1"})
+
+	loc, _, err := LoadTimezone("Asia/Shanghai")
+	if err != nil {
+		t.Fatalf("LoadTimezone: %v", err)
+	}
+
+	// 1. ValidateCondition accepts kv_contains_tomorrow_weekday and rejects missing/invalid keys.
+	validCond, err := ValidateCondition(&NotifyCondition{
+		Kind: "kv_contains_tomorrow_weekday",
+		Key:  "config",
+		Path: "days",
+	}, nil)
+	if err != nil {
+		t.Fatalf("ValidateCondition(kv_contains_tomorrow_weekday): %v", err)
+	}
+	if validCond.Kind != "kv_contains_tomorrow_weekday" || validCond.Key != "config" || validCond.Path != "days" {
+		t.Fatalf("unexpected normalized condition: %+v", validCond)
+	}
+	if _, err := ValidateCondition(&NotifyCondition{Kind: "kv_contains_tomorrow_weekday", Key: ""}, nil); !errors.Is(err, ErrValidation) {
+		t.Fatalf("expected ErrValidation for empty key, got %v", err)
+	}
+
+	// 2. EvaluateCondition for config.days: [1, 2, 4] -> matches Sun->Mon, Mon->Tue, Wed->Thu; skips Tue/Thu/Fri/Sat.
+	kvData := &DataContextValues{
+		KV: map[string]any{
+			"config": map[string]any{"days": []any{1.0, 2.0, 4.0}},
+		},
+	}
+	dayChecks := []struct {
+		now  time.Time
+		want bool
+	}{
+		{time.Date(2026, 12, 13, 17, 0, 0, 0, loc), true},  // Sun -> Mon (1)
+		{time.Date(2026, 12, 14, 17, 0, 0, 0, loc), true},  // Mon -> Tue (2)
+		{time.Date(2026, 12, 15, 17, 0, 0, 0, loc), false}, // Tue -> Wed (3)
+		{time.Date(2026, 12, 16, 17, 0, 0, 0, loc), true},  // Wed -> Thu (4)
+		{time.Date(2026, 12, 17, 17, 0, 0, 0, loc), false}, // Thu -> Fri (5)
+		{time.Date(2026, 12, 18, 17, 0, 0, 0, loc), false}, // Fri -> Sat (6)
+		{time.Date(2026, 12, 19, 17, 0, 0, 0, loc), false}, // Sat -> Sun (7)
+	}
+	for _, tc := range dayChecks {
+		ok, reason := EvaluateCondition(validCond, kvData, tc.now, loc)
+		if ok != tc.want {
+			t.Errorf("now=%s (%s): EvaluateCondition=%v (reason=%q), want %v",
+				tc.now.Format("2006-01-02"), tc.now.Weekday(), ok, reason, tc.want)
+		}
+		if !tc.want && !strings.Contains(reason, "tomorrow (") {
+			t.Errorf("expected skip reason to mention tomorrow weekday, got %q", reason)
+		}
+	}
+
+	// Cross-timezone boundary check: 2026-12-14 17:00 UTC is 2026-12-15 01:00 Asia/Shanghai (Tue -> tomorrow Wed -> skip).
+	utcCross := time.Date(2026, 12, 14, 17, 0, 0, 0, time.UTC)
+	if ok, reason := EvaluateCondition(validCond, kvData, utcCross, loc); ok {
+		t.Fatalf("expected UTC 2026-12-14 17:00 (Shanghai Tue) to skip because tomorrow in Shanghai is Wed, got ok=true reason=%q", reason)
+	}
+
+	// 3. {{tomorrow.date}} and {{tomorrow.weekday}} rendering across TZ & year boundaries.
+	renderedCrossTZ := RenderTemplate(NotifyTemplate{
+		Format: "card",
+		Title:  "明天 {{tomorrow.date}}（{{tomorrow.weekday}}）",
+		Body:   "今天 {{now.date}}（{{now.weekday}}），预点明天 {{tomorrow.date}}（{{tomorrow.weekday}}）",
+	}, RenderVars{
+		Now: utcCross, // 2026-12-15 01:00 +08:00 (Tue) -> tomorrow is 2026-12-16 (Wed)
+		Loc: loc,
+	})
+	if renderedCrossTZ.Title != "明天 2026-12-16（周三）" {
+		t.Fatalf("cross-TZ rendered title = %q, want %q", renderedCrossTZ.Title, "明天 2026-12-16（周三）")
+	}
+	if renderedCrossTZ.Body != "今天 2026-12-15（周二），预点明天 2026-12-16（周三）" {
+		t.Fatalf("cross-TZ rendered body = %q", renderedCrossTZ.Body)
+	}
+
+	renderedNewYear := RenderTemplate(NotifyTemplate{
+		Format: "text",
+		Title:  "{{tomorrow.date}} {{tomorrow.weekday}}",
+		Body:   "{{now.date}} -> {{tomorrow.date}}",
+	}, RenderVars{
+		Now: time.Date(2026, 12, 31, 15, 30, 0, 0, time.UTC), // 2026-12-31 23:30 +08:00 (Thu) -> 2027-01-01 (Fri)
+		Loc: loc,
+	})
+	if renderedNewYear.Title != "2027-01-01 周五" || renderedNewYear.Body != "2026-12-31 -> 2027-01-01" {
+		t.Fatalf("year-rollover rendered = title:%q body:%q", renderedNewYear.Title, renderedNewYear.Body)
+	}
+
+	// 4. table_summary.where interpolates {{tomorrow.date}} & {{now.date}} while leaving static filters untouched.
+	sunEvening := time.Date(2026, 12, 13, 17, 0, 0, 0, loc) // tomorrow is 2026-12-14
+	tomorrowDC := &NotifyDataContext{
+		KVKeys: []string{"defaults"},
+		TableSummary: &NotifyTableSummarySpec{
+			Table: "orders",
+			Where: map[string]string{
+				"day":   "{{tomorrow.date}}",
+				"group": "g1",
+			},
+			Limit: 10,
+		},
+	}
+	valsTomorrow, err := LoadDataContextAt(app, "meal", tomorrowDC, sunEvening)
+	if err != nil {
+		t.Fatalf("LoadDataContextAt(tomorrow): %v", err)
+	}
+	if valsTomorrow.TableCount != 2 {
+		t.Fatalf("expected 2 orders for tomorrow 2026-12-14 in group g1, got %d (summary=%q)", valsTomorrow.TableCount, valsTomorrow.TableSummary)
+	}
+	if !strings.Contains(valsTomorrow.TableSummary, "黄焖鸡") || !strings.Contains(valsTomorrow.TableSummary, "猪脚饭") ||
+		strings.Contains(valsTomorrow.TableSummary, "牛肉面") || strings.Contains(valsTomorrow.TableSummary, "拌面") {
+		t.Fatalf("unexpected tomorrow table summary: %q", valsTomorrow.TableSummary)
+	}
+	// Ensure caller's Where map was NOT mutated in place.
+	if tomorrowDC.TableSummary.Where["day"] != "{{tomorrow.date}}" {
+		t.Fatalf("LoadDataContextAt mutated caller Where map: %+v", tomorrowDC.TableSummary.Where)
+	}
+
+	// Verify {{now.date}} interpolation as well.
+	todayDC := &NotifyDataContext{
+		TableSummary: &NotifyTableSummarySpec{
+			Table: "orders",
+			Where: map[string]string{"day": "{{now.date}}"},
+			Limit: 10,
+		},
+	}
+	valsToday, err := LoadDataContextAt(app, "meal", todayDC, sunEvening)
+	if err != nil {
+		t.Fatalf("LoadDataContextAt(now): %v", err)
+	}
+	if valsToday.TableCount != 1 || !strings.Contains(valsToday.TableSummary, "拌面") {
+		t.Fatalf("expected 1 order for today 2026-12-13, got count=%d summary=%q", valsToday.TableCount, valsToday.TableSummary)
+	}
+
+	// 5. End-to-end Service test: auto-loads cond.Key ("config"), filters tomorrow's orders, renders tomorrow vars.
+	var (
+		hits       atomic.Int32
+		lastBodyMu sync.Mutex
+		lastBody   string
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		raw, _ := io.ReadAll(r.Body)
+		lastBodyMu.Lock()
+		lastBody = string(raw)
+		lastBodyMu.Unlock()
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"code":0,"msg":"success"}`))
+	}))
+	defer srv.Close()
+
+	svc := NewService(app, ServiceOptions{
+		Secret:               "tomorrow-test-secret-0123456789abc",
+		AllowPrivateWebhooks: true,
+		ToolURLBuilder:       func(slug string) string { return "https://toolbay-app.platform.zealwon.com/t/" + slug + "/" },
+	})
+	conn, err := svc.CreateConnection(CreateConnectionInput{
+		Name:         "Meal Preorder Bot",
+		Scope:        "user",
+		ProviderType: ProviderTypeFeishuWebhook,
+		Config:       map[string]any{"webhook_url": srv.URL},
+	}, owner)
+	if err != nil {
+		t.Fatalf("CreateConnection: %v", err)
+	}
+	rule, err := svc.CreateRule("meal", CreateRuleInput{
+		Name:         "拼好饭提前一天预点提醒",
+		ConnectionID: conn.ID,
+		TriggerType:  "cron",
+		CronExpr:     "0 17 * * *",
+		Timezone:     "Asia/Shanghai",
+		DataContext: &NotifyDataContext{
+			KVKeys: []string{"defaults"}, // intentionally omit "config" to verify cond.Key auto-loading
+			TableSummary: &NotifyTableSummarySpec{
+				Table: "orders",
+				Where: map[string]string{"day": "{{tomorrow.date}}"},
+				Limit: 10,
+			},
+		},
+		Condition: &NotifyCondition{
+			Kind: "kv_contains_tomorrow_weekday",
+			Key:  "config",
+			Path: "days",
+		},
+		Template: NotifyTemplate{
+			Format:     "card",
+			Title:      "🍱 拼好饭预点提醒 · 明天 {{tomorrow.date}}（{{tomorrow.weekday}}）",
+			Body:       "当前已预点：{{table.count}} 人",
+			LinkURL:    "{{app.url}}",
+			LinkText:   "去点明天的饭",
+			MentionAll: false,
+		},
+	}, owner)
+	if err != nil {
+		t.Fatalf("CreateRule: %v", err)
+	}
+
+	// Sunday 2026-12-13 17:00 Asia/Shanghai (09:00 UTC) -> tomorrow is Mon 2026-12-14 (in [1,2,4]) -> delivers with 3 total orders on 2026-12-14.
+	svc.clockFunc = func() time.Time { return time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC) }
+	delivSun, err := svc.TestRuleWithOptions("meal", rule.ID, owner, true)
+	if err != nil {
+		t.Fatalf("TestRuleWithOptions(Sun): %v", err)
+	}
+	if delivSun.Status != "success" || hits.Load() != 1 {
+		t.Fatalf("expected success on Sunday for Monday meal, got deliv=%+v hits=%d", delivSun, hits.Load())
+	}
+	if delivSun.RenderedTitle != "🍱 拼好饭预点提醒 · 明天 2026-12-14（周一）" {
+		t.Fatalf("unexpected delivered title: %q", delivSun.RenderedTitle)
+	}
+	if delivSun.RenderedExcerpt != "当前已预点：3 人" {
+		t.Fatalf("unexpected delivered excerpt (should count all 3 orders for 2026-12-14): %q", delivSun.RenderedExcerpt)
+	}
+	lastBodyMu.Lock()
+	payloadStr := lastBody
+	lastBodyMu.Unlock()
+	if strings.Contains(payloadStr, "<at id=all>") {
+		t.Fatalf("expected mention_all=false payload without @all, got %s", payloadStr)
+	}
+
+	// Tuesday 2026-12-15 17:00 Asia/Shanghai (09:00 UTC) -> tomorrow is Wed 2026-12-16 (not in [1,2,4]) -> skipped!
+	svc.clockFunc = func() time.Time { return time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC) }
+	delivTue, err := svc.TestRuleWithOptions("meal", rule.ID, owner, true)
+	if err != nil {
+		t.Fatalf("TestRuleWithOptions(Tue): %v", err)
+	}
+	if delivTue.Status != "skipped" || hits.Load() != 1 {
+		t.Fatalf("expected skipped on Tuesday for Wednesday, got deliv=%+v hits=%d", delivTue, hits.Load())
+	}
+}

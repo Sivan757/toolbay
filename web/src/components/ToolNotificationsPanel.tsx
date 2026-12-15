@@ -48,6 +48,7 @@ interface ToolNotificationsPanelProps {
 }
 
 const CRON_PRESETS = [
+  { label: '每天 17:00', expr: '0 17 * * *' },
   { label: '周一/二/四 10:30', expr: '30 10 * * 1,2,4' },
   { label: '工作日 10:30', expr: '30 10 * * 1-5' },
   { label: '每天 09:00', expr: '0 9 * * *' },
@@ -82,6 +83,8 @@ const TEMPLATE_VARS = [
   '{{now.date}}',
   '{{now.time}}',
   '{{now.weekday}}',
+  '{{tomorrow.date}}',
+  '{{tomorrow.weekday}}',
   '{{table.count}}',
   '{{table.summary}}',
   '{{kv.config}}',
@@ -125,6 +128,7 @@ interface RuleFormState {
   mention_all: boolean;
   kv_keys: string;
   summary_table: string;
+  summary_where: string;
   summary_limit: string;
   condition_kind: NotifyConditionKind;
   condition_key: string;
@@ -144,6 +148,13 @@ function formatDateTime(raw?: string): string {
     minute: '2-digit',
     second: '2-digit',
   });
+}
+
+function formatWhereInput(where?: Record<string, string>): string {
+  if (!where) return '';
+  return Object.entries(where)
+    .map(([k, v]) => `${k}=${v}`)
+    .join(', ');
 }
 
 function createInitialForm(
@@ -170,6 +181,7 @@ function createInitialForm(
     mention_all: false,
     kv_keys: '',
     summary_table: '',
+    summary_where: '',
     summary_limit: '5',
     condition_kind: 'always',
     condition_key: '',
@@ -199,6 +211,7 @@ function ruleToForm(rule: NotifyRuleDTO, liveUrl: string): RuleFormState {
     mention_all: Boolean(rule.template?.mention_all),
     kv_keys: (rule.data_context?.kv_keys || []).join(', '),
     summary_table: rule.data_context?.table_summary?.table || '',
+    summary_where: formatWhereInput(rule.data_context?.table_summary?.where),
     summary_limit: String(rule.data_context?.table_summary?.limit || 5),
     condition_kind: rule.condition?.kind || 'always',
     condition_key: rule.condition?.key || '',
@@ -382,13 +395,43 @@ export const ToolNotificationsPanel: React.FC<ToolNotificationsPanelProps> = ({
       .slice(0, 5);
     const summaryTable = form.summary_table.trim();
     const summaryLimit = Math.min(20, Math.max(1, Math.trunc(Number(form.summary_limit) || 5)));
+    const summaryWhere: Record<string, string> = {};
+    const rawWhereEntries = form.summary_where
+      .split(/[\n,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (rawWhereEntries.length > 0 && !summaryTable) {
+      setFormError('填写表格筛选条件时必须先指定数据表名');
+      return;
+    }
+    for (const entry of rawWhereEntries) {
+      const eqIdx = entry.indexOf('=');
+      const sepIdx = eqIdx > 0 ? eqIdx : entry.indexOf(':');
+      if (sepIdx <= 0 || sepIdx === entry.length - 1) {
+        setFormError(`表格筛选条件格式错误：「${entry}」，请使用 字段=值，例如 day={{tomorrow.date}}`);
+        return;
+      }
+      const k = entry.slice(0, sepIdx).trim();
+      const v = entry.slice(sepIdx + 1).trim();
+      if (!k || !v) {
+        setFormError(`表格筛选条件格式错误：「${entry}」，请使用 字段=值，例如 day={{tomorrow.date}}`);
+        return;
+      }
+      summaryWhere[k] = v;
+    }
 
     let dataContext: NotifyDataContext | undefined;
     if (kvKeys.length > 0 || summaryTable) {
       dataContext = {
         ...(kvKeys.length > 0 ? { kv_keys: kvKeys } : {}),
         ...(summaryTable
-          ? { table_summary: { table: summaryTable, limit: summaryLimit } }
+          ? {
+              table_summary: {
+                table: summaryTable,
+                ...(Object.keys(summaryWhere).length > 0 ? { where: summaryWhere } : {}),
+                limit: summaryLimit,
+              },
+            }
           : {}),
       };
     }
@@ -398,7 +441,8 @@ export const ToolNotificationsPanel: React.FC<ToolNotificationsPanelProps> = ({
       condition = { kind: form.condition_kind };
       if (
         form.condition_kind === 'kv_equals' ||
-        form.condition_kind === 'kv_contains_today_weekday'
+        form.condition_kind === 'kv_contains_today_weekday' ||
+        form.condition_kind === 'kv_contains_tomorrow_weekday'
       ) {
         if (!form.condition_key.trim()) {
           setFormError('所选跳过条件需要填写 KV Key（例如 config）');
@@ -769,7 +813,9 @@ export const ToolNotificationsPanel: React.FC<ToolNotificationsPanelProps> = ({
                         {rule.condition && rule.condition.kind !== 'always' && (
                           <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.2 text-[var(--ink-secondary)]">
                             条件：{rule.condition.kind}
-                            {rule.condition.key ? ` (${rule.condition.key})` : ''}
+                            {rule.condition.key
+                              ? ` (${rule.condition.key}${rule.condition.path ? `.${rule.condition.path}` : ''})`
+                              : ''}
                           </span>
                         )}
                       </div>
@@ -1361,6 +1407,21 @@ export const ToolNotificationsPanel: React.FC<ToolNotificationsPanelProps> = ({
                       </div>
                     </div>
 
+                    <div>
+                      <label className="t-sm mb-1 block font-medium text-[var(--ink-primary)]">
+                        数据表行过滤（可选，字段=值，逗号分隔，支持 {'{{now.date}}'} / {'{{tomorrow.date}}'}）
+                      </label>
+                      <input
+                        value={form.summary_where}
+                        onChange={(e) =>
+                          setForm((prev) => ({ ...prev, summary_where: e.target.value }))
+                        }
+                        placeholder="例如：day={{tomorrow.date}}"
+                        spellCheck={false}
+                        className="t-sm t-mono w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5"
+                      />
+                    </div>
+
                     <div className="border-t border-[var(--border-hairline)] pt-3">
                       <label className="t-sm mb-1 block font-medium text-[var(--ink-primary)]">
                         触发条件（不满足时记录为 skipped 跳过发送）
@@ -1379,11 +1440,15 @@ export const ToolNotificationsPanel: React.FC<ToolNotificationsPanelProps> = ({
                         <option value="kv_contains_today_weekday">
                           KV 数组包含当日星期 (kv_contains_today_weekday)
                         </option>
+                        <option value="kv_contains_tomorrow_weekday">
+                          明天星期几在 KV 列表中（提前一天提醒 · kv_contains_tomorrow_weekday）
+                        </option>
                         <option value="kv_equals">KV 字段等于预期值 (kv_equals)</option>
                         <option value="row_count_gt">表格行数大于阈值 (row_count_gt)</option>
                       </select>
 
                       {(form.condition_kind === 'kv_contains_today_weekday' ||
+                        form.condition_kind === 'kv_contains_tomorrow_weekday' ||
                         form.condition_kind === 'kv_equals') && (
                         <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                           <div>

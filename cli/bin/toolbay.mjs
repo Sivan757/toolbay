@@ -49,7 +49,7 @@ const BOOLEAN_FLAGS = new Set([
   'mention-all',
 ]);
 
-const REPEATABLE_FLAGS = new Set(['where']);
+const REPEATABLE_FLAGS = new Set(['where', 'table-where']);
 
 function setFlag(flags, key, value) {
   if (REPEATABLE_FLAGS.has(key)) {
@@ -197,8 +197,10 @@ Usage:
                      (--cron "<5-field>" [--tz Asia/Shanghai] | --events <e1,e2>)
                      [--format card|text|markdown] --title <title> --body <body>
                      [--link <url>] [--link-text <label>] [--mention-all]
-                     [--kv-keys <k1,k2>] [--table <name>] [--table-limit <n>]
+                     [--kv-keys <k1,k2>] [--table <name>] [--table-where <k:v|json>] [--table-limit <n>]
                      [--condition <json|@file>] [--desc <text>] [--disable] [--json]
+                     # conditions: always | kv_equals | kv_contains_today_weekday | kv_contains_tomorrow_weekday | row_count_gt
+                     # date placeholders: {{now.date}}, {{now.weekday}}, {{tomorrow.date}}, {{tomorrow.weekday}} (also in --table-where)
   toolbay notify toggle <slug> <rule-id> (--enable|--disable|--enabled true|false) [--json]
   toolbay notify test <slug> <rule-id> [--json]
   toolbay notify logs <slug> [--rule <rule-id>] [--limit <n>] [--json]
@@ -304,6 +306,13 @@ function printSDKGuide() {
 
 const VALID_TABLE_ACL_MODES = ['read_write', 'append_only', 'read_only'];
 const VALID_SORT_ORDERS = new Set(['-created', 'created', '-updated', 'updated']);
+const VALID_NOTIFY_CONDITION_KINDS = [
+  'always',
+  'kv_equals',
+  'kv_contains_today_weekday',
+  'kv_contains_tomorrow_weekday',
+  'row_count_gt',
+];
 
 function parseWhereFlags(raw) {
   if (raw === undefined) return [];
@@ -324,6 +333,59 @@ function parseWhereFlags(raw) {
     }
   }
   return out;
+}
+
+function parseTableWhereFlags(raw) {
+  if (raw === undefined) return null;
+  const items = Array.isArray(raw) ? raw : [raw];
+  const out = {};
+  for (const item of items) {
+    if (typeof item !== 'string' || !item.trim()) {
+      throw new Error('--table-where requires <key:value>, <key=value>, or a JSON object');
+    }
+    const trimmedItem = item.trim();
+    if (trimmedItem.startsWith('{')) {
+      let parsed;
+      try {
+        parsed = JSON.parse(trimmedItem);
+      } catch (err) {
+        throw new Error(`Invalid --table-where JSON: ${err.message}`);
+      }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('--table-where JSON must be an object mapping field names to string values');
+      }
+      for (const [k, v] of Object.entries(parsed)) {
+        const nk = k.trim();
+        const nv = String(v ?? '').trim();
+        if (!nk || !nv) {
+          throw new Error(`Invalid --table-where entry "${k}"`);
+        }
+        out[nk] = nv;
+      }
+      continue;
+    }
+    for (const part of trimmedItem.split(',')) {
+      const trimmed = part.trim();
+      if (!trimmed) continue;
+      const eqIdx = trimmed.indexOf('=');
+      const colonIdx = trimmed.indexOf(':');
+      const sepIdx = eqIdx > 0 && (colonIdx === -1 || eqIdx < colonIdx) ? eqIdx : colonIdx;
+      if (sepIdx <= 0 || sepIdx === trimmed.length - 1) {
+        throw new Error(
+          `Invalid --table-where filter "${trimmed}". Expected <key:value>, <key=value>, or JSON object`
+        );
+      }
+      const k = trimmed.slice(0, sepIdx).trim();
+      const v = trimmed.slice(sepIdx + 1).trim();
+      if (!k || !v) {
+        throw new Error(
+          `Invalid --table-where filter "${trimmed}". Expected <key:value>, <key=value>, or JSON object`
+        );
+      }
+      out[k] = v;
+    }
+  }
+  return Object.keys(out).length > 0 ? out : null;
 }
 
 function validateTableAclFlag(raw) {
@@ -2160,7 +2222,7 @@ async function main() {
 
         if (!name || !connId) {
           throw new Error(
-            'Usage: toolbay notify add <slug> --name <name> --conn <conn-id> (--cron "<5-field>" [--tz Asia/Shanghai] | --events <e1,e2>) [--format card|text|markdown] --title <title> --body <body> [--link <url>] [--link-text <label>] [--mention-all] [--kv-keys <k1,k2>] [--table <name>] [--json]'
+            'Usage: toolbay notify add <slug> --name <name> --conn <conn-id> (--cron "<5-field>" [--tz Asia/Shanghai] | --events <e1,e2>) [--format card|text|markdown] --title <title> --body <body> [--link <url>] [--link-text <label>] [--mention-all] [--kv-keys <k1,k2>] [--table <name>] [--table-where <k:v|json>] [--table-limit <n>] [--condition <json|@file>] [--json]'
           );
         }
         if ((cronExpr && rawEvents) || (!cronExpr && !rawEvents)) {
@@ -2236,8 +2298,15 @@ async function main() {
             .map((s) => s.trim())
             .filter(Boolean);
         }
+        const tableWhere = parseTableWhereFlags(flags['table-where']);
+        if (tableWhere && !(typeof flags.table === 'string' && flags.table.trim())) {
+          throw new Error('--table-where requires --table <name>');
+        }
         if (typeof flags.table === 'string' && flags.table.trim()) {
           const tableSpec = { table: flags.table.trim() };
+          if (tableWhere) {
+            tableSpec.where = tableWhere;
+          }
           if (flags['table-limit'] !== undefined) {
             const lim = Number(flags['table-limit']);
             if (!Number.isInteger(lim) || lim <= 0 || lim > 20) {
@@ -2255,7 +2324,16 @@ async function main() {
           if (typeof flags.condition !== 'string' || !flags.condition.trim()) {
             throw new Error('--condition requires a JSON object or @file.json');
           }
-          payload.condition = await parseJSONArg(flags.condition, { requireObject: true });
+          const condObj = await parseJSONArg(flags.condition, { requireObject: true });
+          if (condObj.kind !== undefined) {
+            const kind = String(condObj.kind).trim().toLowerCase();
+            if (kind && !VALID_NOTIFY_CONDITION_KINDS.includes(kind)) {
+              throw new Error(
+                `Invalid --condition kind "${condObj.kind}". Expected one of: ${VALID_NOTIFY_CONDITION_KINDS.join(', ')}`
+              );
+            }
+          }
+          payload.condition = condObj;
         }
 
         const res = await client.createNotifyRule(slug, payload);
@@ -2351,7 +2429,7 @@ async function main() {
       }
 
       throw new Error(
-        'Usage:\n  toolbay notify ls <slug> [--json]\n  toolbay notify add <slug> --name <name> --conn <conn-id> (--cron "<5-field>" [--tz Asia/Shanghai] | --events <e1,e2>) [--format card|text|markdown] --title <title> --body <body> [--link <url>] [--link-text <label>] [--mention-all] [--kv-keys <k1,k2>] [--table <name>] [--condition <json|@file>] [--json]\n  toolbay notify toggle <slug> <rule-id> --enable|--disable|--enabled true|false [--json]\n  toolbay notify test <slug> <rule-id> [--json]\n  toolbay notify logs <slug> [--rule <rule-id>] [--limit <n>] [--json]\n  toolbay notify rm <slug> <rule-id> [--json]'
+        'Usage:\n  toolbay notify ls <slug> [--json]\n  toolbay notify add <slug> --name <name> --conn <conn-id> (--cron "<5-field>" [--tz Asia/Shanghai] | --events <e1,e2>) [--format card|text|markdown] --title <title> --body <body> [--link <url>] [--link-text <label>] [--mention-all] [--kv-keys <k1,k2>] [--table <name>] [--table-where <k:v|json>] [--table-limit <n>] [--condition <json|@file>] [--json]\n  toolbay notify toggle <slug> <rule-id> --enable|--disable|--enabled true|false [--json]\n  toolbay notify test <slug> <rule-id> [--json]\n  toolbay notify logs <slug> [--rule <rule-id>] [--limit <n>] [--json]\n  toolbay notify rm <slug> <rule-id> [--json]'
       );
     }
 

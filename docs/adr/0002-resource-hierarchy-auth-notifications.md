@@ -209,17 +209,18 @@ sequenceDiagram
    - `trigger_type = "event"`：订阅事件列表 `events`（可选值：`row.created`、`row.updated`、`row.deleted`、`kv.updated`、`action.executed`、`feedback.created`、`tool.published`、`*`）+ 可选精确过滤 `event_filter: { table_name?, key? }`。
 2. **轻量只读数据上下文（`data_context`，可选）**：
    - `kv_keys`：最多 `5` 个 key，触发时从当前 `tool_slug` 的 `tb_kv` 读取；
-   - `table_summary`：`{ table, where?, limit? }`（`limit` 默认 `5`、上限 `20`），触发时查询当前 `tool_slug` 目标表的匹配总数与最新记录摘要。
+   - `table_summary`：`{ table, where?, limit? }`（`limit` 默认 `5`、上限 `20`），触发时查询当前 `tool_slug` 目标表的匹配总数与最新记录摘要；`where` 的字符串值会按规则 `timezone` 安全插值 `{{now.date}}` 与 `{{tomorrow.date}}`（如 `{"day": "{{tomorrow.date}}"}`），非占位符静态条件原样保留。
 3. **声明式跳过条件（`condition`，可选，默认 `always`）**：
    - `always`：始终触发；
    - `kv_equals`：`{ kind, key, path?, expected }`；
    - `kv_contains_today_weekday`：`{ kind, key, path? }`（检查 KV 数组是否包含目标时区当日星期值，支持 `1..7` 或 `mon..sun`，便于 `meal` 动态跟随 `config.days`）；
+   - `kv_contains_tomorrow_weekday`：`{ kind, key, path? }`（检查 KV 数组是否包含目标时区明日星期值 `nowInTZ.AddDate(0, 0, 1).Weekday()`，自动加载 `key`，支持提前一天预点/待办提醒）；
    - `row_count_gt`：`{ kind, threshold }`（基于 `table_summary` 结果数量）。
    - 条件不满足时记录一条 `status = "skipped"` 投递日志，不发起外部 HTTP 请求。
 4. **安全占位符模板（`template`）**：
    - **禁止使用 Go `text/template` 任意方法调用**，仅支持白名单 `{{var.path}}` 纯字符串替换：
      - 应用变量：`{{app.slug}}`、`{{app.name}}`、`{{app.url}}`（按 `BuildToolCanonicalURL` 规范生成）
-     - 时间变量（按规则 `timezone` 计算）：`{{now.date}}`、`{{now.time}}`、`{{now.weekday}}`（周一~周日）、`{{now.iso}}`
+     - 时间变量（按规则 `timezone` 计算）：`{{now.date}}`、`{{now.time}}`、`{{now.weekday}}`（周一~周日）、`{{now.iso}}`、`{{tomorrow.date}}`、`{{tomorrow.weekday}}`（周一~周日）
      - 触发变量：`{{trigger.type}}`、`{{trigger.event}}`、`{{event.*}}`
      - 数据变量：`{{kv.<key>}}`、`{{kv.<key>.<field>}}`、`{{table.count}}`、`{{table.summary}}`
 
@@ -239,9 +240,10 @@ sequenceDiagram
 
 ### 4.5 首个端到端验收用例：`拼好饭`（`meal`）定时飞书提醒
 
-实网 `meal` 应用的 `tb_kv.config` 包含 `{"days": [1, 2, 4]}`（周一、周二、周四），支持两种等价且均由 P0 原生支持的配置方式：
-- **静态 Cron（推荐直观配置）**：`cron_expr = "30 10 * * 1,2,4"`，`timezone = "Asia/Shanghai"`；
-- **动态跟随 KV 配置（可选）**：`cron_expr = "30 10 * * *"`，`condition = {"kind": "kv_contains_today_weekday", "key": "config", "path": "days"}`（自动对齐应用内维护的 `config.days`，非开饭日记录 `skipped`）。
+实网 `meal` 应用的 `tb_kv.config` 包含 `{"days": [1, 2, 4]}`（周一、周二、周四），支持三种由 P0 原生支持的配置方式：
+- **提前一天预点提醒（推荐）**：`cron_expr = "0 17 * * *"`，`timezone = "Asia/Shanghai"`，`condition = {"kind": "kv_contains_tomorrow_weekday", "key": "config", "path": "days"}`，搭配 `data_context.table_summary.where = {"day": "{{tomorrow.date}}"}` 与模板占位符 `{{tomorrow.date}}` / `{{tomorrow.weekday}}`（周日、周一、周三 17:00 自动提醒预订次日餐食并精准统计次日已预点人数，其余日期记录 `skipped`）；
+- **当天静态 Cron**：`cron_expr = "30 10 * * 1,2,4"`，`timezone = "Asia/Shanghai"`；
+- **当天动态跟随 KV 配置**：`cron_expr = "30 10 * * *"`，`condition = {"kind": "kv_contains_today_weekday", "key": "config", "path": "days"}`（自动对齐应用内维护的 `config.days`，非开饭日记录 `skipped`）。
 
 ```json
 {
@@ -432,7 +434,7 @@ type NotifyTableSummarySpec struct {
 }
 
 type NotifyCondition struct {
-    Kind      string `json:"kind"` // "always" | "kv_equals" | "kv_contains_today_weekday" | "row_count_gt"
+    Kind      string `json:"kind"` // "always" | "kv_equals" | "kv_contains_today_weekday" | "kv_contains_tomorrow_weekday" | "row_count_gt"
     Key       string `json:"key,omitempty"`
     Path      string `json:"path,omitempty"`
     Expected  any    `json:"expected,omitempty"`
@@ -585,7 +587,8 @@ toolbay notify add <slug> --name <name> --conn <conn-id>
                    (--cron "<5-field>" [--tz Asia/Shanghai] | --events <e1,e2>)
                    [--format card|text|markdown] --title <title> --body <body>
                    [--link <url>] [--link-text <label>] [--mention-all]
-                   [--kv-keys <k1,k2>] [--table <name>] [--json]
+                   [--kv-keys <k1,k2>] [--table <name>] [--table-where <k:v|json>] [--table-limit <n>]
+                   [--condition <json|@file>] [--json]
 toolbay notify toggle <slug> <rule-id> (--enable|--disable) [--json]
 toolbay notify test <slug> <rule-id> [--json]
 toolbay notify logs <slug> [--rule <rule-id>] [--limit 20] [--json]

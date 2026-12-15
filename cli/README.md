@@ -148,13 +148,16 @@ toolbay conn test <conn-id> --json
 toolbay conn rm <conn-id> --json
 
 # Scheduled Cron & Event Notification Rules + Delivery Logs
+# Supports {{now.date}}/{{now.weekday}}/{{tomorrow.date}}/{{tomorrow.weekday}}, --table-where date placeholders,
+# and --condition kinds: always | kv_equals | kv_contains_today_weekday | kv_contains_tomorrow_weekday | row_count_gt
 toolbay notify ls meal --json
-toolbay notify add meal --name "拼好饭点餐提醒" --conn <conn-id> \
-                   --cron "30 10 * * 1,2,4" --tz Asia/Shanghai --format card \
-                   --title "🍱 拼好饭提醒 · {{now.weekday}}" \
-                   --body "今天（{{now.date}}）记得及时登记拼好饭！当前已登记：{{table.count}} 条" \
-                   --link "https://toolbay-app.example.com/t/meal/" --link-text "立即打开拼好饭" \
-                   --kv-keys config --table orders --json
+toolbay notify add meal --name "拼好饭提前一天预点提醒" --conn <conn-id> \
+                   --cron "0 17 * * *" --tz Asia/Shanghai --format card \
+                   --title "🍱 拼好饭预点提醒 · 明天 {{tomorrow.date}}（{{tomorrow.weekday}}）" \
+                   --body "明天是点餐日，请提前点好明天的菜～\n当前已预点：{{table.count}} 人" \
+                   --link "{{app.url}}" --link-text "去点明天的饭" \
+                   --kv-keys config,defaults --table orders --table-where "day:{{tomorrow.date}}" --table-limit 10 \
+                   --condition '{"kind":"kv_contains_tomorrow_weekday","key":"config","path":"days"}' --json
 toolbay notify test meal <rule-id> --json
 toolbay notify logs meal --rule <rule-id> --limit 20 --json
 toolbay notify toggle meal <rule-id> --disable --json

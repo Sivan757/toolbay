@@ -2654,4 +2654,103 @@ test('CLI connections (conn / connections), notify rules (cron & event), and adm
   ]);
   assert.equal(badTrigger.code, 1);
   assert.match(badTrigger.stderr, /either --cron.*or --events/i);
+
+  // Day-before reminder: kv_contains_tomorrow_weekday + --table-where with {{tomorrow.date}} + {{tomorrow.weekday}}
+  const notifyTomorrow = await runCLI([
+    'notify',
+    'add',
+    'meal',
+    '--name',
+    '拼好饭提前一天预点提醒',
+    '--conn',
+    'conn_1',
+    '--cron',
+    '0 17 * * *',
+    '--tz',
+    'Asia/Shanghai',
+    '--format',
+    'card',
+    '--title',
+    '🍱 拼好饭预点提醒 · 明天 {{tomorrow.date}}（{{tomorrow.weekday}}）',
+    '--body',
+    '明天是点餐日，当前已预点：{{table.count}} 人',
+    '--link',
+    '{{app.url}}',
+    '--link-text',
+    '去点明天的饭',
+    '--kv-keys',
+    'config,defaults',
+    '--table',
+    'orders',
+    '--table-where',
+    'day:{{tomorrow.date}}',
+    '--table-limit',
+    '10',
+    '--condition',
+    '{"kind":"kv_contains_tomorrow_weekday","key":"config","path":"days"}',
+    '--disable',
+    '--json',
+  ]);
+  assert.equal(notifyTomorrow.code, 0, notifyTomorrow.stderr);
+  const tomorrowReqs = requests.filter(
+    (r) => r.method === 'POST' && r.url === '/api/toolbay/tools/meal/notifications/rules'
+  );
+  const tomorrowReq = tomorrowReqs[tomorrowReqs.length - 1];
+  assert.equal(tomorrowReq.json.enabled, false);
+  assert.equal(tomorrowReq.json.cron_expr, '0 17 * * *');
+  assert.equal(tomorrowReq.json.template.mention_all, undefined);
+  assert.deepEqual(tomorrowReq.json.data_context, {
+    kv_keys: ['config', 'defaults'],
+    table_summary: {
+      table: 'orders',
+      where: { day: '{{tomorrow.date}}' },
+      limit: 10,
+    },
+  });
+  assert.deepEqual(tomorrowReq.json.condition, {
+    kind: 'kv_contains_tomorrow_weekday',
+    key: 'config',
+    path: 'days',
+  });
+
+  // Validation: invalid --condition kind and --table-where without --table
+  const badCond = await runCLI([
+    'notify',
+    'add',
+    'meal',
+    '--name',
+    'bad-cond',
+    '--conn',
+    'conn_1',
+    '--cron',
+    '0 17 * * *',
+    '--title',
+    't',
+    '--body',
+    'b',
+    '--condition',
+    '{"kind":"unknown_kind"}',
+  ]);
+  assert.equal(badCond.code, 1);
+  assert.match(badCond.stderr, /kv_contains_tomorrow_weekday/);
+
+  const badTableWhere = await runCLI([
+    'notify',
+    'add',
+    'meal',
+    '--name',
+    'bad-where',
+    '--conn',
+    'conn_1',
+    '--cron',
+    '0 17 * * *',
+    '--title',
+    't',
+    '--body',
+    'b',
+    '--table-where',
+    'day:{{tomorrow.date}}',
+  ]);
+  assert.equal(badTableWhere.code, 1);
+  assert.match(badTableWhere.stderr, /--table-where requires --table/);
 });

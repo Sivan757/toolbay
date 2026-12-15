@@ -21,7 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Propagated synced user `avatar` through `auth.Actor`, `/api/toolbay/me`, sandbox visitor auth codes/sessions, and `window.ToolBay.auth.getUser()` (`{ id, name, handle, avatar }`).
 - **Reusable Notification Channels (Connections) & Cron / Event Notification Engine**:
   - Added `tb_connections` (`user` / `workspace` / `platform` scopes) supporting `feishu_webhook` (with optional HMAC-SHA256 signing, interactive cards, `mention_all`, and JSON `code == 0` checks), `generic_webhook`, and reserved `feishu_app_bot`, with encrypted credentials, masked previews, and default-deny SSRF protection.
-  - Added `tb_notify_rules` (5-field Cron with IANA timezone, persisted `last_run_at`/`next_run_at`, 5-minute missed-run grace window, and event triggers) and `tb_notify_deliveries` with safe `{{...}}` placeholder templates, optional read-only KV/table `data_context`, declarative conditions (including `kv_contains_today_weekday`), synchronous test send, async retry workers, and Studio configuration panels.
+  - Added `tb_notify_rules` (5-field Cron with IANA timezone, persisted `last_run_at`/`next_run_at`, 5-minute missed-run grace window, and event triggers) and `tb_notify_deliveries` with safe `{{...}}` placeholder templates (including `{{tomorrow.date}}` / `{{tomorrow.weekday}}`), optional read-only KV/table `data_context` (with `{{now.date}}`/`{{tomorrow.date}}` filtering in `table_summary.where`), declarative conditions (including `kv_contains_today_weekday` and `kv_contains_tomorrow_weekday`), synchronous test send, async retry workers, and Studio configuration panels.
 - **CLI (`toolbay-cli@0.11.0`), Agent Skill & Documentation Sync**:
   - Added `toolbay ws|workspaces`, `toolbay conn|connections`, `toolbay notify`, `toolbay admin oidc`, and `--workspace` support on `deploy`, `ls`, and `share`; updated `cli/README.md`, `skills/toolbay/` progressive references, `deploy/.env.example`, `README.md`, and `README_zh.md`.
 
@@ -38,7 +38,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - 打通同步头像在 `auth.Actor`、`/api/toolbay/me`、沙盒访客授权码/会话与 `window.ToolBay.auth.getUser()`（`{ id, name, handle, avatar }`）全链路透传。
 - **可复用通知连接器（Connections）与定时/事件通知规则引擎**：
   - 新增 `tb_connections`（`user` / `workspace` / `platform` 三级作用域），内置 `feishu_webhook`（支持飞书签名密钥校验、富文本卡片、`mention_all` 及响应 `code == 0` 校验）与 `generic_webhook`（并预留 `feishu_app_bot` 扩展位），实现凭据加密存储、脱敏展示与默认私网 SSRF 防护。
-  - 新增 `tb_notify_rules`（支持 IANA 时区的 5 段 Cron 调度、持久化 `last_run_at`/`next_run_at`、5 分钟重启防雪崩窗口及数据事件触发）与 `tb_notify_deliveries`，支持安全 `{{...}}` 占位符模板、可选只读 KV/表摘要（`data_context`）、声明式条件（含 `kv_contains_today_weekday`）、同步测试发送、失败重试及 Studio 配置与投递日志面板。
+  - 新增 `tb_notify_rules`（支持 IANA 时区的 5 段 Cron 调度、持久化 `last_run_at`/`next_run_at`、5 分钟重启防雪崩窗口及数据事件触发）与 `tb_notify_deliveries`，支持安全 `{{...}}` 占位符模板（含 `{{tomorrow.date}}` / `{{tomorrow.weekday}}`）、可选只读 KV/表摘要（`data_context`，支持 `table_summary.where` 动态插值 `{{now.date}}` / `{{tomorrow.date}}`）、声明式条件（含 `kv_contains_today_weekday` 与提前一天提醒 `kv_contains_tomorrow_weekday`）、同步测试发送、失败重试及 Studio 配置与投递日志面板。
 - **CLI（`toolbay-cli@0.11.0`）、Agent Skill 与文档全栈同步**：
   - 新增 `toolbay ws|workspaces`、`toolbay conn|connections`、`toolbay notify`、`toolbay admin oidc` 子命令及 `deploy`/`ls`/`share` 的 `--workspace` 参数；同步更新 `cli/README.md`、`skills/toolbay/` 渐进式参考文档、`deploy/.env.example`、`README.md` 与 `README_zh.md`。
 

@@ -159,6 +159,7 @@ export type NotifyConditionKind =
   | 'always'
   | 'kv_equals'
   | 'kv_contains_today_weekday'
+  | 'kv_contains_tomorrow_weekday'
   | 'row_count_gt';
 
 export interface NotifyTableSummarySpec {
