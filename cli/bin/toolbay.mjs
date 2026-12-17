@@ -15,6 +15,7 @@ import {
 } from '../src/skill.mjs';
 import { runStackAction, VALID_STACK_ACTIONS } from '../src/stack.mjs';
 import { captureURLThumbnail } from '../src/thumbnail.mjs';
+import { extractZipToDirectory } from '../src/zip.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -47,6 +48,7 @@ const BOOLEAN_FLAGS = new Set([
   'no-skill',
   'all',
   'mention-all',
+  'zip',
 ]);
 
 const REPEATABLE_FLAGS = new Set(['where', 'table-where']);
@@ -124,6 +126,7 @@ Usage:
                  [--og-image <file>] [--thumbnail <file> | --auto-thumbnail | --no-thumbnail]
                  [--chrome <path>] [--wait <ms>] [--api-spec <file>] [--json]
   toolbay ls [--mine] [--workspace <ws-slug>] [--json]
+  toolbay pull <slug> [-o <dir-or-file>] [--version <n>] [--zip] [--force] [--json]
   toolbay versions <slug> [--json]
   toolbay rollback <slug> <version> [--json]
   toolbay share <slug> [--visibility public|private] [--workspace <ws-id>]
@@ -836,6 +839,146 @@ async function main() {
         outJSON(res);
       } else {
         console.log(`已将 ${slug} 线上版本切换为 v${res.tool.active_version}`);
+      }
+      return;
+    }
+
+    case 'pull': {
+      requireToken(cfg);
+      const slug = positionals[1];
+      if (!slug) {
+        throw new Error('Usage: toolbay pull <slug> [-o <dir-or-file>] [--version <n>] [--zip] [--force] [--json]');
+      }
+      if (flags.version === true) {
+        throw new Error('--version requires a positive integer');
+      }
+      let version = 0;
+      if (flags.version !== undefined) {
+        version = Number(flags.version);
+        if (!Number.isInteger(version) || version <= 0) {
+          throw new Error('--version must be a positive integer');
+        }
+      }
+      if (flags.o === true || flags.output === true) {
+        throw new Error('-o / --output requires a path');
+      }
+      const outArg =
+        typeof flags.output === 'string' && flags.output.trim()
+          ? flags.output.trim()
+          : typeof flags.o === 'string' && flags.o.trim()
+            ? flags.o.trim()
+            : '';
+      const force = Boolean(flags.force);
+      const wantZip = Boolean(flags.zip) || outArg.toLowerCase().endsWith('.zip');
+
+      const client = new ToolBayClient(server, cfg.token);
+      const bundle = await client.pullBundle(slug, {
+        version,
+        format: wantZip ? 'zip' : 'auto',
+      });
+
+      const statMaybe = async (p) => {
+        try {
+          return await fs.stat(p);
+        } catch (err) {
+          if (err && err.code === 'ENOENT') return null;
+          throw err;
+        }
+      };
+
+      const assertWritableFile = async (filePath) => {
+        const st = await statMaybe(filePath);
+        if (!st) return;
+        if (st.isDirectory()) {
+          throw new Error(`Target path is a directory: ${filePath}`);
+        }
+        if (!force) {
+          throw new Error(`Target file already exists: ${filePath} (pass --force to overwrite)`);
+        }
+      };
+
+      const assertWritableDir = async (dirPath) => {
+        const st = await statMaybe(dirPath);
+        if (!st) return;
+        if (!st.isDirectory()) {
+          throw new Error(`Target path exists and is not a directory: ${dirPath}`);
+        }
+        if (!force) {
+          const entries = await fs.readdir(dirPath);
+          if (entries.length > 0) {
+            throw new Error(`Target directory is not empty: ${dirPath} (pass --force to overwrite)`);
+          }
+        }
+      };
+
+      let mode = 'dir';
+      let outputPath = '';
+      let writtenFiles = [];
+
+      if (wantZip) {
+        mode = 'zip';
+        if (outArg) {
+          const resolved = path.resolve(outArg);
+          const st = await statMaybe(resolved);
+          outputPath = st && st.isDirectory() ? path.join(resolved, bundle.filename) : resolved;
+        } else {
+          outputPath = path.resolve(process.cwd(), bundle.filename);
+        }
+        await assertWritableFile(outputPath);
+        await fs.mkdir(path.dirname(outputPath), { recursive: true });
+        await fs.writeFile(outputPath, bundle.data);
+        writtenFiles = [path.basename(outputPath)];
+      } else if (!bundle.isZip) {
+        const entryName = path.basename(bundle.entryFile || 'index.html') || 'index.html';
+        const resolvedOut = outArg ? path.resolve(outArg) : '';
+        const outStat = resolvedOut ? await statMaybe(resolvedOut) : null;
+        const asFile =
+          Boolean(resolvedOut) &&
+          (/\.(html?|xhtml)$/i.test(resolvedOut) || Boolean(outStat && outStat.isFile()));
+        if (asFile) {
+          mode = 'file';
+          outputPath = resolvedOut;
+          await assertWritableFile(outputPath);
+          await fs.mkdir(path.dirname(outputPath), { recursive: true });
+          await fs.writeFile(outputPath, bundle.data);
+          writtenFiles = [path.basename(outputPath)];
+        } else {
+          mode = 'dir';
+          outputPath = resolvedOut || path.resolve(process.cwd(), slug);
+          await assertWritableDir(outputPath);
+          const entryDest = path.join(outputPath, entryName);
+          await assertWritableFile(entryDest);
+          await fs.mkdir(outputPath, { recursive: true });
+          await fs.writeFile(entryDest, bundle.data);
+          writtenFiles = [entryName];
+        }
+      } else {
+        mode = 'dir';
+        outputPath = outArg ? path.resolve(outArg) : path.resolve(process.cwd(), slug);
+        await assertWritableDir(outputPath);
+        writtenFiles = await extractZipToDirectory(bundle.data, outputPath);
+      }
+
+      if (flags.json) {
+        outJSON({
+          slug,
+          version: bundle.version,
+          source_type: bundle.sourceType,
+          entry_file: bundle.entryFile,
+          bundle_hash: bundle.bundleHash,
+          mode,
+          output: outputPath,
+          file_count: writtenFiles.length,
+          bytes: bundle.data.length,
+          files: writtenFiles,
+        });
+      } else {
+        const redeploySrc =
+          mode === 'dir' && bundle.sourceType === 'html'
+            ? path.join(outputPath, writtenFiles[0] || 'index.html')
+            : outputPath;
+        console.log(`已拉取 ${slug} v${bundle.version}（${bundle.sourceType}, ${writtenFiles.length} 个文件）-> ${outputPath}`);
+        console.log(`修改后可直接发布：toolbay deploy ${redeploySrc} --slug ${slug} --changelog "你的更新说明"`);
       }
       return;
     }

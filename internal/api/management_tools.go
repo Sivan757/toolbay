@@ -325,6 +325,64 @@ func registerManagementToolRoutes(
 		}
 		return e.JSON(http.StatusOK, map[string]any{"tool": tool})
 	})
+
+	authGroup.GET("/tools/{slug}/bundle", func(e *core.RequestEvent) error {
+		return serveToolBundle(e, svc, 0)
+	})
+
+	authGroup.GET("/tools/{slug}/versions/{version}/bundle", func(e *core.RequestEvent) error {
+		ver, err := strconv.Atoi(e.Request.PathValue("version"))
+		if err != nil || ver <= 0 {
+			return e.BadRequestError("invalid version number", err)
+		}
+		return serveToolBundle(e, svc, ver)
+	})
+}
+
+func serveToolBundle(e *core.RequestEvent, svc *service.Service, explicitVersion int) error {
+	actor := ActorFromEvent(e)
+	if actor == nil || !actor.HasScope("read") {
+		return e.ForbiddenError("当前 API Token 缺少 read 权限", nil)
+	}
+	slug := e.Request.PathValue("slug")
+	version := explicitVersion
+	if version <= 0 {
+		var err error
+		version, err = parseOptionalVersionQuery(e.Request)
+		if err != nil {
+			return e.BadRequestError(err.Error(), err)
+		}
+	}
+	format := strings.ToLower(strings.TrimSpace(e.Request.URL.Query().Get("format")))
+	if format != "" && format != "auto" && format != "zip" {
+		return e.BadRequestError("format must be auto or zip", nil)
+	}
+
+	bundle, err := svc.ExportVersionBundle(slug, version, actor, format == "zip")
+	if err != nil {
+		return handleServiceError(e, err, "tool or version not found")
+	}
+
+	e.Response.Header().Set("Content-Type", bundle.ContentType)
+	e.Response.Header().Set("Content-Length", strconv.Itoa(len(bundle.Data)))
+	e.Response.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, bundle.Filename))
+	e.Response.Header().Set("X-Content-Type-Options", "nosniff")
+	e.Response.Header().Set("Cache-Control", "private, no-store")
+	if bundle.BundleHash != "" {
+		e.Response.Header().Set("ETag", fmt.Sprintf(`"bundle-%s"`, bundle.BundleHash))
+		e.Response.Header().Set("X-ToolBay-Bundle-Hash", bundle.BundleHash)
+	}
+	e.Response.Header().Set("X-ToolBay-Slug", bundle.Slug)
+	e.Response.Header().Set("X-ToolBay-Version", strconv.Itoa(bundle.Version))
+	e.Response.Header().Set("X-ToolBay-Source-Type", bundle.SourceType)
+	e.Response.Header().Set("X-ToolBay-Entry-File", bundle.EntryFile)
+	e.Response.Header().Set("X-ToolBay-File-Count", strconv.Itoa(bundle.FileCount))
+	e.Response.WriteHeader(http.StatusOK)
+	if e.Request.Method == http.MethodHead {
+		return nil
+	}
+	_, writeErr := e.Response.Write(bundle.Data)
+	return writeErr
 }
 
 func parseOptionalVersionQuery(r *http.Request) (int, error) {

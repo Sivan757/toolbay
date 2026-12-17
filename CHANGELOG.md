@@ -6,6 +6,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.11.1] - 2026-12-17
+
+### English
+
+#### Added
+- **Raw Source Bundle Pull (`toolbay pull` & Version History Download)**:
+  - Added `Store.ExportZIP` (`internal/cas/store.go`) and `Service.ExportVersionBundle` (`internal/service/tools_query.go`) to export un-injected single-HTML files or deterministic Deflate ZIP bundles for any tool version after RBAC and token scope checks (`RequireManage` + `read` scope).
+  - Added `GET /api/toolbay/tools/{slug}/bundle` and `GET /api/toolbay/tools/{slug}/versions/{version}/bundle` (supporting `?version=` and `?format=auto|zip`, returning `X-ToolBay-*` bundle metadata headers and `Content-Disposition`).
+  - Added a **下载源码** action button to each entry in Studio's `ToolVersionsPanel` (`web/src/components/ToolVersionsPanel.tsx`, `ToolWorkspace.tsx`, `web/src/api.ts`).
+  - Added zero-dependency Central-Directory ZIP extraction (`unzipBuffer` and `extractZipToDirectory` in `cli/src/zip.mjs`) and `toolbay pull <slug> [-o <dir-or-file>] [--version <n>] [--zip] [--force] [--json]` (`toolbay-cli@0.11.1`), with overwrite guards and synced progressive Agent Skill docs (`skills/toolbay/`).
+- **Opt-In GitHub Actions Server Auto-Deploy**:
+  - Added reusable `.github/workflows/deploy.yml` (triggered automatically after `release-binaries` in `.github/workflows/release.yml` or manually via `workflow_dispatch`) to deploy `toolbay-linux-amd64` + `deploy/Dockerfile` over SSH when `DEPLOY_HOST`, `DEPLOY_USER`, and `DEPLOY_SSH_KEY` Secrets are configured, preserving server-side `docker-compose.yml` overrides.
+
+### 中文
+
+#### 新增
+- **微应用源码包拉取与下载（`toolbay pull` 与版本历史“下载源码”）**：
+  - 在 CAS 存储与业务层新增 `Store.ExportZIP` 与 `Service.ExportVersionBundle`，支持在校验应用管理权限（Workspace 团队 `developer+` / 个人应用所有者）与 Token `read` / 范围约束后，按版本导出未注入沙箱脚本的原始单页 HTML 或规范化 ZIP 包。
+  - 新增管理端接口 `GET /api/toolbay/tools/{slug}/bundle` 与 `GET /api/toolbay/tools/{slug}/versions/{version}/bundle`（支持 `?version=` 与 `?format=auto|zip`，附带 `X-ToolBay-*` 元数据响应头）。
+  - 在 Studio 控制台「版本历史」面板（`ToolVersionsPanel`）为每个版本新增**「下载源码」**按钮，方便团队协作成员直接下载任意历史版本的原始代码。
+  - 在零依赖 CLI（`toolbay-cli@0.11.1`）中新增 Central Directory ZIP 解压引擎与 `toolbay pull <slug> [-o <dir-or-file>] [--version <n>] [--zip] [--force] [--json]` 命令（支持单 HTML 直出、多文件自动解包、防误覆盖保护 `--force` 与完整 `--json` 输出），并同步更新 Skill 与文档。
+- **可选 GitHub Actions 服务器自动部署**：
+  - 新增可复用工作流 `.github/workflows/deploy.yml`（在 `release.yml` 构建产物完成后自动调用，亦支持 `workflow_dispatch` 手动触发），在配置了 `DEPLOY_HOST`、`DEPLOY_USER`、`DEPLOY_SSH_KEY` Secrets 后自动通过 SSH 上传 `toolbay-linux-amd64` 与 `deploy/Dockerfile` 并重建容器，同时保留服务端自定义 `docker-compose.yml` 配置。
+
+---
+
 ## [0.11.0] - 2026-12-15
 
 ### English

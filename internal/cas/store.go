@@ -453,6 +453,56 @@ func (s *Store) IngestZIP(zipBytes []byte) (*IngestResult, error) {
 	}, nil
 }
 
+// ExportZIP packs all CAS files referenced by manifest into a deterministic Deflate ZIP archive.
+func (s *Store) ExportZIP(manifest map[string]FileEntry) ([]byte, error) {
+	if s == nil {
+		return nil, errors.New("CAS store is nil")
+	}
+	if len(manifest) == 0 {
+		return nil, errors.New("bundle manifest is empty")
+	}
+
+	keys := make([]string, 0, len(manifest))
+	for relPath := range manifest {
+		keys = append(keys, relPath)
+	}
+	sort.Strings(keys)
+
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for _, relPath := range keys {
+		cleanPath, err := sanitizeZipPath(relPath)
+		if err != nil {
+			_ = zw.Close()
+			return nil, err
+		}
+		entry := manifest[relPath]
+		raw, err := s.GetBytes(entry.Hash)
+		if err != nil {
+			_ = zw.Close()
+			return nil, fmt.Errorf("read CAS blob %s (%s): %w", cleanPath, entry.Hash, err)
+		}
+		hdr := &zip.FileHeader{
+			Name:   cleanPath,
+			Method: zip.Deflate,
+		}
+		hdr.SetMode(0o644)
+		w, err := zw.CreateHeader(hdr)
+		if err != nil {
+			_ = zw.Close()
+			return nil, err
+		}
+		if _, err := w.Write(raw); err != nil {
+			_ = zw.Close()
+			return nil, err
+		}
+	}
+	if err := zw.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
 func sanitizeZipPath(raw string) (string, error) {
 	if strings.ContainsRune(raw, 0) {
 		return "", errors.New("invalid null byte in archive path")

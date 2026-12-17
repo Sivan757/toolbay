@@ -297,3 +297,86 @@ func TestStoreLRUCacheConcurrent(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestStoreExportZIPRoundTrip(t *testing.T) {
+	store, err := New(t.TempDir())
+	if err != nil {
+		t.Fatalf("new cas store: %v", err)
+	}
+
+	// 1. Single-HTML manifest exports into a valid ZIP containing index.html.
+	rawHTML := []byte("<!doctype html><html><body><h1>Meal App</h1></body></html>")
+	htmlIngest, err := store.IngestHTML(rawHTML)
+	if err != nil {
+		t.Fatalf("IngestHTML: %v", err)
+	}
+	singleZip, err := store.ExportZIP(htmlIngest.Manifest)
+	if err != nil {
+		t.Fatalf("ExportZIP single HTML: %v", err)
+	}
+	reIngestSingle, err := store.IngestZIP(singleZip)
+	if err != nil {
+		t.Fatalf("IngestZIP single round-trip: %v", err)
+	}
+	if reIngestSingle.BundleHash != htmlIngest.BundleHash {
+		t.Fatalf("single HTML round-trip bundle hash mismatch: got %s want %s", reIngestSingle.BundleHash, htmlIngest.BundleHash)
+	}
+	gotHTML, err := store.GetBytes(reIngestSingle.Manifest["index.html"].Hash)
+	if err != nil || !bytes.Equal(gotHTML, rawHTML) {
+		t.Fatalf("single HTML bytes mismatch: got %q err=%v", string(gotHTML), err)
+	}
+
+	// 2. Multi-file nested ZIP bundle round-trip preserves paths, bytes, and bundle hash.
+	var srcBuf bytes.Buffer
+	zw := zip.NewWriter(&srcBuf)
+	files := map[string]string{
+		"dist/index.html":    "<html><script src=\"assets/app.js\"></script></html>",
+		"dist/assets/app.js": "console.log('toolbay');",
+		"dist/styles/main.css": "body { color: #171615; }",
+	}
+	for name, content := range files {
+		w, cErr := zw.Create(name)
+		if cErr != nil {
+			t.Fatalf("create zip entry %s: %v", name, cErr)
+		}
+		if _, wErr := w.Write([]byte(content)); wErr != nil {
+			t.Fatalf("write zip entry %s: %v", name, wErr)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatalf("close source zip: %v", err)
+	}
+
+	multiIngest, err := store.IngestZIP(srcBuf.Bytes())
+	if err != nil {
+		t.Fatalf("IngestZIP multi: %v", err)
+	}
+	exportedZip, err := store.ExportZIP(multiIngest.Manifest)
+	if err != nil {
+		t.Fatalf("ExportZIP multi: %v", err)
+	}
+	reIngestMulti, err := store.IngestZIP(exportedZip)
+	if err != nil {
+		t.Fatalf("IngestZIP multi round-trip: %v", err)
+	}
+	if reIngestMulti.BundleHash != multiIngest.BundleHash {
+		t.Fatalf("multi round-trip hash mismatch: got %s want %s", reIngestMulti.BundleHash, multiIngest.BundleHash)
+	}
+	for _, rel := range []string{"index.html", "assets/app.js", "styles/main.css"} {
+		entry, ok := reIngestMulti.Manifest[rel]
+		if !ok {
+			t.Fatalf("missing %s after round-trip", rel)
+		}
+		got, gErr := store.GetBytes(entry.Hash)
+		if gErr != nil || string(got) != files["dist/"+rel] {
+			t.Fatalf("mismatch for %s: got %q err=%v", rel, string(got), gErr)
+		}
+	}
+
+	// 3. Path traversal keys in manifest are rejected cleanly.
+	if _, err := store.ExportZIP(map[string]FileEntry{
+		"../evil.txt": {Hash: htmlIngest.Manifest["index.html"].Hash, Size: int64(len(rawHTML))},
+	}); err == nil {
+		t.Fatal("expected traversal key in manifest to fail ExportZIP")
+	}
+}

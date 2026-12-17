@@ -72,9 +72,12 @@ toolbay deploy ./index.html --slug team-lunch --workspace zealwon --name "团队
 toolbay deploy ./dist --slug plugin-market --table-acl "submissions:append_only" --kv-readonly true --proxy-allow "api.github.com/repos/*" --og-image ./og.png --thumbnail ./thumb.webp --api-spec ./toolbay.api.json
 toolbay deploy ./dist --slug weekly-report --visibility private --passcode 8899 --allow-index false --no-thumbnail
 
-# List, inspect versions, rollback, and configure sharing, remix, proxy allowlist, OG card, cached thumbnails & search indexing opt-in
+# List, pull raw source, inspect versions, rollback, and configure sharing, remix, proxy allowlist, OG card, cached thumbnails & search indexing opt-in
 toolbay ls --json
 toolbay ls --workspace zealwon --json
+toolbay pull team-lunch                 # saves clean un-injected index.html or unpacks bundle into ./team-lunch/
+toolbay pull team-lunch -o ./meal.html --version 2 --force
+toolbay pull team-lunch --zip -o ./team-lunch.zip
 toolbay versions team-lunch
 toolbay rollback team-lunch 1
 toolbay share team-lunch --visibility public --clear-passcode --readonly false --kv-readonly true --allow-remix true --allow-index true

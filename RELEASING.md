@@ -69,3 +69,12 @@ CI (`.github/workflows/ci.yml`) runs `--check` automatically on every push and p
 5. **Verify Release Artifacts**:
    - Confirm `.github/workflows/release.yml` succeeds on GitHub Actions.
    - Verify multi-arch Docker image (`ghcr.io/sivan757/toolbay:vX.Y.Z` and `:latest`), cross-compiled binaries, `toolbay-cli-vX.Y.Z.tgz`, `SHA256SUMS.txt`, and bilingual Release notes on GitHub Releases.
+
+## 4. Optional SSH Auto-Deploy via GitHub Actions / 可选 GitHub Actions 服务器自动部署
+
+`.github/workflows/deploy.yml` runs automatically after `release-binaries` in `release.yml` (or manually via `workflow_dispatch`) when the following repository/environment Secrets are configured (otherwise the deploy step skips gracefully so forks keep passing):
+
+- Required: `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`
+- Optional: `DEPLOY_PORT` (default `22`), `DEPLOY_HOST_KEY` (pinned `known_hosts` line; falls back to `ssh-keyscan`), `DEPLOY_DIR` (default `/opt/toolbay`), `DEPLOY_HEALTH_URL` (public HTTPS health endpoint check)
+
+The deploy job preserves an existing `docker-compose.yml` on the target server (keeping host-specific overrides such as `extra_hosts`) and runs `sudo -n docker compose up -d --build`.

@@ -92,13 +92,19 @@ const off = ToolBay.pwa.onInstallable((ready) => { /* toggle custom install butt
 - Private, passcode-protected, preview (`?_tb_preview=1`), pinned version (`/v/<n>/`), `sunsetting`, and `offline` pages automatically emit `noindex` isolation (`X-Robots-Tag: noindex, nofollow` + meta robots). Creators can opt out via `--allow-index false`.
 - **SEO Best Practices**: Always provide a concise `--desc`, keep a semantic `<h1>`, and include meaningful visible text in initial HTML rather than an empty skeleton.
 
-## 4. Deploy, Versions, Thumbnails & Sharing CLI
+## 4. Deploy, Pull Source, Versions, Thumbnails & Sharing CLI
 
 ```bash
 # Deploy single HTML or static directory (optionally target an explicit workspace via --workspace)
 toolbay deploy ./index.html --slug team-lunch --workspace zealwon --name "团队午餐拼单" --desc "多人在线午餐点单与 AA 统计工具" --category "团队协作" --allow-index true --json
 toolbay deploy ./dist --slug plugin-market --table-acl "submissions:append_only" --kv-readonly true --proxy-allow "api.github.com/repos/*" --og-image ./og.png --thumbnail ./thumb.webp --api-spec ./toolbay.api.json --json
 toolbay deploy ./dist --slug weekly-report --changelog "v2 polish" --visibility public --passcode 8899 --allow-index false --no-thumbnail --json
+
+# Pull raw un-injected source files from any managed app (auto-unpacks multi-file bundles; refuses overwriting non-empty targets unless --force)
+toolbay pull team-lunch --json
+toolbay pull team-lunch -o ./team-lunch.html --force --json
+toolbay pull plugin-market --version 2 -o ./plugin-src --json
+toolbay pull plugin-market --zip -o ./plugin-market.zip --json
 
 # List tools (optionally filtered by --workspace), immutable versions, rollback, thumbnails & sharing options
 toolbay ls --json

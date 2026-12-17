@@ -17,7 +17,7 @@
 ## 核心特性
 
 - **单 HTML / 静态 ZIP 零门槛上线**：支持拖拽 `.html` / `.zip`（自动剥离单层 `dist/` 目录并防御 Zip-Slip 路径穿越）、直接粘贴 HTML 或通过 `toolbay deploy` 一键部署。
-- **CAS 内容寻址与不可变版本回滚**：基于 SHA-256 去重存储历史版本；任意历史版本均可独立预览与一键回滚，且已沉淀的线上 KV/表数据不受代码回滚影响。
+- **CAS 内容寻址、源码拉取与不可变版本回滚**：基于 SHA-256 去重存储历史版本；任意历史版本均可独立预览、通过 `toolbay pull` 或控制台“版本历史”下载未注入 SDK 的干净源码包，并一键回滚而不影响线上 KV/表数据。
 - **双 Origin 隔离沙箱（`:6080` + `:6081`）**：控制面 Studio 与用户登录态运行在 `:6080`，微应用运行在无 Cookie 的 `:6081`（或泛域名 `https://{slug}.app.<domain>/`），默认下发严格 CSP（`connect-src 'self'`）并自动注入 `window.ToolBay` SDK 与默认品牌图标兜底。
 - **免后端 KV、结构化数据表与乐观锁**：通过 `ToolBay.kv` 与 `ToolBay.table(name)` 持久化业务数据，由 Tool-Scoped HMAC Token（`/_data/{slug}/*`）严格隔离跨应用访问，支持 Studio 可视化编辑、条件过滤分页查询（`where`、`q`、`sort`、`offset`）、乐观并发控制（`expected_updated`、`expect`，冲突返回 `409 Conflict`）以及 CSV / JSON / 全量备份导出。
 - **声明式应用 API、OpenAPI 3.1 与独立 MCP（`/mcp/{slug}`）**：通过 `toolbay.api.json`（支持 HTML 内嵌 `<script type="application/toolbay-api+json">`、ZIP 根目录或 `--api-spec`）即可将任意微应用暴露为强类型后端服务，自动生成 OpenAPI 3.1（`/api/apps/{slug}/openapi.json`）、REST 语义化 Action（`/api/apps/{slug}/actions/{action}`）以及单应用专属 Streamable HTTP MCP 端点（`/mcp/{slug}`）。
@@ -196,8 +196,9 @@ toolbay login --server https://<your-host>
 # 安装本地 Agent Skill（支持 Claude Code / Cursor / Codex / Antigravity）
 toolbay skill install --agent all
 
-# 发布单页 HTML 或静态目录（支持访问口令）
+# 发布单页 HTML 或静态目录（协作时可通过 toolbay pull 拉取干净源码继续迭代）
 toolbay deploy ./dist --slug weekly-report --name "周报汇总" --passcode 8899
+toolbay pull weekly-report -o ./weekly-report-src
 ```
 
 ---

@@ -17,7 +17,7 @@
 ## Why ToolBay?
 
 - **Instant 1-HTML / ZIP Publishing**: Drag and drop a `.html` file or `.zip` bundle (automatically strips single-root `dist/` folders with Zip-Slip path traversal protection), paste raw HTML, or deploy straight from your terminal with `toolbay deploy`.
-- **Immutable CAS Versions & Safe Rollbacks**: Every release is deduplicated by SHA-256 in a Content-Addressed Store (CAS). Preview any historical version independently and roll back live traffic instantly without touching persisted app data.
+- **Immutable CAS Versions, Source Pull & Safe Rollbacks**: Every release is deduplicated by SHA-256 in a Content-Addressed Store (CAS). Preview any historical version independently, pull clean un-injected source bundles via `toolbay pull` or the Version History UI, and roll back live traffic instantly without touching persisted app data.
 - **Dual-Origin Isolated Sandbox (`:6080` + `:6081`)**: Management Studio & user sessions live on `:6080`, while hosted apps execute on `:6081` (or per-app wildcard subdomains `https://{slug}.app.<domain>/`) with strict CSP (`connect-src 'self'`) and automatic `window.ToolBay` SDK + fallback favicon injection.
 - **Zero-Backend KV, Structured Tables & Optimistic Locking**: Hosted apps persist state via `ToolBay.kv` and `ToolBay.table(name)` with automatic owner-scoped / tool-scoped HMAC tokens (`/_data/{slug}/*`), Studio Data Hub grid editing, filtered/sorted queries (`where`, `q`, `sort`, `offset`), optimistic concurrency (`expected_updated`, `expect` returning `409 Conflict`), and CSV/JSON/full-backup export.
 - **Declarative App APIs, OpenAPI 3.1 & Per-App MCP (`/mcp/{slug}`)**: Turn any micro-app into an agent-ready backend via `toolbay.api.json` (embedded `<script type="application/toolbay-api+json">`, ZIP root, or `--api-spec`). Automatically generates OpenAPI 3.1 (`/api/apps/{slug}/openapi.json`), REST semantic actions (`/api/apps/{slug}/actions/{action}`), and dedicated per-app Streamable HTTP MCP endpoints (`/mcp/{slug}`).
@@ -196,8 +196,9 @@ toolbay login --server https://<your-host>
 # Install the /toolbay Skill into Claude Code, Cursor, Codex, and Antigravity
 toolbay skill install --agent all
 
-# Deploy a single HTML file or build directory
+# Deploy a single HTML file or build directory (and pull clean source later to iterate)
 toolbay deploy ./dist --slug weekly-report --name "Weekly Report" --passcode 8899
+toolbay pull weekly-report -o ./weekly-report-src
 ```
 
 ---

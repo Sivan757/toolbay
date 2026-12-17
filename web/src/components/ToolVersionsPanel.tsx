@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, Plus, RotateCcw } from 'lucide-react';
+import { AlertTriangle, Download, Plus, RotateCcw } from 'lucide-react';
 import type { VersionItem } from '../types';
 
 interface ToolVersionsPanelProps {
@@ -8,6 +8,8 @@ interface ToolVersionsPanelProps {
   onPreviewVersion: (version: number) => void;
   onActivateVersion: (version: number) => void;
   onOpenFeedbackForVersion: (version: number) => void;
+  onDownloadVersion?: (version: number) => void;
+  downloadingVersion?: number | null;
 }
 
 export const ToolVersionsPanel: React.FC<ToolVersionsPanelProps> = ({
@@ -16,6 +18,8 @@ export const ToolVersionsPanel: React.FC<ToolVersionsPanelProps> = ({
   onPreviewVersion,
   onActivateVersion,
   onOpenFeedbackForVersion,
+  onDownloadVersion,
+  downloadingVersion = null,
 }) => {
   return (
     <div className="tb-animate-slide-up mx-auto max-w-4xl px-4 py-8 sm:px-6">
@@ -88,6 +92,17 @@ export const ToolVersionsPanel: React.FC<ToolVersionsPanelProps> = ({
             </div>
 
             <div className="flex shrink-0 items-center gap-2">
+              {onDownloadVersion && (
+                <button
+                  type="button"
+                  disabled={downloadingVersion === v.version}
+                  onClick={() => onDownloadVersion(v.version)}
+                  className="t-sm inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] disabled:opacity-50"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  {downloadingVersion === v.version ? '下载中...' : '下载源码'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => onPreviewVersion(v.version)}

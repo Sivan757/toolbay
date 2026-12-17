@@ -97,7 +97,7 @@ jobs:
         env:
           VERSION: ${{ github.ref_name }}
         run: |
-          mkdir -p dist
+          mkdir -p dist build
           LDFLAGS="-s -w -X github.com/Sivan757/toolbay/internal/config.AppVersion=${VERSION}"
 
           for target in linux/amd64 linux/arm64 darwin/arm64 darwin/amd64 windows/amd64; do
@@ -114,6 +114,10 @@ jobs:
 
             CGO_ENABLED=0 GOOS="${os}" GOARCH="${arch}" \
               go build -trimpath -ldflags="${LDFLAGS}" -o "${stage_dir}/${bin_name}" ./cmd/toolbay
+
+            if [ "${os}" = "linux" ] && [ "${arch}" = "amd64" ]; then
+              cp "${stage_dir}/${bin_name}" build/toolbay-linux-amd64
+            fi
 
             if [ "${os}" = "windows" ]; then
               (cd "${stage_dir}" && zip -q "../toolbay-${VERSION}-${os}-${arch}.zip" "${bin_name}")
@@ -138,3 +142,19 @@ jobs:
             dist/SHA256SUMS.txt
           body_path: dist/RELEASE_NOTES.md
           generate_release_notes: false
+
+      - name: Upload linux/amd64 binary for server deploy
+        uses: actions/upload-artifact@v4
+        with:
+          name: toolbay-linux-amd64
+          path: build/toolbay-linux-amd64
+          retention-days: 1
+
+  deploy:
+    name: Deploy to Production Server
+    needs: [release-binaries]
+    uses: ./.github/workflows/deploy.yml
+    with:
+      version: ${{ github.ref_name }}
+      artifact_name: toolbay-linux-amd64
+    secrets: inherit

@@ -1,0 +1,162 @@
+name: Deploy Server
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Version string embedded in binary and logs (e.g. v0.11.1)
+        required: true
+        type: string
+      artifact_name:
+        description: Optional prebuilt linux/amd64 artifact name containing toolbay-linux-amd64
+        required: false
+        type: string
+        default: ""
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version string override (defaults to git tag/sha)
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-server:
+    name: Deploy to Production Server
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-server
+      cancel-in-progress: false
+    steps:
+      - name: Check deploy secrets configuration
+        id: check
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          if [ -n "${DEPLOY_HOST}" ] && [ -n "${DEPLOY_USER}" ] && [ -n "${DEPLOY_SSH_KEY}" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Server deployment skipped (set DEPLOY_HOST, DEPLOY_USER, and DEPLOY_SSH_KEY secrets to enable SSH auto-deploy)."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository
+        if: steps.check.outputs.configured == 'true'
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: meta
+        if: steps.check.outputs.configured == 'true'
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          VERSION="${INPUT_VERSION}"
+          if [ -z "${VERSION}" ]; then
+            VERSION="$(git describe --tags --always 2>/dev/null || echo "${GITHUB_SHA::7}")"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Target deploy version: ${VERSION}"
+
+      - name: Download prebuilt linux/amd64 binary
+        if: steps.check.outputs.configured == 'true' && inputs.artifact_name != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact_name }}
+          path: build
+
+      - name: Set up Go
+        if: steps.check.outputs.configured == 'true' && inputs.artifact_name == ''
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Set up Node.js
+        if: steps.check.outputs.configured == 'true' && inputs.artifact_name == ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build Studio assets and linux/amd64 binary
+        if: steps.check.outputs.configured == 'true' && inputs.artifact_name == ''
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          (cd web && npm ci && npm run build)
+          ./scripts/sync-cli.sh
+          mkdir -p build
+          LDFLAGS="-s -w -X github.com/Sivan757/toolbay/internal/config.AppVersion=${VERSION}"
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+            go build -trimpath -ldflags="${LDFLAGS}" -o build/toolbay-linux-amd64 ./cmd/toolbay
+
+      - name: Deploy binary and restart container over SSH
+        if: steps.check.outputs.configured == 'true'
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_HOST_KEY: ${{ secrets.DEPLOY_HOST_KEY }}
+          DEPLOY_DIR: ${{ secrets.DEPLOY_DIR }}
+          DEPLOY_HEALTH_URL: ${{ secrets.DEPLOY_HEALTH_URL }}
+        run: |
+          chmod +x build/toolbay-linux-amd64
+
+          PORT="${DEPLOY_PORT:-22}"
+          REMOTE_DIR="${DEPLOY_DIR:-/opt/toolbay}"
+
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "${DEPLOY_SSH_KEY}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+
+          if [ -n "${DEPLOY_HOST_KEY}" ]; then
+            printf '%s\n' "${DEPLOY_HOST_KEY}" > ~/.ssh/known_hosts
+          else
+            ssh-keyscan -p "${PORT}" -H "${DEPLOY_HOST}" > ~/.ssh/known_hosts
+          fi
+          chmod 644 ~/.ssh/known_hosts
+
+          SSH_OPTS=(-i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 -o UserKnownHostsFile=~/.ssh/known_hosts)
+          TARGET="${DEPLOY_USER}@${DEPLOY_HOST}"
+
+          ssh "${SSH_OPTS[@]}" -p "${PORT}" "${TARGET}" "sudo -n mkdir -p '${REMOTE_DIR}' && sudo -n chown \$(id -un):\$(id -gn) '${REMOTE_DIR}'"
+          scp "${SSH_OPTS[@]}" -P "${PORT}" build/toolbay-linux-amd64 "${TARGET}:${REMOTE_DIR}/toolbay-linux-amd64.new"
+          scp "${SSH_OPTS[@]}" -P "${PORT}" deploy/Dockerfile "${TARGET}:${REMOTE_DIR}/Dockerfile"
+
+          if ssh "${SSH_OPTS[@]}" -p "${PORT}" "${TARGET}" "test ! -f '${REMOTE_DIR}/docker-compose.yml'"; then
+            scp "${SSH_OPTS[@]}" -P "${PORT}" deploy/docker-compose.yml "${TARGET}:${REMOTE_DIR}/docker-compose.yml"
+          else
+            echo "Preserving existing ${REMOTE_DIR}/docker-compose.yml on server"
+          fi
+
+          ssh "${SSH_OPTS[@]}" -p "${PORT}" "${TARGET}" "mv '${REMOTE_DIR}/toolbay-linux-amd64.new' '${REMOTE_DIR}/toolbay-linux-amd64' && chmod +x '${REMOTE_DIR}/toolbay-linux-amd64' && cd '${REMOTE_DIR}' && sudo -n docker compose up -d --build"
+
+          echo "Waiting for container health on 127.0.0.1:6080..."
+          ssh "${SSH_OPTS[@]}" -p "${PORT}" "${TARGET}" '
+            for i in $(seq 1 30); do
+              if out=$(curl -sf http://127.0.0.1:6080/api/toolbay/health); then
+                echo "Remote health: $out"
+                exit 0
+              fi
+              sleep 1.5
+            done
+            echo "Timed out waiting for 127.0.0.1:6080/api/toolbay/health" >&2
+            exit 1
+          '
+
+          if [ -n "${DEPLOY_HEALTH_URL}" ]; then
+            echo "Checking public health URL: ${DEPLOY_HEALTH_URL}"
+            pub_out="$(curl -sf --max-time 15 "${DEPLOY_HEALTH_URL}")"
+            echo "Public health: ${pub_out}"
+          fi
+
+      - name: Clean up SSH credentials
+        if: always()
+        run: rm -f ~/.ssh/deploy_key ~/.ssh/known_hosts

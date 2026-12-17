@@ -230,6 +230,62 @@ export class ToolBayClient {
     });
   }
 
+  async pullBundle(slug, { version = 0, format = 'auto' } = {}) {
+    const params = new URLSearchParams();
+    if (format && format !== 'auto') {
+      params.set('format', String(format));
+    }
+    const qs = params.toString();
+    const apiPath =
+      version > 0
+        ? `/api/toolbay/tools/${encodeURIComponent(slug)}/versions/${version}/bundle${qs ? `?${qs}` : ''}`
+        : `/api/toolbay/tools/${encodeURIComponent(slug)}/bundle${qs ? `?${qs}` : ''}`;
+
+    const res = await fetch(`${this.server}${apiPath}`, {
+      headers: this.token ? { Authorization: `Bearer ${this.token}` } : {},
+    });
+    if (!res.ok) {
+      const text = await res.text();
+      let parsed = null;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = null;
+      }
+      const msg = (parsed && (parsed.message || parsed.error)) || res.statusText || `HTTP ${res.status}`;
+      const err = new Error(msg);
+      err.status = res.status;
+      if (parsed && typeof parsed === 'object') {
+        if (parsed.code !== undefined) err.code = parsed.code;
+        err.data = parsed;
+      }
+      throw err;
+    }
+
+    const contentType = res.headers.get('content-type') || '';
+    const isZip = contentType.toLowerCase().includes('zip') || format === 'zip';
+    const verHeader = Number.parseInt(res.headers.get('x-toolbay-version') || '', 10);
+    const resolvedVersion = Number.isFinite(verHeader) && verHeader > 0 ? verHeader : version || 1;
+    const defaultExt = isZip ? 'zip' : 'html';
+    const filename = parseContentDispositionFilename(
+      res.headers.get('content-disposition'),
+      `${slug}-v${resolvedVersion}.${defaultExt}`
+    );
+    const fileCountHeader = Number.parseInt(res.headers.get('x-toolbay-file-count') || '', 10);
+
+    return {
+      data: Buffer.from(await res.arrayBuffer()),
+      filename,
+      contentType,
+      isZip,
+      version: resolvedVersion,
+      sourceType: res.headers.get('x-toolbay-source-type') || (isZip ? 'zip' : 'html'),
+      entryFile: res.headers.get('x-toolbay-entry-file') || 'index.html',
+      bundleHash: res.headers.get('x-toolbay-bundle-hash') || '',
+      fileCount: Number.isFinite(fileCountHeader) && fileCountHeader > 0 ? fileCountHeader : 1,
+    };
+  }
+
   dataSummary(slug) {
     return this.request(`/api/toolbay/tools/${encodeURIComponent(slug)}/data/summary`);
   }

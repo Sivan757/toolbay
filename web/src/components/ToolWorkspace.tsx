@@ -95,6 +95,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
   const [iframeKey, setIframeKey] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [downloadingVersion, setDownloadingVersion] = useState<number | null>(null);
 
   // Analytics breakdown state
   const [analyticsDays, setAnalyticsDays] = useState<7 | 30>(7);
@@ -199,6 +200,26 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
       await loadTool();
     } catch (err) {
       notify(err instanceof Error ? err.message : '切换版本失败', 'error');
+    }
+  };
+
+  const handleDownloadVersion = async (v: number) => {
+    setDownloadingVersion(v);
+    try {
+      const { blob, filename } = await api.downloadToolBundle(slug, v);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      notify(`已下载 v${v} 源码（${filename}）`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '下载源码失败', 'error');
+    } finally {
+      setDownloadingVersion(null);
     }
   };
 
@@ -676,6 +697,8 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
                 setFeedbackVersionFilter(ver);
                 setTab('feedback');
               }}
+              onDownloadVersion={(ver) => void handleDownloadVersion(ver)}
+              downloadingVersion={downloadingVersion}
             />
           </Suspense>
         </div>

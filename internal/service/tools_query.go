@@ -3,6 +3,7 @@ package service
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -817,4 +818,106 @@ func recordToVersionDTO(rec *core.Record, activeVersion int, includeManifest boo
 		dto.Manifest = manifest
 	}
 	return dto
+}
+
+// BundleExport contains raw un-injected source bytes (either single HTML or a deterministic ZIP archive) for a version.
+type BundleExport struct {
+	Slug        string
+	Version     int
+	SourceType  string
+	EntryFile   string
+	FileCount   int
+	TotalBytes  int64
+	BundleHash  string
+	ContentType string
+	Filename    string
+	IsZip       bool
+	Data        []byte
+}
+
+// ExportVersionBundle exports the raw un-injected source bundle for a tool version (requires manage access).
+func (s *Service) ExportVersionBundle(slug string, version int, actor *auth.Actor, forceZip bool) (*BundleExport, error) {
+	toolRec, err := s.RequireManage(slug, actor)
+	if err != nil {
+		return nil, err
+	}
+	normSlug := toolRec.GetString("slug")
+	_, verRec, manifest, err := s.GetVersionAndManifest(normSlug, version)
+	if err != nil {
+		return nil, err
+	}
+	if len(manifest) == 0 {
+		return nil, errors.New("version bundle manifest is empty")
+	}
+
+	verNum := verRec.GetInt("version")
+	sourceType := strings.TrimSpace(verRec.GetString("source_type"))
+	if sourceType == "" {
+		if len(manifest) == 1 {
+			sourceType = "html"
+		} else {
+			sourceType = "zip"
+		}
+	}
+	entryFile := strings.TrimSpace(verRec.GetString("entry_file"))
+	if entryFile == "" {
+		entryFile = "index.html"
+	}
+	bundleHash := strings.TrimSpace(verRec.GetString("bundle_hash"))
+	totalBytes := int64(verRec.GetInt("total_bytes"))
+	if totalBytes <= 0 {
+		for _, entry := range manifest {
+			totalBytes += entry.Size
+		}
+	}
+
+	if !forceZip && sourceType == "html" && len(manifest) == 1 {
+		entry, ok := manifest[entryFile]
+		if !ok {
+			for k, v := range manifest {
+				entryFile = k
+				entry = v
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			return nil, errors.New("version bundle entry not found")
+		}
+		raw, err := s.cas.GetBytes(entry.Hash)
+		if err != nil {
+			return nil, fmt.Errorf("read bundle blob: %w", err)
+		}
+		return &BundleExport{
+			Slug:        normSlug,
+			Version:     verNum,
+			SourceType:  sourceType,
+			EntryFile:   entryFile,
+			FileCount:   1,
+			TotalBytes:  totalBytes,
+			BundleHash:  bundleHash,
+			ContentType: "text/html; charset=utf-8",
+			Filename:    fmt.Sprintf("%s-v%d.html", normSlug, verNum),
+			IsZip:       false,
+			Data:        raw,
+		}, nil
+	}
+
+	zipBytes, err := s.cas.ExportZIP(manifest)
+	if err != nil {
+		return nil, err
+	}
+	return &BundleExport{
+		Slug:        normSlug,
+		Version:     verNum,
+		SourceType:  sourceType,
+		EntryFile:   entryFile,
+		FileCount:   len(manifest),
+		TotalBytes:  totalBytes,
+		BundleHash:  bundleHash,
+		ContentType: "application/zip",
+		Filename:    fmt.Sprintf("%s-v%d.zip", normSlug, verNum),
+		IsZip:       true,
+		Data:        zipBytes,
+	}, nil
 }

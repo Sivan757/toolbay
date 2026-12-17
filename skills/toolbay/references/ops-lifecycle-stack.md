@@ -35,8 +35,9 @@ toolbay blobs rm plugin-market eslint-helper 1.0.0 --json
    toolbay stats team-lunch --days 7 --json
    toolbay stats plugin-market --days 7 --event one_click_import --group-by plugin,mode --limit 50 --json
    ```
-2. Update local HTML/bundle, deploy new version (`toolbay deploy <path> --slug <slug> --changelog "<summary>" --json`), and resolve feedback:
+2. Pull clean un-injected source (if not already local), edit HTML/bundle, deploy new version (`toolbay deploy <path> --slug <slug> --changelog "<summary>" --json`), and resolve feedback:
    ```bash
+   toolbay pull team-lunch -o ./team-lunch --json
    toolbay feedback resolve team-lunch <id> --json
    toolbay feedback reopen team-lunch <id> --json
    ```

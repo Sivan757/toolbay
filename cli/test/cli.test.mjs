@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
 import { buildToolURL, ToolBayClient } from '../src/api.mjs';
 import { clearConfig, loadConfig, saveConfig } from '../src/config.mjs';
 import { detectThumbnailMime, MAX_THUMBNAIL_BYTES, readThumbnailBlob } from '../src/thumbnail.mjs';
@@ -15,7 +16,7 @@ import {
   parseDotEnv,
   waitForHealth,
 } from '../src/stack.mjs';
-import { crc32, zipDirectory } from '../src/zip.mjs';
+import { crc32, unzipBuffer, zipDirectory } from '../src/zip.mjs';
 
 const CLI_BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'toolbay.mjs');
 
@@ -2753,4 +2754,216 @@ test('CLI connections (conn / connections), notify rules (cron & event), and adm
   ]);
   assert.equal(badTableWhere.code, 1);
   assert.match(badTableWhere.stderr, /--table-where requires --table/);
+});
+
+function buildCustomZip(entries) {
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+
+  for (const item of entries) {
+    const raw = Buffer.isBuffer(item.data) ? item.data : Buffer.from(item.data, 'utf8');
+    const method = item.method ?? 8;
+    const payload = method === 0 ? raw : zlib.deflateRawSync(raw);
+    const crc = item.crc ?? crc32(raw);
+    const nameBuf = Buffer.from(item.name, 'utf8');
+    const dataDesc = Boolean(item.dataDescriptor);
+    const gpFlag = 0x0800 | (dataDesc ? 0x0008 : 0);
+
+    const lfh = Buffer.alloc(30);
+    lfh.writeUInt32LE(0x04034b50, 0);
+    lfh.writeUInt16LE(20, 4);
+    lfh.writeUInt16LE(gpFlag, 6);
+    lfh.writeUInt16LE(method, 8);
+    lfh.writeUInt32LE(dataDesc ? 0 : crc, 14);
+    lfh.writeUInt32LE(dataDesc ? 0 : payload.length, 18);
+    lfh.writeUInt32LE(dataDesc ? 0 : raw.length, 22);
+    lfh.writeUInt16LE(nameBuf.length, 26);
+    lfh.writeUInt16LE(0, 28);
+
+    const ddBuf = dataDesc ? Buffer.alloc(16) : Buffer.alloc(0);
+    if (dataDesc) {
+      ddBuf.writeUInt32LE(0x08074b50, 0);
+      ddBuf.writeUInt32LE(crc, 4);
+      ddBuf.writeUInt32LE(payload.length, 8);
+      ddBuf.writeUInt32LE(raw.length, 12);
+    }
+
+    localParts.push(lfh, nameBuf, payload, ddBuf);
+
+    const cdh = Buffer.alloc(46);
+    cdh.writeUInt32LE(0x02014b50, 0);
+    cdh.writeUInt16LE(20, 4);
+    cdh.writeUInt16LE(20, 6);
+    cdh.writeUInt16LE(gpFlag, 8);
+    cdh.writeUInt16LE(method, 10);
+    cdh.writeUInt32LE(crc, 16);
+    cdh.writeUInt32LE(payload.length, 20);
+    cdh.writeUInt32LE(raw.length, 24);
+    cdh.writeUInt16LE(nameBuf.length, 28);
+    cdh.writeUInt32LE(offset, 42);
+
+    centralParts.push(cdh, nameBuf);
+    offset += lfh.length + nameBuf.length + payload.length + ddBuf.length;
+  }
+
+  const centralDir = Buffer.concat(centralParts);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(centralDir.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  return Buffer.concat([...localParts, centralDir, eocd]);
+}
+
+test('unzipBuffer handles Store, Deflate, Go-style data descriptors, and rejects bad CRC / traversal', async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tb-unzip-'));
+  try {
+    await fs.writeFile(path.join(tmpDir, 'index.html'), '<h1>Meal</h1>', 'utf8');
+    await fs.mkdir(path.join(tmpDir, 'assets'));
+    await fs.writeFile(path.join(tmpDir, 'assets', 'app.js'), 'console.log("ok");', 'utf8');
+
+    const zipped = await zipDirectory(tmpDir);
+    const entries = unzipBuffer(zipped);
+    const entryMap = Object.fromEntries(entries.map((e) => [e.path, e.data.toString('utf8')]));
+    assert.deepEqual(entryMap, {
+      'index.html': '<h1>Meal</h1>',
+      'assets/app.js': 'console.log("ok");',
+    });
+
+    // Data descriptor archive (zeroed LFH sizes/CRC, Store + Deflate)
+    const ddZip = buildCustomZip([
+      { name: 'dir/', data: '', method: 0 },
+      { name: 'index.html', data: '<!doctype html><body>DD</body>', method: 8, dataDescriptor: true },
+      { name: 'data.json', data: '{"ok":true}', method: 0, dataDescriptor: true },
+    ]);
+    const ddMap = Object.fromEntries(unzipBuffer(ddZip).map((e) => [e.path, e.data.toString('utf8')]));
+    assert.deepEqual(ddMap, {
+      'index.html': '<!doctype html><body>DD</body>',
+      'data.json': '{"ok":true}',
+    });
+
+    // CRC mismatch rejected
+    const badCrcZip = buildCustomZip([{ name: 'index.html', data: 'hello', crc: 0x12345678 }]);
+    assert.throws(() => unzipBuffer(badCrcZip), /CRC32 mismatch/);
+
+    // Traversal rejected
+    const evilZip = buildCustomZip([{ name: '../evil.txt', data: 'pwn' }]);
+    assert.throws(() => unzipBuffer(evilZip), /traversal/i);
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('toolbay pull supports single-HTML, multi-file ZIP extraction, --version, --zip, and overwrite protection', async (t) => {
+  const rawHTML = '<!doctype html><html><body><h1>拼好饭 Raw</h1></body></html>';
+  const multiDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tb-pull-src-'));
+  t.after(() => fs.rm(multiDir, { recursive: true, force: true }));
+  await fs.writeFile(path.join(multiDir, 'index.html'), '<html><body>Multi v2</body></html>', 'utf8');
+  await fs.mkdir(path.join(multiDir, 'css'));
+  await fs.writeFile(path.join(multiDir, 'css', 'site.css'), 'body{color:#111}', 'utf8');
+  const multiZip = await zipDirectory(multiDir);
+  const singleAsZip = buildCustomZip([{ name: 'index.html', data: rawHTML, method: 8, dataDescriptor: true }]);
+
+  const { requests, runCLI } = await withMockCLI(t, (req, res) => {
+    if (req.method === 'GET' && req.url === '/api/toolbay/tools/meal/bundle') {
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Disposition': 'attachment; filename="meal-v31.html"',
+        'X-ToolBay-Version': '31',
+        'X-ToolBay-Source-Type': 'html',
+        'X-ToolBay-Entry-File': 'index.html',
+        'X-ToolBay-Bundle-Hash': 'hashv31',
+        'X-ToolBay-File-Count': '1',
+      });
+      res.end(rawHTML);
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/api/toolbay/tools/meal/bundle?format=zip') {
+      res.writeHead(200, {
+        'Content-Type': 'application/zip',
+        'Content-Disposition': 'attachment; filename="meal-v31.zip"',
+        'X-ToolBay-Version': '31',
+        'X-ToolBay-Source-Type': 'html',
+        'X-ToolBay-Entry-File': 'index.html',
+        'X-ToolBay-Bundle-Hash': 'hashv31',
+        'X-ToolBay-File-Count': '1',
+      });
+      res.end(singleAsZip);
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/api/toolbay/tools/portal/versions/2/bundle') {
+      res.writeHead(200, {
+        'Content-Type': 'application/zip',
+        'Content-Disposition': 'attachment; filename="portal-v2.zip"',
+        'X-ToolBay-Version': '2',
+        'X-ToolBay-Source-Type': 'zip',
+        'X-ToolBay-Entry-File': 'index.html',
+        'X-ToolBay-Bundle-Hash': 'hashv2',
+        'X-ToolBay-File-Count': '2',
+      });
+      res.end(multiZip);
+      return;
+    }
+    res.writeHead(404, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ message: `unhandled ${req.method} ${req.url}` }));
+  });
+
+  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tb-pull-work-'));
+  t.after(() => fs.rm(workDir, { recursive: true, force: true }));
+
+  // 1. Default single-HTML pull writes ./meal/index.html
+  const pullHtml = await runCLI(['pull', 'meal', '--json'], { cwd: workDir });
+  assert.equal(pullHtml.code, 0, pullHtml.stderr);
+  const parsedHtml = JSON.parse(pullHtml.stdout);
+  assert.equal(parsedHtml.slug, 'meal');
+  assert.equal(parsedHtml.version, 31);
+  assert.equal(parsedHtml.mode, 'dir');
+  assert.deepEqual(parsedHtml.files, ['index.html']);
+  assert.equal(await fs.readFile(path.join(workDir, 'meal', 'index.html'), 'utf8'), rawHTML);
+
+  // 2. Non-empty target directory blocked unless --force
+  const blockedDir = await runCLI(['pull', 'meal'], { cwd: workDir });
+  assert.equal(blockedDir.code, 1);
+  assert.match(blockedDir.stderr, /--force/);
+
+  const forcedDir = await runCLI(['pull', 'meal', '--force'], { cwd: workDir });
+  assert.equal(forcedDir.code, 0, forcedDir.stderr);
+  assert.match(forcedDir.stdout, /toolbay deploy/);
+
+  // 3. Single-HTML explicit -o file.html + overwrite protection
+  const customFile = path.join(workDir, 'custom-meal.html');
+  const pullFile = await runCLI(['pull', 'meal', '-o', customFile, '--json'], { cwd: workDir });
+  assert.equal(pullFile.code, 0, pullFile.stderr);
+  assert.equal(JSON.parse(pullFile.stdout).mode, 'file');
+  assert.equal(await fs.readFile(customFile, 'utf8'), rawHTML);
+
+  const blockedFile = await runCLI(['pull', 'meal', '-o', customFile], { cwd: workDir });
+  assert.equal(blockedFile.code, 1);
+  assert.match(blockedFile.stderr, /--force/);
+
+  // 4. Multi-file ZIP extraction with --version 2
+  const portalOut = path.join(workDir, 'portal-src');
+  const pullMulti = await runCLI(['pull', 'portal', '--version', '2', '-o', portalOut, '--json'], { cwd: workDir });
+  assert.equal(pullMulti.code, 0, pullMulti.stderr);
+  const parsedMulti = JSON.parse(pullMulti.stdout);
+  assert.equal(parsedMulti.version, 2);
+  assert.equal(parsedMulti.source_type, 'zip');
+  assert.deepEqual(parsedMulti.files, ['css/site.css', 'index.html']);
+  assert.equal(await fs.readFile(path.join(portalOut, 'css', 'site.css'), 'utf8'), 'body{color:#111}');
+
+  // 5. --zip raw archive download
+  const zipOut = path.join(workDir, 'meal.zip');
+  const pullRawZip = await runCLI(['pull', 'meal', '--zip', '-o', zipOut, '--json'], { cwd: workDir });
+  assert.equal(pullRawZip.code, 0, pullRawZip.stderr);
+  assert.equal(JSON.parse(pullRawZip.stdout).mode, 'zip');
+  const savedZipBytes = await fs.readFile(zipOut);
+  assert.equal(unzipBuffer(savedZipBytes)[0].data.toString('utf8'), rawHTML);
+
+  // 6. Help text advertises toolbay pull
+  const helpRes = await runCLI(['--help']);
+  assert.equal(helpRes.code, 0);
+  assert.match(helpRes.stdout, /toolbay pull <slug>/);
+  assert.ok(requests.some((r) => r.url === '/api/toolbay/tools/meal/bundle?format=zip'));
 });

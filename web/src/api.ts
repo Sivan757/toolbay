@@ -616,6 +616,50 @@ export const api = {
       { method: 'POST' }
     ),
 
+  downloadToolBundle: async (
+    slug: string,
+    version?: number,
+    format?: 'auto' | 'zip'
+  ): Promise<{ blob: Blob; filename: string }> => {
+    const jwt = getStoredJWT();
+    const qs = format && format !== 'auto' ? `?format=${encodeURIComponent(format)}` : '';
+    const path =
+      version && version > 0
+        ? `/api/toolbay/tools/${encodeURIComponent(slug)}/versions/${version}/bundle${qs}`
+        : `/api/toolbay/tools/${encodeURIComponent(slug)}/bundle${qs}`;
+    const res = await fetch(path, {
+      headers: jwt ? { Authorization: `Bearer ${jwt}` } : {},
+    });
+    if (!res.ok) {
+      let msg = res.statusText || '下载源码失败';
+      let err: Record<string, unknown> | undefined;
+      try {
+        err = (await res.json()) as Record<string, unknown>;
+        msg =
+          (typeof err?.message === 'string' && err.message) ||
+          (typeof err?.error === 'string' && err.error) ||
+          msg;
+      } catch {
+        // ignore parse failure
+      }
+      throw new ApiError(
+        msg,
+        res.status,
+        typeof err?.code === 'string' ? err.code : undefined,
+        Boolean(err?.requires_sunset)
+      );
+    }
+    const fallbackExt = format === 'zip' ? 'zip' : 'html';
+    const fallbackName =
+      version && version > 0 ? `${slug}-v${version}.${fallbackExt}` : `${slug}.${fallbackExt}`;
+    const filename = extractFilenameFromDisposition(
+      res.headers.get('Content-Disposition'),
+      fallbackName
+    );
+    const blob = await res.blob();
+    return { blob, filename };
+  },
+
   getDataSummary: (slug: string) =>
     req<DataSummary>(`/api/toolbay/tools/${encodeURIComponent(slug)}/data/summary`),
 
