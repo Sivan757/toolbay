@@ -331,7 +331,7 @@ function StudioShell() {
 
       {router.view === 'mcp' && (
         <Suspense fallback={<ViewFallback />}>
-          <MCPView isLoggedIn={isLoggedIn} onNeedLogin={() => setAuthModalMode('login')} />
+          <MCPView isLoggedIn={isLoggedIn} onNeedLogin={() => setAuthModalMode('login')} onOpenTokens={() => openConsoleTab('tokens')} />
         </Suspense>
       )}
 

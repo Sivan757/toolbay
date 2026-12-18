@@ -1,5 +1,5 @@
 import React, { Suspense, lazy } from 'react';
-import { Activity, Bell, Building2, Eye, Inbox, Layers, Plus, RefreshCw, Shield, Users } from 'lucide-react';
+import { Activity, Bell, Building2, Eye, Inbox, KeyRound, Layers, Plus, RefreshCw, Shield, Users } from 'lucide-react';
 import { SpringTabs } from './motion';
 import { useCreatorConsoleViewController } from './console/useCreatorConsoleViewController';
 import type { ConsoleTab, CreatorConsoleViewProps } from './console/useCreatorConsoleViewController';
@@ -7,6 +7,10 @@ export type { ConsoleTab };
 import { ConsoleAppsAndInboxSection } from './console/ConsoleAppsAndInboxSection';
 
 const loadAdminPanelView = () => import('./AdminPanelView');
+const loadTokensPanel = () => import('./TokensPanel');
+const TokensPanel = lazy(() =>
+  loadTokensPanel().then((m) => ({ default: m.TokensPanel }))
+);
 const loadConnectionsPanel = () => import('./ConnectionsPanel');
 const loadWorkspaceSettingsView = () => import('./WorkspaceSettingsView');
 const AdminPanelView = lazy(() =>
@@ -170,7 +174,9 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = (props) => 
           <p className="t-body mt-2 text-[var(--ink-secondary)]">
             {activeTab === 'admin'
               ? '管理全平台 OIDC/飞书统一登录、平台共享通知通道、系统存储运维、工作空间与用户配额'
-              : activeTab === 'connections'
+              : activeTab === 'tokens'
+                ? '管理已授权 CLI 设备，或按工作空间、单个应用与最小权限范围签发自动化 API 令牌'
+                : activeTab === 'connections'
                 ? '管理个人、工作空间与平台级可复用通知通道（飞书群机器人与通用 Webhook）'
                 : activeTab === 'workspace_settings'
                   ? '维护当前工作空间信息与团队成员角色权限（Owner / Admin / Developer / Viewer）'
@@ -206,11 +212,13 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = (props) => 
           onChange={setConsoleTab}
           onOptionHover={(v) => {
             if (v === 'admin') void loadAdminPanelView();
+            else if (v === 'tokens') void loadTokensPanel();
             else if (v === 'connections') void loadConnectionsPanel();
             else if (v === 'workspace_settings') void loadWorkspaceSettingsView();
           }}
           options={[
             { value: 'apps', label: '应用与数据', icon: <Layers className="h-3.5 w-3.5" /> },
+            { value: 'tokens', label: '凭证与令牌', icon: <KeyRound className="h-3.5 w-3.5" /> },
             { value: 'connections', label: '通知通道', icon: <Bell className="h-3.5 w-3.5" /> },
             {
               value: 'workspace_settings',
@@ -239,6 +247,16 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = (props) => 
           }
         >
           <AdminPanelView />
+        </Suspense>
+      ) : activeTab === 'tokens' ? (
+        <Suspense
+          fallback={
+            <div className="t-sm py-16 text-center text-[var(--ink-muted)]">
+              正在加载凭证与令牌管理...
+            </div>
+          }
+        >
+          <TokensPanel activeWorkspace={activeWorkspace} workspaces={workspaces} />
         </Suspense>
       ) : activeTab === 'connections' ? (
         <Suspense

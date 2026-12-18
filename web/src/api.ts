@@ -801,7 +801,7 @@ export const api = {
   listTokens: () => req<{ items: APITokenItem[] }>('/api/toolbay/tokens'),
   createToken: (
     name: string,
-    opts?: { scopes?: string[]; slug?: string; allowedSlugs?: string[] }
+    opts?: { scopes?: string[]; slug?: string; allowedSlugs?: string[]; workspaceId?: string }
   ) =>
     req<{ token: APITokenItem; raw_token: string }>('/api/toolbay/tokens', {
       method: 'POST',
@@ -810,6 +810,7 @@ export const api = {
         ...(opts?.scopes?.length ? { scopes: opts.scopes } : {}),
         ...(opts?.slug ? { slug: opts.slug } : {}),
         ...(opts?.allowedSlugs?.length ? { allowed_slugs: opts.allowedSlugs } : {}),
+        ...(opts?.workspaceId ? { workspace_id: opts.workspaceId } : {}),
       }),
     }),
   deleteToken: (id: string) =>

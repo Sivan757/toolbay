@@ -289,6 +289,18 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
                         onMouseEnter={() => onPrefetch('console')}
                         onClick={() => {
                           setUserMenuOpen(false);
+                          if (onOpenConsoleTab) onOpenConsoleTab('tokens');
+                          else onNavigate('console');
+                        }}
+                        className="t-sm flex w-full items-center rounded-lg px-3 py-2 text-left text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
+                      >
+                        凭证与 API 令牌
+                      </button>
+                      <button
+                        type="button"
+                        onMouseEnter={() => onPrefetch('console')}
+                        onClick={() => {
+                          setUserMenuOpen(false);
                           if (onOpenConsoleTab) onOpenConsoleTab('connections');
                           else onNavigate('console');
                         }}
