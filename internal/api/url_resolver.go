@@ -1,6 +1,11 @@
 package api
 
 import (
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+
 	"github.com/Sivan757/toolbay/internal/config"
 	"github.com/Sivan757/toolbay/internal/urlresolver"
 )
@@ -35,4 +40,32 @@ func BuildToolCanonicalURL(
 		CustomDomains:  customDomains,
 		FallbackOrigin: fallbackOrigin,
 	}).Resolve(slug, subpath)
+}
+
+func resolveStudioBaseURL(cfg *config.Config, r *http.Request) string {
+	if cfg != nil && strings.TrimSpace(cfg.StudioURL) != "" {
+		return strings.TrimRight(strings.TrimSpace(cfg.StudioURL), "/")
+	}
+	if r != nil && strings.TrimSpace(r.Host) != "" {
+		return requestOrigin(r)
+	}
+	return ""
+}
+
+func resolveSandboxFallbackOrigin(cfg *config.Config, studioBaseURL string) string {
+	if cfg == nil {
+		return studioBaseURL
+	}
+	if sb := strings.TrimRight(strings.TrimSpace(cfg.SandboxBaseURL), "/"); sb != "" {
+		return sb
+	}
+	if studioBaseURL != "" && cfg.SandboxPort > 0 {
+		if u, err := url.Parse(studioBaseURL); err == nil && u.Host != "" {
+			hostOnly := stripHostPort(u.Host)
+			if hostOnly == "localhost" || hostOnly == "127.0.0.1" {
+				return fmt.Sprintf("%s://%s:%d", u.Scheme, hostOnly, cfg.SandboxPort)
+			}
+		}
+	}
+	return studioBaseURL
 }
