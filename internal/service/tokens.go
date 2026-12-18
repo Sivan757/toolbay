@@ -265,7 +265,7 @@ func (s *Service) ValidateAPIToken(raw string) (*auth.Actor, error) {
 	if ownerID == "" {
 		// Legacy bootstrap tokens without owner_id default to admin.
 		ownerRole = "admin"
-	} else if !strings.HasPrefix(ownerID, "superuser:") {
+	} else if auth.HasUserProfileID(ownerID) {
 		if prof, pErr := s.app.FindFirstRecordByFilter(schema.ColUserProfiles, "user_id = {:uid}", dbx.Params{"uid": ownerID}); pErr == nil && prof != nil {
 			if strings.EqualFold(strings.TrimSpace(prof.GetString("status")), "suspended") {
 				return nil, fmt.Errorf("%w: account suspended", ErrUnauthorized)
@@ -283,7 +283,7 @@ func (s *Service) ValidateAPIToken(raw string) (*auth.Actor, error) {
 			}
 		}
 	}
-	isAdmin := ownerRole == "admin" || strings.HasPrefix(ownerID, "superuser:")
+	isAdmin := ownerRole == "admin" || auth.IsSuperuserID(ownerID)
 	return &auth.Actor{
 		ID:           ownerID,
 		Email:        ownerEmail,

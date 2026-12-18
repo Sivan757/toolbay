@@ -22,7 +22,26 @@ import (
 	"github.com/Sivan757/toolbay/internal/token"
 )
 
+// SuperuserIDPrefix namespaces PocketBase _superusers record IDs so they never collide with regular user IDs.
+const SuperuserIDPrefix = "superuser:"
+
 var handleRegex = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,31}$`)
+
+// FormatSuperuserID returns the canonical prefixed actor ID for a PocketBase superuser record ID.
+func FormatSuperuserID(recordID string) string {
+	return SuperuserIDPrefix + strings.TrimSpace(recordID)
+}
+
+// IsSuperuserID reports whether userID represents a PocketBase bootstrap/system superuser.
+func IsSuperuserID(userID string) bool {
+	return strings.HasPrefix(strings.TrimSpace(userID), SuperuserIDPrefix)
+}
+
+// HasUserProfileID reports whether userID belongs to a regular platform user backed by tb_user_profiles and a personal workspace.
+func HasUserProfileID(userID string) bool {
+	uid := strings.TrimSpace(userID)
+	return uid != "" && !IsSuperuserID(uid)
+}
 
 // Actor represents an authenticated ToolBay user or superuser.
 type Actor struct {
@@ -37,6 +56,16 @@ type Actor struct {
 	TokenScopes  []string `json:"token_scopes,omitempty"`
 	AllowedSlugs []string `json:"allowed_slugs,omitempty"`
 	WorkspaceID  string   `json:"workspace_id,omitempty"`
+}
+
+// IsSuperuser reports whether the actor is a PocketBase system superuser (as opposed to a regular user promoted to platform admin).
+func (a *Actor) IsSuperuser() bool {
+	return a != nil && IsSuperuserID(a.ID)
+}
+
+// HasUserProfile reports whether the actor is backed by tb_user_profiles and eligible for a personal workspace.
+func (a *Actor) HasUserProfile() bool {
+	return a != nil && HasUserProfileID(a.ID)
 }
 
 // IsScopedToken reports whether the actor authenticated with an API token restricted to specific slugs.
@@ -412,7 +441,7 @@ func (p *Provider) VerifyJWT(ctx context.Context, rawToken string) (*Actor, erro
 }
 
 func (p *Provider) enrichActorFromProfile(base Actor) (Actor, error) {
-	if p == nil || p.app == nil || base.ID == "" || strings.HasPrefix(base.ID, "superuser:") {
+	if p == nil || p.app == nil || !base.HasUserProfile() {
 		return base, nil
 	}
 	prof, err := p.app.FindFirstRecordByFilter(
@@ -471,7 +500,7 @@ func (p *Provider) loginLocalCollection(colName, email, password string, isSuper
 func actorFromLocalRecord(rec *core.Record, isSuperuser bool) Actor {
 	if isSuperuser {
 		return Actor{
-			ID:      "superuser:" + rec.Id,
+			ID:      FormatSuperuserID(rec.Id),
 			Email:   rec.Email(),
 			Name:    "系统管理员",
 			Role:    "admin",

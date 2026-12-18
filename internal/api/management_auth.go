@@ -217,7 +217,7 @@ func registerManagementAuthRoutes(
 			return e.ForbiddenError("已禁用普通邮箱密码登录，请使用统一登录", nil)
 		}
 		_, _ = svc.EnsureUserProfile(&res.User, "")
-		if !strings.HasPrefix(res.User.ID, "superuser:") {
+		if res.User.HasUserProfile() {
 			_, _ = svc.EnsurePersonalWorkspace(res.User.ID, res.User.Name)
 		}
 		return e.JSON(http.StatusOK, res)

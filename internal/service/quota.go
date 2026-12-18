@@ -190,10 +190,7 @@ func (s *Service) UpdateRuntimeSettings(in UpdateRuntimeSettingsInput) (RuntimeS
 
 // EnsureUserProfile upserts a tb_user_profiles record for an actor and records invite attribution once.
 func (s *Service) EnsureUserProfile(actor *auth.Actor, invitedByCode string) (*core.Record, error) {
-	if actor == nil || strings.TrimSpace(actor.ID) == "" {
-		return nil, nil
-	}
-	if strings.HasPrefix(actor.ID, "superuser:") {
+	if !actor.HasUserProfile() {
 		return nil, nil
 	}
 	uid := strings.TrimSpace(actor.ID)

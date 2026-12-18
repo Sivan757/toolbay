@@ -198,7 +198,7 @@ func (s *Service) ensureOfficialWorkspaceLocked() (*core.Record, error) {
 // owner membership row, and default_workspace_id persisted on tb_user_profiles.
 func (s *Service) EnsurePersonalWorkspace(userID, displayName string) (*core.Record, error) {
 	uid := strings.TrimSpace(userID)
-	if uid == "" || strings.HasPrefix(uid, "superuser:") {
+	if !auth.HasUserProfileID(uid) {
 		return s.EnsureOfficialWorkspace()
 	}
 	s.wsMu.Lock()
@@ -354,7 +354,7 @@ func (s *Service) BackfillWorkspaces() error {
 	if profiles, pErr := s.app.FindRecordsByFilter(schema.ColUserProfiles, "", "", 10000, 0); pErr == nil {
 		for _, p := range profiles {
 			uid := strings.TrimSpace(p.GetString("user_id"))
-			if uid == "" || strings.HasPrefix(uid, "superuser:") {
+			if !auth.HasUserProfileID(uid) {
 				continue
 			}
 			users[uid] = userSeed{
@@ -387,7 +387,7 @@ func (s *Service) BackfillWorkspaces() error {
 	}
 	for _, t := range allTools {
 		oid := strings.TrimSpace(t.GetString("owner_id"))
-		if oid == "" || strings.HasPrefix(oid, "superuser:") {
+		if !auth.HasUserProfileID(oid) {
 			continue
 		}
 		if _, exists := users[oid]; !exists {
@@ -422,7 +422,7 @@ func (s *Service) BackfillWorkspaces() error {
 		}
 		oid := strings.TrimSpace(t.GetString("owner_id"))
 		targetWSID := officialWS.Id
-		if oid != "" && !strings.HasPrefix(oid, "superuser:") {
+		if auth.HasUserProfileID(oid) {
 			if wsID, ok := personalWSByUser[oid]; ok && wsID != "" {
 				targetWSID = wsID
 			} else if ws, wsErr := s.EnsurePersonalWorkspace(oid, t.GetString("owner_name")); wsErr == nil && ws != nil {
@@ -627,7 +627,7 @@ func (s *Service) ResolveActorDefaultWorkspaceID(actor *auth.Actor) string {
 	if strings.TrimSpace(actor.WorkspaceID) != "" {
 		return strings.TrimSpace(actor.WorkspaceID)
 	}
-	if strings.HasPrefix(actor.ID, "superuser:") {
+	if actor.IsSuperuser() {
 		if ws, err := s.EnsureOfficialWorkspace(); err == nil && ws != nil {
 			return ws.Id
 		}
@@ -647,7 +647,7 @@ func (s *Service) ListWorkspaces(actor *auth.Actor, includeAll bool) ([]Workspac
 	}
 
 	// Ensure personal workspace exists for regular users and official workspace exists for admins.
-	if !strings.HasPrefix(actor.ID, "superuser:") {
+	if actor.HasUserProfile() {
 		_, _ = s.EnsurePersonalWorkspace(actor.ID, actor.Name)
 	}
 	var officialWS *core.Record
@@ -1148,7 +1148,7 @@ func (s *Service) memberRecordToDTO(m *core.Record) WorkspaceMemberDTO {
 			dto.Name = dto.Handle
 		} else if dto.Email != "" {
 			dto.Name = strings.Split(dto.Email, "@")[0]
-		} else if strings.HasPrefix(uid, "superuser:") {
+		} else if auth.IsSuperuserID(uid) {
 			dto.Name = "系统管理员"
 		} else {
 			dto.Name = uid
