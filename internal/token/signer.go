@@ -12,6 +12,18 @@ import (
 	"time"
 )
 
+// Domain-separation tags ensuring every token category uses a cryptographically independent HMAC key.
+const (
+	domainSandboxData    = "sandbox:data"
+	domainSandboxPass    = "sandbox:pass"
+	domainSandboxPreview = "sandbox:preview"
+	domainVisitorCode    = "visitor:vcode"
+	domainVisitorSession = "visitor:vsess"
+	domainStudioSession  = "studio:session"
+
+	studioSessionTokenType = "tb_studio_session"
+)
+
 // SandboxClaims binds a signed runtime token to a single tool slug.
 type SandboxClaims struct {
 	Slug string `json:"slug"`
@@ -44,21 +56,56 @@ type StudioSessionClaims struct {
 	Exp    int64  `json:"exp"`
 }
 
-const studioSessionTokenType = "tb_studio_session"
-
-// Signer signs and verifies tool-scoped HMAC-SHA256 tokens.
+// Signer signs and verifies domain-separated HMAC-SHA256 tokens across Studio and Sandbox surfaces.
 type Signer struct {
 	secret []byte
 }
 
-// NewSigner creates a Signer using the given HMAC secret.
+// NewSigner creates a Signer using the given master HMAC secret.
 func NewSigner(secret string) *Signer {
 	return &Signer{secret: []byte(secret)}
 }
 
+func (s *Signer) deriveDomainKey(domain string) []byte {
+	var prefix string
+	if domain == domainStudioSession {
+		prefix = "toolbay-studio-session-v1:"
+	} else {
+		prefix = "toolbay-token-v2:" + domain + ":"
+	}
+	buf := make([]byte, 0, len(prefix)+len(s.secret))
+	buf = append(buf, prefix...)
+	buf = append(buf, s.secret...)
+	sum := sha256.Sum256(buf)
+	return sum[:]
+}
+
+func (s *Signer) signDomain(domain, payload string) string {
+	mac := hmac.New(sha256.New, s.deriveDomainKey(domain))
+	_, _ = mac.Write([]byte(payload))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+// signLegacy computes the pre-v2 raw-secret HMAC signature so pre-upgrade cookies/tokens remain valid until expiry.
+func (s *Signer) signLegacy(payload string) string {
+	mac := hmac.New(sha256.New, s.secret)
+	_, _ = mac.Write([]byte(payload))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+func (s *Signer) verifySignature(domain, payload, sig string, allowLegacy bool) bool {
+	if hmac.Equal([]byte(sig), []byte(s.signDomain(domain, payload))) {
+		return true
+	}
+	if allowLegacy && hmac.Equal([]byte(sig), []byte(s.signLegacy(payload))) {
+		return true
+	}
+	return false
+}
+
 // IssueSandboxToken produces a compact HMAC token valid for ttl scoped strictly to slug.
 func (s *Signer) IssueSandboxToken(slug string, ttl time.Duration) (string, error) {
-	return s.issueClaims(SandboxClaims{
+	return s.issueClaims(domainSandboxData, SandboxClaims{
 		Slug: slug,
 		Kind: "data",
 		Exp:  time.Now().Add(ttl).Unix(),
@@ -67,11 +114,15 @@ func (s *Signer) IssueSandboxToken(slug string, ttl time.Duration) (string, erro
 
 // VerifySandboxToken validates signature, expiration, token kind, and exact slug match.
 func (s *Signer) VerifySandboxToken(tok, expectedSlug string) (*SandboxClaims, error) {
-	claims, err := s.verifyTokenRaw(tok, expectedSlug)
+	claims, usedDomainKey, err := s.verifyTokenRaw(domainSandboxData, tok, expectedSlug)
 	if err != nil {
 		return nil, err
 	}
-	if claims.Kind != "" && claims.Kind != "data" {
+	if usedDomainKey {
+		if claims.Kind != "data" {
+			return nil, errors.New("invalid token kind")
+		}
+	} else if claims.Kind != "" && claims.Kind != "data" {
 		return nil, errors.New("invalid token kind")
 	}
 	return claims, nil
@@ -79,7 +130,7 @@ func (s *Signer) VerifySandboxToken(tok, expectedSlug string) (*SandboxClaims, e
 
 // IssuePasscodeCookie produces a signed passcode-unlock cookie token scoped to slug and passcode hash prefix.
 func (s *Signer) IssuePasscodeCookie(slug, codeHashPrefix string, ttl time.Duration) (string, error) {
-	return s.issueClaims(SandboxClaims{
+	return s.issueClaims(domainSandboxPass, SandboxClaims{
 		Slug: slug,
 		Kind: "pass",
 		Ver:  codeHashPrefix,
@@ -89,7 +140,7 @@ func (s *Signer) IssuePasscodeCookie(slug, codeHashPrefix string, ttl time.Durat
 
 // VerifyPasscodeCookie validates a passcode cookie token against slug and current passcode hash prefix.
 func (s *Signer) VerifyPasscodeCookie(tok, slug, codeHashPrefix string) (*SandboxClaims, error) {
-	claims, err := s.verifyTokenRaw(tok, slug)
+	claims, _, err := s.verifyTokenRaw(domainSandboxPass, tok, slug)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +155,7 @@ func (s *Signer) VerifyPasscodeCookie(tok, slug, codeHashPrefix string) (*Sandbo
 
 // IssuePreviewToken produces a short-lived preview token allowing owner preview without passcode prompt.
 func (s *Signer) IssuePreviewToken(slug string, ttl time.Duration) (string, error) {
-	return s.issueClaims(SandboxClaims{
+	return s.issueClaims(domainSandboxPreview, SandboxClaims{
 		Slug: slug,
 		Kind: "preview",
 		Exp:  time.Now().Add(ttl).Unix(),
@@ -113,7 +164,7 @@ func (s *Signer) IssuePreviewToken(slug string, ttl time.Duration) (string, erro
 
 // VerifyPreviewToken validates a preview token against exact slug.
 func (s *Signer) VerifyPreviewToken(tok, slug string) (*SandboxClaims, error) {
-	claims, err := s.verifyTokenRaw(tok, slug)
+	claims, _, err := s.verifyTokenRaw(domainSandboxPreview, tok, slug)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +176,7 @@ func (s *Signer) VerifyPreviewToken(tok, slug string) (*SandboxClaims, error) {
 
 // IssueVisitorCode produces a short-lived visitor auth exchange code bound to slug and user identity.
 func (s *Signer) IssueVisitorCode(slug string, userID, name, handle, avatar string, ttl time.Duration) (string, error) {
-	return s.issueVisitorClaims(VisitorClaims{
+	return s.issueVisitorClaims(domainVisitorCode, VisitorClaims{
 		Slug:   slug,
 		UserID: userID,
 		Name:   name,
@@ -138,12 +189,12 @@ func (s *Signer) IssueVisitorCode(slug string, userID, name, handle, avatar stri
 
 // VerifyVisitorCode validates a visitor auth exchange code against exact slug and kind.
 func (s *Signer) VerifyVisitorCode(tok, expectedSlug string) (*VisitorClaims, error) {
-	return s.verifyVisitorToken(tok, expectedSlug, "vcode")
+	return s.verifyVisitorToken(domainVisitorCode, tok, expectedSlug, "vcode")
 }
 
 // IssueVisitorSession produces a visitor session token bound to slug and user identity.
 func (s *Signer) IssueVisitorSession(slug string, userID, name, handle, avatar string, ttl time.Duration) (string, error) {
-	return s.issueVisitorClaims(VisitorClaims{
+	return s.issueVisitorClaims(domainVisitorSession, VisitorClaims{
 		Slug:   slug,
 		UserID: userID,
 		Name:   name,
@@ -156,7 +207,7 @@ func (s *Signer) IssueVisitorSession(slug string, userID, name, handle, avatar s
 
 // VerifyVisitorSession validates a visitor session token against exact slug and kind.
 func (s *Signer) VerifyVisitorSession(tok, expectedSlug string) (*VisitorClaims, error) {
-	return s.verifyVisitorToken(tok, expectedSlug, "vsess")
+	return s.verifyVisitorToken(domainVisitorSession, tok, expectedSlug, "vsess")
 }
 
 // IssueStudioSession mints a platform Studio Session JWT (HS256) bound to a ToolBay user identity.
@@ -188,7 +239,7 @@ func (s *Signer) IssueStudioSession(claims StudioSessionClaims, ttl time.Duratio
 		return "", err
 	}
 	signingInput := base64.RawURLEncoding.EncodeToString(headerBytes) + "." + base64.RawURLEncoding.EncodeToString(payloadBytes)
-	sig := s.signStudioSession(signingInput)
+	sig := s.signDomain(domainStudioSession, signingInput)
 	return signingInput + "." + sig, nil
 }
 
@@ -217,8 +268,7 @@ func (s *Signer) VerifyStudioSession(rawJWT string) (*StudioSessionClaims, error
 	}
 
 	signingInput := parts[0] + "." + parts[1]
-	expectedSig := s.signStudioSession(signingInput)
-	if !hmac.Equal([]byte(parts[2]), []byte(expectedSig)) {
+	if !s.verifySignature(domainStudioSession, signingInput, parts[2], false) {
 		return nil, errors.New("invalid studio session signature")
 	}
 
@@ -242,14 +292,7 @@ func (s *Signer) VerifyStudioSession(rawJWT string) (*StudioSessionClaims, error
 	return &claims, nil
 }
 
-func (s *Signer) signStudioSession(signingInput string) string {
-	key := sha256.Sum256(append([]byte("toolbay-studio-session-v1:"), s.secret...))
-	mac := hmac.New(sha256.New, key[:])
-	_, _ = mac.Write([]byte(signingInput))
-	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
-}
-
-func (s *Signer) issueVisitorClaims(claims VisitorClaims) (string, error) {
+func (s *Signer) issueVisitorClaims(domain string, claims VisitorClaims) (string, error) {
 	if strings.TrimSpace(claims.Slug) == "" {
 		return "", errors.New("missing slug")
 	}
@@ -261,17 +304,16 @@ func (s *Signer) issueVisitorClaims(claims VisitorClaims) (string, error) {
 		return "", err
 	}
 	encodedPayload := base64.RawURLEncoding.EncodeToString(payload)
-	sig := s.sign(encodedPayload)
+	sig := s.signDomain(domain, encodedPayload)
 	return encodedPayload + "." + sig, nil
 }
 
-func (s *Signer) verifyVisitorToken(tok, expectedSlug, expectedKind string) (*VisitorClaims, error) {
+func (s *Signer) verifyVisitorToken(domain, tok, expectedSlug, expectedKind string) (*VisitorClaims, error) {
 	parts := strings.Split(tok, ".")
 	if len(parts) != 2 {
 		return nil, errors.New("malformed visitor token")
 	}
-	expectedSig := s.sign(parts[0])
-	if !hmac.Equal([]byte(parts[1]), []byte(expectedSig)) {
+	if !s.verifySignature(domain, parts[0], parts[1], true) {
 		return nil, errors.New("invalid token signature")
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(parts[0])
@@ -303,46 +345,40 @@ func HashPasscode(slug, passcode string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (s *Signer) issueClaims(claims SandboxClaims) (string, error) {
+func (s *Signer) issueClaims(domain string, claims SandboxClaims) (string, error) {
 	payload, err := json.Marshal(claims)
 	if err != nil {
 		return "", err
 	}
 	encodedPayload := base64.RawURLEncoding.EncodeToString(payload)
-	sig := s.sign(encodedPayload)
+	sig := s.signDomain(domain, encodedPayload)
 	return encodedPayload + "." + sig, nil
 }
 
-func (s *Signer) verifyTokenRaw(tok, expectedSlug string) (*SandboxClaims, error) {
+func (s *Signer) verifyTokenRaw(domain, tok, expectedSlug string) (*SandboxClaims, bool, error) {
 	parts := strings.Split(tok, ".")
 	if len(parts) != 2 {
-		return nil, errors.New("malformed sandbox token")
+		return nil, false, errors.New("malformed sandbox token")
 	}
-	expectedSig := s.sign(parts[0])
-	if !hmac.Equal([]byte(parts[1]), []byte(expectedSig)) {
-		return nil, errors.New("invalid token signature")
+	usedDomainKey := hmac.Equal([]byte(parts[1]), []byte(s.signDomain(domain, parts[0])))
+	if !usedDomainKey && !hmac.Equal([]byte(parts[1]), []byte(s.signLegacy(parts[0]))) {
+		return nil, false, errors.New("invalid token signature")
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(parts[0])
 	if err != nil {
-		return nil, errors.New("invalid token encoding")
+		return nil, false, errors.New("invalid token encoding")
 	}
 	var claims SandboxClaims
 	if err := json.Unmarshal(raw, &claims); err != nil {
-		return nil, errors.New("invalid token payload")
+		return nil, false, errors.New("invalid token payload")
 	}
 	if time.Now().Unix() > claims.Exp {
-		return nil, errors.New("sandbox token expired")
+		return nil, false, errors.New("sandbox token expired")
 	}
 	if claims.Slug == "" || claims.Slug != expectedSlug {
-		return nil, errors.New("token does not match target tool")
+		return nil, false, errors.New("token does not match target tool")
 	}
-	return &claims, nil
-}
-
-func (s *Signer) sign(payload string) string {
-	mac := hmac.New(sha256.New, s.secret)
-	_, _ = mac.Write([]byte(payload))
-	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	return &claims, usedDomainKey, nil
 }
 
 // GenerateAPIToken creates a `tb_...` token, its short display prefix, and its SHA-256 hash.
