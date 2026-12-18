@@ -214,16 +214,7 @@ func (h *sandboxHandler) serveTool(w http.ResponseWriter, r *http.Request, slug,
 		if !isPreview && r.Method == http.MethodGet {
 			h.svc.RecordPageViewAsync(normSlug, verNum, dailyVisitorHash(normSlug, r))
 		}
-		canonicalURL := BuildToolCanonicalURL(
-			normSlug,
-			filepathRel,
-			h.studioURL,
-			"",
-			h.wildcardScheme,
-			h.wildcardCanonicalDomain,
-			h.customDomains,
-			selfOrigin,
-		)
+		canonicalURL := h.urlResolver.WithFallbackOrigin(selfOrigin).Resolve(normSlug, filepathRel)
 		rendered := injectSDKContext(rawBytes, selfOrigin, h.studioURL, canonicalURL, toolRec, verNum, version > 0, wildcardMode, manifest, tok, isPreview, indexable)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if r.Method == http.MethodHead {

@@ -171,7 +171,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
     };
   }, [slug, tab, canManage, analyticsDays, analyticsEvent, analyticsGroupBy]);
 
-  const liveUrl = useMemo(() => buildToolURL(config, slug), [config, slug]);
+  const liveUrl = useMemo(() => buildToolURL(config, tool ?? slug), [config, tool, slug]);
   const viewingHistorical = Boolean(
     tool && previewVersion > 0 && previewVersion !== tool.active_version
   );

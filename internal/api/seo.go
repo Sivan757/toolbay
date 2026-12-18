@@ -52,121 +52,6 @@ type SandboxSEOOptions struct {
 	Indexable    bool
 }
 
-// BuildToolCanonicalURL computes the deterministic canonical URL for a tool and optional subpath.
-// Priority: (1) customDomains (lexicographically smallest host), (2) wildcardDomain,
-// (3) sandboxBaseURL/t/<slug>, (4) fallbackOrigin/t/<slug>.
-func BuildToolCanonicalURL(
-	slug, subpath, studioURL, sandboxBaseURL, wildcardScheme, wildcardDomain string,
-	customDomains map[string]string,
-	fallbackOrigin string,
-) string {
-	normSlug := strings.ToLower(strings.TrimSpace(slug))
-	if normSlug == "" {
-		return ""
-	}
-
-	var base string
-
-	// 1. Custom domain mapping (deterministic lexicographically smallest host)
-	if len(customDomains) > 0 {
-		var matchedHosts []string
-		for rawHost, mappedSlug := range customDomains {
-			if strings.EqualFold(strings.TrimSpace(mappedSlug), normSlug) {
-				h := normalizeCustomDomainHost(rawHost)
-				if h != "" {
-					matchedHosts = append(matchedHosts, h)
-				}
-			}
-		}
-		if len(matchedHosts) > 0 {
-			sort.Strings(matchedHosts)
-			host := matchedHosts[0]
-			scheme := resolveDomainScheme(host, wildcardScheme, studioURL)
-			base = scheme + "://" + host
-		}
-	}
-
-	// 2. Wildcard subdomain
-	if base == "" && strings.TrimSpace(wildcardDomain) != "" {
-		parsedScheme, parsedDomain := config.ParseWildcardDomain(wildcardDomain)
-		if parsedDomain != "" {
-			scheme := strings.TrimSpace(wildcardScheme)
-			if scheme == "" {
-				scheme = parsedScheme
-			}
-			if scheme == "" {
-				scheme = resolveDomainScheme(parsedDomain, "", studioURL)
-			}
-			base = fmt.Sprintf("%s://%s.%s", scheme, normSlug, parsedDomain)
-		}
-	}
-
-	// 3. Explicit sandbox base URL
-	if base == "" {
-		sb := strings.TrimRight(strings.TrimSpace(sandboxBaseURL), "/")
-		if sb != "" {
-			base = sb + "/t/" + normSlug
-		}
-	}
-
-	// 4. Fallback origin
-	if base == "" {
-		fb := strings.TrimRight(strings.TrimSpace(fallbackOrigin), "/")
-		if fb != "" {
-			base = fb + "/t/" + normSlug
-		} else {
-			base = "/t/" + normSlug
-		}
-	}
-
-	cleanSub := normalizeCanonicalSubpath(subpath)
-	if cleanSub == "" {
-		return base + "/"
-	}
-	return base + "/" + cleanSub
-}
-
-func normalizeCustomDomainHost(raw string) string {
-	v := strings.TrimSpace(raw)
-	lower := strings.ToLower(v)
-	if strings.HasPrefix(lower, "http://") {
-		v = v[7:]
-	} else if strings.HasPrefix(lower, "https://") {
-		v = v[8:]
-	}
-	v = strings.TrimRight(strings.TrimSpace(v), "/")
-	return stripHostPort(v)
-}
-
-func resolveDomainScheme(host, wildcardScheme, studioURL string) string {
-	h := strings.ToLower(strings.TrimSpace(host))
-	if strings.HasPrefix(h, "localhost") || strings.HasPrefix(h, "127.0.0.1") || strings.HasSuffix(h, ".local") {
-		return "http"
-	}
-	if strings.EqualFold(strings.TrimSpace(wildcardScheme), "http") {
-		return "http"
-	}
-	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(studioURL)), "http://") && strings.TrimSpace(wildcardScheme) == "" {
-		return "http"
-	}
-	return "https"
-}
-
-func normalizeCanonicalSubpath(subpath string) string {
-	s := strings.TrimSpace(subpath)
-	s = strings.TrimLeft(s, "/")
-	if s == "" || s == "." || s == "index.html" || s == "index.htm" {
-		return ""
-	}
-	if strings.HasSuffix(s, "/index.html") {
-		return strings.TrimSuffix(s, "index.html")
-	}
-	if strings.HasSuffix(s, "/index.htm") {
-		return strings.TrimSuffix(s, "index.htm")
-	}
-	return s
-}
-
 // BuildSandboxSEOHead generates non-duplicate SEO meta, canonical, OpenGraph, Twitter, and JSON-LD head tags.
 func BuildSandboxSEOHead(html []byte, opts SandboxSEOOptions) string {
 	if opts.ToolRec == nil {
@@ -763,19 +648,8 @@ func resolveSandboxFallbackOrigin(cfg *config.Config, studioBaseURL string) stri
 }
 
 func buildExploreCatalog(records []*core.Record, studioBaseURL string, cfg *config.Config) ([]exploreToolItem, []categoryCount) {
-	var (
-		sandboxBaseURL string
-		wildcardScheme string
-		wildcardDomain string
-		customDomains  map[string]string
-	)
-	if cfg != nil {
-		sandboxBaseURL = cfg.SandboxBaseURL
-		wildcardScheme = cfg.SandboxWildcardScheme
-		wildcardDomain = cfg.SandboxWildcardDomain
-		customDomains = cfg.CustomDomains
-	}
 	fallbackOrigin := resolveSandboxFallbackOrigin(cfg, studioBaseURL)
+	resolver := NewURLResolverFromConfig(cfg, fallbackOrigin).WithStudioURL(studioBaseURL)
 
 	items := make([]exploreToolItem, 0, len(records))
 	catMap := make(map[string]int)
@@ -799,16 +673,7 @@ func buildExploreCatalog(records []*core.Record, studioBaseURL string, cfg *conf
 		if ownerName == "" {
 			ownerName = "兔贝官方"
 		}
-		canonical := BuildToolCanonicalURL(
-			slug,
-			"",
-			studioBaseURL,
-			sandboxBaseURL,
-			wildcardScheme,
-			wildcardDomain,
-			customDomains,
-			fallbackOrigin,
-		)
+		canonical := resolver.ToolURL(slug)
 		var updatedDay string
 		if dt := rec.GetDateTime("updated"); !dt.IsZero() {
 			updatedDay = dt.Time().UTC().Format("2006-01-02")

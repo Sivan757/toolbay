@@ -68,31 +68,78 @@ async function readOGImageBlob(filePath) {
   return { blob: new Blob([buf], { type: mime }), filename };
 }
 
-export function buildToolURL(cfg, slug, version = 0, fallbackServer = '') {
-  if (cfg?.custom_domains && typeof cfg.custom_domains === 'object') {
-    const target = String(slug || '').toLowerCase();
-    for (const [host, mappedSlug] of Object.entries(cfg.custom_domains)) {
-      if (typeof mappedSlug === 'string' && mappedSlug.toLowerCase() === target) {
-        const scheme = cfg.sandbox_wildcard_scheme || 'https';
-        const origin = `${scheme}://${host}`;
-        return version > 0 ? `${origin}/v/${version}/` : `${origin}/`;
+function normalizeCustomDomainHost(rawHost) {
+  let h = String(rawHost || '').trim().toLowerCase();
+  if (h.startsWith('http://')) h = h.slice(7);
+  else if (h.startsWith('https://')) h = h.slice(8);
+  h = h.replace(/\/+$/, '');
+  const colonIdx = h.lastIndexOf(':');
+  if (colonIdx > 0 && !h.slice(colonIdx + 1).includes(']')) {
+    h = h.slice(0, colonIdx);
+  }
+  return h.replace(/^\[|\]$/g, '');
+}
+
+function resolveDomainScheme(host, cfg) {
+  const h = String(host || '').toLowerCase();
+  if (h.startsWith('localhost') || h.startsWith('127.0.0.1') || h.endsWith('.local')) {
+    return 'http';
+  }
+  if (cfg?.sandbox_wildcard_scheme) {
+    return String(cfg.sandbox_wildcard_scheme).toLowerCase() === 'http' ? 'http' : 'https';
+  }
+  if (cfg?.studio_url && String(cfg.studio_url).toLowerCase().startsWith('http://')) {
+    return 'http';
+  }
+  return 'https';
+}
+
+export function buildToolURL(cfg, slugOrTool, version = 0, fallbackServer = '') {
+  if (slugOrTool && typeof slugOrTool === 'object') {
+    if (slugOrTool.canonical_url) {
+      const dtoVer = Number(slugOrTool.version || 0);
+      if ((!version || version <= 0) && !dtoVer) {
+        return slugOrTool.canonical_url;
+      }
+      if (version > 0 && dtoVer === version) {
+        return slugOrTool.canonical_url;
       }
     }
   }
+  const rawSlug =
+    slugOrTool && typeof slugOrTool === 'object'
+      ? slugOrTool.slug || slugOrTool.tool_slug || ''
+      : slugOrTool;
+  const normSlug = String(rawSlug || '').trim().toLowerCase();
+
+  if (cfg?.custom_domains && typeof cfg.custom_domains === 'object') {
+    const matchedHosts = Object.entries(cfg.custom_domains)
+      .filter(([, mappedSlug]) => typeof mappedSlug === 'string' && mappedSlug.trim().toLowerCase() === normSlug)
+      .map(([rawHost]) => normalizeCustomDomainHost(rawHost))
+      .filter(Boolean)
+      .sort();
+    if (matchedHosts.length > 0) {
+      const host = matchedHosts[0];
+      const scheme = resolveDomainScheme(host, cfg);
+      const origin = `${scheme}://${host}`;
+      return version > 0 ? `${origin}/v/${version}/` : `${origin}/`;
+    }
+  }
   if (cfg?.sandbox_wildcard_domain) {
-    const scheme = cfg.sandbox_wildcard_scheme || 'https';
-    const origin = `${scheme}://${encodeURIComponent(slug)}.${cfg.sandbox_wildcard_domain}`;
+    const domain = normalizeCustomDomainHost(cfg.sandbox_wildcard_domain);
+    const scheme = resolveDomainScheme(domain, cfg);
+    const origin = `${scheme}://${encodeURIComponent(normSlug)}.${domain}`;
     return version > 0 ? `${origin}/v/${version}/` : `${origin}/`;
   }
-  let base = cfg?.sandbox_base_url || '';
+  let base = String(cfg?.sandbox_base_url || '').replace(/\/+$/, '');
   if (!base && fallbackServer) {
     const u = new URL(fallbackServer);
     const port = cfg?.sandbox_port || 6081;
     base = `${u.protocol}//${u.hostname}:${port}`;
   }
   return version > 0
-    ? `${base}/t/${encodeURIComponent(slug)}/v/${version}/`
-    : `${base}/t/${encodeURIComponent(slug)}/`;
+    ? `${base}/t/${encodeURIComponent(normSlug)}/v/${version}/`
+    : `${base}/t/${encodeURIComponent(normSlug)}/`;
 }
 
 export class ToolBayClient {

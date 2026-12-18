@@ -368,7 +368,7 @@ func (s *Service) RemixTool(sourceSlug string, in RemixInput, actor *auth.Actor)
 	s.BumpCatalogVersion()
 
 	toolDTO := s.recordToToolDTO(newToolRec, true, actor.IsAdmin)
-	verDTO := recordToVersionDTO(newVerRec, 1, true)
+	verDTO := s.versionRecordToDTO(newVerRec, 1, true)
 	return &toolDTO, &verDTO, nil
 }
 

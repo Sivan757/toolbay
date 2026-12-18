@@ -78,16 +78,23 @@ func NewSandboxServerWithOptions(addr string, svc *service.Service, signer *toke
 	if ghProxy == nil {
 		ghProxy = NewSafeGitHubProxy(opts.GitHubToken)
 	}
+	cleanStudioURL := strings.TrimRight(strings.TrimSpace(opts.StudioURL), "/")
 	h := &sandboxHandler{
 		svc:                     svc,
 		signer:                  signer,
 		wildcardScheme:          wScheme,
 		wildcardCanonicalDomain: wDomain,
 		wildcardHost:            normalizeWildcardHost(opts.WildcardDomain),
-		studioURL:               strings.TrimRight(strings.TrimSpace(opts.StudioURL), "/"),
+		studioURL:               cleanStudioURL,
 		customDomains:           normalizedDomains,
-		limiter:                 newRateLimiter(),
-		ghProxy:                 ghProxy,
+		urlResolver: NewURLResolver(URLResolverOptions{
+			StudioURL:      cleanStudioURL,
+			WildcardScheme: wScheme,
+			WildcardDomain: wDomain,
+			CustomDomains:  normalizedDomains,
+		}),
+		limiter: newRateLimiter(),
+		ghProxy: ghProxy,
 	}
 
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
@@ -164,6 +171,7 @@ type sandboxHandler struct {
 	wildcardHost            string
 	studioURL               string
 	customDomains           map[string]string
+	urlResolver             URLResolver
 	limiter                 *rateLimiter
 	ghProxy                 *SafeGitHubProxy
 }

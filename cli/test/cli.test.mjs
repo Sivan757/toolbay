@@ -149,15 +149,26 @@ test('buildToolURL handles wildcard domain and /t/ fallback', () => {
   );
 });
 
-test('buildToolURL prioritizes custom_domains for root and versioned URLs', () => {
+test('buildToolURL prioritizes sorted custom_domains and server canonical_url DTOs', () => {
   const cfg = {
-    custom_domains: { 'www.toolbay.kapukapu.cn': 'home' },
+    custom_domains: {
+      'https://z.toolbay.kapukapu.cn:8443/': 'home',
+      'a.toolbay.kapukapu.cn': 'HOME',
+    },
     sandbox_wildcard_domain: 'app.toolbay.kapukapu.cn',
     sandbox_wildcard_scheme: 'https',
   };
-  assert.equal(buildToolURL(cfg, 'home', 0), 'https://www.toolbay.kapukapu.cn/');
-  assert.equal(buildToolURL(cfg, 'HOME', 3), 'https://www.toolbay.kapukapu.cn/v/3/');
-  assert.equal(buildToolURL(cfg, 'other-tool', 0), 'https://other-tool.app.toolbay.kapukapu.cn/');
+  assert.equal(buildToolURL(cfg, 'home', 0), 'https://a.toolbay.kapukapu.cn/');
+  assert.equal(buildToolURL(cfg, 'HOME', 3), 'https://a.toolbay.kapukapu.cn/v/3/');
+  assert.equal(buildToolURL(cfg, 'Other-Tool', 0), 'https://other-tool.app.toolbay.kapukapu.cn/');
+  assert.equal(
+    buildToolURL(null, { slug: 'home', canonical_url: 'https://canonical.example/' }, 0),
+    'https://canonical.example/'
+  );
+  assert.equal(
+    buildToolURL(null, { tool_slug: 'home', version: 4, canonical_url: 'https://canonical.example/v/4/' }, 4),
+    'https://canonical.example/v/4/'
+  );
 });
 
 test('ToolBayClient analytics, feedbackList, feedbackSetStatus, updateTool send expected requests', async (t) => {

@@ -25,6 +25,7 @@ import (
 	"github.com/Sivan757/toolbay/internal/seed"
 	"github.com/Sivan757/toolbay/internal/service"
 	"github.com/Sivan757/toolbay/internal/token"
+	"github.com/Sivan757/toolbay/internal/urlresolver"
 	"github.com/Sivan757/toolbay/internal/webui"
 )
 
@@ -54,7 +55,9 @@ func main() {
 		log.Fatalf("failed to initialize CAS store: %v", err)
 	}
 
+	urlResolver := urlresolver.NewFromConfig(cfg, fmt.Sprintf("http://127.0.0.1:%d", cfg.SandboxPort))
 	svc := service.New(app, casStore)
+	svc.ConfigureURLResolver(urlResolver)
 	svc.ConfigureQuotas(cfg.MaxToolsPerUser, cfg.MaxVersionsPerTool, cfg.RequireInviteCode)
 	svc.ConfigureBlobLimits(cfg.MaxBlobBytes, cfg.MaxBlobTotalBytes)
 	svc.ConfigureWebhooks(cfg.AllowPrivateWebhooks)
@@ -95,19 +98,7 @@ func main() {
 			AllowPrivateWebhooks: cfg.AllowPrivateWebhooks,
 			TickInterval:         notify.ClampTickSeconds(cfg.NotifyTickSeconds),
 			Access:               svc,
-			ToolURLBuilder: func(slug string) string {
-				fallback := fmt.Sprintf("http://127.0.0.1:%d", cfg.SandboxPort)
-				return api.BuildToolCanonicalURL(
-					slug,
-					"",
-					cfg.StudioURL,
-					cfg.SandboxBaseURL,
-					cfg.SandboxWildcardScheme,
-					cfg.SandboxWildcardDomain,
-					cfg.CustomDomains,
-					fallback,
-				)
-			},
+			ToolURLBuilder:       urlResolver.ToolURL,
 		})
 		svc.SetEventHook(notifySvc.EmitEvent)
 		svc.SetToolDeleteHook(notifySvc.DeleteToolNotifications)

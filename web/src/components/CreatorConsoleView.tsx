@@ -382,7 +382,7 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = ({
             ) : (
               <div className="space-y-3">
                 {filteredTools.map((tool) => {
-                  const liveUrl = buildToolURL(config, tool.slug);
+                  const liveUrl = buildToolURL(config, tool);
                   const openFeedback = tool.open_feedback_count || 0;
                   const warningCount = tool.security_warning_count || 0;
 

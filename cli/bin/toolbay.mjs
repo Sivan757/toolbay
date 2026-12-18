@@ -717,8 +717,8 @@ async function main() {
         client.getPublicConfig().catch(() => null),
         client.deploy(targetPath, deployOpts),
       ]);
-      const sandboxURL = buildToolURL(pubCfg, deployed.tool.slug, 0, server);
-      const pinnedURL = buildToolURL(pubCfg, deployed.tool.slug, deployed.version.version, server);
+      const sandboxURL = buildToolURL(pubCfg, deployed.tool, 0, server);
+      const pinnedURL = buildToolURL(pubCfg, deployed.version || deployed.tool, deployed.version.version, server);
 
       let thumbnailCaptured;
       let thumbnailWarning = '';
@@ -799,7 +799,7 @@ async function main() {
         return;
       }
       for (const t of res.items || []) {
-        const url = buildToolURL(pubCfg, t.slug, 0, server);
+        const url = buildToolURL(pubCfg, t, 0, server);
         const wsBadge = t.workspace_slug ? ` @${t.workspace_slug}` : '';
         const statusBadge =
           t.lifecycle_status && t.lifecycle_status !== 'active' ? ` [${t.lifecycle_status}]` : '';
@@ -1072,7 +1072,7 @@ async function main() {
       }
       const pubCfg = await pubCfgPromise;
       const tool = thumbRes?.tool || ogRes?.tool || res?.tool || res || ogRes || thumbRes || {};
-      const sandboxURL = buildToolURL(pubCfg, tool.slug || slug, 0, server);
+      const sandboxURL = buildToolURL(pubCfg, tool.slug ? tool : slug, 0, server);
       if (flags.json) {
         const out = {
           ...(res && typeof res === 'object' ? res : {}),
@@ -1298,7 +1298,7 @@ async function main() {
       ]);
       const newSlug = res?.tool?.slug || flags.slug;
       const newName = res?.tool?.name || flags.name || newSlug;
-      const sandboxURL = buildToolURL(pubCfg, newSlug, 0, server);
+      const sandboxURL = buildToolURL(pubCfg, res?.tool || newSlug, 0, server);
       if (flags.json) {
         outJSON({ ...res, sandbox_url: sandboxURL });
       } else {

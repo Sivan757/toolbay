@@ -360,6 +360,7 @@ export interface SecurityWarning {
 export interface ToolItem {
   id: string;
   slug: string;
+  canonical_url?: string;
   name: string;
   description: string;
   category: string;
@@ -413,6 +414,7 @@ export interface VersionItem {
   id: string;
   tool_slug: string;
   version: number;
+  canonical_url?: string;
   entry_file: string;
   changelog: string;
   source_type: string;

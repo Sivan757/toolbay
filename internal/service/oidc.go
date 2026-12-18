@@ -21,6 +21,7 @@ import (
 	"github.com/Sivan757/toolbay/internal/schema"
 	"github.com/Sivan757/toolbay/internal/secretbox"
 	"github.com/Sivan757/toolbay/internal/token"
+	"github.com/Sivan757/toolbay/internal/urlresolver"
 )
 
 const (
@@ -148,6 +149,11 @@ func (s *Service) ConfigureOIDC(cfg *config.Config) {
 	if s.oidcClient == nil {
 		s.oidcClient = auth.NewOIDCClient(nil)
 	}
+	s.hookMu.Lock()
+	if !s.urlResolver.IsConfigured() {
+		s.urlResolver = urlresolver.NewFromConfig(cfg, "")
+	}
+	s.hookMu.Unlock()
 }
 
 // SetOIDCClient overrides the underlying OIDC HTTP client (primarily for tests).

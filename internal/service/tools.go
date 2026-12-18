@@ -25,6 +25,7 @@ import (
 	"github.com/Sivan757/toolbay/internal/scanner"
 	"github.com/Sivan757/toolbay/internal/schema"
 	"github.com/Sivan757/toolbay/internal/token"
+	"github.com/Sivan757/toolbay/internal/urlresolver"
 )
 
 const (
@@ -44,6 +45,7 @@ var (
 type ToolDTO struct {
 	ID                   string                    `json:"id"`
 	Slug                 string                    `json:"slug"`
+	CanonicalURL         string                    `json:"canonical_url,omitempty"`
 	Name                 string                    `json:"name"`
 	Description          string                    `json:"description"`
 	Category             string                    `json:"category"`
@@ -98,6 +100,7 @@ type VersionDTO struct {
 	ID                string                    `json:"id"`
 	ToolSlug          string                    `json:"tool_slug"`
 	Version           int                       `json:"version"`
+	CanonicalURL      string                    `json:"canonical_url,omitempty"`
 	EntryFile         string                    `json:"entry_file"`
 	Changelog         string                    `json:"changelog"`
 	SourceType        string                    `json:"source_type"`
@@ -201,6 +204,7 @@ type Service struct {
 	hookMu               sync.RWMutex
 	eventHook            func(toolID, slug, event string, data map[string]any)
 	toolDeleteHook       func(toolID string)
+	urlResolver          urlresolver.Resolver
 }
 
 // New creates a ToolBay Service.
@@ -219,6 +223,44 @@ func New(app core.App, casStore *cas.Store) *Service {
 	}
 	s.catalogVersion.Store(1)
 	return s
+}
+
+// ConfigureURLResolver attaches an immutable canonical URL resolver used to populate ToolDTO and VersionDTO URLs.
+func (s *Service) ConfigureURLResolver(r urlresolver.Resolver) {
+	if s == nil {
+		return
+	}
+	s.hookMu.Lock()
+	s.urlResolver = r
+	s.hookMu.Unlock()
+}
+
+// ResolveToolURL computes the canonical root URL for slug when a URL resolver is configured.
+func (s *Service) ResolveToolURL(slug string) string {
+	if s == nil {
+		return ""
+	}
+	s.hookMu.RLock()
+	r := s.urlResolver
+	s.hookMu.RUnlock()
+	if !r.IsConfigured() {
+		return ""
+	}
+	return r.ToolURL(slug)
+}
+
+// ResolveVersionURL computes the canonical version-pinned URL for slug and version when a URL resolver is configured.
+func (s *Service) ResolveVersionURL(slug string, version int) string {
+	if s == nil {
+		return ""
+	}
+	s.hookMu.RLock()
+	r := s.urlResolver
+	s.hookMu.RUnlock()
+	if !r.IsConfigured() {
+		return ""
+	}
+	return r.VersionURL(slug, version)
 }
 
 // ConfigureWebhooks configures outbound webhook delivery policy.
@@ -789,7 +831,7 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 
 	canManage := actor == nil || s.CanManageTool(actor, toolRec)
 	toolDTO := s.recordToToolDTO(toolRec, canManage, actor != nil && actor.IsAdmin)
-	verDTO := recordToVersionDTO(verRec, toolRec.GetInt("active_version"), true)
+	verDTO := s.versionRecordToDTO(verRec, toolRec.GetInt("active_version"), true)
 	return &toolDTO, &verDTO, nil
 }
 

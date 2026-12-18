@@ -290,7 +290,7 @@ func (s *Service) ListVersions(slug string, actor *auth.Actor) ([]VersionDTO, er
 	viewsByVer, openFBByVer := s.versionStatsMap(normSlug)
 	out := make([]VersionDTO, 0, len(records))
 	for _, r := range records {
-		dto := recordToVersionDTO(r, activeVer, false)
+		dto := s.versionRecordToDTO(r, activeVer, false)
 		dto.ViewsTotal = viewsByVer[dto.Version]
 		dto.OpenFeedbackCount = openFBByVer[dto.Version]
 		out = append(out, dto)
@@ -469,6 +469,7 @@ func (s *Service) buildToolDTOs(records []*core.Record, canManageFlags []bool, i
 	for i, rec := range records {
 		canManage := i < len(canManageFlags) && canManageFlags[i]
 		dto := projectToolDTO(rec, canManage, includeOwnerEmail, stats)
+		dto.CanonicalURL = s.ResolveToolURL(dto.Slug)
 		if dto.WorkspaceID != "" {
 			if b, ok := wsBriefs[dto.WorkspaceID]; ok {
 				dto.WorkspaceSlug = b.slug
@@ -776,6 +777,12 @@ func (s *Service) queryAnalyticsUVBatch(slugs []string, startDay string) map[str
 		}
 	}
 	return uvs
+}
+
+func (s *Service) versionRecordToDTO(rec *core.Record, activeVersion int, includeManifest bool) VersionDTO {
+	dto := recordToVersionDTO(rec, activeVersion, includeManifest)
+	dto.CanonicalURL = s.ResolveVersionURL(dto.ToolSlug, dto.Version)
+	return dto
 }
 
 func recordToVersionDTO(rec *core.Record, activeVersion int, includeManifest bool) VersionDTO {

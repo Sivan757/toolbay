@@ -150,7 +150,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
         ) : (
           <div className="grid grid-cols-1 gap-6 pt-8 md:grid-cols-2 lg:grid-cols-3">
             {filteredTools.map((tool, index) => {
-              const liveURL = buildToolURL(config, tool.slug);
+              const liveURL = buildToolURL(config, tool);
               const categoryLabel = tool.category || '效率工具';
               const lifecycleLabel =
                 tool.lifecycle_status === 'archived'
