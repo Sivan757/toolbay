@@ -7,12 +7,53 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"strings"
 )
 
+const defaultDevVersion = "dev"
+
 // AppVersion identifies the ToolBay server version (overridable via -ldflags "-X ...").
-var AppVersion = "0.4.0-dev"
+var AppVersion = defaultDevVersion
+
+func init() {
+	info, ok := debug.ReadBuildInfo()
+	AppVersion = resolveDefaultAppVersion(AppVersion, info, ok)
+}
+
+func resolveDefaultAppVersion(current string, info *debug.BuildInfo, ok bool) string {
+	trimmed := strings.TrimSpace(current)
+	if trimmed != "" && trimmed != defaultDevVersion {
+		return trimmed
+	}
+	if !ok || info == nil {
+		return defaultDevVersion
+	}
+	if modVer := strings.TrimSpace(info.Main.Version); modVer != "" && modVer != "(devel)" {
+		return modVer
+	}
+	var rev string
+	var dirty bool
+	for _, s := range info.Settings {
+		switch s.Key {
+		case "vcs.revision":
+			rev = strings.TrimSpace(s.Value)
+		case "vcs.modified":
+			dirty = s.Value == "true"
+		}
+	}
+	if rev != "" {
+		if len(rev) > 7 {
+			rev = rev[:7]
+		}
+		if dirty {
+			return defaultDevVersion + "+" + rev + "-dirty"
+		}
+		return defaultDevVersion + "+" + rev
+	}
+	return defaultDevVersion
+}
 
 // Config holds runtime settings for ToolBay.
 type Config struct {
@@ -138,6 +179,7 @@ func ParseWildcardDomain(raw string) (scheme, domain string) {
 		scheme = "http"
 		v = v[7:]
 	} else if strings.HasPrefix(lower, "https://") {
+		scheme = "https"
 		v = v[8:]
 	}
 	v = strings.TrimRight(v, "/")

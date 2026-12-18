@@ -80,6 +80,17 @@ func TestCanonicalSkillParityAndAPISpecExample(t *testing.T) {
 		t.Fatalf("expected lean bootstrap SKILL.md <= 3500 bytes, got %d", len(canonEntry))
 	}
 
+	for _, topic := range Topics() {
+		canonRef, err := os.ReadFile(filepath.Join("..", "..", "skills", "toolbay", topic.File))
+		if err != nil {
+			t.Fatalf("read canonical %s: %v", topic.File, err)
+		}
+		embeddedRef, ok := RenderReference(topic.ID, "")
+		if !ok || string(embeddedRef) != string(canonRef) {
+			t.Fatalf("embedded %s is out of sync with skills/toolbay/%s (run ./scripts/sync-cli.sh)", topic.File, topic.File)
+		}
+	}
+
 	// Extract JSON code block from api-mcp-webhooks.md and validate via AppAPISpec parser.
 	apiRef, ok := RenderReference("api-mcp-webhooks", "")
 	if !ok {

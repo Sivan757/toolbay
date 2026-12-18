@@ -10,13 +10,9 @@ COPY web ./web
 RUN mkdir -p internal/webui/dist && cd web && npm run build
 
 COPY cli ./cli
-COPY skills/toolbay/SKILL.md ./skills/toolbay/SKILL.md
-RUN mkdir -p cli/skills/toolbay internal/skills \
-    && cp skills/toolbay/SKILL.md cli/skills/toolbay/SKILL.md \
-    && cp skills/toolbay/SKILL.md internal/skills/SKILL.md \
-    && TARBALL_NAME="$(cd cli && npm pack --silent --pack-destination /tmp)" \
-    && cp "/tmp/${TARBALL_NAME}" internal/skills/toolbay-cli.tgz \
-    && rm -f "/tmp/${TARBALL_NAME}"
+COPY skills/toolbay ./skills/toolbay
+COPY scripts/sync-cli.sh ./scripts/sync-cli.sh
+RUN sh ./scripts/sync-cli.sh
 
 FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS go-builder
 WORKDIR /src
@@ -34,6 +30,7 @@ RUN go mod download
 COPY . .
 COPY --from=web-builder /src/internal/webui/dist ./internal/webui/dist
 COPY --from=web-builder /src/internal/skills/SKILL.md ./internal/skills/SKILL.md
+COPY --from=web-builder /src/internal/skills/references ./internal/skills/references
 COPY --from=web-builder /src/internal/skills/toolbay-cli.tgz ./internal/skills/toolbay-cli.tgz
 
 RUN GOOS="${TARGETOS:-linux}" GOARCH="${TARGETARCH:-amd64}" \
