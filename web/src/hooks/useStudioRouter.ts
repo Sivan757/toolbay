@@ -2,25 +2,96 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { StudioWorkspaceTab } from '../types';
 
 export type AppView = 'gallery' | 'console' | 'mcp' | 'detail' | 'terms' | 'privacy';
+export type StudioConsoleTab = 'apps' | 'connections' | 'workspace_settings' | 'admin';
+
+const VALID_CONSOLE_TABS = new Set<StudioConsoleTab>([
+  'apps',
+  'connections',
+  'workspace_settings',
+  'admin',
+]);
+
+const VALID_WORKSPACE_TABS = new Set<StudioWorkspaceTab>([
+  'preview',
+  'analytics',
+  'feedback',
+  'data',
+  'api',
+  'notifications',
+  'versions',
+  'settings',
+]);
+
+interface ParsedStudioLocation {
+  view: AppView;
+  consoleTab: StudioConsoleTab;
+  selectedSlug: string;
+  detailTab: StudioWorkspaceTab;
+}
 
 function sanitizeReturnPath(raw: string | undefined): string {
   const trimmed = (raw || '').trim();
   if (!trimmed.startsWith('/') || trimmed.startsWith('//')) {
     return '/';
   }
-  if (trimmed.startsWith('/api/')) {
+  if (trimmed.startsWith('/api/') || trimmed === '/mcp' || trimmed.startsWith('/mcp/')) {
     return '/';
   }
   return trimmed;
 }
 
-function getInitialView(): AppView {
-  const p = window.location.pathname;
-  const params = new URLSearchParams(window.location.search);
-  if (p === '/console' || params.get('view') === 'console') return 'console';
-  if (p === '/terms') return 'terms';
-  if (p === '/privacy') return 'privacy';
-  return 'gallery';
+export function buildConsolePath(tab: StudioConsoleTab = 'apps'): string {
+  return tab === 'apps' ? '/console' : `/console/${tab}`;
+}
+
+export function buildToolDetailPath(
+  slug: string,
+  tab: StudioWorkspaceTab = 'preview'
+): string {
+  const encoded = encodeURIComponent(slug.trim().toLowerCase());
+  return tab === 'preview' ? `/apps/${encoded}` : `/apps/${encoded}/${tab}`;
+}
+
+export function parseStudioLocation(pathname: string, search = ''): ParsedStudioLocation {
+  const cleanPath = pathname.replace(/\/+$/, '') || '/';
+  const params = new URLSearchParams(search);
+
+  if (cleanPath === '/terms') {
+    return { view: 'terms', consoleTab: 'apps', selectedSlug: '', detailTab: 'preview' };
+  }
+  if (cleanPath === '/privacy') {
+    return { view: 'privacy', consoleTab: 'apps', selectedSlug: '', detailTab: 'preview' };
+  }
+  if (cleanPath === '/mcp-guide') {
+    return { view: 'mcp', consoleTab: 'apps', selectedSlug: '', detailTab: 'preview' };
+  }
+
+  if (cleanPath === '/console' || cleanPath.startsWith('/console/') || params.get('view') === 'console') {
+    const rawSeg = cleanPath.startsWith('/console/') ? cleanPath.slice('/console/'.length) : '';
+    const tab = VALID_CONSOLE_TABS.has(rawSeg as StudioConsoleTab)
+      ? (rawSeg as StudioConsoleTab)
+      : 'apps';
+    return { view: 'console', consoleTab: tab, selectedSlug: '', detailTab: 'preview' };
+  }
+
+  if (cleanPath.startsWith('/apps/')) {
+    const rest = cleanPath.slice('/apps/'.length);
+    const [rawSlug, rawTab = ''] = rest.split('/');
+    let decodedSlug = '';
+    try {
+      decodedSlug = decodeURIComponent(rawSlug || '').trim().toLowerCase();
+    } catch {
+      decodedSlug = (rawSlug || '').trim().toLowerCase();
+    }
+    if (decodedSlug) {
+      const tab = VALID_WORKSPACE_TABS.has(rawTab as StudioWorkspaceTab)
+        ? (rawTab as StudioWorkspaceTab)
+        : 'preview';
+      return { view: 'detail', consoleTab: 'apps', selectedSlug: decodedSlug, detailTab: tab };
+    }
+  }
+
+  return { view: 'gallery', consoleTab: 'apps', selectedSlug: '', detailTab: 'preview' };
 }
 
 function extractInitialUrlParams() {
@@ -36,37 +107,63 @@ export function useStudioRouter() {
   const pendingRemixRef = useRef<string>(initialParams.current.remix);
   const remixAuthPromptedRef = useRef(false);
 
+  const initialRoute = parseStudioLocation(window.location.pathname, window.location.search);
   const [routePath, setRoutePath] = useState(() => window.location.pathname);
-  const [view, setView] = useState<AppView>(getInitialView);
-  const [selectedSlug, setSelectedSlug] = useState('');
-  const [detailInitialTab, setDetailInitialTab] = useState<StudioWorkspaceTab>('preview');
+  const [view, setView] = useState<AppView>(initialRoute.view);
+  const [consoleTab, setConsoleTabState] = useState<StudioConsoleTab>(initialRoute.consoleTab);
+  const [selectedSlug, setSelectedSlug] = useState(initialRoute.selectedSlug);
+  const [detailInitialTab, setDetailInitialTab] = useState<StudioWorkspaceTab>(
+    initialRoute.detailTab
+  );
   const [detailReturnView, setDetailReturnView] = useState<'gallery' | 'console'>('gallery');
 
-  const navigateToView = useCallback((nextView: AppView) => {
-    setView(nextView);
-    const targetPath =
-      nextView === 'console'
-        ? '/console'
-        : nextView === 'terms'
-          ? '/terms'
-          : nextView === 'privacy'
-            ? '/privacy'
-            : null;
-    if (targetPath) {
-      if (window.location.pathname !== targetPath) {
-        window.history.pushState({}, '', targetPath);
-        setRoutePath(targetPath);
-      }
-    } else if (
-      window.location.pathname === '/console' ||
-      window.location.pathname === '/terms' ||
-      window.location.pathname === '/privacy'
-    ) {
-      window.history.pushState({}, '', '/');
-      setRoutePath('/');
+  const pushPathIfChanged = useCallback((targetPath: string) => {
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState({}, '', targetPath);
+      setRoutePath(targetPath);
     }
-    window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
+
+  const navigateToView = useCallback(
+    (nextView: AppView) => {
+      setView(nextView);
+      const targetPath =
+        nextView === 'console'
+          ? buildConsolePath(consoleTab)
+          : nextView === 'mcp'
+            ? '/mcp-guide'
+            : nextView === 'terms'
+              ? '/terms'
+              : nextView === 'privacy'
+                ? '/privacy'
+                : nextView === 'detail' && selectedSlug
+                  ? buildToolDetailPath(selectedSlug, detailInitialTab)
+                  : '/';
+      pushPathIfChanged(targetPath);
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    },
+    [consoleTab, detailInitialTab, pushPathIfChanged, selectedSlug]
+  );
+
+  const openConsoleTab = useCallback(
+    (tab: StudioConsoleTab) => {
+      setConsoleTabState(tab);
+      setView('console');
+      pushPathIfChanged(buildConsolePath(tab));
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    },
+    [pushPathIfChanged]
+  );
+
+  const syncConsoleTab = useCallback(
+    (tab: StudioConsoleTab) => {
+      setConsoleTabState(tab);
+      if (view === 'console') {
+        pushPathIfChanged(buildConsolePath(tab));
+      }
+    },
+    [pushPathIfChanged, view]
+  );
 
   const openToolDetail = useCallback(
     (
@@ -74,12 +171,26 @@ export function useStudioRouter() {
       tab: StudioWorkspaceTab = 'preview',
       returnTo: 'gallery' | 'console' = 'gallery'
     ) => {
-      setSelectedSlug(slug);
+      const normSlug = slug.trim().toLowerCase();
+      setSelectedSlug(normSlug);
       setDetailInitialTab(tab);
       setDetailReturnView(returnTo);
-      navigateToView('detail');
+      setView('detail');
+      pushPathIfChanged(buildToolDetailPath(normSlug, tab));
+      window.scrollTo({ top: 0, behavior: 'auto' });
     },
-    [navigateToView]
+    [pushPathIfChanged]
+  );
+
+  const syncDetailTab = useCallback(
+    (slug: string, tab: StudioWorkspaceTab) => {
+      const normSlug = slug.trim().toLowerCase();
+      setDetailInitialTab(tab);
+      if (normSlug) {
+        pushPathIfChanged(buildToolDetailPath(normSlug, tab));
+      }
+    },
+    [pushPathIfChanged]
   );
 
   const navigateToPath = useCallback((rawPath: string) => {
@@ -87,14 +198,12 @@ export function useStudioRouter() {
     const parsed = new URL(safePath, window.location.origin);
     window.history.replaceState({}, '', `${parsed.pathname}${parsed.search}${parsed.hash}`);
     setRoutePath(parsed.pathname);
-    if (parsed.pathname === '/console' || parsed.searchParams.get('view') === 'console') {
-      setView('console');
-    } else if (parsed.pathname === '/terms') {
-      setView('terms');
-    } else if (parsed.pathname === '/privacy') {
-      setView('privacy');
-    } else {
-      setView('gallery');
+    const loc = parseStudioLocation(parsed.pathname, parsed.search);
+    setView(loc.view);
+    setConsoleTabState(loc.consoleTab);
+    if (loc.selectedSlug) {
+      setSelectedSlug(loc.selectedSlug);
+      setDetailInitialTab(loc.detailTab);
     }
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
@@ -124,19 +233,14 @@ export function useStudioRouter() {
 
     const onPopState = () => {
       const p = window.location.pathname;
+      const s = window.location.search;
       setRoutePath(p);
-      if (p === '/console') {
-        setView('console');
-      } else if (p === '/terms') {
-        setView('terms');
-      } else if (p === '/privacy') {
-        setView('privacy');
-      } else if (p === '/') {
-        setView((cur) =>
-          cur === 'console' || cur === 'detail' || cur === 'terms' || cur === 'privacy'
-            ? 'gallery'
-            : cur
-        );
+      const loc = parseStudioLocation(p, s);
+      setView(loc.view);
+      setConsoleTabState(loc.consoleTab);
+      if (loc.view === 'detail' && loc.selectedSlug) {
+        setSelectedSlug(loc.selectedSlug);
+        setDetailInitialTab(loc.detailTab);
       }
     };
     window.addEventListener('popstate', onPopState);
@@ -181,6 +285,7 @@ export function useStudioRouter() {
   return {
     routePath,
     view,
+    consoleTab,
     selectedSlug,
     detailInitialTab,
     detailReturnView,
@@ -188,7 +293,10 @@ export function useStudioRouter() {
     isOIDCCallbackRoute,
     navigateToView,
     navigateToPath,
+    openConsoleTab,
+    syncConsoleTab,
     openToolDetail,
+    syncDetailTab,
     goHomeFromOAuth,
     consumePendingInvite,
     consumePendingRemix,

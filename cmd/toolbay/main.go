@@ -127,7 +127,7 @@ func main() {
 			} else if p == "/manifest.webmanifest" {
 				e.Response.Header().Set("Content-Type", "application/manifest+json; charset=utf-8")
 				e.Response.Header().Set("Cache-Control", "public, max-age=3600")
-			} else if p == "/" || p == "/index.html" {
+			} else if p == "/" || p == "/index.html" || p == "/console" || strings.HasPrefix(p, "/console/") || strings.HasPrefix(p, "/apps/") || p == "/mcp-guide" {
 				if raw, readErr := fs.ReadFile(webui.DistFS(), "index.html"); readErr == nil {
 					rendered, renderedGz, etag := api.RenderStudioIndexHTMLWithPrecompressed(raw, svc, cfg, e.Request)
 					e.Response.Header().Set("Content-Type", "text/html; charset=utf-8")

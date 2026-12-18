@@ -219,6 +219,8 @@ func RegisterStudioSEORoutes(r *router.Router[*core.RequestEvent], svc *service.
 		b.WriteString("Disallow: /_/\n")
 		b.WriteString("Disallow: /oauth/\n")
 		b.WriteString("Disallow: /console\n")
+		b.WriteString("Disallow: /apps/\n")
+		b.WriteString("Disallow: /mcp-guide\n")
 		if baseURL != "" {
 			b.WriteString("Sitemap: " + baseURL + "/sitemap.xml\n")
 		}

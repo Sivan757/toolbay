@@ -55,7 +55,6 @@ function StudioShell() {
 
   const [cmdOpen, setCmdOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register' | null>(null);
-  const [consoleTab, setConsoleTab] = useState<ConsoleTab>('apps');
   const [initialInviteCode, setInitialInviteCode] = useState('');
   const [remixSourceSlug, setRemixSourceSlug] = useState('');
   const [publishTarget, setPublishTarget] = useState<ToolItem | null | undefined>(undefined);
@@ -64,8 +63,7 @@ function StudioShell() {
 
   const openConsoleTab = useCallback(
     (tab: ConsoleTab) => {
-      setConsoleTab(tab);
-      router.navigateToView('console');
+      router.openConsoleTab(tab);
     },
     [router]
   );
@@ -295,8 +293,8 @@ function StudioShell() {
               activeWorkspace={session.activeWorkspace}
               onSelectWorkspace={session.setActiveWorkspaceId}
               onRefreshWorkspaces={session.refreshWorkspaces}
-              initialTab={consoleTab}
-              onTabChange={setConsoleTab}
+              initialTab={router.consoleTab}
+              onTabChange={router.syncConsoleTab}
               onOpenTool={(slug, tab) => router.openToolDetail(slug, tab || 'preview', 'console')}
               onOpenPublish={() => {
                 setDroppedFile(null);
@@ -355,6 +353,7 @@ function StudioShell() {
             isLoggedIn={isLoggedIn}
             isAdmin={isAdmin}
             initialTab={router.detailInitialTab}
+            onTabChange={(nextTab) => router.syncDetailTab(router.selectedSlug, nextTab)}
             onBack={() => {
               router.navigateToView(router.detailReturnView);
               void session.refresh(session.scope);
