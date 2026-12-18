@@ -57,12 +57,7 @@ func main() {
 	}
 
 	urlResolver := urlresolver.NewFromConfig(cfg, fmt.Sprintf("http://127.0.0.1:%d", cfg.SandboxPort))
-	svc := service.New(app, casStore)
-	svc.ConfigureURLResolver(urlResolver)
-	svc.ConfigureQuotas(cfg.MaxToolsPerUser, cfg.MaxVersionsPerTool, cfg.RequireInviteCode)
-	svc.ConfigureBlobLimits(cfg.MaxBlobBytes, cfg.MaxBlobTotalBytes)
-	svc.ConfigureWebhooks(cfg.AllowPrivateWebhooks)
-	svc.ConfigureOIDC(cfg)
+	svc := service.NewWithOptions(app, casStore, service.OptionsFromConfig(cfg, urlResolver))
 	authProvider := auth.NewProvider(app, cfg.AuthPBURL)
 	signer := token.NewSigner(cfg.Secret)
 	authProvider.SetSessionSigner(signer)

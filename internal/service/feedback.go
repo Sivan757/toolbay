@@ -43,8 +43,8 @@ type CreateFeedbackInput struct {
 }
 
 // CreateFeedback validates and stores user feedback for a tool.
-func (s *Service) CreateFeedback(slug string, in CreateFeedbackInput) (*FeedbackDTO, error) {
-	toolRec, err := s.FindToolRecord(slug)
+func (s *RuntimeDataService) CreateFeedback(slug string, in CreateFeedbackInput) (*FeedbackDTO, error) {
+	toolRec, err := s.svc.FindToolRecord(slug)
 	if err != nil {
 		return nil, err
 	}
@@ -101,15 +101,15 @@ func (s *Service) CreateFeedback(slug string, in CreateFeedbackInput) (*Feedback
 
 	dto := recordToFeedbackDTO(rec)
 	dto.ToolName = toolRec.GetString("name")
-	s.PublishDomainEvent(toolRec.Id, normSlug, "feedback.created", map[string]any{
+	s.svc.PublishDomainEvent(toolRec.Id, normSlug, "feedback.created", map[string]any{
 		"feedback": dto,
 	})
 	return &dto, nil
 }
 
 // ListFeedback returns feedback items and status counts for a tool.
-func (s *Service) ListFeedback(slug string, version int, status string) ([]FeedbackDTO, FeedbackCounts, error) {
-	toolRec, err := s.FindToolRecord(slug)
+func (s *RuntimeDataService) ListFeedback(slug string, version int, status string) ([]FeedbackDTO, FeedbackCounts, error) {
+	toolRec, err := s.svc.FindToolRecord(slug)
 	if err != nil {
 		return nil, FeedbackCounts{}, err
 	}
@@ -150,7 +150,7 @@ func (s *Service) ListFeedback(slug string, version int, status string) ([]Feedb
 }
 
 // UpdateFeedbackStatus updates a feedback record's status ("open" or "resolved").
-func (s *Service) UpdateFeedbackStatus(slug, id, status string) (*FeedbackDTO, error) {
+func (s *RuntimeDataService) UpdateFeedbackStatus(slug, id, status string) (*FeedbackDTO, error) {
 	normStatus := strings.ToLower(strings.TrimSpace(status))
 	if normStatus != "open" && normStatus != "resolved" {
 		return nil, fmt.Errorf("%w: status must be 'open' or 'resolved'", ErrValidation)
@@ -169,14 +169,14 @@ func (s *Service) UpdateFeedbackStatus(slug, id, status string) (*FeedbackDTO, e
 		return nil, err
 	}
 	dto := recordToFeedbackDTO(rec)
-	if toolRec, tErr := s.FindToolRecord(normSlug); tErr == nil {
+	if toolRec, tErr := s.svc.FindToolRecord(normSlug); tErr == nil {
 		dto.ToolName = toolRec.GetString("name")
 	}
 	return &dto, nil
 }
 
 // DeleteFeedback removes a feedback record scoped to slug.
-func (s *Service) DeleteFeedback(slug, id string) error {
+func (s *RuntimeDataService) DeleteFeedback(slug, id string) error {
 	normSlug := strings.ToLower(strings.TrimSpace(slug))
 	rec, err := s.app.FindFirstRecordByFilter(
 		schema.ColFeedback,

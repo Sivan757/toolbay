@@ -66,7 +66,7 @@ func EffectiveLifecycle(rec *core.Record) string {
 }
 
 // HasActiveUsage reports whether the tool has stored data or notable recent visitor traffic.
-func (s *Service) HasActiveUsage(slug string) (bool, error) {
+func (s *CatalogService) HasActiveUsage(slug string) (bool, error) {
 	norm := strings.ToLower(strings.TrimSpace(slug))
 	rowCount, err := s.app.CountRecords(schema.ColRows, dbx.HashExp{"tool_slug": norm})
 	if err != nil {
@@ -82,11 +82,11 @@ func (s *Service) HasActiveUsage(slug string) (bool, error) {
 	if kvCount > 0 {
 		return true, nil
 	}
-	return s.toolSummary(norm, 7).uv > 2, nil
+	return s.svc.toolSummary(norm, 7).uv > 2, nil
 }
 
 // SetLifecycle transitions a tool's lifecycle status and updates notice, redirect URL, and remix permission.
-func (s *Service) SetLifecycle(slug string, in SetLifecycleInput, actor *auth.Actor) (*ToolDTO, error) {
+func (s *CatalogService) SetLifecycle(slug string, in SetLifecycleInput, actor *auth.Actor) (*ToolDTO, error) {
 	toolRec, err := s.RequireManage(slug, actor)
 	if err != nil {
 		return nil, err
@@ -99,7 +99,7 @@ func (s *Service) SetLifecycle(slug string, in SetLifecycleInput, actor *auth.Ac
 	default:
 		return nil, fmt.Errorf("%w: 无效的生命周期状态，仅支持 active / archived / sunsetting / offline", ErrValidation)
 	}
-	if (status == LifecycleSunsetting || status == LifecycleOffline) && !s.CanDeleteTool(actor, toolRec) {
+	if (status == LifecycleSunsetting || status == LifecycleOffline) && !s.svc.CanDeleteTool(actor, toolRec) {
 		return nil, fmt.Errorf("%w: 仅应用创建者、工作空间管理员或平台管理员可设置下线生命周期", ErrForbidden)
 	}
 
@@ -171,12 +171,12 @@ func (s *Service) SetLifecycle(slug string, in SetLifecycleInput, actor *auth.Ac
 }
 
 // DeleteToolWithOptions deletes a tool unless active usage requires a sunset grace period first.
-func (s *Service) DeleteToolWithOptions(slug string, actor *auth.Actor, force bool) error {
+func (s *CatalogService) DeleteToolWithOptions(slug string, actor *auth.Actor, force bool) error {
 	toolRec, err := s.FindToolRecord(slug)
 	if err != nil {
 		return err
 	}
-	if !s.CanDeleteTool(actor, toolRec) {
+	if !s.svc.CanDeleteTool(actor, toolRec) {
 		return ErrForbidden
 	}
 	normSlug := toolRec.GetString("slug")
@@ -202,8 +202,8 @@ func (s *Service) DeleteToolWithOptions(slug string, actor *auth.Actor, force bo
 	} {
 		s.deleteRecordsByToolSlug(col, normSlug)
 	}
-	s.deleteWebhooksByToolID(toolRec.Id)
-	s.invokeToolDeleteHook(toolRec.Id)
+	s.svc.deleteWebhooksByToolID(toolRec.Id)
+	s.svc.invokeToolDeleteHook(toolRec.Id)
 	if err := s.app.Delete(toolRec); err != nil {
 		return err
 	}
@@ -212,7 +212,7 @@ func (s *Service) DeleteToolWithOptions(slug string, actor *auth.Actor, force bo
 }
 
 // RemixTool clones an opt-in source tool's active bundle into a brand-new independent tool owned by actor.
-func (s *Service) RemixTool(sourceSlug string, in RemixInput, actor *auth.Actor) (*ToolDTO, *VersionDTO, error) {
+func (s *CatalogService) RemixTool(sourceSlug string, in RemixInput, actor *auth.Actor) (*ToolDTO, *VersionDTO, error) {
 	if actor == nil {
 		return nil, nil, fmt.Errorf("%w: 请先登录后再复刻应用", ErrForbidden)
 	}
@@ -230,12 +230,12 @@ func (s *Service) RemixTool(sourceSlug string, in RemixInput, actor *auth.Actor)
 	}
 
 	eff := EffectiveLifecycle(sourceRec)
-	if sourceRec.GetString("visibility") != "public" && eff != LifecycleSunsetting && eff != LifecycleOffline && !s.CanViewTool(actor, sourceRec) {
+	if sourceRec.GetString("visibility") != "public" && eff != LifecycleSunsetting && eff != LifecycleOffline && !s.svc.CanViewTool(actor, sourceRec) {
 		return nil, nil, fmt.Errorf("%w: 无权复刻此私有应用", ErrForbidden)
 	}
 
 	if !actor.IsAdmin {
-		quota, qErr := s.ResolveUserQuota(actor)
+		quota, qErr := s.svc.ResolveUserQuota(actor)
 		if qErr != nil {
 			return nil, nil, qErr
 		}
@@ -278,7 +278,7 @@ func (s *Service) RemixTool(sourceSlug string, in RemixInput, actor *auth.Actor)
 		return nil, nil, err
 	}
 
-	_, _ = s.EnsureUserProfile(actor, "")
+	_, _ = s.svc.EnsureUserProfile(actor, "")
 	targetWorkspaceID, wsErr := s.resolvePublishTargetWorkspace(PublishInput{WorkspaceID: in.WorkspaceID}, actor)
 	if wsErr != nil {
 		return nil, nil, wsErr
@@ -373,14 +373,14 @@ func (s *Service) RemixTool(sourceSlug string, in RemixInput, actor *auth.Actor)
 }
 
 // ExportFullBackupJSON exports all KV entries and virtual tables for a tool as indented JSON.
-func (s *Service) ExportFullBackupJSON(slug string) ([]byte, error) {
+func (s *CatalogService) ExportFullBackupJSON(slug string) ([]byte, error) {
 	toolRec, err := s.FindToolRecord(slug)
 	if err != nil {
 		return nil, err
 	}
 	normSlug := toolRec.GetString("slug")
 
-	kv, err := s.ListKV(normSlug)
+	kv, err := s.svc.ListKV(normSlug)
 	if err != nil {
 		return nil, err
 	}
@@ -388,13 +388,13 @@ func (s *Service) ExportFullBackupJSON(slug string) ([]byte, error) {
 		kv = []KVEntry{}
 	}
 
-	tablesSummary, err := s.ListTables(normSlug)
+	tablesSummary, err := s.svc.ListTables(normSlug)
 	if err != nil {
 		return nil, err
 	}
 	tablesMap := make(map[string][]RowDTO, len(tablesSummary))
 	for _, t := range tablesSummary {
-		rows, rErr := s.ListRows(normSlug, t.Name, 5000)
+		rows, rErr := s.svc.ListRows(normSlug, t.Name, 5000)
 		if rErr != nil {
 			return nil, rErr
 		}

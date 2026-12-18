@@ -44,7 +44,7 @@ type SystemHealthStats struct {
 }
 
 // CollectReferencedCASHashes scans all tool versions and returns every CAS blob hash still referenced.
-func (s *Service) CollectReferencedCASHashes() (map[string]struct{}, error) {
+func (s *OpsWebhookService) CollectReferencedCASHashes() (map[string]struct{}, error) {
 	if s.app == nil {
 		return nil, errors.New("app is not initialized")
 	}
@@ -112,7 +112,7 @@ func (s *Service) CollectReferencedCASHashes() (map[string]struct{}, error) {
 }
 
 // RunCASGC collects all referenced CAS hashes and sweeps unreferenced blobs older than minAge.
-func (s *Service) RunCASGC(minAge time.Duration) (cas.GCResult, error) {
+func (s *OpsWebhookService) RunCASGC(minAge time.Duration) (cas.GCResult, error) {
 	if s.cas == nil {
 		return cas.GCResult{}, errors.New("CAS store is not initialized")
 	}
@@ -140,7 +140,7 @@ func (s *Service) RunCASGC(minAge time.Duration) (cas.GCResult, error) {
 }
 
 // GetSystemHealthStats returns current storage, catalog, analytics buffer, and GC metrics.
-func (s *Service) GetSystemHealthStats() (*SystemHealthStats, error) {
+func (s *OpsWebhookService) GetSystemHealthStats() (*SystemHealthStats, error) {
 	if s.app == nil {
 		return nil, errors.New("app is not initialized")
 	}
@@ -196,7 +196,7 @@ func (s *Service) GetSystemHealthStats() (*SystemHealthStats, error) {
 }
 
 // CreateDBBackupSnapshot writes a consistent SQLite hot backup snapshot to destPath using VACUUM INTO.
-func (s *Service) CreateDBBackupSnapshot(destPath string) error {
+func (s *OpsWebhookService) CreateDBBackupSnapshot(destPath string) error {
 	if s.app == nil {
 		return errors.New("app is not initialized")
 	}
@@ -219,7 +219,7 @@ func (s *Service) CreateDBBackupSnapshot(destPath string) error {
 }
 
 // StartBackgroundWorkers launches periodic analytics flush (5s), CAS orphan GC (6h), and webhook workers.
-func (s *Service) StartBackgroundWorkers(ctx context.Context) {
+func (s *OpsWebhookService) StartBackgroundWorkers(ctx context.Context) {
 	s.StartWebhookWorkers(ctx)
 	s.workerMu.Lock()
 	if s.workerCancel != nil {
@@ -261,7 +261,7 @@ func (s *Service) StartBackgroundWorkers(ctx context.Context) {
 }
 
 // StopBackgroundWorkers stops background tickers, drains webhook workers, and performs a final analytics flush.
-func (s *Service) StopBackgroundWorkers() {
+func (s *OpsWebhookService) StopBackgroundWorkers() {
 	s.workerMu.Lock()
 	cancel := s.workerCancel
 	s.workerCancel = nil

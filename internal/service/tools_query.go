@@ -32,7 +32,7 @@ type cachedVersionEntry struct {
 }
 
 // CatalogVersion returns the monotonically increasing catalog mutation counter.
-func (s *Service) CatalogVersion() uint64 {
+func (s *CatalogService) CatalogVersion() uint64 {
 	if s == nil {
 		return 0
 	}
@@ -44,7 +44,7 @@ func (s *Service) CatalogVersion() uint64 {
 }
 
 // BumpCatalogVersion increments the catalog version and clears cached version lookups.
-func (s *Service) BumpCatalogVersion() {
+func (s *CatalogService) BumpCatalogVersion() {
 	if s == nil {
 		return
 	}
@@ -94,7 +94,7 @@ func IsToolIndexable(rec *core.Record) bool {
 }
 
 // ListIndexableToolRecords returns active, public, unlocked, indexable tool records ordered for directory and sitemap output.
-func (s *Service) ListIndexableToolRecords() ([]*core.Record, error) {
+func (s *CatalogService) ListIndexableToolRecords() ([]*core.Record, error) {
 	records, err := s.app.FindRecordsByFilter(
 		schema.ColTools,
 		"visibility = 'public' && access_code_hash = '' && seo_noindex != true",
@@ -115,19 +115,19 @@ func (s *Service) ListIndexableToolRecords() ([]*core.Record, error) {
 }
 
 // ListTools returns tools visible to actor. scope can be "all" or "mine".
-func (s *Service) ListTools(actor *auth.Actor, scope string) ([]ToolDTO, error) {
+func (s *CatalogService) ListTools(actor *auth.Actor, scope string) ([]ToolDTO, error) {
 	return s.ListToolsWithWorkspace(actor, scope, "")
 }
 
 // ListToolsWithWorkspace returns tools visible to actor, optionally scoped to an explicit workspace ID or slug.
-func (s *Service) ListToolsWithWorkspace(actor *auth.Actor, scope string, workspaceRef string) ([]ToolDTO, error) {
+func (s *CatalogService) ListToolsWithWorkspace(actor *auth.Actor, scope string, workspaceRef string) ([]ToolDTO, error) {
 	wsRef := strings.TrimSpace(workspaceRef)
 	if wsRef != "" {
-		ws, err := s.FindWorkspaceRecord(wsRef)
+		ws, err := s.svc.FindWorkspaceRecord(wsRef)
 		if err != nil {
 			return nil, err
 		}
-		if actor != nil && !s.CanViewWorkspace(actor, ws.Id) {
+		if actor != nil && !s.svc.CanViewWorkspace(actor, ws.Id) {
 			return nil, ErrForbidden
 		}
 		filter := "workspace_id = {:ws}"
@@ -141,10 +141,10 @@ func (s *Service) ListToolsWithWorkspace(actor *auth.Actor, scope string, worksp
 		filtered := make([]*core.Record, 0, len(records))
 		canManageFlags := make([]bool, 0, len(records))
 		for _, rec := range records {
-			if actor != nil && !s.CanViewTool(actor, rec) {
+			if actor != nil && !s.svc.CanViewTool(actor, rec) {
 				continue
 			}
-			canManage := s.CanManageTool(actor, rec)
+			canManage := s.svc.CanManageTool(actor, rec)
 			if scope == "mine" && actor != nil && !actor.IsAdmin && !canManage && rec.GetString("owner_id") != actor.ID {
 				continue
 			}
@@ -167,7 +167,7 @@ func (s *Service) ListToolsWithWorkspace(actor *auth.Actor, scope string, worksp
 	case actor == nil:
 		filter = "visibility = 'public'"
 	case scope == "mine":
-		wsIDs := s.listMemberWorkspaceIDs(actor.ID)
+		wsIDs := s.svc.listMemberWorkspaceIDs(actor.ID)
 		if len(wsIDs) > 0 {
 			params = dbx.Params{"uid": actor.ID}
 			parts := make([]string, 0, len(wsIDs)+1)
@@ -185,7 +185,7 @@ func (s *Service) ListToolsWithWorkspace(actor *auth.Actor, scope string, worksp
 	case actor.IsAdmin:
 		filter = ""
 	default:
-		wsIDs := s.listMemberWorkspaceIDs(actor.ID)
+		wsIDs := s.svc.listMemberWorkspaceIDs(actor.ID)
 		params = dbx.Params{"uid": actor.ID}
 		parts := make([]string, 0, len(wsIDs)+2)
 		parts = append(parts, "visibility = 'public'", "owner_id = {:uid}")
@@ -216,60 +216,60 @@ func (s *Service) ListToolsWithWorkspace(actor *auth.Actor, scope string, worksp
 		if actor != nil && actor.IsScopedToken() && scope == "mine" && !actor.AllowsSlug(rec.GetString("slug")) {
 			continue
 		}
-		if actor != nil && !s.CanViewTool(actor, rec) {
+		if actor != nil && !s.svc.CanViewTool(actor, rec) {
 			continue
 		}
 		filtered = append(filtered, rec)
-		canManageFlags = append(canManageFlags, s.CanManageTool(actor, rec))
+		canManageFlags = append(canManageFlags, s.svc.CanManageTool(actor, rec))
 	}
 	return s.buildToolDTOs(filtered, canManageFlags, actor != nil && actor.IsAdmin), nil
 }
 
 // GetTool returns one tool if actor can view it, attaching detailed stats only when actor can manage it.
-func (s *Service) GetTool(slug string, actor *auth.Actor) (*ToolDTO, error) {
+func (s *CatalogService) GetTool(slug string, actor *auth.Actor) (*ToolDTO, error) {
 	rec, err := s.FindToolRecord(slug)
 	if err != nil {
 		return nil, err
 	}
-	if !s.CanViewTool(actor, rec) {
+	if !s.svc.CanViewTool(actor, rec) {
 		return nil, ErrForbidden
 	}
-	canManage := s.CanManageTool(actor, rec)
+	canManage := s.svc.CanManageTool(actor, rec)
 	dtos := s.buildToolDTOs([]*core.Record{rec}, []bool{canManage}, actor != nil && actor.IsAdmin)
 	return &dtos[0], nil
 }
 
 // RequireView verifies that actor can view the tool (public, owner, workspace member, or admin).
-func (s *Service) RequireView(slug string, actor *auth.Actor) (*core.Record, error) {
+func (s *CatalogService) RequireView(slug string, actor *auth.Actor) (*core.Record, error) {
 	rec, err := s.FindToolRecord(slug)
 	if err != nil {
 		return nil, err
 	}
-	if !s.CanViewTool(actor, rec) {
+	if !s.svc.CanViewTool(actor, rec) {
 		return nil, ErrForbidden
 	}
 	return rec, nil
 }
 
 // RequireManage verifies that actor owns the tool, has developer+ role in its workspace, or is an admin.
-func (s *Service) RequireManage(slug string, actor *auth.Actor) (*core.Record, error) {
+func (s *CatalogService) RequireManage(slug string, actor *auth.Actor) (*core.Record, error) {
 	rec, err := s.FindToolRecord(slug)
 	if err != nil {
 		return nil, err
 	}
-	if !s.CanManageTool(actor, rec) {
+	if !s.svc.CanManageTool(actor, rec) {
 		return nil, ErrForbidden
 	}
 	return rec, nil
 }
 
 // FindToolRecord loads the raw PocketBase record for a tool slug.
-func (s *Service) FindToolRecord(slug string) (*core.Record, error) {
+func (s *CatalogService) FindToolRecord(slug string) (*core.Record, error) {
 	return s.app.FindFirstRecordByFilter(schema.ColTools, "slug = {:slug}", dbx.Params{"slug": strings.ToLower(strings.TrimSpace(slug))})
 }
 
 // ListVersions returns all versions of a tool ordered newest first (requires manage access).
-func (s *Service) ListVersions(slug string, actor *auth.Actor) ([]VersionDTO, error) {
+func (s *CatalogService) ListVersions(slug string, actor *auth.Actor) ([]VersionDTO, error) {
 	toolRec, err := s.RequireManage(slug, actor)
 	if err != nil {
 		return nil, err
@@ -287,7 +287,7 @@ func (s *Service) ListVersions(slug string, actor *auth.Actor) ([]VersionDTO, er
 	if err != nil {
 		return nil, err
 	}
-	viewsByVer, openFBByVer := s.versionStatsMap(normSlug)
+	viewsByVer, openFBByVer := s.svc.versionStatsMap(normSlug)
 	out := make([]VersionDTO, 0, len(records))
 	for _, r := range records {
 		dto := s.versionRecordToDTO(r, activeVer, false)
@@ -299,17 +299,17 @@ func (s *Service) ListVersions(slug string, actor *auth.Actor) ([]VersionDTO, er
 }
 
 // GetVersion returns one version record for a tool (version <= 0 means active version).
-func (s *Service) GetVersion(slug string, version int) (*core.Record, *core.Record, error) {
+func (s *CatalogService) GetVersion(slug string, version int) (*core.Record, *core.Record, error) {
 	toolRec, verRec, _, err := s.getVersionCached(slug, version, false)
 	return toolRec, verRec, err
 }
 
 // GetVersionAndManifest returns tool record, version record, and parsed manifest using the short-TTL version cache.
-func (s *Service) GetVersionAndManifest(slug string, version int) (*core.Record, *core.Record, map[string]cas.FileEntry, error) {
+func (s *CatalogService) GetVersionAndManifest(slug string, version int) (*core.Record, *core.Record, map[string]cas.FileEntry, error) {
 	return s.getVersionCached(slug, version, true)
 }
 
-func (s *Service) getVersionCached(slug string, version int, withManifest bool) (*core.Record, *core.Record, map[string]cas.FileEntry, error) {
+func (s *CatalogService) getVersionCached(slug string, version int, withManifest bool) (*core.Record, *core.Record, map[string]cas.FileEntry, error) {
 	normSlug := strings.ToLower(strings.TrimSpace(slug))
 	cacheVer := version
 	if cacheVer <= 0 {
@@ -401,7 +401,7 @@ func ParseManifest(verRec *core.Record) (map[string]cas.FileEntry, error) {
 	return manifest, nil
 }
 
-func (s *Service) recordToToolDTO(rec *core.Record, canManage bool, includeOwnerEmail bool) ToolDTO {
+func (s *CatalogService) recordToToolDTO(rec *core.Record, canManage bool, includeOwnerEmail bool) ToolDTO {
 	dtos := s.buildToolDTOs([]*core.Record{rec}, []bool{canManage}, includeOwnerEmail)
 	return dtos[0]
 }
@@ -442,7 +442,7 @@ type batchToolStats struct {
 	openFeedback map[string]int
 }
 
-func (s *Service) buildToolDTOs(records []*core.Record, canManageFlags []bool, includeOwnerEmail bool) []ToolDTO {
+func (s *CatalogService) buildToolDTOs(records []*core.Record, canManageFlags []bool, includeOwnerEmail bool) []ToolDTO {
 	if len(records) == 0 {
 		return []ToolDTO{}
 	}
@@ -464,12 +464,12 @@ func (s *Service) buildToolDTOs(records []*core.Record, canManageFlags []bool, i
 	}
 
 	stats := s.collectBatchToolStats(activePairs, manageSlugs)
-	wsBriefs := s.batchWorkspaceBriefs(wsIDs)
+	wsBriefs := s.svc.batchWorkspaceBriefs(wsIDs)
 	out := make([]ToolDTO, len(records))
 	for i, rec := range records {
 		canManage := i < len(canManageFlags) && canManageFlags[i]
 		dto := projectToolDTO(rec, canManage, includeOwnerEmail, stats)
-		dto.CanonicalURL = s.ResolveToolURL(dto.Slug)
+		dto.CanonicalURL = s.svc.ResolveToolURL(dto.Slug)
 		if dto.WorkspaceID != "" {
 			if b, ok := wsBriefs[dto.WorkspaceID]; ok {
 				dto.WorkspaceSlug = b.slug
@@ -572,7 +572,7 @@ func projectToolDTO(rec *core.Record, canManage bool, includeOwnerEmail bool, st
 	return dto
 }
 
-func (s *Service) collectBatchToolStats(activePairs []slugVersionPair, manageSlugs []string) batchToolStats {
+func (s *CatalogService) collectBatchToolStats(activePairs []slugVersionPair, manageSlugs []string) batchToolStats {
 	stats := batchToolStats{}
 	if s == nil || s.app == nil || s.app.DB() == nil {
 		return stats
@@ -607,7 +607,7 @@ func buildSlugInClause(prefix string, slugs []string) (string, dbx.Params) {
 	return strings.Join(placeholders, ","), params
 }
 
-func (s *Service) queryActiveVersionMetaBatch(pairs []slugVersionPair) map[string]activeVersionMeta {
+func (s *CatalogService) queryActiveVersionMetaBatch(pairs []slugVersionPair) map[string]activeVersionMeta {
 	out := make(map[string]activeVersionMeta, len(pairs))
 	type row struct {
 		ToolSlug         string `db:"tool_slug"`
@@ -655,7 +655,7 @@ func (s *Service) queryActiveVersionMetaBatch(pairs []slugVersionPair) map[strin
 	return out
 }
 
-func (s *Service) querySlugCountBatch(tableName, extraWhere string, slugs []string) map[string]int {
+func (s *CatalogService) querySlugCountBatch(tableName, extraWhere string, slugs []string) map[string]int {
 	out := make(map[string]int, len(slugs))
 	type row struct {
 		ToolSlug string `db:"tool_slug"`
@@ -684,7 +684,7 @@ func (s *Service) querySlugCountBatch(tableName, extraWhere string, slugs []stri
 	return out
 }
 
-func (s *Service) queryTableRowStatsBatch(slugs []string) (map[string]int, map[string]int) {
+func (s *CatalogService) queryTableRowStatsBatch(slugs []string) (map[string]int, map[string]int) {
 	tableCounts := make(map[string]int, len(slugs))
 	rowCounts := make(map[string]int, len(slugs))
 	type row struct {
@@ -716,7 +716,7 @@ func (s *Service) queryTableRowStatsBatch(slugs []string) (map[string]int, map[s
 	return tableCounts, rowCounts
 }
 
-func (s *Service) queryAnalyticsDailyBatch(slugs []string, startDay string) (map[string]int, map[string]int) {
+func (s *CatalogService) queryAnalyticsDailyBatch(slugs []string, startDay string) (map[string]int, map[string]int) {
 	views := make(map[string]int, len(slugs))
 	interactions := make(map[string]int, len(slugs))
 	type row struct {
@@ -749,7 +749,7 @@ func (s *Service) queryAnalyticsDailyBatch(slugs []string, startDay string) (map
 	return views, interactions
 }
 
-func (s *Service) queryAnalyticsUVBatch(slugs []string, startDay string) map[string]int {
+func (s *CatalogService) queryAnalyticsUVBatch(slugs []string, startDay string) map[string]int {
 	uvs := make(map[string]int, len(slugs))
 	type row struct {
 		ToolSlug string `db:"tool_slug"`
@@ -779,9 +779,9 @@ func (s *Service) queryAnalyticsUVBatch(slugs []string, startDay string) map[str
 	return uvs
 }
 
-func (s *Service) versionRecordToDTO(rec *core.Record, activeVersion int, includeManifest bool) VersionDTO {
+func (s *CatalogService) versionRecordToDTO(rec *core.Record, activeVersion int, includeManifest bool) VersionDTO {
 	dto := recordToVersionDTO(rec, activeVersion, includeManifest)
-	dto.CanonicalURL = s.ResolveVersionURL(dto.ToolSlug, dto.Version)
+	dto.CanonicalURL = s.svc.ResolveVersionURL(dto.ToolSlug, dto.Version)
 	return dto
 }
 
@@ -843,7 +843,7 @@ type BundleExport struct {
 }
 
 // ExportVersionBundle exports the raw un-injected source bundle for a tool version (requires manage access).
-func (s *Service) ExportVersionBundle(slug string, version int, actor *auth.Actor, forceZip bool) (*BundleExport, error) {
+func (s *CatalogService) ExportVersionBundle(slug string, version int, actor *auth.Actor, forceZip bool) (*BundleExport, error) {
 	toolRec, err := s.RequireManage(slug, actor)
 	if err != nil {
 		return nil, err

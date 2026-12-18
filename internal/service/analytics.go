@@ -301,14 +301,14 @@ func newAnalyticsBuffer() *analyticsBuffer {
 	}
 }
 
-func (s *Service) ensureAnalyticsBufferLocked() {
+func (s *OpsWebhookService) ensureAnalyticsBufferLocked() {
 	if s.analyticsBuf == nil {
 		s.analyticsBuf = newAnalyticsBuffer()
 	}
 }
 
 // PendingAnalyticsCount returns the number of aggregated counter and visitor entries waiting to be flushed.
-func (s *Service) PendingAnalyticsCount() int {
+func (s *OpsWebhookService) PendingAnalyticsCount() int {
 	s.analyticsBufMu.Lock()
 	defer s.analyticsBufMu.Unlock()
 	if s.analyticsBuf == nil {
@@ -318,7 +318,7 @@ func (s *Service) PendingAnalyticsCount() int {
 }
 
 // RecordPageViewAsync buffers a page view and unique visitor in memory for batched persistence.
-func (s *Service) RecordPageViewAsync(slug string, version int, visitorHash string) {
+func (s *OpsWebhookService) RecordPageViewAsync(slug string, version int, visitorHash string) {
 	norm := strings.ToLower(strings.TrimSpace(slug))
 	if norm == "" {
 		return
@@ -346,12 +346,12 @@ func (s *Service) RecordPageViewAsync(slug string, version int, visitorHash stri
 }
 
 // RecordEventAsync buffers an interaction event (e.g. data_write or custom event) in memory for batched persistence.
-func (s *Service) RecordEventAsync(slug string, version int, eventName string) {
+func (s *OpsWebhookService) RecordEventAsync(slug string, version int, eventName string) {
 	s.RecordEventWithPropsAsync(slug, version, eventName, nil)
 }
 
 // RecordEventWithPropsAsync buffers an interaction event and optional sanitized structured props for batched persistence.
-func (s *Service) RecordEventWithPropsAsync(slug string, version int, eventName string, rawProps map[string]any) {
+func (s *OpsWebhookService) RecordEventWithPropsAsync(slug string, version int, eventName string, rawProps map[string]any) {
 	norm := strings.ToLower(strings.TrimSpace(slug))
 	ev := strings.TrimSpace(eventName)
 	if norm == "" || ValidateEventName(ev) != nil {
@@ -420,7 +420,7 @@ func (s *Service) RecordEventWithPropsAsync(slug string, version int, eventName 
 }
 
 // FlushAnalytics atomically swaps the pending in-memory analytics buffer and writes aggregated deltas to SQLite.
-func (s *Service) FlushAnalytics() error {
+func (s *OpsWebhookService) FlushAnalytics() error {
 	if s.app == nil || !s.app.IsBootstrapped() {
 		return nil
 	}
@@ -621,7 +621,7 @@ type toolWindowSummary struct {
 	openFeedback int
 }
 
-func (s *Service) toolSummary(slug string, days int) toolWindowSummary {
+func (s *OpsWebhookService) toolSummary(slug string, days int) toolWindowSummary {
 	var out toolWindowSummary
 	_, _, startDay := dateRangeShanghai(days)
 
@@ -669,7 +669,7 @@ func (s *Service) toolSummary(slug string, days int) toolWindowSummary {
 	return out
 }
 
-func (s *Service) versionStatsMap(slug string) (viewsByVer map[int]int, openFeedbackByVer map[int]int) {
+func (s *OpsWebhookService) versionStatsMap(slug string) (viewsByVer map[int]int, openFeedbackByVer map[int]int) {
 	viewsByVer = make(map[int]int)
 	openFeedbackByVer = make(map[int]int)
 
@@ -702,15 +702,15 @@ func (s *Service) versionStatsMap(slug string) (viewsByVer map[int]int, openFeed
 }
 
 // GetToolAnalytics aggregates daily trends, per-version stats, and event breakdown for a tool.
-func (s *Service) GetToolAnalytics(slug string, days int) (*ToolAnalyticsResponse, error) {
+func (s *OpsWebhookService) GetToolAnalytics(slug string, days int) (*ToolAnalyticsResponse, error) {
 	return s.GetToolAnalyticsWithOptions(slug, ToolAnalyticsQuery{Days: days})
 }
 
 // GetToolAnalyticsWithOptions aggregates daily trends, per-version stats, and optional grouped property breakdowns.
-func (s *Service) GetToolAnalyticsWithOptions(slug string, q ToolAnalyticsQuery) (*ToolAnalyticsResponse, error) {
+func (s *OpsWebhookService) GetToolAnalyticsWithOptions(slug string, q ToolAnalyticsQuery) (*ToolAnalyticsResponse, error) {
 	_ = s.FlushAnalytics()
 
-	toolRec, err := s.FindToolRecord(slug)
+	toolRec, err := s.svc.FindToolRecord(slug)
 	if err != nil {
 		return nil, err
 	}
@@ -1015,13 +1015,13 @@ func (s *Service) GetToolAnalyticsWithOptions(slug string, q ToolAnalyticsQuery)
 }
 
 // GetConsoleOverview aggregates creator console metrics across all manageable tools.
-func (s *Service) GetConsoleOverview(actor *auth.Actor, days int) (*ConsoleOverviewResponse, error) {
+func (s *OpsWebhookService) GetConsoleOverview(actor *auth.Actor, days int) (*ConsoleOverviewResponse, error) {
 	if actor == nil {
 		return nil, fmt.Errorf("%w: authentication required", ErrForbidden)
 	}
 	_ = s.FlushAnalytics()
-	_, _ = s.EnsureUserProfile(actor, "")
-	quota, _ := s.ResolveUserQuota(actor)
+	_, _ = s.svc.EnsureUserProfile(actor, "")
+	quota, _ := s.svc.ResolveUserQuota(actor)
 	days, _, startDay := dateRangeShanghai(days)
 
 	var (
@@ -1051,10 +1051,10 @@ func (s *Service) GetConsoleOverview(actor *auth.Actor, days int) (*ConsoleOverv
 		if strings.TrimSpace(actor.WorkspaceID) != "" && !actor.AllowsWorkspace(rec.GetString("workspace_id")) {
 			continue
 		}
-		if !s.CanManageTool(actor, rec) {
+		if !s.svc.CanManageTool(actor, rec) {
 			continue
 		}
-		dto := s.recordToToolDTO(rec, true, actor.IsAdmin)
+		dto := s.svc.recordToToolDTO(rec, true, actor.IsAdmin)
 		slug := dto.Slug
 		toolNames[slug] = dto.Name
 

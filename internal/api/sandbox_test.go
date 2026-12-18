@@ -171,7 +171,7 @@ func newTestSandboxEnv(t *testing.T) (*service.Service, *token.Signer, *http.Ser
 	if err != nil {
 		t.Fatalf("cas new: %v", err)
 	}
-	svc := service.New(app, casStore)
+	svc := service.NewWithOptions(app, casStore, service.OptionsFromConfig(cfg, URLResolver{}))
 	signer := token.NewSigner(cfg.Secret)
 	srv := NewSandboxServer(":0", svc, signer, "app.toolbay.kapukapu.cn", "https://toolbay.kapukapu.cn", nil)
 	return svc, signer, srv
@@ -408,7 +408,7 @@ func TestCustomDomainRoutingAndDataIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("cas new: %v", err)
 	}
-	svc := service.New(app, casStore)
+	svc := service.NewWithOptions(app, casStore, service.OptionsFromConfig(cfg, URLResolver{}))
 	signer := token.NewSigner(cfg.Secret)
 	srv := NewSandboxServer(":0", svc, signer, "app.toolbay.kapukapu.cn", "https://toolbay.kapukapu.cn", cfg.CustomDomains)
 
@@ -607,10 +607,11 @@ func TestManagementLifecycleRemixAndDeleteGuardRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("cas new: %v", err)
 	}
-	svc := service.New(app, casStore)
+	svc := service.NewWithOptions(app, casStore, service.OptionsFromConfig(cfg, URLResolver{}))
 	svc.ConfigureQuotas(cfg.MaxToolsPerUser, cfg.MaxVersionsPerTool, cfg.RequireInviteCode)
 	authProvider := auth.NewProvider(app, "")
 	signer := token.NewSigner(cfg.Secret)
+	authProvider.SetSessionSigner(signer)
 
 	router, err := apis.NewRouter(app)
 	if err != nil {
@@ -889,9 +890,10 @@ func TestAdminMaintenanceEndpoints(t *testing.T) {
 	if err != nil {
 		t.Fatalf("cas new: %v", err)
 	}
-	svc := service.New(app, casStore)
+	svc := service.NewWithOptions(app, casStore, service.OptionsFromConfig(cfg, URLResolver{}))
 	authProvider := auth.NewProvider(app, "")
 	signer := token.NewSigner(cfg.Secret)
+	authProvider.SetSessionSigner(signer)
 
 	router, err := apis.NewRouter(app)
 	if err != nil {
@@ -1364,9 +1366,10 @@ func TestStudioSEORoutesSSRAndPublishAllowIndex(t *testing.T) {
 	if err != nil {
 		t.Fatalf("cas new: %v", err)
 	}
-	svc := service.New(app, casStore)
+	svc := service.NewWithOptions(app, casStore, service.OptionsFromConfig(cfg, URLResolver{}))
 	authProvider := auth.NewProvider(app, "")
 	signer := token.NewSigner(cfg.Secret)
+	authProvider.SetSessionSigner(signer)
 
 	r, err := apis.NewRouter(app)
 	if err != nil {
@@ -1667,10 +1670,11 @@ func makeAPITestEnv(t *testing.T) (*service.Service, *auth.Provider, *token.Sign
 	if err != nil {
 		t.Fatalf("cas new: %v", err)
 	}
-	svc := service.New(app, casStore)
+	svc := service.NewWithOptions(app, casStore, service.OptionsFromConfig(cfg, URLResolver{}))
 	svc.ConfigureQuotas(cfg.MaxToolsPerUser, cfg.MaxVersionsPerTool, cfg.RequireInviteCode)
 	authProvider := auth.NewProvider(app, "")
 	signer := token.NewSigner(cfg.Secret)
+	authProvider.SetSessionSigner(signer)
 
 	r, err := apis.NewRouter(app)
 	if err != nil {
@@ -2591,9 +2595,10 @@ func TestSafeGitHubProxyAndSandboxRouting(t *testing.T) {
 	if err != nil {
 		t.Fatalf("cas new: %v", err)
 	}
-	svc := service.New(app, casStore)
+	svc := service.NewWithOptions(app, casStore, service.OptionsFromConfig(cfg, URLResolver{}))
 	authProvider := auth.NewProvider(app, "")
 	signer := token.NewSigner(cfg.Secret)
+	authProvider.SetSessionSigner(signer)
 
 	r, _ := apis.NewRouter(app)
 	RegisterManagementRoutes(r, svc, authProvider, signer, cfg)

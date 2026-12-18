@@ -3,6 +3,7 @@ package service
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
@@ -44,7 +45,7 @@ type CreateAPITokenResult struct {
 }
 
 // ListAPITokens lists API tokens visible to actor (admins see all, users see their own).
-func (s *Service) ListAPITokens(actor *auth.Actor) ([]APITokenDTO, error) {
+func (s *WorkspaceService) ListAPITokens(actor *auth.Actor) ([]APITokenDTO, error) {
 	if actor == nil || actor.IsScopedToken() || strings.TrimSpace(actor.WorkspaceID) != "" {
 		return nil, ErrForbidden
 	}
@@ -89,17 +90,17 @@ func (s *Service) ListAPITokens(actor *auth.Actor) ([]APITokenDTO, error) {
 }
 
 // CreateAPIToken generates and persists a hashed API token bound to actor.
-func (s *Service) CreateAPIToken(name string, scopes []string, actor *auth.Actor) (*CreateAPITokenResult, error) {
+func (s *WorkspaceService) CreateAPIToken(name string, scopes []string, actor *auth.Actor) (*CreateAPITokenResult, error) {
 	return s.CreateAPITokenWithOptions(name, scopes, nil, actor)
 }
 
 // CreateAPITokenWithOptions generates and persists a hashed API token with optional scope and slug restrictions.
-func (s *Service) CreateAPITokenWithOptions(name string, scopes, allowedSlugs []string, actor *auth.Actor) (*CreateAPITokenResult, error) {
+func (s *WorkspaceService) CreateAPITokenWithOptions(name string, scopes, allowedSlugs []string, actor *auth.Actor) (*CreateAPITokenResult, error) {
 	return s.CreateAPITokenWithWorkspace(name, scopes, allowedSlugs, "", actor)
 }
 
 // CreateAPITokenWithWorkspace generates and persists a hashed API token with optional scope, slug, and workspace restrictions.
-func (s *Service) CreateAPITokenWithWorkspace(name string, scopes, allowedSlugs []string, workspaceRef string, actor *auth.Actor) (*CreateAPITokenResult, error) {
+func (s *WorkspaceService) CreateAPITokenWithWorkspace(name string, scopes, allowedSlugs []string, workspaceRef string, actor *auth.Actor) (*CreateAPITokenResult, error) {
 	if actor == nil || actor.IsScopedToken() || strings.TrimSpace(actor.WorkspaceID) != "" {
 		return nil, ErrForbidden
 	}
@@ -134,7 +135,7 @@ func (s *Service) CreateAPITokenWithWorkspace(name string, scopes, allowedSlugs 
 		if _, exists := seenSlugs[norm]; exists {
 			continue
 		}
-		toolRec, err := s.RequireManage(norm, actor)
+		toolRec, err := s.svc.RequireManage(norm, actor)
 		if err != nil {
 			return nil, err
 		}
@@ -218,7 +219,7 @@ func normalizeTokenScopes(rawScopes []string, isSlugScoped bool) ([]string, erro
 }
 
 // DeleteAPIToken revokes an API token if actor owns it or is admin.
-func (s *Service) DeleteAPIToken(id string, actor *auth.Actor) error {
+func (s *WorkspaceService) DeleteAPIToken(id string, actor *auth.Actor) error {
 	if actor == nil || actor.IsScopedToken() || strings.TrimSpace(actor.WorkspaceID) != "" {
 		return ErrForbidden
 	}
@@ -233,7 +234,7 @@ func (s *Service) DeleteAPIToken(id string, actor *auth.Actor) error {
 }
 
 // ValidateAPIToken verifies a `tb_...` bearer token, updates last_used_at, and returns its owner Actor.
-func (s *Service) ValidateAPIToken(raw string) (*auth.Actor, error) {
+func (s *WorkspaceService) ValidateAPIToken(raw string) (*auth.Actor, error) {
 	trimmed := strings.TrimSpace(raw)
 	if !strings.HasPrefix(trimmed, "tb_") {
 		return nil, fmt.Errorf("%w: invalid token prefix", ErrUnauthorized)
@@ -297,4 +298,10 @@ func (s *Service) ValidateAPIToken(raw string) (*auth.Actor, error) {
 		AllowedSlugs: allowedSlugs,
 		WorkspaceID:  strings.TrimSpace(rec.GetString("workspace_id")),
 	}, nil
+}
+
+// TouchTokenLastUsed updates last_used_at timestamp on an API token record.
+func (s *WorkspaceService) TouchTokenLastUsed(rec *core.Record) {
+	rec.Set("last_used_at", time.Now().UTC().Format(time.RFC3339))
+	_ = s.app.Save(rec)
 }

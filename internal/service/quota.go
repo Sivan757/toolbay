@@ -114,7 +114,7 @@ type UpdateUserProfileQuotaInput struct {
 }
 
 // GetRuntimeSettings returns runtime quota/invite settings from tb_settings or configured defaults.
-func (s *Service) GetRuntimeSettings() RuntimeSettings {
+func (s *IdentityQuotaService) GetRuntimeSettings() RuntimeSettings {
 	defaults := RuntimeSettings{
 		RequireInvite:      s.defaultRequireInvite,
 		DefaultMaxTools:    s.defaultMaxTools,
@@ -145,7 +145,7 @@ func (s *Service) GetRuntimeSettings() RuntimeSettings {
 }
 
 // UpdateRuntimeSettings persists updated global runtime settings into tb_settings.
-func (s *Service) UpdateRuntimeSettings(in UpdateRuntimeSettingsInput) (RuntimeSettings, error) {
+func (s *IdentityQuotaService) UpdateRuntimeSettings(in UpdateRuntimeSettingsInput) (RuntimeSettings, error) {
 	if in.DefaultMaxTools != nil && *in.DefaultMaxTools < 0 {
 		return RuntimeSettings{}, fmt.Errorf("%w: default_max_tools 不能为负数（0 表示不限）", ErrValidation)
 	}
@@ -184,12 +184,12 @@ func (s *Service) UpdateRuntimeSettings(in UpdateRuntimeSettingsInput) (RuntimeS
 	if err := s.app.Save(rec); err != nil {
 		return RuntimeSettings{}, err
 	}
-	s.BumpCatalogVersion()
+	s.svc.BumpCatalogVersion()
 	return cur, nil
 }
 
 // EnsureUserProfile upserts a tb_user_profiles record for an actor and records invite attribution once.
-func (s *Service) EnsureUserProfile(actor *auth.Actor, invitedByCode string) (*core.Record, error) {
+func (s *IdentityQuotaService) EnsureUserProfile(actor *auth.Actor, invitedByCode string) (*core.Record, error) {
 	if !actor.HasUserProfile() {
 		return nil, nil
 	}
@@ -288,7 +288,7 @@ func (s *Service) EnsureUserProfile(actor *auth.Actor, invitedByCode string) (*c
 }
 
 // RecordTermsAcceptance records the timestamp and version when a user accepts the platform disclaimer.
-func (s *Service) RecordTermsAcceptance(actor *auth.Actor, version string) error {
+func (s *IdentityQuotaService) RecordTermsAcceptance(actor *auth.Actor, version string) error {
 	rec, err := s.EnsureUserProfile(actor, "")
 	if err != nil || rec == nil {
 		return err
@@ -303,7 +303,7 @@ func (s *Service) RecordTermsAcceptance(actor *auth.Actor, version string) error
 }
 
 // ResolveUserQuota computes effective tool/version caps and current tool count for actor.
-func (s *Service) ResolveUserQuota(actor *auth.Actor) (QuotaSummary, error) {
+func (s *IdentityQuotaService) ResolveUserQuota(actor *auth.Actor) (QuotaSummary, error) {
 	if actor == nil {
 		return QuotaSummary{}, fmt.Errorf("%w: authentication required", ErrUnauthorized)
 	}
@@ -342,7 +342,7 @@ func (s *Service) ResolveUserQuota(actor *auth.Actor) (QuotaSummary, error) {
 }
 
 // ValidateInviteCode checks that an invite code exists, is enabled, unexpired, and has remaining uses.
-func (s *Service) ValidateInviteCode(rawCode string) (string, error) {
+func (s *IdentityQuotaService) ValidateInviteCode(rawCode string) (string, error) {
 	norm := normalizeInviteCode(rawCode)
 	if norm == "" {
 		return "", errors.New("请输入有效的邀请码")
@@ -368,7 +368,7 @@ func (s *Service) ValidateInviteCode(rawCode string) (string, error) {
 }
 
 // ConsumeInviteCode atomically verifies availability and increments used_count on an invite code.
-func (s *Service) ConsumeInviteCode(normCode string) error {
+func (s *IdentityQuotaService) ConsumeInviteCode(normCode string) error {
 	norm := normalizeInviteCode(normCode)
 	if norm == "" {
 		return errors.New("请输入有效的邀请码")
@@ -395,7 +395,7 @@ func (s *Service) ConsumeInviteCode(normCode string) error {
 }
 
 // ListInviteCodes returns all invite codes together with attributed registered users.
-func (s *Service) ListInviteCodes() ([]InviteCodeItem, error) {
+func (s *IdentityQuotaService) ListInviteCodes() ([]InviteCodeItem, error) {
 	records, err := s.app.FindRecordsByFilter(schema.ColInviteCodes, "", "-created", 500, 0)
 	if err != nil {
 		return nil, err
@@ -431,7 +431,7 @@ func (s *Service) ListInviteCodes() ([]InviteCodeItem, error) {
 }
 
 // CreateInviteCode creates a new invite code (auto-generating TB-XXXXXX if code is omitted).
-func (s *Service) CreateInviteCode(in CreateInviteCodeInput, createdBy string) (*InviteCodeItem, error) {
+func (s *IdentityQuotaService) CreateInviteCode(in CreateInviteCodeInput, createdBy string) (*InviteCodeItem, error) {
 	maxUses := 1
 	if in.MaxUses != nil {
 		if *in.MaxUses < 0 {
@@ -490,7 +490,7 @@ func (s *Service) CreateInviteCode(in CreateInviteCodeInput, createdBy string) (
 }
 
 // UpdateInviteCode updates enabled status, max_uses, or note for an invite code.
-func (s *Service) UpdateInviteCode(id string, in UpdateInviteCodeInput) (*InviteCodeItem, error) {
+func (s *IdentityQuotaService) UpdateInviteCode(id string, in UpdateInviteCodeInput) (*InviteCodeItem, error) {
 	rec, err := s.app.FindRecordById(schema.ColInviteCodes, strings.TrimSpace(id))
 	if err != nil {
 		return nil, err
@@ -517,7 +517,7 @@ func (s *Service) UpdateInviteCode(id string, in UpdateInviteCodeInput) (*Invite
 }
 
 // DeleteInviteCode removes an invite code by record ID.
-func (s *Service) DeleteInviteCode(id string) error {
+func (s *IdentityQuotaService) DeleteInviteCode(id string) error {
 	rec, err := s.app.FindRecordById(schema.ColInviteCodes, strings.TrimSpace(id))
 	if err != nil {
 		return err
@@ -526,7 +526,7 @@ func (s *Service) DeleteInviteCode(id string) error {
 }
 
 // ListUserProfiles returns all tracked user profiles with tool counts and effective quotas.
-func (s *Service) ListUserProfiles() ([]AdminUserProfile, error) {
+func (s *IdentityQuotaService) ListUserProfiles() ([]AdminUserProfile, error) {
 	settings := s.GetRuntimeSettings()
 	records, err := s.app.FindRecordsByFilter(schema.ColUserProfiles, "", "-created", 1000, 0)
 	if err != nil {
@@ -551,7 +551,7 @@ func (s *Service) ListUserProfiles() ([]AdminUserProfile, error) {
 }
 
 // UpdateUserProfileQuota updates per-user max_tools, max_versions, and can_invite overrides.
-func (s *Service) UpdateUserProfileQuota(userID string, in UpdateUserProfileQuotaInput) (*AdminUserProfile, error) {
+func (s *IdentityQuotaService) UpdateUserProfileQuota(userID string, in UpdateUserProfileQuotaInput) (*AdminUserProfile, error) {
 	uid := strings.TrimSpace(userID)
 	if uid == "" {
 		return nil, fmt.Errorf("%w: userId is required", ErrValidation)
@@ -613,7 +613,7 @@ func (s *Service) UpdateUserProfileQuota(userID string, in UpdateUserProfileQuot
 }
 
 // PruneOldVersions deletes oldest non-active versions for a tool until at most maxVersions remain.
-func (s *Service) PruneOldVersions(slug string, activeVersion int, maxVersions int) error {
+func (s *IdentityQuotaService) PruneOldVersions(slug string, activeVersion int, maxVersions int) error {
 	if maxVersions <= 0 {
 		return nil
 	}
@@ -645,12 +645,12 @@ func (s *Service) PruneOldVersions(slug string, activeVersion int, maxVersions i
 		remaining--
 	}
 	if deletedAny {
-		s.BumpCatalogVersion()
+		s.svc.BumpCatalogVersion()
 	}
 	return nil
 }
 
-func (s *Service) backfillMissingUserProfile(uid string) (*core.Record, error) {
+func (s *IdentityQuotaService) backfillMissingUserProfile(uid string) (*core.Record, error) {
 	var email, name string
 	found := false
 
@@ -673,7 +673,7 @@ func (s *Service) backfillMissingUserProfile(uid string) (*core.Record, error) {
 	return s.EnsureUserProfile(&auth.Actor{ID: uid, Email: email, Name: name}, "")
 }
 
-func (s *Service) usersForInviteCode(code string) []InviteCodeUser {
+func (s *IdentityQuotaService) usersForInviteCode(code string) []InviteCodeUser {
 	norm := normalizeInviteCode(code)
 	if norm == "" {
 		return []InviteCodeUser{}

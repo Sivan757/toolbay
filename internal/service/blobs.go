@@ -322,7 +322,7 @@ func blobLatestURL(baseURL, normSlug, pkgID, filename string) string {
 }
 
 // UploadBlobRelease validates, stores in CAS, and persists a new immutable blob release for a package.
-func (s *Service) UploadBlobRelease(
+func (s *RuntimeDataService) UploadBlobRelease(
 	slug, packageID, version, filename string,
 	data []byte,
 	changelog, description string,
@@ -350,7 +350,7 @@ func (s *Service) UploadBlobRelease(
 		return nil, fmt.Errorf("%w: description exceeds max length of 500 characters", ErrValidation)
 	}
 
-	toolRec, err := s.FindToolRecord(slug)
+	toolRec, err := s.svc.FindToolRecord(slug)
 	if err != nil {
 		return nil, err
 	}
@@ -363,7 +363,7 @@ func (s *Service) UploadBlobRelease(
 		return nil, fmt.Errorf("%w: tool is archived or data_readonly", ErrForbidden)
 	}
 
-	normFilename, mimeType, err := ValidateBlobArchive(filename, data, s.MaxBlobBytes())
+	normFilename, mimeType, err := ValidateBlobArchive(filename, data, s.svc.MaxBlobBytes())
 	if err != nil {
 		return nil, err
 	}
@@ -375,7 +375,7 @@ func (s *Service) UploadBlobRelease(
 	if err != nil {
 		return nil, err
 	}
-	maxTotal := s.MaxBlobTotalBytes()
+	maxTotal := s.svc.MaxBlobTotalBytes()
 	if usedBytes+int64(len(data)) > maxTotal {
 		return nil, fmt.Errorf("%w: total blob storage limit exceeded (%d MB)", ErrQuotaExceeded, maxTotal/(1024*1024))
 	}
@@ -473,7 +473,7 @@ func (s *Service) UploadBlobRelease(
 }
 
 // DeleteBlobRelease removes one release of a blob package and updates or removes the package record.
-func (s *Service) DeleteBlobRelease(slug, packageID, version string, actor *auth.Actor, visitor *VisitorIdentity) error {
+func (s *RuntimeDataService) DeleteBlobRelease(slug, packageID, version string, actor *auth.Actor, visitor *VisitorIdentity) error {
 	pkgID, err := ValidateBlobPackageID(packageID)
 	if err != nil {
 		return err
@@ -483,7 +483,7 @@ func (s *Service) DeleteBlobRelease(slug, packageID, version string, actor *auth
 		return err
 	}
 
-	toolRec, err := s.FindToolRecord(slug)
+	toolRec, err := s.svc.FindToolRecord(slug)
 	if err != nil {
 		return err
 	}
@@ -498,7 +498,7 @@ func (s *Service) DeleteBlobRelease(slug, packageID, version string, actor *auth
 		return err
 	}
 
-	isManager := actor != nil && s.CanManageTool(actor, toolRec)
+	isManager := actor != nil && s.svc.CanManageTool(actor, toolRec)
 	isVisitorOwner := visitor != nil && strings.TrimSpace(visitor.ID) != "" &&
 		(pkgRec.GetString("owner_id") == visitor.ID ||
 			(toolRec.GetString("owner_id") != "" && toolRec.GetString("owner_id") == visitor.ID))
@@ -543,8 +543,8 @@ func (s *Service) DeleteBlobRelease(slug, packageID, version string, actor *auth
 }
 
 // ListToolBlobs returns all blob packages and their releases for a tool.
-func (s *Service) ListToolBlobs(slug, baseURL string) ([]BlobPackageSummaryDTO, error) {
-	toolRec, err := s.FindToolRecord(slug)
+func (s *RuntimeDataService) ListToolBlobs(slug, baseURL string) ([]BlobPackageSummaryDTO, error) {
+	toolRec, err := s.svc.FindToolRecord(slug)
 	if err != nil {
 		return nil, err
 	}
@@ -619,12 +619,12 @@ func (s *Service) ListToolBlobs(slug, baseURL string) ([]BlobPackageSummaryDTO, 
 }
 
 // GetBlobPackageVersions returns the public versions.json metadata for one package.
-func (s *Service) GetBlobPackageVersions(slug, packageID, baseURL string) (*BlobVersionsResponse, error) {
+func (s *RuntimeDataService) GetBlobPackageVersions(slug, packageID, baseURL string) (*BlobVersionsResponse, error) {
 	pkgID, err := ValidateBlobPackageID(packageID)
 	if err != nil {
 		return nil, err
 	}
-	toolRec, err := s.FindToolRecord(slug)
+	toolRec, err := s.svc.FindToolRecord(slug)
 	if err != nil {
 		return nil, err
 	}
@@ -687,12 +687,12 @@ func (s *Service) GetBlobPackageVersions(slug, packageID, baseURL string) (*Blob
 }
 
 // GetBlobReleaseRecord resolves a blob package and release record (supporting "latest").
-func (s *Service) GetBlobReleaseRecord(slug, packageID, version string) (*core.Record, *core.Record, error) {
+func (s *RuntimeDataService) GetBlobReleaseRecord(slug, packageID, version string) (*core.Record, *core.Record, error) {
 	pkgID, err := ValidateBlobPackageID(packageID)
 	if err != nil {
 		return nil, nil, err
 	}
-	toolRec, err := s.FindToolRecord(slug)
+	toolRec, err := s.svc.FindToolRecord(slug)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -732,7 +732,7 @@ func (s *Service) GetBlobReleaseRecord(slug, packageID, version string) (*core.R
 	return pkgRec, relRec, nil
 }
 
-func (s *Service) totalBlobBytesForTool(normSlug string) (int64, error) {
+func (s *RuntimeDataService) totalBlobBytesForTool(normSlug string) (int64, error) {
 	records, err := s.app.FindRecordsByFilter(
 		schema.ColBlobReleases,
 		"tool_slug = {:slug}",

@@ -30,12 +30,7 @@ func RegisterManagementRoutes(
 	oauthStore := oauth.NewStore()
 	limiter := newRateLimiter()
 	antiSpam := NewAntiSpam(cfg.Secret, cfg.TurnstileSiteKey, cfg.TurnstileSecretKey)
-	if authProvider != nil && signer != nil {
-		authProvider.SetSessionSigner(signer)
-	}
-	if svc != nil && cfg != nil {
-		svc.ConfigureOIDC(cfg)
-	}
+
 
 	// Public discovery, skill, and CLI distribution routes
 	r.GET("/.well-known/oauth-authorization-server", func(e *core.RequestEvent) error {

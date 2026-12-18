@@ -42,10 +42,11 @@ func setupManagementTestMux(t *testing.T, allowPrivateWebhooks bool) (http.Handl
 	if err != nil {
 		t.Fatalf("cas new: %v", err)
 	}
-	svc := service.New(app, casStore)
+	svc := service.NewWithOptions(app, casStore, service.OptionsFromConfig(cfg, URLResolver{}))
 	svc.ConfigureWebhooks(cfg.AllowPrivateWebhooks)
 	authProvider := auth.NewProvider(app, "")
 	signer := token.NewSigner(cfg.Secret)
+	authProvider.SetSessionSigner(signer)
 
 	r, _ := apis.NewRouter(app)
 	RegisterManagementRoutes(r, svc, authProvider, signer, cfg)

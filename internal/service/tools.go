@@ -2,7 +2,6 @@ package service
 
 import (
 	"bytes"
-	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -13,20 +12,15 @@ import (
 	_ "golang.org/x/image/webp"
 	"regexp"
 	"strings"
-	"sync"
-	"sync/atomic"
-	"time"
 	"unicode/utf8"
 
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/Sivan757/toolbay/internal/auth"
 	"github.com/Sivan757/toolbay/internal/cas"
-	"github.com/Sivan757/toolbay/internal/events"
 	"github.com/Sivan757/toolbay/internal/scanner"
 	"github.com/Sivan757/toolbay/internal/schema"
 	"github.com/Sivan757/toolbay/internal/token"
-	"github.com/Sivan757/toolbay/internal/urlresolver"
 )
 
 const (
@@ -164,249 +158,6 @@ type UpdateToolInput struct {
 	AllowIndex       *bool             `json:"allow_index"`
 	ProxyAllow       []string          `json:"proxy_allow"`
 	WorkspaceID      *string           `json:"workspace_id"`
-}
-
-// Service coordinates ToolBay tools, immutable versions, data tables, and tokens.
-type Service struct {
-	app                  core.App
-	cas                  *cas.Store
-	analyticsMu          sync.Mutex
-	analyticsBufMu       sync.Mutex
-	analyticsBuf         *analyticsBuffer
-	workerMu             sync.Mutex
-	workerCancel         context.CancelFunc
-	workerWG             sync.WaitGroup
-	gcMu                 sync.RWMutex
-	lastGC               *CASGCReport
-	defaultMaxTools      int
-	defaultMaxVersions   int
-	defaultRequireInvite bool
-	inviteMu             sync.Mutex
-	maxBlobBytes         int64
-	maxBlobTotalBytes    int64
-	blobMu               sync.Mutex
-	rowOpMu              sync.Mutex
-	allowPrivateWebhooks bool
-	webhookQueue         chan webhookJob
-	webhookWorkerMu      sync.Mutex
-	webhookWorkerCancel  context.CancelFunc
-	webhookWorkerWG      sync.WaitGroup
-	catalogVersion       atomic.Uint64
-	versionCacheMu       sync.Mutex
-	versionCache         map[string]*cachedVersionEntry
-	wsMu                 sync.Mutex
-	oidcMu               sync.Mutex
-	oidcSecret           string
-	oidcStudioURL        string
-	oidcSessionTTL       time.Duration
-	oidcClient           *auth.OIDCClient
-	oidcTxs              map[string]oidcAuthTx
-	oidcExchanges        map[string]oidcExchangeEntry
-	eventBus             *events.Bus
-	hookMu               sync.RWMutex
-	eventHookUnsub       func()
-	toolDeleteHook       func(toolID string)
-	urlResolver          urlresolver.Resolver
-}
-
-// New creates a ToolBay Service.
-func New(app core.App, casStore *cas.Store) *Service {
-	s := &Service{
-		app:                  app,
-		cas:                  casStore,
-		analyticsBuf:         newAnalyticsBuffer(),
-		defaultMaxTools:      5,
-		defaultMaxVersions:   3,
-		defaultRequireInvite: false,
-		maxBlobBytes:         DefaultMaxBlobBytes,
-		maxBlobTotalBytes:    DefaultMaxBlobTotalBytes,
-		webhookQueue:         make(chan webhookJob, webhookQueueCapacity),
-		versionCache:         make(map[string]*cachedVersionEntry),
-		eventBus:             events.NewBus(),
-	}
-	s.catalogVersion.Store(1)
-	s.eventBus.Subscribe(s.handleWebhookDomainEvent)
-	return s
-}
-
-// ConfigureURLResolver attaches an immutable canonical URL resolver used to populate ToolDTO and VersionDTO URLs.
-func (s *Service) ConfigureURLResolver(r urlresolver.Resolver) {
-	if s == nil {
-		return
-	}
-	s.hookMu.Lock()
-	s.urlResolver = r
-	s.hookMu.Unlock()
-}
-
-// ResolveToolURL computes the canonical root URL for slug when a URL resolver is configured.
-func (s *Service) ResolveToolURL(slug string) string {
-	if s == nil {
-		return ""
-	}
-	s.hookMu.RLock()
-	r := s.urlResolver
-	s.hookMu.RUnlock()
-	if !r.IsConfigured() {
-		return ""
-	}
-	return r.ToolURL(slug)
-}
-
-// ResolveVersionURL computes the canonical version-pinned URL for slug and version when a URL resolver is configured.
-func (s *Service) ResolveVersionURL(slug string, version int) string {
-	if s == nil {
-		return ""
-	}
-	s.hookMu.RLock()
-	r := s.urlResolver
-	s.hookMu.RUnlock()
-	if !r.IsConfigured() {
-		return ""
-	}
-	return r.VersionURL(slug, version)
-}
-
-// ConfigureWebhooks configures outbound webhook delivery policy.
-func (s *Service) ConfigureWebhooks(allowPrivate bool) {
-	if s == nil {
-		return
-	}
-	s.allowPrivateWebhooks = allowPrivate
-}
-
-// EventBus returns the service's explicit domain event bus for outbound consumers (Webhooks, Notify, audit hooks).
-func (s *Service) EventBus() *events.Bus {
-	if s == nil {
-		return nil
-	}
-	return s.eventBus
-}
-
-// PublishDomainEvent publishes a normalized domain event onto EventBus without coupling callers to specific consumers.
-func (s *Service) PublishDomainEvent(toolID, slug, eventName string, data map[string]any) {
-	if s == nil || s.app == nil || s.eventBus == nil {
-		return
-	}
-	if strings.TrimSpace(toolID) == "" && strings.TrimSpace(slug) != "" {
-		if toolRec, err := s.FindToolRecord(slug); err == nil && toolRec != nil {
-			toolID = toolRec.Id
-			slug = toolRec.GetString("slug")
-		}
-	}
-	if strings.TrimSpace(toolID) == "" {
-		return
-	}
-	s.eventBus.Publish(events.Event{
-		ToolID:     toolID,
-		ToolSlug:   slug,
-		Name:       eventName,
-		Data:       data,
-		OccurredAt: time.Now().UTC(),
-	})
-}
-
-// PublishDomainEventBySlug resolves the tool record for slug and publishes onto EventBus.
-func (s *Service) PublishDomainEventBySlug(slug, eventName string, data map[string]any) {
-	if s == nil || s.app == nil {
-		return
-	}
-	toolRec, err := s.FindToolRecord(slug)
-	if err != nil || toolRec == nil {
-		return
-	}
-	s.PublishDomainEvent(toolRec.Id, toolRec.GetString("slug"), eventName, data)
-}
-
-// SetEventHook registers (or replaces) a callback subscriber on EventBus for backward compatibility.
-func (s *Service) SetEventHook(fn func(toolID, slug, event string, data map[string]any)) {
-	if s == nil || s.eventBus == nil {
-		return
-	}
-	s.hookMu.Lock()
-	if s.eventHookUnsub != nil {
-		s.eventHookUnsub()
-		s.eventHookUnsub = nil
-	}
-	if fn != nil {
-		s.eventHookUnsub = s.eventBus.Subscribe(func(ev events.Event) {
-			fn(ev.ToolID, ev.ToolSlug, ev.Name, ev.Data)
-		})
-	}
-	s.hookMu.Unlock()
-}
-
-// SetToolDeleteHook registers an optional callback invoked when a tool is deleted (for cascade cleanup).
-func (s *Service) SetToolDeleteHook(fn func(toolID string)) {
-	if s == nil {
-		return
-	}
-	s.hookMu.Lock()
-	s.toolDeleteHook = fn
-	s.hookMu.Unlock()
-}
-
-
-
-func (s *Service) invokeToolDeleteHook(toolID string) {
-	if s == nil {
-		return
-	}
-	s.hookMu.RLock()
-	fn := s.toolDeleteHook
-	s.hookMu.RUnlock()
-	if fn != nil {
-		fn(toolID)
-	}
-}
-
-// ConfigureBlobLimits sets per-file and per-tool total size limits for versioned blobs.
-func (s *Service) ConfigureBlobLimits(maxBytes, maxTotalBytes int64) {
-	if maxBytes > 0 {
-		s.maxBlobBytes = maxBytes
-	}
-	if maxTotalBytes > 0 {
-		s.maxBlobTotalBytes = maxTotalBytes
-	}
-}
-
-// MaxBlobBytes returns the configured maximum byte size for a single blob release archive.
-func (s *Service) MaxBlobBytes() int64 {
-	if s != nil && s.maxBlobBytes > 0 {
-		return s.maxBlobBytes
-	}
-	return DefaultMaxBlobBytes
-}
-
-// MaxBlobTotalBytes returns the configured maximum cumulative blob bytes per tool.
-func (s *Service) MaxBlobTotalBytes() int64 {
-	if s != nil && s.maxBlobTotalBytes > 0 {
-		return s.maxBlobTotalBytes
-	}
-	return DefaultMaxBlobTotalBytes
-}
-
-// ConfigureQuotas sets default tool/version quotas and invite requirement fallback values.
-func (s *Service) ConfigureQuotas(maxTools, maxVersions int, requireInvite bool) {
-	if maxTools < 0 {
-		maxTools = 0
-	}
-	if maxVersions < 0 {
-		maxVersions = 0
-	}
-	s.defaultMaxTools = maxTools
-	s.defaultMaxVersions = maxVersions
-	s.defaultRequireInvite = requireInvite
-}
-
-// App exposes the underlying PocketBase app instance.
-func (s *Service) App() core.App {
-	return s.app
-}
-
-// CAS exposes the content-addressed store.
-func (s *Service) CAS() *cas.Store {
-	return s.cas
 }
 
 // NormalizeSlug validates and normalizes a tool slug.
@@ -575,7 +326,7 @@ func HasProxyAllow(rec *core.Record, pattern string) bool {
 }
 
 // Publish creates a new immutable version for an existing or brand-new tool.
-func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *VersionDTO, error) {
+func (s *CatalogService) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *VersionDTO, error) {
 	slug, err := NormalizeSlug(in.Slug)
 	if err != nil {
 		return nil, nil, err
@@ -644,7 +395,7 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 		return nil, nil, err
 	}
 
-	resolvedAPISpecJSON, hasResolvedAPISpec, err := s.resolvePublishAPISpec(in, ingest)
+	resolvedAPISpecJSON, hasResolvedAPISpec, err := s.svc.resolvePublishAPISpec(in, ingest)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -661,7 +412,7 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 	}
 
 	if actor != nil {
-		_, _ = s.EnsureUserProfile(actor, "")
+		_, _ = s.svc.EnsureUserProfile(actor, "")
 	}
 
 	toolRec, err := s.FindToolRecord(slug)
@@ -671,7 +422,7 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 			return nil, nil, err
 		}
 		if actor != nil && !actor.IsAdmin {
-			quota, qErr := s.ResolveUserQuota(actor)
+			quota, qErr := s.svc.ResolveUserQuota(actor)
 			if qErr != nil {
 				return nil, nil, qErr
 			}
@@ -769,7 +520,7 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 			return nil, nil, err
 		}
 	} else {
-		if actor != nil && !s.CanManageTool(actor, toolRec) {
+		if actor != nil && !s.svc.CanManageTool(actor, toolRec) {
 			return nil, nil, fmt.Errorf("%w: 访问路径 %s 已被其他成员使用，请更换一个新的 slug", ErrForbidden, slug)
 		}
 	}
@@ -863,59 +614,59 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 	}
 
 	if actor != nil && !actor.IsAdmin {
-		if quota, qErr := s.ResolveUserQuota(actor); qErr == nil && quota.MaxVersions > 0 {
-			_ = s.PruneOldVersions(slug, toolRec.GetInt("active_version"), quota.MaxVersions)
+		if quota, qErr := s.svc.ResolveUserQuota(actor); qErr == nil && quota.MaxVersions > 0 {
+			_ = s.svc.PruneOldVersions(slug, toolRec.GetInt("active_version"), quota.MaxVersions)
 		}
 	}
 	s.BumpCatalogVersion()
-	s.PublishDomainEvent(toolRec.Id, slug, "tool.published", map[string]any{
+	s.svc.PublishDomainEvent(toolRec.Id, slug, "tool.published", map[string]any{
 		"slug":    slug,
 		"version": nextVersion,
 		"name":    toolRec.GetString("name"),
 	})
 
-	canManage := actor == nil || s.CanManageTool(actor, toolRec)
+	canManage := actor == nil || s.svc.CanManageTool(actor, toolRec)
 	toolDTO := s.recordToToolDTO(toolRec, canManage, actor != nil && actor.IsAdmin)
 	verDTO := s.versionRecordToDTO(verRec, toolRec.GetInt("active_version"), true)
 	return &toolDTO, &verDTO, nil
 }
 
-func (s *Service) resolvePublishTargetWorkspace(in PublishInput, actor *auth.Actor) (string, error) {
+func (s *CatalogService) resolvePublishTargetWorkspace(in PublishInput, actor *auth.Actor) (string, error) {
 	explicitRef := strings.TrimSpace(in.WorkspaceID)
 	if explicitRef == "" {
 		explicitRef = strings.TrimSpace(in.WorkspaceSlug)
 	}
 	if explicitRef != "" {
-		ws, err := s.FindWorkspaceRecord(explicitRef)
+		ws, err := s.svc.FindWorkspaceRecord(explicitRef)
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return "", fmt.Errorf("%w: 目标工作空间 %q 不存在", ErrValidation, explicitRef)
 			}
 			return "", err
 		}
-		if actor != nil && !s.CanPublishInWorkspace(actor, ws.Id) {
+		if actor != nil && !s.svc.CanPublishInWorkspace(actor, ws.Id) {
 			return "", fmt.Errorf("%w: 您在目标工作空间没有发布微应用的权限", ErrForbidden)
 		}
 		return ws.Id, nil
 	}
 
 	if actor == nil {
-		if ws, err := s.EnsureOfficialWorkspace(); err == nil && ws != nil {
+		if ws, err := s.svc.EnsureOfficialWorkspace(); err == nil && ws != nil {
 			return ws.Id, nil
 		}
 		return "", nil
 	}
 	if strings.TrimSpace(actor.WorkspaceID) != "" {
-		if !s.CanPublishInWorkspace(actor, actor.WorkspaceID) {
+		if !s.svc.CanPublishInWorkspace(actor, actor.WorkspaceID) {
 			return "", fmt.Errorf("%w: 当前 API Token 无权在该工作空间发布微应用", ErrForbidden)
 		}
 		return strings.TrimSpace(actor.WorkspaceID), nil
 	}
-	return s.ResolveActorDefaultWorkspaceID(actor), nil
+	return s.svc.ResolveActorDefaultWorkspaceID(actor), nil
 }
 
 // ActivateVersion switches the active version pointer (for promotion or rollback).
-func (s *Service) ActivateVersion(slug string, version int, actor *auth.Actor) (*ToolDTO, error) {
+func (s *CatalogService) ActivateVersion(slug string, version int, actor *auth.Actor) (*ToolDTO, error) {
 	if _, err := s.RequireManage(slug, actor); err != nil {
 		return nil, err
 	}
@@ -937,7 +688,7 @@ func (s *Service) ActivateVersion(slug string, version int, actor *auth.Actor) (
 }
 
 // UpdateTool updates metadata and security toggles for a tool.
-func (s *Service) UpdateTool(slug string, in UpdateToolInput, actor *auth.Actor) (*ToolDTO, error) {
+func (s *CatalogService) UpdateTool(slug string, in UpdateToolInput, actor *auth.Actor) (*ToolDTO, error) {
 	toolRec, err := s.RequireManage(slug, actor)
 	if err != nil {
 		return nil, err
@@ -1000,7 +751,7 @@ func (s *Service) UpdateTool(slug string, in UpdateToolInput, actor *auth.Actor)
 		if targetRef == "" {
 			return nil, fmt.Errorf("%w: workspace_id 不能为空", ErrValidation)
 		}
-		targetWS, wsErr := s.FindWorkspaceRecord(targetRef)
+		targetWS, wsErr := s.svc.FindWorkspaceRecord(targetRef)
 		if wsErr != nil {
 			if errors.Is(wsErr, sql.ErrNoRows) {
 				return nil, fmt.Errorf("%w: 目标工作空间不存在", ErrValidation)
@@ -1026,7 +777,7 @@ func (s *Service) UpdateTool(slug string, in UpdateToolInput, actor *auth.Actor)
 	return &dto, nil
 }
 
-func (s *Service) requireToolWorkspaceTransfer(actor *auth.Actor, toolRec *core.Record, targetWSID string) error {
+func (s *CatalogService) requireToolWorkspaceTransfer(actor *auth.Actor, toolRec *core.Record, targetWSID string) error {
 	if actor == nil {
 		return ErrForbidden
 	}
@@ -1041,21 +792,21 @@ func (s *Service) requireToolWorkspaceTransfer(actor *auth.Actor, toolRec *core.
 
 	curRole := ""
 	if curWSID != "" {
-		curRole, _ = s.WorkspaceRole(actor, curWSID)
+		curRole, _ = s.svc.WorkspaceRole(actor, curWSID)
 	}
 	switch curRole {
 	case WorkspaceRoleOwner, WorkspaceRoleAdmin:
-		if s.CanManageWorkspace(actor, targetWSID) || (isCreator && s.CanPublishInWorkspace(actor, targetWSID)) {
+		if s.svc.CanManageWorkspace(actor, targetWSID) || (isCreator && s.svc.CanPublishInWorkspace(actor, targetWSID)) {
 			return nil
 		}
 		return fmt.Errorf("%w: 跨空间迁移应用需要具备目标工作空间的管理权", ErrForbidden)
 	case WorkspaceRoleDeveloper:
-		if isCreator && s.CanPublishInWorkspace(actor, targetWSID) {
+		if isCreator && s.svc.CanPublishInWorkspace(actor, targetWSID) {
 			return nil
 		}
 		return fmt.Errorf("%w: 开发者仅可将本人创建的应用迁移至具备发布权的目标空间", ErrForbidden)
 	default:
-		if curWSID == "" && isCreator && s.CanPublishInWorkspace(actor, targetWSID) {
+		if curWSID == "" && isCreator && s.svc.CanPublishInWorkspace(actor, targetWSID) {
 			return nil
 		}
 		return fmt.Errorf("%w: 无权跨空间迁移此应用", ErrForbidden)
@@ -1063,7 +814,7 @@ func (s *Service) requireToolWorkspaceTransfer(actor *auth.Actor, toolRec *core.
 }
 
 // SetTableACL updates a single table's (or `*` wildcard's) access control mode on a tool.
-func (s *Service) SetTableACL(slug, table, mode string, actor *auth.Actor) (*ToolDTO, error) {
+func (s *CatalogService) SetTableACL(slug, table, mode string, actor *auth.Actor) (*ToolDTO, error) {
 	toolRec, err := s.RequireManage(slug, actor)
 	if err != nil {
 		return nil, err
@@ -1118,7 +869,7 @@ func validateAndDetectOGImage(data []byte) (string, error) {
 }
 
 // SetToolOGImage validates, stores in CAS, and attaches a custom OG cover image to a tool.
-func (s *Service) SetToolOGImage(slug string, data []byte, actor *auth.Actor) (*ToolDTO, error) {
+func (s *CatalogService) SetToolOGImage(slug string, data []byte, actor *auth.Actor) (*ToolDTO, error) {
 	toolRec, err := s.RequireManage(slug, actor)
 	if err != nil {
 		return nil, err
@@ -1142,7 +893,7 @@ func (s *Service) SetToolOGImage(slug string, data []byte, actor *auth.Actor) (*
 }
 
 // ClearToolOGImage removes the custom OG cover image from a tool so it falls back to the generated card.
-func (s *Service) ClearToolOGImage(slug string, actor *auth.Actor) (*ToolDTO, error) {
+func (s *CatalogService) ClearToolOGImage(slug string, actor *auth.Actor) (*ToolDTO, error) {
 	toolRec, err := s.RequireManage(slug, actor)
 	if err != nil {
 		return nil, err
@@ -1186,7 +937,7 @@ func validateAndDetectThumbnailImage(data []byte) (string, error) {
 }
 
 // SetToolThumbnail validates, stores in CAS, and attaches a card thumbnail to a tool (and target/active version).
-func (s *Service) SetToolThumbnail(slug string, version int, data []byte, actor *auth.Actor) (*ToolDTO, error) {
+func (s *CatalogService) SetToolThumbnail(slug string, version int, data []byte, actor *auth.Actor) (*ToolDTO, error) {
 	toolRec, err := s.RequireManage(slug, actor)
 	if err != nil {
 		return nil, err
@@ -1203,7 +954,7 @@ func (s *Service) SetToolThumbnail(slug string, version int, data []byte, actor 
 }
 
 // ClearToolThumbnail clears the cached card thumbnail for a tool (and target/active version).
-func (s *Service) ClearToolThumbnail(slug string, version int, actor *auth.Actor) (*ToolDTO, error) {
+func (s *CatalogService) ClearToolThumbnail(slug string, version int, actor *auth.Actor) (*ToolDTO, error) {
 	toolRec, err := s.RequireManage(slug, actor)
 	if err != nil {
 		return nil, err
@@ -1211,7 +962,7 @@ func (s *Service) ClearToolThumbnail(slug string, version int, actor *auth.Actor
 	return s.applyToolThumbnail(toolRec, version, "", "", actor)
 }
 
-func (s *Service) applyToolThumbnail(toolRec *core.Record, version int, hash, mimeType string, actor *auth.Actor) (*ToolDTO, error) {
+func (s *CatalogService) applyToolThumbnail(toolRec *core.Record, version int, hash, mimeType string, actor *auth.Actor) (*ToolDTO, error) {
 	slug := toolRec.GetString("slug")
 	activeVer := toolRec.GetInt("active_version")
 
@@ -1254,7 +1005,7 @@ func (s *Service) applyToolThumbnail(toolRec *core.Record, version int, hash, mi
 
 // ResolveToolThumbnail resolves the preferred CAS blob hash and MIME type for a tool card thumbnail.
 // Priority: custom/version thumbnail first, then custom OG image fallback.
-func (s *Service) ResolveToolThumbnail(toolRec *core.Record) (string, string, bool) {
+func (s *CatalogService) ResolveToolThumbnail(toolRec *core.Record) (string, string, bool) {
 	if toolRec == nil {
 		return "", "", false
 	}
@@ -1293,11 +1044,11 @@ func applyPasscode(toolRec *core.Record, slug string, passcodePtr *string) error
 }
 
 // DeleteTool deletes a tool, its versions (via cascade), KV/table data, analytics, and feedback.
-func (s *Service) DeleteTool(slug string, actor *auth.Actor) error {
+func (s *CatalogService) DeleteTool(slug string, actor *auth.Actor) error {
 	return s.DeleteToolWithOptions(slug, actor, false)
 }
 
-func (s *Service) deleteRecordsByToolSlug(collectionName, normSlug string) {
+func (s *CatalogService) deleteRecordsByToolSlug(collectionName, normSlug string) {
 	if rows, err := s.app.FindRecordsByFilter(collectionName, "tool_slug = {:slug}", "", 10000, 0, dbx.Params{"slug": normSlug}); err == nil {
 		for _, r := range rows {
 			_ = s.app.Delete(r)
@@ -1319,10 +1070,4 @@ func (s *Service) deleteRecordsByToolSlug(collectionName, normSlug string) {
 			}
 		}
 	}
-}
-
-// TouchTokenLastUsed updates last_used_at timestamp on an API token record.
-func (s *Service) TouchTokenLastUsed(rec *core.Record) {
-	rec.Set("last_used_at", time.Now().UTC().Format(time.RFC3339))
-	_ = s.app.Save(rec)
 }

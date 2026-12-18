@@ -82,7 +82,7 @@ func validateName(raw, kind string) (string, error) {
 }
 
 // GetDataSummary returns all tables and KV entries for a tool.
-func (s *Service) GetDataSummary(slug string) (*DataSummary, error) {
+func (s *RuntimeDataService) GetDataSummary(slug string) (*DataSummary, error) {
 	tables, err := s.ListTables(slug)
 	if err != nil {
 		return nil, err
@@ -95,7 +95,7 @@ func (s *Service) GetDataSummary(slug string) (*DataSummary, error) {
 }
 
 // ListKV returns all KV pairs for a tool.
-func (s *Service) ListKV(slug string) ([]KVEntry, error) {
+func (s *RuntimeDataService) ListKV(slug string) ([]KVEntry, error) {
 	norm := strings.ToLower(strings.TrimSpace(slug))
 	records, err := s.app.FindRecordsByFilter(schema.ColKV, "tool_slug = {:slug}", "key", 500, 0, dbx.Params{"slug": norm})
 	if err != nil {
@@ -117,7 +117,7 @@ func (s *Service) ListKV(slug string) ([]KVEntry, error) {
 }
 
 // GetKV reads one key from a tool's KV store.
-func (s *Service) GetKV(slug, key string) (*KVEntry, error) {
+func (s *RuntimeDataService) GetKV(slug, key string) (*KVEntry, error) {
 	k, err := validateName(key, "key")
 	if err != nil {
 		return nil, err
@@ -139,7 +139,7 @@ func (s *Service) GetKV(slug, key string) (*KVEntry, error) {
 }
 
 // SetKV upserts one key in a tool's KV store.
-func (s *Service) SetKV(slug, key string, value any, actor string) (*KVEntry, error) {
+func (s *RuntimeDataService) SetKV(slug, key string, value any, actor string) (*KVEntry, error) {
 	k, err := validateName(key, "key")
 	if err != nil {
 		return nil, err
@@ -179,7 +179,7 @@ func (s *Service) SetKV(slug, key string, value any, actor string) (*KVEntry, er
 		UpdatedBy: rec.GetString("updated_by"),
 		Updated:   rec.GetDateTime("updated").String(),
 	}
-	s.PublishDomainEventBySlug(norm, "kv.updated", map[string]any{
+	s.svc.PublishDomainEventBySlug(norm, "kv.updated", map[string]any{
 		"key":   k,
 		"entry": entry,
 	})
@@ -187,7 +187,7 @@ func (s *Service) SetKV(slug, key string, value any, actor string) (*KVEntry, er
 }
 
 // DeleteKV deletes a KV entry.
-func (s *Service) DeleteKV(slug, key string) error {
+func (s *RuntimeDataService) DeleteKV(slug, key string) error {
 	k, err := validateName(key, "key")
 	if err != nil {
 		return err
@@ -201,7 +201,7 @@ func (s *Service) DeleteKV(slug, key string) error {
 }
 
 // ListTables aggregates distinct table names and counts for a tool.
-func (s *Service) ListTables(slug string) ([]TableSummary, error) {
+func (s *RuntimeDataService) ListTables(slug string) ([]TableSummary, error) {
 	norm := strings.ToLower(strings.TrimSpace(slug))
 	records, err := s.app.FindRecordsByFilter(schema.ColRows, "tool_slug = {:slug}", "table_name", 10000, 0, dbx.Params{"slug": norm})
 	if err != nil {
@@ -224,7 +224,7 @@ func (s *Service) ListTables(slug string) ([]TableSummary, error) {
 }
 
 // ListRows returns rows in a tool's virtual table ordered newest first.
-func (s *Service) ListRows(slug, tableName string, limit int) ([]RowDTO, error) {
+func (s *RuntimeDataService) ListRows(slug, tableName string, limit int) ([]RowDTO, error) {
 	tbl, err := validateName(tableName, "table")
 	if err != nil {
 		return nil, err
@@ -253,7 +253,7 @@ func (s *Service) ListRows(slug, tableName string, limit int) ([]RowDTO, error) 
 
 // QueryRows filters, searches, sorts, and paginates rows in a tool's virtual table.
 // It returns the paginated slice and total matching count before limit/offset.
-func (s *Service) QueryRows(slug, tableName string, opts RowQueryOptions) ([]RowDTO, int, error) {
+func (s *RuntimeDataService) QueryRows(slug, tableName string, opts RowQueryOptions) ([]RowDTO, int, error) {
 	tbl, err := validateName(tableName, "table")
 	if err != nil {
 		return nil, 0, fmt.Errorf("%w: %v", ErrValidation, err)
@@ -317,7 +317,7 @@ func (s *Service) QueryRows(slug, tableName string, opts RowQueryOptions) ([]Row
 }
 
 // AddRow inserts a new row into a tool's virtual table.
-func (s *Service) AddRow(slug, tableName string, data map[string]any, actor string) (*RowDTO, error) {
+func (s *RuntimeDataService) AddRow(slug, tableName string, data map[string]any, actor string) (*RowDTO, error) {
 	tbl, err := validateName(tableName, "table")
 	if err != nil {
 		return nil, err
@@ -356,7 +356,7 @@ func (s *Service) AddRow(slug, tableName string, data map[string]any, actor stri
 	dto := recordToRowDTO(rec)
 	s.rowOpMu.Unlock()
 
-	s.PublishDomainEventBySlug(norm, "row.created", map[string]any{
+	s.svc.PublishDomainEventBySlug(norm, "row.created", map[string]any{
 		"table": tbl,
 		"row":   dto,
 	})
@@ -364,7 +364,7 @@ func (s *Service) AddRow(slug, tableName string, data map[string]any, actor stri
 }
 
 // UpdateRow merges or replaces a row's data map.
-func (s *Service) UpdateRow(slug, tableName, rowID string, patch map[string]any, replace bool) (*RowDTO, error) {
+func (s *RuntimeDataService) UpdateRow(slug, tableName, rowID string, patch map[string]any, replace bool) (*RowDTO, error) {
 	return s.UpdateRowWithOptions(slug, tableName, rowID, UpdateRowOptions{
 		Patch:   patch,
 		Replace: replace,
@@ -372,7 +372,7 @@ func (s *Service) UpdateRow(slug, tableName, rowID string, patch map[string]any,
 }
 
 // UpdateRowWithOptions atomically checks optimistic concurrency / preconditions and updates a row.
-func (s *Service) UpdateRowWithOptions(slug, tableName, rowID string, opts UpdateRowOptions) (*RowDTO, error) {
+func (s *RuntimeDataService) UpdateRowWithOptions(slug, tableName, rowID string, opts UpdateRowOptions) (*RowDTO, error) {
 	tbl, err := validateName(tableName, "table")
 	if err != nil {
 		return nil, err
@@ -427,7 +427,7 @@ func (s *Service) UpdateRowWithOptions(slug, tableName, rowID string, opts Updat
 	dto := recordToRowDTO(rec)
 	s.rowOpMu.Unlock()
 
-	s.PublishDomainEventBySlug(norm, "row.updated", map[string]any{
+	s.svc.PublishDomainEventBySlug(norm, "row.updated", map[string]any{
 		"table": tbl,
 		"row":   dto,
 	})
@@ -435,12 +435,12 @@ func (s *Service) UpdateRowWithOptions(slug, tableName, rowID string, opts Updat
 }
 
 // DeleteRow deletes one row from a tool's virtual table.
-func (s *Service) DeleteRow(slug, tableName, rowID string) error {
+func (s *RuntimeDataService) DeleteRow(slug, tableName, rowID string) error {
 	return s.DeleteRowWithOptions(slug, tableName, rowID, "", nil)
 }
 
 // DeleteRowWithOptions atomically checks optional concurrency/preconditions and deletes a row.
-func (s *Service) DeleteRowWithOptions(slug, tableName, rowID, expectedUpdated string, expect map[string]any) error {
+func (s *RuntimeDataService) DeleteRowWithOptions(slug, tableName, rowID, expectedUpdated string, expect map[string]any) error {
 	tbl, err := validateName(tableName, "table")
 	if err != nil {
 		return err
@@ -478,7 +478,7 @@ func (s *Service) DeleteRowWithOptions(slug, tableName, rowID, expectedUpdated s
 	}
 	s.rowOpMu.Unlock()
 
-	s.PublishDomainEventBySlug(norm, "row.deleted", map[string]any{
+	s.svc.PublishDomainEventBySlug(norm, "row.deleted", map[string]any{
 		"table": tbl,
 		"id":    rowID,
 	})
@@ -486,7 +486,7 @@ func (s *Service) DeleteRowWithOptions(slug, tableName, rowID, expectedUpdated s
 }
 
 // ClearTable removes all rows from a tool's virtual table.
-func (s *Service) ClearTable(slug, tableName string) (int, error) {
+func (s *RuntimeDataService) ClearTable(slug, tableName string) (int, error) {
 	tbl, err := validateName(tableName, "table")
 	if err != nil {
 		return 0, err
@@ -513,7 +513,7 @@ func (s *Service) ClearTable(slug, tableName string) (int, error) {
 }
 
 // ExportTableCSV serializes a tool's table to UTF-8 CSV (with BOM for Excel compatibility).
-func (s *Service) ExportTableCSV(slug, tableName string) ([]byte, error) {
+func (s *RuntimeDataService) ExportTableCSV(slug, tableName string) ([]byte, error) {
 	rows, err := s.ListRows(slug, tableName, 1000)
 	if err != nil {
 		return nil, err
@@ -558,7 +558,7 @@ func (s *Service) ExportTableCSV(slug, tableName string) ([]byte, error) {
 }
 
 // ExportTableJSON serializes a tool's table to pretty JSON.
-func (s *Service) ExportTableJSON(slug, tableName string) ([]byte, error) {
+func (s *RuntimeDataService) ExportTableJSON(slug, tableName string) ([]byte, error) {
 	rows, err := s.ListRows(slug, tableName, 1000)
 	if err != nil {
 		return nil, err

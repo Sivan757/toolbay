@@ -144,7 +144,7 @@ func sanitizePersonalWorkspaceSlug(userID string) string {
 }
 
 // EnsureOfficialWorkspace idempotently creates and returns the system "official" workspace.
-func (s *Service) EnsureOfficialWorkspace() (*core.Record, error) {
+func (s *WorkspaceService) EnsureOfficialWorkspace() (*core.Record, error) {
 	if s == nil || s.app == nil {
 		return nil, errors.New("service app is unavailable")
 	}
@@ -153,7 +153,7 @@ func (s *Service) EnsureOfficialWorkspace() (*core.Record, error) {
 	return s.ensureOfficialWorkspaceLocked()
 }
 
-func (s *Service) ensureOfficialWorkspaceLocked() (*core.Record, error) {
+func (s *WorkspaceService) ensureOfficialWorkspaceLocked() (*core.Record, error) {
 	existing, err := s.app.FindFirstRecordByFilter(
 		schema.ColWorkspaces,
 		"slug = {:slug}",
@@ -196,7 +196,7 @@ func (s *Service) ensureOfficialWorkspaceLocked() (*core.Record, error) {
 
 // EnsurePersonalWorkspace idempotently ensures a non-superuser has their personal workspace,
 // owner membership row, and default_workspace_id persisted on tb_user_profiles.
-func (s *Service) EnsurePersonalWorkspace(userID, displayName string) (*core.Record, error) {
+func (s *WorkspaceService) EnsurePersonalWorkspace(userID, displayName string) (*core.Record, error) {
 	uid := strings.TrimSpace(userID)
 	if !auth.HasUserProfileID(uid) {
 		return s.EnsureOfficialWorkspace()
@@ -206,7 +206,7 @@ func (s *Service) EnsurePersonalWorkspace(userID, displayName string) (*core.Rec
 	return s.ensurePersonalWorkspaceLocked(uid, displayName)
 }
 
-func (s *Service) ensurePersonalWorkspaceLocked(uid, displayName string) (*core.Record, error) {
+func (s *WorkspaceService) ensurePersonalWorkspaceLocked(uid, displayName string) (*core.Record, error) {
 	var prof *core.Record
 	if p, err := s.app.FindFirstRecordByFilter(
 		schema.ColUserProfiles,
@@ -298,7 +298,7 @@ func (s *Service) ensurePersonalWorkspaceLocked(uid, displayName string) (*core.
 	return ws, nil
 }
 
-func (s *Service) ensureWorkspaceMemberRow(workspaceID, userID, role, invitedBy string) error {
+func (s *WorkspaceService) ensureWorkspaceMemberRow(workspaceID, userID, role, invitedBy string) error {
 	existing, err := s.app.FindFirstRecordByFilter(
 		schema.ColWorkspaceMembers,
 		"workspace_id = {:ws} && user_id = {:uid}",
@@ -334,7 +334,7 @@ func (s *Service) ensureWorkspaceMemberRow(workspaceID, userID, role, invitedBy 
 
 // BootstrapWorkspaces ensures the system official workspace exists and runs the full-table BackfillWorkspaces
 // migration at most once per database via tb_schema_migrations (skipping full-table scans on warm restarts).
-func (s *Service) BootstrapWorkspaces() error {
+func (s *WorkspaceService) BootstrapWorkspaces() error {
 	if s == nil || s.app == nil {
 		return nil
 	}
@@ -355,7 +355,7 @@ func (s *Service) BootstrapWorkspaces() error {
 // BackfillWorkspaces idempotently migrates existing users and tools into explicit workspaces
 // per ADR-0002 §2.3 without modifying slug, owner_id, owner_email, active_version, visibility,
 // tb_kv, tb_rows, tb_versions, or tb_webhooks (preserving live apps such as `meal`).
-func (s *Service) BackfillWorkspaces() error {
+func (s *WorkspaceService) BackfillWorkspaces() error {
 	if s == nil || s.app == nil {
 		return nil
 	}
@@ -421,7 +421,7 @@ func (s *Service) BackfillWorkspaces() error {
 	// 4. Backfill missing profiles & personal workspaces for every non-superuser.
 	personalWSByUser := make(map[string]string, len(users))
 	for uid, seed := range users {
-		_, _ = s.EnsureUserProfile(&auth.Actor{
+		_, _ = s.svc.EnsureUserProfile(&auth.Actor{
 			ID:    uid,
 			Email: seed.email,
 			Name:  seed.name,
@@ -456,14 +456,14 @@ func (s *Service) BackfillWorkspaces() error {
 		updatedAny = true
 	}
 	if updatedAny {
-		s.BumpCatalogVersion()
+		s.svc.BumpCatalogVersion()
 	}
 	return nil
 }
 
 // WorkspaceRole returns actor's RBAC role in workspaceID ("owner"|"admin"|"developer"|"viewer"|"")
 // and satisfies notify.AccessChecker.
-func (s *Service) WorkspaceRole(actor *auth.Actor, workspaceID string) (string, error) {
+func (s *WorkspaceService) WorkspaceRole(actor *auth.Actor, workspaceID string) (string, error) {
 	if s == nil || s.app == nil || actor == nil {
 		return "", nil
 	}
@@ -489,7 +489,7 @@ func (s *Service) WorkspaceRole(actor *auth.Actor, workspaceID string) (string, 
 }
 
 // CanViewWorkspace reports whether actor can view workspace info and members.
-func (s *Service) CanViewWorkspace(actor *auth.Actor, workspaceID string) bool {
+func (s *WorkspaceService) CanViewWorkspace(actor *auth.Actor, workspaceID string) bool {
 	if actor == nil || strings.TrimSpace(workspaceID) == "" {
 		return false
 	}
@@ -504,7 +504,7 @@ func (s *Service) CanViewWorkspace(actor *auth.Actor, workspaceID string) bool {
 }
 
 // CanPublishInWorkspace reports whether actor can create/publish tools inside workspaceID.
-func (s *Service) CanPublishInWorkspace(actor *auth.Actor, workspaceID string) bool {
+func (s *WorkspaceService) CanPublishInWorkspace(actor *auth.Actor, workspaceID string) bool {
 	if actor == nil || strings.TrimSpace(workspaceID) == "" {
 		return false
 	}
@@ -519,7 +519,7 @@ func (s *Service) CanPublishInWorkspace(actor *auth.Actor, workspaceID string) b
 }
 
 // CanManageWorkspace reports whether actor can manage workspace metadata, members, and workspace connections.
-func (s *Service) CanManageWorkspace(actor *auth.Actor, workspaceID string) bool {
+func (s *WorkspaceService) CanManageWorkspace(actor *auth.Actor, workspaceID string) bool {
 	if actor == nil || strings.TrimSpace(workspaceID) == "" {
 		return false
 	}
@@ -535,7 +535,7 @@ func (s *Service) CanManageWorkspace(actor *auth.Actor, workspaceID string) bool
 
 // CanViewTool reports whether actor (possibly nil for guests) can view a tool,
 // incorporating Workspace membership (`viewer` and above) per ADR-0002 §2.2.
-func (s *Service) CanViewTool(actor *auth.Actor, toolRec *core.Record) bool {
+func (s *WorkspaceService) CanViewTool(actor *auth.Actor, toolRec *core.Record) bool {
 	if toolRec == nil {
 		return false
 	}
@@ -567,7 +567,7 @@ func (s *Service) CanViewTool(actor *auth.Actor, toolRec *core.Record) bool {
 
 // CanManageTool reports whether actor can update/publish/manage a tool,
 // incorporating Workspace RBAC (`owner`/`admin`/`developer`) per ADR-0002 §2.2.
-func (s *Service) CanManageTool(actor *auth.Actor, toolRec *core.Record) bool {
+func (s *WorkspaceService) CanManageTool(actor *auth.Actor, toolRec *core.Record) bool {
 	if actor == nil || toolRec == nil {
 		return false
 	}
@@ -591,7 +591,7 @@ func (s *Service) CanManageTool(actor *auth.Actor, toolRec *core.Record) bool {
 
 // CanDeleteTool reports whether actor can delete a tool or transition it to sunsetting/offline
 // per ADR-0002 §2.2: platform_admin / WS owner / WS admin always; WS developer only if owner_id == actor.ID.
-func (s *Service) CanDeleteTool(actor *auth.Actor, toolRec *core.Record) bool {
+func (s *WorkspaceService) CanDeleteTool(actor *auth.Actor, toolRec *core.Record) bool {
 	if actor == nil || toolRec == nil {
 		return false
 	}
@@ -624,7 +624,7 @@ func (s *Service) CanDeleteTool(actor *auth.Actor, toolRec *core.Record) bool {
 }
 
 // FindWorkspaceRecord resolves a workspace by either PocketBase record ID or slug.
-func (s *Service) FindWorkspaceRecord(idOrSlug string) (*core.Record, error) {
+func (s *WorkspaceService) FindWorkspaceRecord(idOrSlug string) (*core.Record, error) {
 	key := strings.TrimSpace(idOrSlug)
 	if key == "" {
 		return nil, sql.ErrNoRows
@@ -640,7 +640,7 @@ func (s *Service) FindWorkspaceRecord(idOrSlug string) (*core.Record, error) {
 }
 
 // ResolveActorDefaultWorkspaceID returns actor's default workspace ID (personal workspace, or official for superuser).
-func (s *Service) ResolveActorDefaultWorkspaceID(actor *auth.Actor) string {
+func (s *WorkspaceService) ResolveActorDefaultWorkspaceID(actor *auth.Actor) string {
 	if s == nil || s.app == nil || actor == nil {
 		return ""
 	}
@@ -661,7 +661,7 @@ func (s *Service) ResolveActorDefaultWorkspaceID(actor *auth.Actor) string {
 }
 
 // ListWorkspaces lists explicit workspaces accessible to actor (or all workspaces when includeAll && actor.IsAdmin).
-func (s *Service) ListWorkspaces(actor *auth.Actor, includeAll bool) ([]WorkspaceDTO, error) {
+func (s *WorkspaceService) ListWorkspaces(actor *auth.Actor, includeAll bool) ([]WorkspaceDTO, error) {
 	if actor == nil {
 		return nil, ErrForbidden
 	}
@@ -748,7 +748,7 @@ func (s *Service) ListWorkspaces(actor *auth.Actor, includeAll bool) ([]Workspac
 }
 
 // GetWorkspace returns one workspace by ID or slug if actor is a member or platform admin.
-func (s *Service) GetWorkspace(idOrSlug string, actor *auth.Actor) (*WorkspaceDTO, error) {
+func (s *WorkspaceService) GetWorkspace(idOrSlug string, actor *auth.Actor) (*WorkspaceDTO, error) {
 	if actor == nil {
 		return nil, ErrForbidden
 	}
@@ -769,7 +769,7 @@ func (s *Service) GetWorkspace(idOrSlug string, actor *auth.Actor) (*WorkspaceDT
 }
 
 // CreateWorkspace creates a new team workspace and assigns actor as its initial owner.
-func (s *Service) CreateWorkspace(in CreateWorkspaceInput, actor *auth.Actor) (*WorkspaceDTO, error) {
+func (s *WorkspaceService) CreateWorkspace(in CreateWorkspaceInput, actor *auth.Actor) (*WorkspaceDTO, error) {
 	if actor == nil || actor.IsScopedToken() || strings.TrimSpace(actor.WorkspaceID) != "" {
 		return nil, ErrForbidden
 	}
@@ -799,7 +799,7 @@ func (s *Service) CreateWorkspace(in CreateWorkspaceInput, actor *auth.Actor) (*
 		return nil, dupErr
 	}
 
-	_, _ = s.EnsureUserProfile(actor, "")
+	_, _ = s.svc.EnsureUserProfile(actor, "")
 
 	wsCol, err := s.app.FindCollectionByNameOrId(schema.ColWorkspaces)
 	if err != nil {
@@ -829,7 +829,7 @@ func (s *Service) CreateWorkspace(in CreateWorkspaceInput, actor *auth.Actor) (*
 }
 
 // UpdateWorkspace updates a workspace's name and/or description (requires WS owner/admin or platform admin).
-func (s *Service) UpdateWorkspace(idOrSlug string, in UpdateWorkspaceInput, actor *auth.Actor) (*WorkspaceDTO, error) {
+func (s *WorkspaceService) UpdateWorkspace(idOrSlug string, in UpdateWorkspaceInput, actor *auth.Actor) (*WorkspaceDTO, error) {
 	if actor == nil {
 		return nil, ErrForbidden
 	}
@@ -867,7 +867,7 @@ func (s *Service) UpdateWorkspace(idOrSlug string, in UpdateWorkspaceInput, acto
 }
 
 // DeleteWorkspace removes an empty, non-system team workspace (requires WS owner or platform admin).
-func (s *Service) DeleteWorkspace(idOrSlug string, actor *auth.Actor) error {
+func (s *WorkspaceService) DeleteWorkspace(idOrSlug string, actor *auth.Actor) error {
 	if actor == nil {
 		return ErrForbidden
 	}
@@ -923,7 +923,7 @@ func (s *Service) DeleteWorkspace(idOrSlug string, actor *auth.Actor) error {
 }
 
 // ListWorkspaceMembers lists all members of a workspace with profile metadata.
-func (s *Service) ListWorkspaceMembers(idOrSlug string, actor *auth.Actor) ([]WorkspaceMemberDTO, error) {
+func (s *WorkspaceService) ListWorkspaceMembers(idOrSlug string, actor *auth.Actor) ([]WorkspaceMemberDTO, error) {
 	if actor == nil {
 		return nil, ErrForbidden
 	}
@@ -960,7 +960,7 @@ func (s *Service) ListWorkspaceMembers(idOrSlug string, actor *auth.Actor) ([]Wo
 }
 
 // AddWorkspaceMember adds a user (resolved by user_id or email) to a team workspace.
-func (s *Service) AddWorkspaceMember(idOrSlug string, in AddWorkspaceMemberInput, actor *auth.Actor) (*WorkspaceMemberDTO, error) {
+func (s *WorkspaceService) AddWorkspaceMember(idOrSlug string, in AddWorkspaceMemberInput, actor *auth.Actor) (*WorkspaceMemberDTO, error) {
 	if actor == nil {
 		return nil, ErrForbidden
 	}
@@ -1015,7 +1015,7 @@ func (s *Service) AddWorkspaceMember(idOrSlug string, in AddWorkspaceMemberInput
 }
 
 // UpdateWorkspaceMember changes an existing workspace member's RBAC role.
-func (s *Service) UpdateWorkspaceMember(idOrSlug, targetUserID, rawRole string, actor *auth.Actor) (*WorkspaceMemberDTO, error) {
+func (s *WorkspaceService) UpdateWorkspaceMember(idOrSlug, targetUserID, rawRole string, actor *auth.Actor) (*WorkspaceMemberDTO, error) {
 	if actor == nil {
 		return nil, ErrForbidden
 	}
@@ -1072,7 +1072,7 @@ func (s *Service) UpdateWorkspaceMember(idOrSlug, targetUserID, rawRole string, 
 }
 
 // RemoveWorkspaceMember removes a member from a team workspace, protecting the last owner.
-func (s *Service) RemoveWorkspaceMember(idOrSlug, targetUserID string, actor *auth.Actor) error {
+func (s *WorkspaceService) RemoveWorkspaceMember(idOrSlug, targetUserID string, actor *auth.Actor) error {
 	if actor == nil {
 		return ErrForbidden
 	}
@@ -1116,13 +1116,13 @@ func (s *Service) RemoveWorkspaceMember(idOrSlug, targetUserID string, actor *au
 	return s.app.Delete(memberRec)
 }
 
-func (s *Service) resolveUserIDForMembership(rawUserID, rawEmail string) (string, error) {
+func (s *WorkspaceService) resolveUserIDForMembership(rawUserID, rawEmail string) (string, error) {
 	if uid := strings.TrimSpace(rawUserID); uid != "" {
 		if prof, err := s.app.FindFirstRecordByFilter(schema.ColUserProfiles, "user_id = {:uid}", dbx.Params{"uid": uid}); err == nil && prof != nil {
 			return uid, nil
 		}
 		if localUser, err := s.app.FindRecordById("users", uid); err == nil && localUser != nil {
-			_, _ = s.EnsureUserProfile(&auth.Actor{ID: localUser.Id, Email: localUser.Email(), Name: localUser.GetString("name"), Role: "user"}, "")
+			_, _ = s.svc.EnsureUserProfile(&auth.Actor{ID: localUser.Id, Email: localUser.Email(), Name: localUser.GetString("name"), Role: "user"}, "")
 			return localUser.Id, nil
 		}
 		return "", sql.ErrNoRows
@@ -1141,13 +1141,13 @@ func (s *Service) resolveUserIDForMembership(rawUserID, rawEmail string) (string
 	}
 
 	if localUser, err := s.app.FindAuthRecordByEmail("users", email); err == nil && localUser != nil {
-		_, _ = s.EnsureUserProfile(&auth.Actor{ID: localUser.Id, Email: localUser.Email(), Name: localUser.GetString("name"), Role: "user"}, "")
+		_, _ = s.svc.EnsureUserProfile(&auth.Actor{ID: localUser.Id, Email: localUser.Email(), Name: localUser.GetString("name"), Role: "user"}, "")
 		return localUser.Id, nil
 	}
 	return "", sql.ErrNoRows
 }
 
-func (s *Service) memberRecordToDTO(m *core.Record) WorkspaceMemberDTO {
+func (s *WorkspaceService) memberRecordToDTO(m *core.Record) WorkspaceMemberDTO {
 	uid := m.GetString("user_id")
 	dto := WorkspaceMemberDTO{
 		ID:          m.Id,
@@ -1177,7 +1177,7 @@ func (s *Service) memberRecordToDTO(m *core.Record) WorkspaceMemberDTO {
 	return dto
 }
 
-func (s *Service) batchWorkspaceCounts(records []*core.Record) (map[string]int, map[string]int) {
+func (s *WorkspaceService) batchWorkspaceCounts(records []*core.Record) (map[string]int, map[string]int) {
 	memberCounts := make(map[string]int, len(records))
 	toolCounts := make(map[string]int, len(records))
 	if s == nil || s.app == nil || s.app.DB() == nil || len(records) == 0 {
@@ -1214,7 +1214,7 @@ func (s *Service) batchWorkspaceCounts(records []*core.Record) (map[string]int, 
 	return memberCounts, toolCounts
 }
 
-func (s *Service) listMemberWorkspaceIDs(userID string) []string {
+func (s *WorkspaceService) listMemberWorkspaceIDs(userID string) []string {
 	if s == nil || s.app == nil || strings.TrimSpace(userID) == "" {
 		return nil
 	}
@@ -1243,7 +1243,7 @@ type workspaceBrief struct {
 	name string
 }
 
-func (s *Service) batchWorkspaceBriefs(workspaceIDs []string) map[string]workspaceBrief {
+func (s *WorkspaceService) batchWorkspaceBriefs(workspaceIDs []string) map[string]workspaceBrief {
 	out := make(map[string]workspaceBrief, len(workspaceIDs))
 	if s == nil || s.app == nil || s.app.DB() == nil || len(workspaceIDs) == 0 {
 		return out

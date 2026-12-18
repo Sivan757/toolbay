@@ -198,10 +198,11 @@ func TestManagementAntiSpamInviteQuotaAndAdminRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("cas new: %v", err)
 	}
-	svc := service.New(app, casStore)
+	svc := service.NewWithOptions(app, casStore, service.OptionsFromConfig(cfg, URLResolver{}))
 	svc.ConfigureQuotas(cfg.MaxToolsPerUser, cfg.MaxVersionsPerTool, cfg.RequireInviteCode)
 	authProvider := auth.NewProvider(app, "")
 	signer := token.NewSigner(cfg.Secret)
+	authProvider.SetSessionSigner(signer)
 
 	router, err := apis.NewRouter(app)
 	if err != nil {

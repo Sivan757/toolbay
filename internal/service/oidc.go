@@ -21,7 +21,6 @@ import (
 	"github.com/Sivan757/toolbay/internal/schema"
 	"github.com/Sivan757/toolbay/internal/secretbox"
 	"github.com/Sivan757/toolbay/internal/token"
-	"github.com/Sivan757/toolbay/internal/urlresolver"
 )
 
 const (
@@ -129,7 +128,7 @@ type oidcExchangeEntry struct {
 }
 
 // ConfigureOIDC supplies platform secret, studio URL, and session TTL for OIDC operations.
-func (s *Service) ConfigureOIDC(cfg *config.Config) {
+func (s *IdentityQuotaService) ConfigureOIDC(cfg *config.Config) {
 	if s == nil || cfg == nil {
 		return
 	}
@@ -149,15 +148,11 @@ func (s *Service) ConfigureOIDC(cfg *config.Config) {
 	if s.oidcClient == nil {
 		s.oidcClient = auth.NewOIDCClient(nil)
 	}
-	s.hookMu.Lock()
-	if !s.urlResolver.IsConfigured() {
-		s.urlResolver = urlresolver.NewFromConfig(cfg, "")
-	}
-	s.hookMu.Unlock()
+	s.svc.ensureDefaultURLResolver(cfg)
 }
 
 // SetOIDCClient overrides the underlying OIDC HTTP client (primarily for tests).
-func (s *Service) SetOIDCClient(client *auth.OIDCClient) {
+func (s *IdentityQuotaService) SetOIDCClient(client *auth.OIDCClient) {
 	if s == nil {
 		return
 	}
@@ -166,7 +161,7 @@ func (s *Service) SetOIDCClient(client *auth.OIDCClient) {
 	s.oidcMu.Unlock()
 }
 
-func (s *Service) getOIDCClient() *auth.OIDCClient {
+func (s *IdentityQuotaService) getOIDCClient() *auth.OIDCClient {
 	s.oidcMu.Lock()
 	defer s.oidcMu.Unlock()
 	if s.oidcClient == nil {
@@ -175,13 +170,13 @@ func (s *Service) getOIDCClient() *auth.OIDCClient {
 	return s.oidcClient
 }
 
-func (s *Service) getOIDCSecret() string {
+func (s *IdentityQuotaService) getOIDCSecret() string {
 	s.oidcMu.Lock()
 	defer s.oidcMu.Unlock()
 	return s.oidcSecret
 }
 
-func (s *Service) getOIDCStudioURL(fallbackOrigin string) string {
+func (s *IdentityQuotaService) getOIDCStudioURL(fallbackOrigin string) string {
 	s.oidcMu.Lock()
 	configured := s.oidcStudioURL
 	s.oidcMu.Unlock()
@@ -192,7 +187,7 @@ func (s *Service) getOIDCStudioURL(fallbackOrigin string) string {
 }
 
 // SessionTTL returns the configured Studio Session JWT TTL (default 7 days).
-func (s *Service) SessionTTL() time.Duration {
+func (s *IdentityQuotaService) SessionTTL() time.Duration {
 	s.oidcMu.Lock()
 	ttl := s.oidcSessionTTL
 	s.oidcMu.Unlock()
@@ -230,7 +225,7 @@ func BuildOIDCCallbackURL(studioURL, slug string) string {
 
 // BootstrapOIDCProviders idempotently seeds/updates env-configured OIDC/Feishu providers
 // without overwriting admin-edited DB-sourced providers.
-func (s *Service) BootstrapOIDCProviders(cfg *config.Config) error {
+func (s *IdentityQuotaService) BootstrapOIDCProviders(cfg *config.Config) error {
 	if s == nil || s.app == nil || cfg == nil {
 		return nil
 	}
@@ -385,7 +380,7 @@ func (s *Service) BootstrapOIDCProviders(cfg *config.Config) error {
 }
 
 // ListPublicOIDCProviders returns enabled external login providers for public login UIs.
-func (s *Service) ListPublicOIDCProviders() ([]PublicOIDCProviderDTO, error) {
+func (s *IdentityQuotaService) ListPublicOIDCProviders() ([]PublicOIDCProviderDTO, error) {
 	if s == nil || s.app == nil {
 		return []PublicOIDCProviderDTO{}, nil
 	}
@@ -412,7 +407,7 @@ func (s *Service) ListPublicOIDCProviders() ([]PublicOIDCProviderDTO, error) {
 }
 
 // ListAdminOIDCProviders returns all configured OIDC/Feishu providers with masked secrets.
-func (s *Service) ListAdminOIDCProviders(studioURL string) ([]AdminOIDCProviderDTO, error) {
+func (s *IdentityQuotaService) ListAdminOIDCProviders(studioURL string) ([]AdminOIDCProviderDTO, error) {
 	records, err := s.app.FindRecordsByFilter(
 		schema.ColOIDCProviders,
 		"",
@@ -432,7 +427,7 @@ func (s *Service) ListAdminOIDCProviders(studioURL string) ([]AdminOIDCProviderD
 }
 
 // CreateOIDCProvider creates a new DB-managed OIDC or Feishu provider.
-func (s *Service) CreateOIDCProvider(in UpsertOIDCProviderInput, studioURL string) (*AdminOIDCProviderDTO, error) {
+func (s *IdentityQuotaService) CreateOIDCProvider(in UpsertOIDCProviderInput, studioURL string) (*AdminOIDCProviderDTO, error) {
 	slug := ""
 	if in.Slug != nil {
 		slug = strings.ToLower(strings.TrimSpace(*in.Slug))
@@ -546,7 +541,7 @@ func (s *Service) CreateOIDCProvider(in UpsertOIDCProviderInput, studioURL strin
 }
 
 // UpdateOIDCProvider partially updates an OIDC provider, preserving client_secret_enc when omitted or empty.
-func (s *Service) UpdateOIDCProvider(id string, in UpsertOIDCProviderInput, studioURL string) (*AdminOIDCProviderDTO, error) {
+func (s *IdentityQuotaService) UpdateOIDCProvider(id string, in UpsertOIDCProviderInput, studioURL string) (*AdminOIDCProviderDTO, error) {
 	rec, err := s.app.FindRecordById(schema.ColOIDCProviders, strings.TrimSpace(id))
 	if err != nil {
 		return nil, err
@@ -629,7 +624,7 @@ func (s *Service) UpdateOIDCProvider(id string, in UpsertOIDCProviderInput, stud
 }
 
 // DeleteOIDCProvider deletes an OIDC provider record and any external identity links bound to it.
-func (s *Service) DeleteOIDCProvider(id string) error {
+func (s *IdentityQuotaService) DeleteOIDCProvider(id string) error {
 	rec, err := s.app.FindRecordById(schema.ColOIDCProviders, strings.TrimSpace(id))
 	if err != nil {
 		return err
@@ -650,7 +645,7 @@ func (s *Service) DeleteOIDCProvider(id string) error {
 }
 
 // TestOIDCProvider verifies live OIDC Discovery/JWKS or Feishu endpoint reachability.
-func (s *Service) TestOIDCProvider(ctx context.Context, id string) (*auth.OIDCProviderTestResult, error) {
+func (s *IdentityQuotaService) TestOIDCProvider(ctx context.Context, id string) (*auth.OIDCProviderTestResult, error) {
 	rec, err := s.app.FindRecordById(schema.ColOIDCProviders, strings.TrimSpace(id))
 	if err != nil {
 		return nil, err
@@ -667,7 +662,7 @@ func (s *Service) TestOIDCProvider(ctx context.Context, id string) (*auth.OIDCPr
 }
 
 // StartOIDCLogin initiates an OIDC/Feishu login transaction with PKCE S256, state, nonce, and HttpOnly tx cookie.
-func (s *Service) StartOIDCLogin(ctx context.Context, slug, requestOrigin, returnTo string) (authURL string, cookieToken string, err error) {
+func (s *IdentityQuotaService) StartOIDCLogin(ctx context.Context, slug, requestOrigin, returnTo string) (authURL string, cookieToken string, err error) {
 	normSlug := strings.ToLower(strings.TrimSpace(slug))
 	rec, err := s.app.FindFirstRecordByFilter(
 		schema.ColOIDCProviders,
@@ -738,7 +733,7 @@ func (s *Service) StartOIDCLogin(ctx context.Context, slug, requestOrigin, retur
 
 // CompleteOIDCCallback validates state+cookie, exchanges code with IdP, upserts identity/profile/personal workspace,
 // mints a Studio Session JWT, and returns a 30-second one-time exchange code.
-func (s *Service) CompleteOIDCCallback(
+func (s *IdentityQuotaService) CompleteOIDCCallback(
 	ctx context.Context,
 	slug, code, state, cookieToken string,
 	signer *token.Signer,
@@ -840,7 +835,7 @@ func (s *Service) CompleteOIDCCallback(
 }
 
 // ConsumeOIDCExchangeCode atomically exchanges a one-time callback code for a Studio Session JWT.
-func (s *Service) ConsumeOIDCExchangeCode(code string) (*OIDCExchangeResult, error) {
+func (s *IdentityQuotaService) ConsumeOIDCExchangeCode(code string) (*OIDCExchangeResult, error) {
 	cleanCode := strings.TrimSpace(code)
 	if cleanCode == "" {
 		return nil, errors.New("missing exchange code")
@@ -859,7 +854,7 @@ func (s *Service) ConsumeOIDCExchangeCode(code string) (*OIDCExchangeResult, err
 }
 
 // ListExternalIdentities returns all external IdP accounts linked to actor.
-func (s *Service) ListExternalIdentities(actor *auth.Actor) ([]ExternalIdentityDTO, error) {
+func (s *IdentityQuotaService) ListExternalIdentities(actor *auth.Actor) ([]ExternalIdentityDTO, error) {
 	if actor == nil {
 		return nil, ErrForbidden
 	}
@@ -890,7 +885,7 @@ func (s *Service) ListExternalIdentities(actor *auth.Actor) ([]ExternalIdentityD
 	return out, nil
 }
 
-func (s *Service) resolveOrProvisionExternalUser(providerRec *core.Record, profile *auth.ExternalProfile) (*auth.Actor, error) {
+func (s *IdentityQuotaService) resolveOrProvisionExternalUser(providerRec *core.Record, profile *auth.ExternalProfile) (*auth.Actor, error) {
 	if profile == nil || strings.TrimSpace(profile.Subject) == "" {
 		return nil, errors.New("外部账号缺少唯一主体标识")
 	}
@@ -1043,7 +1038,7 @@ func (s *Service) resolveOrProvisionExternalUser(providerRec *core.Record, profi
 	}
 
 	// 6. Ensure personal workspace exists and default_workspace_id is linked.
-	if ws, wsErr := s.EnsurePersonalWorkspace(userID, profRec.GetString("name")); wsErr == nil && ws != nil {
+	if ws, wsErr := s.svc.EnsurePersonalWorkspace(userID, profRec.GetString("name")); wsErr == nil && ws != nil {
 		if strings.TrimSpace(profRec.GetString("default_workspace_id")) == "" {
 			profRec.Set("default_workspace_id", ws.Id)
 			_ = s.app.Save(profRec)
@@ -1092,7 +1087,7 @@ func (s *Service) resolveOrProvisionExternalUser(providerRec *core.Record, profi
 	}, nil
 }
 
-func (s *Service) encryptOIDCSecret(plain string) (string, error) {
+func (s *IdentityQuotaService) encryptOIDCSecret(plain string) (string, error) {
 	trimmed := strings.TrimSpace(plain)
 	if trimmed == "" {
 		return "", nil
@@ -1104,7 +1099,7 @@ func (s *Service) encryptOIDCSecret(plain string) (string, error) {
 	return secretbox.EncryptString(secret, trimmed)
 }
 
-func (s *Service) decryptOIDCSecret(encoded string) (string, error) {
+func (s *IdentityQuotaService) decryptOIDCSecret(encoded string) (string, error) {
 	trimmed := strings.TrimSpace(encoded)
 	if trimmed == "" {
 		return "", nil
@@ -1119,7 +1114,7 @@ func (s *Service) decryptOIDCSecret(encoded string) (string, error) {
 	return secretbox.DecryptString(secret, trimmed)
 }
 
-func (s *Service) recordToOIDCProviderConfig(rec *core.Record) (auth.OIDCProviderConfig, error) {
+func (s *IdentityQuotaService) recordToOIDCProviderConfig(rec *core.Record) (auth.OIDCProviderConfig, error) {
 	secretPlain, err := s.decryptOIDCSecret(rec.GetString("client_secret_enc"))
 	if err != nil {
 		return auth.OIDCProviderConfig{}, fmt.Errorf("decrypt client_secret for %s: %w", rec.GetString("slug"), err)
@@ -1140,7 +1135,7 @@ func (s *Service) recordToOIDCProviderConfig(rec *core.Record) (auth.OIDCProvide
 	}, nil
 }
 
-func (s *Service) recordToAdminOIDCProviderDTO(rec *core.Record, studioURL string) AdminOIDCProviderDTO {
+func (s *IdentityQuotaService) recordToAdminOIDCProviderDTO(rec *core.Record, studioURL string) AdminOIDCProviderDTO {
 	var adminEmails []string
 	_ = rec.UnmarshalJSONField("admin_emails", &adminEmails)
 	if adminEmails == nil {

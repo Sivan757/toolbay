@@ -357,7 +357,7 @@ func ActionInputSchema(action AppActionSpec) map[string]any {
 	return schemaObj
 }
 
-func (s *Service) resolvePublishAPISpec(in PublishInput, ingest *cas.IngestResult) (string, bool, error) {
+func (s *RuntimeDataService) resolvePublishAPISpec(in PublishInput, ingest *cas.IngestResult) (string, bool, error) {
 	if raw := strings.TrimSpace(in.APISpecRaw); raw != "" {
 		if raw == "null" {
 			return "", true, nil
@@ -410,8 +410,8 @@ func (s *Service) resolvePublishAPISpec(in PublishInput, ingest *cas.IngestResul
 }
 
 // GetAppAPISpec loads and parses the declarative API manifest for a tool.
-func (s *Service) GetAppAPISpec(slug string) (*AppAPISpec, string, error) {
-	rec, err := s.FindToolRecord(slug)
+func (s *RuntimeDataService) GetAppAPISpec(slug string) (*AppAPISpec, string, error) {
+	rec, err := s.svc.FindToolRecord(slug)
 	if err != nil {
 		return nil, "", err
 	}
@@ -427,8 +427,8 @@ func (s *Service) GetAppAPISpec(slug string) (*AppAPISpec, string, error) {
 }
 
 // SetAppAPISpec validates and persists (or clears when rawJSON is empty) a tool's declarative API manifest.
-func (s *Service) SetAppAPISpec(slug, rawJSON string) (*AppAPISpec, string, error) {
-	rec, err := s.FindToolRecord(slug)
+func (s *RuntimeDataService) SetAppAPISpec(slug, rawJSON string) (*AppAPISpec, string, error) {
+	rec, err := s.svc.FindToolRecord(slug)
 	if err != nil {
 		return nil, "", err
 	}
@@ -438,7 +438,7 @@ func (s *Service) SetAppAPISpec(slug, rawJSON string) (*AppAPISpec, string, erro
 		if err := s.app.Save(rec); err != nil {
 			return nil, "", err
 		}
-		s.BumpCatalogVersion()
+		s.svc.BumpCatalogVersion()
 		return nil, "", nil
 	}
 
@@ -450,12 +450,12 @@ func (s *Service) SetAppAPISpec(slug, rawJSON string) (*AppAPISpec, string, erro
 	if err := s.app.Save(rec); err != nil {
 		return nil, "", err
 	}
-	s.BumpCatalogVersion()
+	s.svc.BumpCatalogVersion()
 	return spec, norm, nil
 }
 
 // ListAppActions returns the tool's normalized API spec with resolved input schemas per action.
-func (s *Service) ListAppActions(slug string) (*AppAPISpec, error) {
+func (s *RuntimeDataService) ListAppActions(slug string) (*AppAPISpec, error) {
 	spec, _, err := s.GetAppAPISpec(slug)
 	if err != nil {
 		return nil, err
@@ -473,7 +473,7 @@ func (s *Service) ListAppActions(slug string) (*AppAPISpec, error) {
 }
 
 // GetAppAction looks up one declarative action on a tool.
-func (s *Service) GetAppAction(slug, actionName string) (*AppActionSpec, error) {
+func (s *RuntimeDataService) GetAppAction(slug, actionName string) (*AppActionSpec, error) {
 	spec, _, err := s.GetAppAPISpec(slug)
 	if err != nil {
 		return nil, err
@@ -492,8 +492,8 @@ func (s *Service) GetAppAction(slug, actionName string) (*AppActionSpec, error) 
 }
 
 // ExecuteAppAction validates caller input against the declarative action and executes it atomically.
-func (s *Service) ExecuteAppAction(slug, actionName string, rawInput map[string]any, actor string) (map[string]any, error) {
-	toolRec, err := s.FindToolRecord(slug)
+func (s *RuntimeDataService) ExecuteAppAction(slug, actionName string, rawInput map[string]any, actor string) (map[string]any, error) {
+	toolRec, err := s.svc.FindToolRecord(slug)
 	if err != nil {
 		return nil, err
 	}
@@ -747,7 +747,7 @@ func (s *Service) ExecuteAppAction(slug, actionName string, rawInput map[string]
 		return nil, fmt.Errorf("%w: unsupported action kind %q", ErrValidation, action.Kind)
 	}
 
-	s.PublishDomainEvent(toolRec.Id, normSlug, "action.executed", map[string]any{
+	s.svc.PublishDomainEvent(toolRec.Id, normSlug, "action.executed", map[string]any{
 		"action": action.Name,
 		"kind":   action.Kind,
 		"actor":  actor,
@@ -757,8 +757,8 @@ func (s *Service) ExecuteAppAction(slug, actionName string, rawInput map[string]
 }
 
 // BuildOpenAPI31Spec generates an OpenAPI 3.1.0 specification document for a micro-app's declarative actions.
-func (s *Service) BuildOpenAPI31Spec(slug, baseURL string) (map[string]any, error) {
-	toolRec, err := s.FindToolRecord(slug)
+func (s *RuntimeDataService) BuildOpenAPI31Spec(slug, baseURL string) (map[string]any, error) {
+	toolRec, err := s.svc.FindToolRecord(slug)
 	if err != nil {
 		return nil, err
 	}

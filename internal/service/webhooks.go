@@ -114,7 +114,7 @@ type webhookJob struct {
 }
 
 // StartWebhookWorkers launches bounded worker goroutines to deliver queued webhook events.
-func (s *Service) StartWebhookWorkers(ctx context.Context) {
+func (s *OpsWebhookService) StartWebhookWorkers(ctx context.Context) {
 	if s == nil {
 		return
 	}
@@ -151,7 +151,7 @@ func (s *Service) StartWebhookWorkers(ctx context.Context) {
 	s.webhookWorkerMu.Unlock()
 }
 
-func (s *Service) drainWebhookQueue() {
+func (s *OpsWebhookService) drainWebhookQueue() {
 	for {
 		select {
 		case job := <-s.webhookQueue:
@@ -165,7 +165,7 @@ func (s *Service) drainWebhookQueue() {
 }
 
 // StopWebhookWorkers signals webhook workers to stop and waits for queued items to drain.
-func (s *Service) StopWebhookWorkers() {
+func (s *OpsWebhookService) StopWebhookWorkers() {
 	if s == nil {
 		return
 	}
@@ -181,8 +181,8 @@ func (s *Service) StopWebhookWorkers() {
 }
 
 // ListWebhooks returns configured webhooks (with masked secrets) and recent deliveries for a tool.
-func (s *Service) ListWebhooks(slug string) ([]WebhookDTO, []WebhookDeliveryDTO, error) {
-	toolRec, err := s.FindToolRecord(slug)
+func (s *OpsWebhookService) ListWebhooks(slug string) ([]WebhookDTO, []WebhookDeliveryDTO, error) {
+	toolRec, err := s.svc.FindToolRecord(slug)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -221,8 +221,8 @@ func (s *Service) ListWebhooks(slug string) ([]WebhookDTO, []WebhookDeliveryDTO,
 }
 
 // CreateWebhook registers a new signed outbound webhook for a tool (max 5 per tool).
-func (s *Service) CreateWebhook(slug string, in CreateWebhookInput, actor string) (*WebhookCreatedDTO, error) {
-	toolRec, err := s.FindToolRecord(slug)
+func (s *OpsWebhookService) CreateWebhook(slug string, in CreateWebhookInput, actor string) (*WebhookCreatedDTO, error) {
+	toolRec, err := s.svc.FindToolRecord(slug)
 	if err != nil {
 		return nil, err
 	}
@@ -285,8 +285,8 @@ func (s *Service) CreateWebhook(slug string, in CreateWebhookInput, actor string
 }
 
 // UpdateWebhook updates URL, subscribed events, description, or enabled flag on an existing webhook.
-func (s *Service) UpdateWebhook(slug, id string, in UpdateWebhookInput) (*WebhookDTO, error) {
-	toolRec, err := s.FindToolRecord(slug)
+func (s *OpsWebhookService) UpdateWebhook(slug, id string, in UpdateWebhookInput) (*WebhookDTO, error) {
+	toolRec, err := s.svc.FindToolRecord(slug)
 	if err != nil {
 		return nil, err
 	}
@@ -326,8 +326,8 @@ func (s *Service) UpdateWebhook(slug, id string, in UpdateWebhookInput) (*Webhoo
 }
 
 // DeleteWebhook deletes a webhook scoped to the given tool.
-func (s *Service) DeleteWebhook(slug, id string) error {
-	toolRec, err := s.FindToolRecord(slug)
+func (s *OpsWebhookService) DeleteWebhook(slug, id string) error {
+	toolRec, err := s.svc.FindToolRecord(slug)
 	if err != nil {
 		return err
 	}
@@ -339,8 +339,8 @@ func (s *Service) DeleteWebhook(slug, id string) error {
 }
 
 // TestWebhook sends a synchronous webhook.test event to verify connectivity and signature verification.
-func (s *Service) TestWebhook(slug, id string) (*WebhookDeliveryDTO, error) {
-	toolRec, err := s.FindToolRecord(slug)
+func (s *OpsWebhookService) TestWebhook(slug, id string) (*WebhookDeliveryDTO, error) {
+	toolRec, err := s.svc.FindToolRecord(slug)
 	if err != nil {
 		return nil, err
 	}
@@ -366,17 +366,17 @@ func (s *Service) TestWebhook(slug, id string) (*WebhookDeliveryDTO, error) {
 }
 
 // EmitWebhookEventBySlug forwards to PublishDomainEventBySlug for backward compatibility.
-func (s *Service) EmitWebhookEventBySlug(slug, event string, data map[string]any) {
-	s.PublishDomainEventBySlug(slug, event, data)
+func (s *OpsWebhookService) EmitWebhookEventBySlug(slug, event string, data map[string]any) {
+	s.svc.PublishDomainEventBySlug(slug, event, data)
 }
 
 // EmitWebhookEvent forwards to PublishDomainEvent for backward compatibility.
-func (s *Service) EmitWebhookEvent(toolID, slug, event string, data map[string]any) {
-	s.PublishDomainEvent(toolID, slug, event, data)
+func (s *OpsWebhookService) EmitWebhookEvent(toolID, slug, event string, data map[string]any) {
+	s.svc.PublishDomainEvent(toolID, slug, event, data)
 }
 
 // handleWebhookDomainEvent is the webhook subsystem's EventBus subscriber.
-func (s *Service) handleWebhookDomainEvent(ev events.Event) {
+func (s *OpsWebhookService) handleWebhookDomainEvent(ev events.Event) {
 	if s == nil || s.app == nil || s.webhookQueue == nil || ev.Name == "tool.published" {
 		return
 	}
@@ -415,7 +415,7 @@ func (s *Service) handleWebhookDomainEvent(ev events.Event) {
 	}
 }
 
-func (s *Service) findToolWebhookRecord(toolID, webhookID string) (*core.Record, error) {
+func (s *OpsWebhookService) findToolWebhookRecord(toolID, webhookID string) (*core.Record, error) {
 	return s.app.FindFirstRecordByFilter(
 		schema.ColWebhooks,
 		"id = {:id} && tool_id = {:tid}",
@@ -423,7 +423,7 @@ func (s *Service) findToolWebhookRecord(toolID, webhookID string) (*core.Record,
 	)
 }
 
-func (s *Service) deleteWebhooksByToolID(toolID string) {
+func (s *OpsWebhookService) deleteWebhooksByToolID(toolID string) {
 	if s == nil || s.app == nil || strings.TrimSpace(toolID) == "" {
 		return
 	}
@@ -436,7 +436,7 @@ func (s *Service) deleteWebhooksByToolID(toolID string) {
 	}
 }
 
-func (s *Service) deliverWebhook(ctx context.Context, job webhookJob) (*WebhookDeliveryDTO, error) {
+func (s *OpsWebhookService) deliverWebhook(ctx context.Context, job webhookJob) (*WebhookDeliveryDTO, error) {
 	deliveryID := randomWebhookDeliveryID()
 	now := time.Now().UTC()
 	tsUnix := now.Unix()
@@ -545,7 +545,7 @@ func (s *Service) deliverWebhook(ctx context.Context, job webhookJob) (*WebhookD
 	return dto, nil
 }
 
-func (s *Service) pruneWebhookDeliveries(toolID string) {
+func (s *OpsWebhookService) pruneWebhookDeliveries(toolID string) {
 	excess, err := s.app.FindRecordsByFilter(
 		schema.ColWebhookDeliveries,
 		"tool_id = {:tid}",
@@ -562,7 +562,7 @@ func (s *Service) pruneWebhookDeliveries(toolID string) {
 	}
 }
 
-func (s *Service) newWebhookHTTPClient() *http.Client {
+func (s *OpsWebhookService) newWebhookHTTPClient() *http.Client {
 	return netguard.NewSafeHTTPClient(webhookDeliveryTimeout, s.allowPrivateWebhooks)
 }
 
