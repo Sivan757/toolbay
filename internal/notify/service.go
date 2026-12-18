@@ -61,8 +61,7 @@ var (
 	}
 )
 
-// AccessChecker decouples workspace and tool RBAC checks from internal/service.
-// When nil, Service falls back to querying tb_workspace_members, owner_id, and actor.IsAdmin directly.
+// AccessChecker provides authoritative workspace and tool RBAC checks from internal/service.
 type AccessChecker interface {
 	WorkspaceRole(actor *auth.Actor, workspaceID string) (string, error)
 	CanViewTool(actor *auth.Actor, toolRec *core.Record) bool
@@ -1581,31 +1580,14 @@ func (s *Service) pruneToolDeliveries(toolID string) {
 // --- RBAC & Lookup Helpers ---
 
 func (s *Service) workspaceRole(actor *auth.Actor, workspaceID string) string {
-	if actor == nil || strings.TrimSpace(workspaceID) == "" {
+	if actor == nil || s.access == nil || strings.TrimSpace(workspaceID) == "" {
 		return ""
 	}
-	if s.access != nil {
-		role, err := s.access.WorkspaceRole(actor, workspaceID)
-		if err == nil {
-			return strings.ToLower(strings.TrimSpace(role))
-		}
+	role, err := s.access.WorkspaceRole(actor, workspaceID)
+	if err != nil {
 		return ""
 	}
-	if s.app == nil {
-		return ""
-	}
-	if _, err := s.app.FindCollectionByNameOrId("tb_workspace_members"); err != nil {
-		return ""
-	}
-	rec, err := s.app.FindFirstRecordByFilter(
-		"tb_workspace_members",
-		"workspace_id = {:ws} && user_id = {:uid}",
-		dbx.Params{"ws": workspaceID, "uid": actor.ID},
-	)
-	if err != nil || rec == nil {
-		return ""
-	}
-	return strings.ToLower(strings.TrimSpace(rec.GetString("role")))
+	return strings.ToLower(strings.TrimSpace(role))
 }
 
 func isUnscopedAdmin(actor *auth.Actor) bool {

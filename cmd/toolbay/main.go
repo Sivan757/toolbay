@@ -19,6 +19,7 @@ import (
 	"github.com/Sivan757/toolbay/internal/auth"
 	"github.com/Sivan757/toolbay/internal/cas"
 	"github.com/Sivan757/toolbay/internal/config"
+	"github.com/Sivan757/toolbay/internal/events"
 	"github.com/Sivan757/toolbay/internal/mcp"
 	"github.com/Sivan757/toolbay/internal/notify"
 	"github.com/Sivan757/toolbay/internal/schema"
@@ -100,7 +101,9 @@ func main() {
 			Access:               svc,
 			ToolURLBuilder:       urlResolver.ToolURL,
 		})
-		svc.SetEventHook(notifySvc.EmitEvent)
+		svc.EventBus().Subscribe(func(ev events.Event) {
+			notifySvc.EmitEvent(ev.ToolID, ev.ToolSlug, ev.Name, ev.Data)
+		})
 		svc.SetToolDeleteHook(notifySvc.DeleteToolNotifications)
 
 		api.RegisterManagementRoutes(se.Router, svc, authProvider, signer, cfg)

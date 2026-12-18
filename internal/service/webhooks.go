@@ -19,6 +19,7 @@ import (
 
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
+	"github.com/Sivan757/toolbay/internal/events"
 	"github.com/Sivan757/toolbay/internal/netguard"
 	"github.com/Sivan757/toolbay/internal/schema"
 )
@@ -364,37 +365,22 @@ func (s *Service) TestWebhook(slug, id string) (*WebhookDeliveryDTO, error) {
 	return s.deliverWebhook(ctx, job)
 }
 
-// EmitWebhookEventBySlug resolves the tool ID for slug and enqueues matching webhooks asynchronously.
+// EmitWebhookEventBySlug forwards to PublishDomainEventBySlug for backward compatibility.
 func (s *Service) EmitWebhookEventBySlug(slug, event string, data map[string]any) {
-	if s == nil || s.app == nil {
-		return
-	}
-	toolRec, err := s.FindToolRecord(slug)
-	if err != nil || toolRec == nil {
-		return
-	}
-	s.EmitWebhookEvent(toolRec.Id, toolRec.GetString("slug"), event, data)
+	s.PublishDomainEventBySlug(slug, event, data)
 }
 
-// EmitWebhookEvent enqueues matching enabled webhooks and fires any registered event hook (e.g. notification rules) without blocking callers.
+// EmitWebhookEvent forwards to PublishDomainEvent for backward compatibility.
 func (s *Service) EmitWebhookEvent(toolID, slug, event string, data map[string]any) {
-	if s == nil || s.app == nil {
+	s.PublishDomainEvent(toolID, slug, event, data)
+}
+
+// handleWebhookDomainEvent is the webhook subsystem's EventBus subscriber.
+func (s *Service) handleWebhookDomainEvent(ev events.Event) {
+	if s == nil || s.app == nil || s.webhookQueue == nil || ev.Name == "tool.published" {
 		return
 	}
-	if strings.TrimSpace(toolID) == "" && strings.TrimSpace(slug) != "" {
-		if toolRec, err := s.FindToolRecord(slug); err == nil && toolRec != nil {
-			toolID = toolRec.Id
-			slug = toolRec.GetString("slug")
-		}
-	}
-	if strings.TrimSpace(toolID) == "" {
-		return
-	}
-	// Always dispatch to registered event hooks (e.g., notification rules) even if no legacy tb_webhooks exist.
-	s.invokeEventHook(toolID, slug, event, data)
-	if s.webhookQueue == nil {
-		return
-	}
+	toolID, slug, event, data := ev.ToolID, ev.ToolSlug, ev.Name, ev.Data
 	hooks, err := s.app.FindRecordsByFilter(
 		schema.ColWebhooks,
 		"tool_id = {:tid} && enabled = true",
@@ -407,9 +393,9 @@ func (s *Service) EmitWebhookEvent(toolID, slug, event string, data map[string]a
 		return
 	}
 	for _, h := range hooks {
-		var events []string
-		_ = h.UnmarshalJSONField("events", &events)
-		if !webhookMatchesEvent(events, event) {
+		var evList []string
+		_ = h.UnmarshalJSONField("events", &evList)
+		if !webhookMatchesEvent(evList, event) {
 			continue
 		}
 		job := webhookJob{

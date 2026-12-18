@@ -179,7 +179,7 @@ func (s *Service) SetKV(slug, key string, value any, actor string) (*KVEntry, er
 		UpdatedBy: rec.GetString("updated_by"),
 		Updated:   rec.GetDateTime("updated").String(),
 	}
-	s.EmitWebhookEventBySlug(norm, "kv.updated", map[string]any{
+	s.PublishDomainEventBySlug(norm, "kv.updated", map[string]any{
 		"key":   k,
 		"entry": entry,
 	})
@@ -356,7 +356,7 @@ func (s *Service) AddRow(slug, tableName string, data map[string]any, actor stri
 	dto := recordToRowDTO(rec)
 	s.rowOpMu.Unlock()
 
-	s.EmitWebhookEventBySlug(norm, "row.created", map[string]any{
+	s.PublishDomainEventBySlug(norm, "row.created", map[string]any{
 		"table": tbl,
 		"row":   dto,
 	})
@@ -427,7 +427,7 @@ func (s *Service) UpdateRowWithOptions(slug, tableName, rowID string, opts Updat
 	dto := recordToRowDTO(rec)
 	s.rowOpMu.Unlock()
 
-	s.EmitWebhookEventBySlug(norm, "row.updated", map[string]any{
+	s.PublishDomainEventBySlug(norm, "row.updated", map[string]any{
 		"table": tbl,
 		"row":   dto,
 	})
@@ -478,7 +478,7 @@ func (s *Service) DeleteRowWithOptions(slug, tableName, rowID, expectedUpdated s
 	}
 	s.rowOpMu.Unlock()
 
-	s.EmitWebhookEventBySlug(norm, "row.deleted", map[string]any{
+	s.PublishDomainEventBySlug(norm, "row.deleted", map[string]any{
 		"table": tbl,
 		"id":    rowID,
 	})

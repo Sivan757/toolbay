@@ -747,7 +747,7 @@ func (s *Service) ExecuteAppAction(slug, actionName string, rawInput map[string]
 		return nil, fmt.Errorf("%w: unsupported action kind %q", ErrValidation, action.Kind)
 	}
 
-	s.EmitWebhookEvent(toolRec.Id, normSlug, "action.executed", map[string]any{
+	s.PublishDomainEvent(toolRec.Id, normSlug, "action.executed", map[string]any{
 		"action": action.Name,
 		"kind":   action.Kind,
 		"actor":  actor,

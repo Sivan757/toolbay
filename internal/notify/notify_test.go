@@ -111,6 +111,55 @@ func createTestWorkspace(t *testing.T, app core.App, slug, name string) string {
 	return rec.Id
 }
 
+type testWorkspaceAccess struct {
+	app core.App
+}
+
+func (a testWorkspaceAccess) WorkspaceRole(actor *auth.Actor, workspaceID string) (string, error) {
+	if actor == nil || a.app == nil || workspaceID == "" {
+		return "", nil
+	}
+	if _, err := a.app.FindCollectionByNameOrId("tb_workspace_members"); err != nil {
+		return "", nil
+	}
+	rec, err := a.app.FindFirstRecordByFilter(
+		"tb_workspace_members",
+		"workspace_id = {:ws} && user_id = {:uid}",
+		dbx.Params{"ws": workspaceID, "uid": actor.ID},
+	)
+	if err != nil || rec == nil {
+		return "", err
+	}
+	return rec.GetString("role"), nil
+}
+
+func (a testWorkspaceAccess) CanViewTool(actor *auth.Actor, toolRec *core.Record) bool {
+	if toolRec == nil {
+		return false
+	}
+	if toolRec.GetString("visibility") == "public" {
+		return true
+	}
+	return a.CanManageTool(actor, toolRec)
+}
+
+func (a testWorkspaceAccess) CanManageTool(actor *auth.Actor, toolRec *core.Record) bool {
+	if actor == nil || toolRec == nil {
+		return false
+	}
+	if actor.IsAdmin {
+		return true
+	}
+	if wsID := toolRec.GetString("workspace_id"); wsID != "" {
+		role, _ := a.WorkspaceRole(actor, wsID)
+		if role == "owner" || role == "admin" || role == "developer" {
+			return true
+		}
+	}
+	ownerID := toolRec.GetString("owner_id")
+	return ownerID != "" && ownerID == actor.ID
+}
+
 func addTestWorkspaceMember(t *testing.T, app core.App, wsID, userID, role string) {
 	t.Helper()
 	col, err := app.FindCollectionByNameOrId("tb_workspace_members")
@@ -580,6 +629,7 @@ func TestCronParserAndSchedulerIdempotency(t *testing.T) {
 	svc := NewService(app, ServiceOptions{
 		Secret:               "test-secret-0123456789abcdef012345",
 		AllowPrivateWebhooks: true,
+		Access:               testWorkspaceAccess{app: app},
 		RetryBackoffs:        []time.Duration{5 * time.Millisecond, 10 * time.Millisecond},
 		ToolURLBuilder: func(slug string) string {
 			return "https://toolbay-app.platform.zealwon.com/t/" + slug + "/"
@@ -847,6 +897,7 @@ func TestMealDynamicWeekdayConditionAndTemplate(t *testing.T) {
 	svc := NewService(app, ServiceOptions{
 		Secret:               "test-secret-0123456789abcdef012345",
 		AllowPrivateWebhooks: true,
+		Access:               testWorkspaceAccess{app: app},
 		ToolURLBuilder:       func(slug string) string { return "https://toolbay-app.platform.zealwon.com/t/" + slug + "/" },
 	})
 	conn, err := svc.CreateConnection(CreateConnectionInput{
@@ -986,6 +1037,7 @@ func TestEndToEndConnectionsRulesEventsRetriesAndRBAC(t *testing.T) {
 	svc := NewService(app, ServiceOptions{
 		Secret:               "master-secret-0123456789abcdef0123",
 		AllowPrivateWebhooks: true,
+		Access:               testWorkspaceAccess{app: app},
 		RetryBackoffs:        []time.Duration{5 * time.Millisecond, 10 * time.Millisecond},
 		ToolURLBuilder: func(slug string) string {
 			return "https://toolbay-app.platform.zealwon.com/t/" + slug + "/"
@@ -1373,6 +1425,7 @@ func TestListConnectionsWorkspaceFiltering(t *testing.T) {
 	svc := NewService(app, ServiceOptions{
 		Secret:               "filter-test-secret-0123456789abcdef",
 		AllowPrivateWebhooks: true,
+		Access:               testWorkspaceAccess{app: app},
 	})
 
 	platConn, err := svc.CreateConnection(CreateConnectionInput{
@@ -1486,6 +1539,7 @@ func TestWorkspaceScopedAdminTokenIsolation(t *testing.T) {
 	svc := NewService(app, ServiceOptions{
 		Secret:               "scoped-admin-secret-0123456789abcde",
 		AllowPrivateWebhooks: true,
+		Access:               testWorkspaceAccess{app: app},
 	})
 
 	platConn, err := svc.CreateConnection(CreateConnectionInput{
@@ -1819,6 +1873,7 @@ func TestTomorrowWeekdayConditionPlaceholdersAndWhereFilter(t *testing.T) {
 	svc := NewService(app, ServiceOptions{
 		Secret:               "tomorrow-test-secret-0123456789abc",
 		AllowPrivateWebhooks: true,
+		Access:               testWorkspaceAccess{app: app},
 		ToolURLBuilder:       func(slug string) string { return "https://toolbay-app.platform.zealwon.com/t/" + slug + "/" },
 	})
 	conn, err := svc.CreateConnection(CreateConnectionInput{

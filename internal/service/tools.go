@@ -22,6 +22,7 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/Sivan757/toolbay/internal/auth"
 	"github.com/Sivan757/toolbay/internal/cas"
+	"github.com/Sivan757/toolbay/internal/events"
 	"github.com/Sivan757/toolbay/internal/scanner"
 	"github.com/Sivan757/toolbay/internal/schema"
 	"github.com/Sivan757/toolbay/internal/token"
@@ -201,8 +202,9 @@ type Service struct {
 	oidcClient           *auth.OIDCClient
 	oidcTxs              map[string]oidcAuthTx
 	oidcExchanges        map[string]oidcExchangeEntry
+	eventBus             *events.Bus
 	hookMu               sync.RWMutex
-	eventHook            func(toolID, slug, event string, data map[string]any)
+	eventHookUnsub       func()
 	toolDeleteHook       func(toolID string)
 	urlResolver          urlresolver.Resolver
 }
@@ -220,8 +222,10 @@ func New(app core.App, casStore *cas.Store) *Service {
 		maxBlobTotalBytes:    DefaultMaxBlobTotalBytes,
 		webhookQueue:         make(chan webhookJob, webhookQueueCapacity),
 		versionCache:         make(map[string]*cachedVersionEntry),
+		eventBus:             events.NewBus(),
 	}
 	s.catalogVersion.Store(1)
+	s.eventBus.Subscribe(s.handleWebhookDomainEvent)
 	return s
 }
 
@@ -271,13 +275,64 @@ func (s *Service) ConfigureWebhooks(allowPrivate bool) {
 	s.allowPrivateWebhooks = allowPrivate
 }
 
-// SetEventHook registers an optional callback invoked when tool lifecycle/data events occur (e.g. tool.published).
-func (s *Service) SetEventHook(fn func(toolID, slug, event string, data map[string]any)) {
+// EventBus returns the service's explicit domain event bus for outbound consumers (Webhooks, Notify, audit hooks).
+func (s *Service) EventBus() *events.Bus {
 	if s == nil {
+		return nil
+	}
+	return s.eventBus
+}
+
+// PublishDomainEvent publishes a normalized domain event onto EventBus without coupling callers to specific consumers.
+func (s *Service) PublishDomainEvent(toolID, slug, eventName string, data map[string]any) {
+	if s == nil || s.app == nil || s.eventBus == nil {
+		return
+	}
+	if strings.TrimSpace(toolID) == "" && strings.TrimSpace(slug) != "" {
+		if toolRec, err := s.FindToolRecord(slug); err == nil && toolRec != nil {
+			toolID = toolRec.Id
+			slug = toolRec.GetString("slug")
+		}
+	}
+	if strings.TrimSpace(toolID) == "" {
+		return
+	}
+	s.eventBus.Publish(events.Event{
+		ToolID:     toolID,
+		ToolSlug:   slug,
+		Name:       eventName,
+		Data:       data,
+		OccurredAt: time.Now().UTC(),
+	})
+}
+
+// PublishDomainEventBySlug resolves the tool record for slug and publishes onto EventBus.
+func (s *Service) PublishDomainEventBySlug(slug, eventName string, data map[string]any) {
+	if s == nil || s.app == nil {
+		return
+	}
+	toolRec, err := s.FindToolRecord(slug)
+	if err != nil || toolRec == nil {
+		return
+	}
+	s.PublishDomainEvent(toolRec.Id, toolRec.GetString("slug"), eventName, data)
+}
+
+// SetEventHook registers (or replaces) a callback subscriber on EventBus for backward compatibility.
+func (s *Service) SetEventHook(fn func(toolID, slug, event string, data map[string]any)) {
+	if s == nil || s.eventBus == nil {
 		return
 	}
 	s.hookMu.Lock()
-	s.eventHook = fn
+	if s.eventHookUnsub != nil {
+		s.eventHookUnsub()
+		s.eventHookUnsub = nil
+	}
+	if fn != nil {
+		s.eventHookUnsub = s.eventBus.Subscribe(func(ev events.Event) {
+			fn(ev.ToolID, ev.ToolSlug, ev.Name, ev.Data)
+		})
+	}
 	s.hookMu.Unlock()
 }
 
@@ -291,17 +346,7 @@ func (s *Service) SetToolDeleteHook(fn func(toolID string)) {
 	s.hookMu.Unlock()
 }
 
-func (s *Service) invokeEventHook(toolID, slug, event string, data map[string]any) {
-	if s == nil {
-		return
-	}
-	s.hookMu.RLock()
-	fn := s.eventHook
-	s.hookMu.RUnlock()
-	if fn != nil {
-		fn(toolID, slug, event, data)
-	}
-}
+
 
 func (s *Service) invokeToolDeleteHook(toolID string) {
 	if s == nil {
@@ -823,7 +868,7 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 		}
 	}
 	s.BumpCatalogVersion()
-	s.invokeEventHook(toolRec.Id, slug, "tool.published", map[string]any{
+	s.PublishDomainEvent(toolRec.Id, slug, "tool.published", map[string]any{
 		"slug":    slug,
 		"version": nextVersion,
 		"name":    toolRec.GetString("name"),

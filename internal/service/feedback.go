@@ -101,7 +101,7 @@ func (s *Service) CreateFeedback(slug string, in CreateFeedbackInput) (*Feedback
 
 	dto := recordToFeedbackDTO(rec)
 	dto.ToolName = toolRec.GetString("name")
-	s.EmitWebhookEvent(toolRec.Id, normSlug, "feedback.created", map[string]any{
+	s.PublishDomainEvent(toolRec.Id, normSlug, "feedback.created", map[string]any{
 		"feedback": dto,
 	})
 	return &dto, nil
