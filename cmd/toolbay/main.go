@@ -79,7 +79,7 @@ func main() {
 		if err := schema.EnsureSchema(app, cfg); err != nil {
 			return fmt.Errorf("ensure schema: %w", err)
 		}
-		if err := svc.BackfillWorkspaces(); err != nil {
+		if err := svc.BootstrapWorkspaces(); err != nil {
 			return fmt.Errorf("backfill workspaces: %w", err)
 		}
 		if err := svc.BootstrapOIDCProviders(cfg); err != nil {

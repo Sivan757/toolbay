@@ -86,6 +86,9 @@ func EnsureSchema(app core.App, cfg *config.Config) error {
 	if err := EnsureNotificationSchema(app); err != nil {
 		return err
 	}
+	if _, err := RunMigrations(app, BuiltinSchemaMigrations()); err != nil {
+		return err
+	}
 	if cfg.AuthPBURL == "" {
 		if err := ensureLocalUsersRegistration(app); err != nil {
 			return err
@@ -132,105 +135,6 @@ func ensureSuperuser(app core.App, email, password string) error {
 
 func ensureToolsCollection(app core.App) (*core.Collection, error) {
 	if existing, err := app.FindCollectionByNameOrId(ColTools); err == nil {
-		changed := false
-		ownerAdded := false
-		if existing.Fields.GetByName("owner_id") == nil {
-			existing.Fields.Add(&core.TextField{Name: "owner_id", Max: 80})
-			changed = true
-			ownerAdded = true
-		}
-		if existing.Fields.GetByName("owner_name") == nil {
-			existing.Fields.Add(&core.TextField{Name: "owner_name", Max: 120})
-			changed = true
-		}
-		if existing.Fields.GetByName("owner_email") == nil {
-			existing.Fields.Add(&core.TextField{Name: "owner_email", Max: 160})
-			changed = true
-		}
-		if existing.Fields.GetByName("access_code_hash") == nil {
-			existing.Fields.Add(&core.TextField{Name: "access_code_hash", Max: 128})
-			changed = true
-		}
-		if existing.Fields.GetByName("pinned") == nil {
-			existing.Fields.Add(&core.BoolField{Name: "pinned"})
-			changed = true
-		}
-		if existing.Fields.GetByName("lifecycle_status") == nil {
-			existing.Fields.Add(&core.SelectField{Name: "lifecycle_status", Values: []string{"active", "archived", "sunsetting", "offline"}, MaxSelect: 1})
-			changed = true
-		}
-		if existing.Fields.GetByName("sunset_at") == nil {
-			existing.Fields.Add(&core.TextField{Name: "sunset_at", Max: 64})
-			changed = true
-		}
-		if existing.Fields.GetByName("sunset_notice") == nil {
-			existing.Fields.Add(&core.TextField{Name: "sunset_notice", Max: 500})
-			changed = true
-		}
-		if existing.Fields.GetByName("redirect_url") == nil {
-			existing.Fields.Add(&core.TextField{Name: "redirect_url", Max: 500})
-			changed = true
-		}
-		if existing.Fields.GetByName("allow_remix") == nil {
-			existing.Fields.Add(&core.BoolField{Name: "allow_remix"})
-			changed = true
-		}
-		if existing.Fields.GetByName("seo_noindex") == nil {
-			existing.Fields.Add(&core.BoolField{Name: "seo_noindex"})
-			changed = true
-		}
-		if existing.Fields.GetByName("table_acl") == nil {
-			existing.Fields.Add(&core.JSONField{Name: "table_acl", MaxSize: 65536})
-			changed = true
-		}
-		if existing.Fields.GetByName("kv_readonly") == nil {
-			existing.Fields.Add(&core.BoolField{Name: "kv_readonly"})
-			changed = true
-		}
-		if existing.Fields.GetByName("og_image_hash") == nil {
-			existing.Fields.Add(&core.TextField{Name: "og_image_hash", Max: 128})
-			changed = true
-		}
-		if existing.Fields.GetByName("og_image_mime") == nil {
-			existing.Fields.Add(&core.TextField{Name: "og_image_mime", Max: 64})
-			changed = true
-		}
-		if existing.Fields.GetByName("thumbnail_hash") == nil {
-			existing.Fields.Add(&core.TextField{Name: "thumbnail_hash", Max: 128})
-			changed = true
-		}
-		if existing.Fields.GetByName("thumbnail_mime") == nil {
-			existing.Fields.Add(&core.TextField{Name: "thumbnail_mime", Max: 64})
-			changed = true
-		}
-		if existing.Fields.GetByName("proxy_allow") == nil {
-			existing.Fields.Add(&core.JSONField{Name: "proxy_allow", MaxSize: 8192})
-			changed = true
-		}
-		if existing.Fields.GetByName("api_spec") == nil {
-			existing.Fields.Add(&core.TextField{Name: "api_spec", Max: 131072})
-			changed = true
-		}
-		if existing.Fields.GetByName("workspace_id") == nil {
-			existing.Fields.Add(&core.TextField{Name: "workspace_id", Max: 80})
-			changed = true
-		}
-		if ownerAdded {
-			existing.AddIndex("idx_tb_tools_owner", false, "owner_id", "")
-		}
-		if existing.GetIndex("idx_tb_tools_workspace") == "" {
-			existing.AddIndex("idx_tb_tools_workspace", false, "workspace_id", "")
-			changed = true
-		}
-		if existing.GetIndex("idx_tb_tools_vis_pin_upd") == "" {
-			existing.AddIndex("idx_tb_tools_vis_pin_upd", false, "visibility, pinned, updated", "")
-			changed = true
-		}
-		if changed {
-			if err := app.Save(existing); err != nil {
-				return nil, err
-			}
-		}
 		return existing, nil
 	}
 
@@ -281,36 +185,7 @@ func ensureToolsCollection(app core.App) (*core.Collection, error) {
 }
 
 func ensureVersionsCollection(app core.App, toolsCollectionID string) error {
-	if existing, err := app.FindCollectionByNameOrId(ColVersions); err == nil {
-		changed := false
-		if existing.Fields.GetByName("security_warnings") == nil {
-			existing.Fields.Add(&core.JSONField{Name: "security_warnings", MaxSize: 256 * 1024})
-			changed = true
-		}
-		if existing.Fields.GetByName("thumbnail_hash") == nil {
-			existing.Fields.Add(&core.TextField{Name: "thumbnail_hash", Max: 128})
-			changed = true
-		}
-		if existing.Fields.GetByName("thumbnail_mime") == nil {
-			existing.Fields.Add(&core.TextField{Name: "thumbnail_mime", Max: 64})
-			changed = true
-		}
-		if sf, ok := existing.Fields.GetByName("source_type").(*core.SelectField); ok && sf != nil {
-			hasRemix := false
-			for _, v := range sf.Values {
-				if v == "remix" {
-					hasRemix = true
-					break
-				}
-			}
-			if !hasRemix {
-				sf.Values = append(sf.Values, "remix")
-				changed = true
-			}
-		}
-		if changed {
-			return app.Save(existing)
-		}
+	if _, err := app.FindCollectionByNameOrId(ColVersions); err == nil {
 		return nil
 	}
 
@@ -379,40 +254,7 @@ func ensureRowsCollection(app core.App) error {
 }
 
 func ensureAPITokensCollection(app core.App) error {
-	if existing, err := app.FindCollectionByNameOrId(ColAPITokens); err == nil {
-		changed := false
-		ownerAdded := false
-		if existing.Fields.GetByName("owner_id") == nil {
-			existing.Fields.Add(&core.TextField{Name: "owner_id", Max: 80})
-			changed = true
-			ownerAdded = true
-		}
-		if existing.Fields.GetByName("owner_email") == nil {
-			existing.Fields.Add(&core.TextField{Name: "owner_email", Max: 160})
-			changed = true
-		}
-		if existing.Fields.GetByName("owner_name") == nil {
-			existing.Fields.Add(&core.TextField{Name: "owner_name", Max: 120})
-			changed = true
-		}
-		if existing.Fields.GetByName("owner_role") == nil {
-			existing.Fields.Add(&core.TextField{Name: "owner_role", Max: 32})
-			changed = true
-		}
-		if existing.Fields.GetByName("allowed_slugs") == nil {
-			existing.Fields.Add(&core.JSONField{Name: "allowed_slugs", MaxSize: 32768})
-			changed = true
-		}
-		if existing.Fields.GetByName("workspace_id") == nil {
-			existing.Fields.Add(&core.TextField{Name: "workspace_id", Max: 80})
-			changed = true
-		}
-		if ownerAdded {
-			existing.AddIndex("idx_tb_api_tokens_owner", false, "owner_id", "")
-		}
-		if changed {
-			return app.Save(existing)
-		}
+	if _, err := app.FindCollectionByNameOrId(ColAPITokens); err == nil {
 		return nil
 	}
 
@@ -437,11 +279,7 @@ func ensureAPITokensCollection(app core.App) error {
 }
 
 func ensureAnalyticsDailyCollection(app core.App) error {
-	if existing, err := app.FindCollectionByNameOrId(ColAnalyticsDaily); err == nil {
-		if existing.GetIndex("idx_tb_analytics_daily_slug_day") == "" {
-			existing.AddIndex("idx_tb_analytics_daily_slug_day", false, "tool_slug, day", "")
-			return app.Save(existing)
-		}
+	if _, err := app.FindCollectionByNameOrId(ColAnalyticsDaily); err == nil {
 		return nil
 	}
 
@@ -459,11 +297,7 @@ func ensureAnalyticsDailyCollection(app core.App) error {
 }
 
 func ensureAnalyticsVisitorsCollection(app core.App) error {
-	if existing, err := app.FindCollectionByNameOrId(ColAnalyticsVisitors); err == nil {
-		if existing.GetIndex("idx_tb_analytics_uv_slug_day") == "" {
-			existing.AddIndex("idx_tb_analytics_uv_slug_day", false, "tool_slug, day", "")
-			return app.Save(existing)
-		}
+	if _, err := app.FindCollectionByNameOrId(ColAnalyticsVisitors); err == nil {
 		return nil
 	}
 
@@ -500,11 +334,7 @@ func ensureAnalyticsPropsCollection(app core.App) error {
 }
 
 func ensureFeedbackCollection(app core.App) error {
-	if existing, err := app.FindCollectionByNameOrId(ColFeedback); err == nil {
-		if existing.GetIndex("idx_tb_feedback_slug_status") == "" {
-			existing.AddIndex("idx_tb_feedback_slug_status", false, "tool_slug, status", "")
-			return app.Save(existing)
-		}
+	if _, err := app.FindCollectionByNameOrId(ColFeedback); err == nil {
 		return nil
 	}
 
@@ -525,43 +355,7 @@ func ensureFeedbackCollection(app core.App) error {
 }
 
 func ensureUserProfilesCollection(app core.App) error {
-	if existing, err := app.FindCollectionByNameOrId(ColUserProfiles); err == nil {
-		changed := false
-		if existing.Fields.GetByName("terms_accepted_at") == nil {
-			existing.Fields.Add(&core.TextField{Name: "terms_accepted_at", Max: 64})
-			changed = true
-		}
-		if existing.Fields.GetByName("terms_version") == nil {
-			existing.Fields.Add(&core.TextField{Name: "terms_version", Max: 32})
-			changed = true
-		}
-		if existing.Fields.GetByName("handle") == nil {
-			existing.Fields.Add(&core.TextField{Name: "handle", Max: 64})
-			changed = true
-		}
-		if existing.Fields.GetByName("avatar_url") == nil {
-			existing.Fields.Add(&core.TextField{Name: "avatar_url", Max: 500})
-			changed = true
-		}
-		if existing.Fields.GetByName("platform_role") == nil {
-			existing.Fields.Add(&core.SelectField{Name: "platform_role", Values: []string{"user", "admin"}, MaxSelect: 1})
-			changed = true
-		}
-		if existing.Fields.GetByName("status") == nil {
-			existing.Fields.Add(&core.SelectField{Name: "status", Values: []string{"active", "suspended"}, MaxSelect: 1})
-			changed = true
-		}
-		if existing.Fields.GetByName("default_workspace_id") == nil {
-			existing.Fields.Add(&core.TextField{Name: "default_workspace_id", Max: 80})
-			changed = true
-		}
-		if existing.GetIndex("idx_tb_user_profiles_email") == "" {
-			existing.AddIndex("idx_tb_user_profiles_email", false, "email", "")
-			changed = true
-		}
-		if changed {
-			return app.Save(existing)
-		}
+	if _, err := app.FindCollectionByNameOrId(ColUserProfiles); err == nil {
 		return nil
 	}
 

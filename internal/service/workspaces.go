@@ -332,6 +332,26 @@ func (s *Service) ensureWorkspaceMemberRow(workspaceID, userID, role, invitedBy 
 	return nil
 }
 
+// BootstrapWorkspaces ensures the system official workspace exists and runs the full-table BackfillWorkspaces
+// migration at most once per database via tb_schema_migrations (skipping full-table scans on warm restarts).
+func (s *Service) BootstrapWorkspaces() error {
+	if s == nil || s.app == nil {
+		return nil
+	}
+	if _, err := s.EnsureOfficialWorkspace(); err != nil {
+		return err
+	}
+	_, err := schema.RunOnce(
+		s.app,
+		schema.MigrationVersionBackfillWorkspaces,
+		"20261217_backfill_workspaces",
+		func(_ core.App) error {
+			return s.BackfillWorkspaces()
+		},
+	)
+	return err
+}
+
 // BackfillWorkspaces idempotently migrates existing users and tools into explicit workspaces
 // per ADR-0002 §2.3 without modifying slug, owner_id, owner_email, active_version, visibility,
 // tb_kv, tb_rows, tb_versions, or tb_webhooks (preserving live apps such as `meal`).

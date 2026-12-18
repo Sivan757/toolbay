@@ -30,19 +30,7 @@ func EnsureAuthWorkspaceSchema(app core.App) error {
 }
 
 func ensureWorkspacesCollection(app core.App) error {
-	if existing, err := app.FindCollectionByNameOrId(ColWorkspaces); err == nil {
-		changed := false
-		if existing.GetIndex("idx_tb_workspaces_slug") == "" {
-			existing.AddIndex("idx_tb_workspaces_slug", true, "slug", "")
-			changed = true
-		}
-		if existing.GetIndex("idx_tb_workspaces_owner") == "" {
-			existing.AddIndex("idx_tb_workspaces_owner", false, "owner_user_id", "")
-			changed = true
-		}
-		if changed {
-			return app.Save(existing)
-		}
+	if _, err := app.FindCollectionByNameOrId(ColWorkspaces); err == nil {
 		return nil
 	}
 
