@@ -1,35 +1,72 @@
-import React from 'react';
-import { Check, ChevronDown, ChevronRight, Copy, Plus, RefreshCw, Send, Trash2, Webhook } from 'lucide-react';
+import React, { useState } from 'react';
+import { Bell, Check, ChevronDown, ChevronRight, Copy, Plus, RefreshCw, Send, Trash2, Webhook } from 'lucide-react';
 import type { AppAPIPanelController } from './useAppAPIPanelController';
 import { WEBHOOK_EVENT_OPTIONS, formatTime } from './appApiHelpers';
 
-export const AppWebhooksSection: React.FC<{ ctrl: AppAPIPanelController }> = ({ ctrl }) => {
+export const AppWebhooksSection: React.FC<{
+  ctrl: AppAPIPanelController;
+  onOpenNotifications?: () => void;
+}> = ({ ctrl, onOpenNotifications }) => {
   const { copiedId, webhooksLoading, webhooks, deliveries, webhookUrl, setWebhookUrl, webhookDesc, setWebhookDesc, webhookEvents, creatingWebhook, createdSecret, setCreatedSecret, busyWebhookId, testingWebhookId, setDeleteWebhookTarget, expandedDeliveryId, setExpandedDeliveryId, copyText, loadWebhooks, toggleWebhookEvent, handleCreateWebhook, handleToggleWebhookEnabled, handleTestWebhook } = ctrl;
+  const [manualExpand, setManualExpand] = useState(false);
+  const isExpanded = manualExpand || webhooks.length > 0 || Boolean(createdSecret);
+
   return (
     <>
-      {/* Section C: Outbound Webhooks (HMAC-SHA256) */}
+      {/* Section C: Raw Outbound Webhooks (HMAC-SHA256) with Notification Rules convergence guide */}
       <section className="space-y-5 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h3 className="t-heading flex items-center gap-2">
               <Webhook className="h-4 w-4 text-[var(--accent)]" />
-              Outbound Webhooks (HMAC-SHA256)
+              底层事件直连 Webhook（HMAC-SHA256 原始载荷）
+              {webhooks.length > 0 && (
+                <span className="t-sm t-num rounded-md bg-[var(--accent-soft)] px-2 py-0.5 font-medium text-[var(--accent)]">
+                  已启用 {webhooks.length} 条
+                </span>
+              )}
             </h3>
             <p className="t-sm mt-1 text-[var(--ink-secondary)]">
-              当应用数据增删改、Action 执行或收到用户反馈时，自动向订阅端点推送带{' '}
-              <span className="t-mono">X-ToolBay-Signature</span> 签名的事件通知。
+              面向自建后端网关，推送带 <span className="t-mono">X-ToolBay-Signature</span> 签名的原始 JSON 事件流；若需飞书群消息卡片、定时汇总或工作空间共享通道，请优先使用「消息推送与定时任务」。
             </p>
           </div>
-          <button
-            type="button"
-            disabled={webhooksLoading}
-            onClick={() => void loadWebhooks()}
-            className="t-sm inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)] disabled:opacity-50"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${webhooksLoading ? 'animate-spin' : ''}`} />
-            刷新状态
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenNotifications && (
+              <button
+                type="button"
+                onClick={onOpenNotifications}
+                className="t-sm inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-soft)] px-3 py-1.5 font-medium text-[var(--accent)] transition-opacity hover:opacity-90"
+              >
+                <Bell className="h-3.5 w-3.5" />
+                前往消息推送与定时任务
+              </button>
+            )}
+            {webhooks.length === 0 && (
+              <button
+                type="button"
+                onClick={() => setManualExpand((v) => !v)}
+                className="t-sm inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
+              >
+                {isExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                {isExpanded ? '收起高级配置' : '展开配置原始 Webhook'}
+              </button>
+            )}
+            {isExpanded && (
+              <button
+                type="button"
+                disabled={webhooksLoading}
+                onClick={() => void loadWebhooks()}
+                className="t-sm inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)] disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${webhooksLoading ? 'animate-spin' : ''}`} />
+                刷新状态
+              </button>
+            )}
+          </div>
         </div>
+
+        {isExpanded && (
+          <>
 
         {/* Create Webhook Form */}
         <form
@@ -368,6 +405,8 @@ export const AppWebhooksSection: React.FC<{ ctrl: AppAPIPanelController }> = ({ 
             </div>
           )}
         </div>
+          </>
+        )}
       </section>
     </>
   );

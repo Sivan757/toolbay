@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Activity, Database, Eye, RefreshCw, Sparkles, Users } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Activity, Database, Eye, RefreshCw, SlidersHorizontal, Sparkles, Users } from 'lucide-react';
 import { api } from '../api';
 import type { ToolAnalytics } from '../types';
 import { SpringTabs } from './motion';
@@ -14,28 +14,56 @@ export const ToolAnalyticsPanel: React.FC<ToolAnalyticsPanelProps> = ({
   onSelectVersionFeedback,
 }) => {
   const [days, setDays] = useState<'7' | '30'>('7');
+  const [eventFilter, setEventFilter] = useState('');
+  const [groupBy, setGroupBy] = useState<string[]>([]);
   const [data, setData] = useState<ToolAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
+  const [breakdownLoading, setBreakdownLoading] = useState(false);
   const [error, setError] = useState('');
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const hasLoadedOnceRef = useRef(false);
 
-  const load = async (d: 7 | 30) => {
-    setLoading(true);
+  useEffect(() => {
+    hasLoadedOnceRef.current = false;
+    setEventFilter('');
+    setGroupBy([]);
+    setData(null);
+  }, [slug]);
+
+  const fetchAnalytics = async (
+    d: 7 | 30,
+    ev: string,
+    groups: string[],
+    fullSkeleton: boolean
+  ) => {
+    if (fullSkeleton) {
+      setLoading(true);
+      setHoverIdx(null);
+    } else {
+      setBreakdownLoading(true);
+    }
     setError('');
-    setHoverIdx(null);
     try {
-      const res = await api.getToolAnalytics(slug, d);
+      const res = await api.getToolAnalytics(slug, d, {
+        event: ev || undefined,
+        groupBy: groups.length > 0 ? groups : undefined,
+      });
       setData(res);
+      hasLoadedOnceRef.current = true;
     } catch (err) {
-      setError(err instanceof Error ? err.message : '加载访问统计失败');
+      if (fullSkeleton) {
+        setError(err instanceof Error ? err.message : '加载访问统计失败');
+      }
     } finally {
       setLoading(false);
+      setBreakdownLoading(false);
     }
   };
 
   useEffect(() => {
-    void load(Number(days) as 7 | 30);
-  }, [slug, days]);
+    const fullSkeleton = !hasLoadedOnceRef.current;
+    void fetchAnalytics(Number(days) as 7 | 30, eventFilter, groupBy, fullSkeleton);
+  }, [slug, days, eventFilter, groupBy]);
 
   const maxDailyValue = useMemo(() => {
     if (!data?.daily.length) return 1;
@@ -77,7 +105,7 @@ export const ToolAnalyticsPanel: React.FC<ToolAnalyticsPanelProps> = ({
           <p className="t-body mt-2 text-[var(--ink-secondary)]">{error || '请稍后重试'}</p>
           <button
             type="button"
-            onClick={() => void load(Number(days) as 7 | 30)}
+            onClick={() => void fetchAnalytics(Number(days) as 7 | 30, eventFilter, groupBy, true)}
             className="t-sm mt-5 inline-flex items-center gap-1.5 rounded-lg bg-[var(--ink-primary)] px-4 py-2 font-medium text-white"
           >
             <RefreshCw className="h-4 w-4" /> 重试
@@ -99,22 +127,26 @@ export const ToolAnalyticsPanel: React.FC<ToolAnalyticsPanelProps> = ({
   const slotW = daily.length > 0 ? plotW / daily.length : plotW;
   const barW = Math.max(3, Math.min(18, slotW * 0.34));
   const hoveredDay = hoverIdx !== null ? daily[hoverIdx] : null;
+  const propKeys = data.available_prop_keys || [];
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
-      {/* Header & Period toggle */}
+      {/* Unified Header & Period toggle */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="t-heading">访问与交互分析</h2>
           <p className="t-sm mt-0.5 text-[var(--ink-secondary)]">
-            自动统计独立访客、页面浏览与 SDK 交互情况
+            自动汇总独立访客、页面浏览、在线数据写入与自定义埋点维度拆解
           </p>
         </div>
         <SpringTabs
           layoutId="analytics-period"
           size="sm"
           value={days}
-          onChange={setDays}
+          onChange={(next) => {
+            setHoverIdx(null);
+            setDays(next);
+          }}
           options={[
             { value: '7', label: '近 7 天' },
             { value: '30', label: '近 30 天' },
@@ -291,7 +323,6 @@ export const ToolAnalyticsPanel: React.FC<ToolAnalyticsPanelProps> = ({
 
       {/* Bottom grid: Versions table + Events breakdown */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.45fr_1fr]">
-        {/* Per-version performance */}
         <div className="min-w-0 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
           <h3 className="t-heading">分版本表现</h3>
           <p className="t-sm mt-0.5 text-[var(--ink-secondary)]">
@@ -344,7 +375,6 @@ export const ToolAnalyticsPanel: React.FC<ToolAnalyticsPanelProps> = ({
           </div>
         </div>
 
-        {/* Top events breakdown + SDK tip */}
         <div className="min-w-0 flex flex-col justify-between rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
           <div>
             <h3 className="t-heading">热门自定义事件</h3>
@@ -384,11 +414,131 @@ export const ToolAnalyticsPanel: React.FC<ToolAnalyticsPanelProps> = ({
               <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" /> SDK 埋点提示
             </div>
             <p className="t-sm t-mono mt-1.5 break-all text-[var(--ink-secondary)]">
-              ToolBay.track('submit_order', {'{ count: 1 }'})
+              ToolBay.track(&apos;submit_order&apos;, {'{ channel: "web", count: 1 }'})
             </p>
           </div>
         </div>
       </div>
+
+      {/* Custom Event Property Breakdown (sharing the single period state) */}
+      {propKeys.length > 0 && (
+        <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="t-heading flex items-center gap-2">
+                <SlidersHorizontal className="h-4 w-4 text-[var(--accent)]" />
+                事件属性维度拆解
+              </h3>
+              <p className="t-sm mt-0.5 text-[var(--ink-secondary)]">
+                复用上方近 {days} 天统计窗口，按埋点事件与属性键值拆解分布明细
+              </p>
+            </div>
+
+            <select
+              aria-label="筛选自定义事件"
+              value={eventFilter}
+              onChange={(e) => setEventFilter(e.target.value)}
+              className="t-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-medium text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
+            >
+              <option value="">全部事件</option>
+              {data.events.map((ev) => (
+                <option key={ev.event_name} value={ev.event_name}>
+                  {ev.event_name} ({ev.count})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <span className="t-sm text-[var(--ink-muted)]">分组维度：</span>
+            {propKeys.map((key) => {
+              const active = groupBy.includes(key);
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() =>
+                    setGroupBy((prev) =>
+                      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+                    )
+                  }
+                  className={`t-sm t-mono rounded-full border px-3 py-1 font-medium transition-colors ease-studio ${
+                    active
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]'
+                  }`}
+                >
+                  {key}
+                </button>
+              );
+            })}
+            {groupBy.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setGroupBy([])}
+                className="t-sm px-2 py-1 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+              >
+                清空
+              </button>
+            )}
+          </div>
+
+          <div className="mt-4 overflow-x-auto">
+            {breakdownLoading ? (
+              <div className="t-sm py-8 text-center text-[var(--ink-muted)]">
+                正在汇总维度数据...
+              </div>
+            ) : data.breakdown && data.breakdown.length > 0 ? (
+              <table className="w-full border-collapse text-left">
+                <thead>
+                  <tr className="t-sm border-b border-[var(--border-hairline)] text-[var(--ink-muted)]">
+                    <th className="py-2 pr-3 font-medium">事件名</th>
+                    <th className="py-2 px-3 font-medium">维度值</th>
+                    <th className="py-2 pl-3 text-right font-medium">次数</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-hairline)]">
+                  {data.breakdown.map((row, idx) => {
+                    const entries = Object.entries(row.dimensions || {});
+                    return (
+                      <tr key={`${row.event_name}-${idx}`} className="t-sm">
+                        <td className="t-mono py-2.5 pr-3 font-medium text-[var(--ink-primary)]">
+                          {row.event_name}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          {entries.length > 0 ? (
+                            <div className="flex flex-wrap gap-1.5">
+                              {entries.map(([k, v]) => (
+                                <span
+                                  key={k}
+                                  className="t-sm t-mono rounded-md bg-[var(--bg-canvas)] px-2 py-0.5 text-[var(--ink-secondary)]"
+                                >
+                                  {k}={v || '-'}
+                                </span>
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="text-[var(--ink-muted)]">-</span>
+                          )}
+                        </td>
+                        <td className="t-num py-2.5 pl-3 text-right font-semibold text-[var(--ink-primary)]">
+                          {row.count.toLocaleString()}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            ) : (
+              <div className="t-sm py-8 text-center text-[var(--ink-muted)]">
+                {groupBy.length === 0
+                  ? '点击上方属性维度标签，即可按维度拆解查看事件统计'
+                  : '当前筛选条件下暂无拆解数据'}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

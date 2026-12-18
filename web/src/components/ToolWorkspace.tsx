@@ -1,10 +1,23 @@
 import React, { Suspense, lazy } from 'react';
-import { ArrowLeft, Building2, Monitor, Plus, RefreshCw, SlidersHorizontal, Smartphone } from 'lucide-react';
+import {
+  ArrowLeft,
+  BarChart3,
+  Bell,
+  Bot,
+  Building2,
+  Eye,
+  GitBranch,
+  MessageSquare,
+  Monitor,
+  Plus,
+  RefreshCw,
+  Smartphone,
+} from 'lucide-react';
 
 import { SpringTabs } from './motion';
 import type { ToolLifecycleStatus } from '../types';
 import { useToolWorkspaceController } from './workspace/useToolWorkspaceController';
-import type { ToolWorkspaceProps } from './workspace/useToolWorkspaceController';
+import type { ToolWorkspaceProps, WorkspacePillar } from './workspace/useToolWorkspaceController';
 
 const loadAppAPIPanel = () => import('./AppAPIPanel');
 const loadDataWorkspace = () => import('./DataWorkspace');
@@ -44,7 +57,43 @@ const PanelSuspenseFallback: React.FC<{ label?: string }> = ({ label = '正在�
 
 export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
   const ctrl = useToolWorkspaceController(props);
-  const { slug, config, isAdmin, onBack, onOpenPublishModal, onOpenConsoleConnections, onDeleted, tab, setTab, tool, setTool, versions, previewVersion, setPreviewVersion, feedbackVersionFilter, setFeedbackVersionFilter, openFeedbackCount, setOpenFeedbackCount, viewport, setViewport, iframeKey, setIframeKey, loading, error, downloadingVersion, analyticsDays, setAnalyticsDays, analyticsEvent, setAnalyticsEvent, analyticsGroupBy, setAnalyticsGroupBy, analytics, analyticsLoading, canManage, liveUrl, viewingHistorical, pinnedUrl, previewUrl, handleActivate, handleDownloadVersion } = ctrl;
+  const {
+    slug,
+    config,
+    isAdmin,
+    onBack,
+    onOpenPublishModal,
+    onOpenConsoleConnections,
+    onDeleted,
+    tab,
+    setTab,
+    activePillar,
+    selectPillar,
+    tool,
+    setTool,
+    versions,
+    previewVersion,
+    setPreviewVersion,
+    feedbackVersionFilter,
+    setFeedbackVersionFilter,
+    openFeedbackCount,
+    setOpenFeedbackCount,
+    viewport,
+    setViewport,
+    iframeKey,
+    setIframeKey,
+    loading,
+    error,
+    downloadingVersion,
+    canManage,
+    liveUrl,
+    viewingHistorical,
+    pinnedUrl,
+    previewUrl,
+    handleActivate,
+    handleDownloadVersion,
+  } = ctrl;
+
   if (loading) {
     return (
       <div className="t-body py-24 text-center text-[var(--ink-muted)]">正在打开工作台...</div>
@@ -70,16 +119,30 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
   const lifecycleStatus: ToolLifecycleStatus = tool.lifecycle_status || 'active';
   const sunsetDate = tool.sunset_at ? tool.sunset_at.slice(0, 10) : '';
 
+  const prefetchPillar = (pillar: WorkspacePillar) => {
+    if (pillar === 'delivery') void loadToolVersionsPanel();
+    else if (pillar === 'data') void loadDataWorkspace();
+    else if (pillar === 'insights') {
+      void loadToolAnalyticsPanel();
+      void loadToolFeedbackPanel();
+    } else if (pillar === 'automation') {
+      void loadAppAPIPanel();
+      void loadToolNotificationsPanel();
+    } else if (pillar === 'settings') {
+      void loadToolSettingsPanel();
+    }
+  };
+
   return (
     <div className="min-h-[calc(100vh-56px)] bg-[var(--bg-canvas)]">
-      {/* Slim workspace bar */}
+      {/* Top 5-Pillar Studio Bar */}
       <div className="border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]">
         <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
               onClick={onBack}
-              aria-label="返回工具广场"
+              aria-label="返回上一页"
               className="rounded-lg p-1.5 text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
             >
               <ArrowLeft className="h-4 w-4" />
@@ -111,13 +174,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
               </span>
             )}
 
-            {tool.owner_name && (
-              <span className="t-sm hidden md:inline text-[var(--ink-muted)]">
-                作者：{tool.owner_name}
-              </span>
-            )}
-
-            {canManage && versions.length > 0 && (
+            {canManage && versions.length > 0 && tab === 'preview' && (
               <select
                 aria-label="选择预览版本"
                 value={previewVersion}
@@ -140,36 +197,28 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
           {canManage && (
             <div className="max-w-full overflow-x-auto">
               <SpringTabs
-                layoutId="workspace-tab"
+                layoutId="workspace-pillar"
                 size="sm"
-                value={tab}
-                onChange={setTab}
-                onOptionHover={(nextTab) => {
-                  if (nextTab === 'analytics') void loadToolAnalyticsPanel();
-                  else if (nextTab === 'feedback') void loadToolFeedbackPanel();
-                  else if (nextTab === 'data') void loadDataWorkspace();
-                  else if (nextTab === 'api') void loadAppAPIPanel();
-                  else if (nextTab === 'notifications') void loadToolNotificationsPanel();
-                  else if (nextTab === 'versions') void loadToolVersionsPanel();
-                  else if (nextTab === 'settings') void loadToolSettingsPanel();
-                }}
+                value={activePillar}
+                onChange={selectPillar}
+                onOptionHover={prefetchPillar}
                 options={[
-                  { value: 'preview', label: '预览' },
-                  { value: 'analytics', label: '分析' },
+                  { value: 'delivery', label: `预览与版本 (${versions.length || 1})` },
+                  { value: 'data', label: '数据与存储' },
                   {
-                    value: 'feedback',
-                    label: openFeedbackCount > 0 ? `反馈 (${openFeedbackCount})` : '反馈',
+                    value: 'insights',
+                    label:
+                      openFeedbackCount > 0
+                        ? `运营与反馈 (${openFeedbackCount})`
+                        : '运营与反馈',
                   },
-                  { value: 'data', label: '数据' },
                   {
-                    value: 'api',
+                    value: 'automation',
                     label: tool.api_action_count
                       ? `接口与自动化 (${tool.api_action_count})`
                       : '接口与自动化',
                   },
-                  { value: 'notifications', label: '通知' },
-                  { value: 'versions', label: `版本 (${versions.length})` },
-                  { value: 'settings', label: '设置' },
+                  { value: 'settings', label: '应用设置' },
                 ]}
               />
             </div>
@@ -228,6 +277,88 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
             )}
           </div>
         </div>
+
+        {/* Contextual Secondary Sub-Navigation for Multi-Facet Pillars */}
+        {canManage && (activePillar === 'delivery' || activePillar === 'insights' || activePillar === 'automation') && (
+          <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)]/75 px-4 py-1.5 sm:px-6">
+            <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-2">
+              {activePillar === 'delivery' && (
+                <>
+                  <SpringTabs
+                    layoutId="sub-delivery"
+                    size="sm"
+                    value={tab === 'versions' ? 'versions' : 'preview'}
+                    onChange={(v) => setTab(v)}
+                    options={[
+                      { value: 'preview', label: '实时沙箱预览', icon: <Eye className="h-3.5 w-3.5" /> },
+                      {
+                        value: 'versions',
+                        label: `版本快照与回滚 (${versions.length})`,
+                        icon: <GitBranch className="h-3.5 w-3.5" />,
+                      },
+                    ]}
+                  />
+                  <span className="t-sm hidden md:inline text-[var(--ink-muted)]">
+                    当前线上版本 v{tool.active_version} · 支持任意历史快照免重新构建一键切流
+                  </span>
+                </>
+              )}
+
+              {activePillar === 'insights' && (
+                <>
+                  <SpringTabs
+                    layoutId="sub-insights"
+                    size="sm"
+                    value={tab === 'feedback' ? 'feedback' : 'analytics'}
+                    onChange={(v) => setTab(v)}
+                    options={[
+                      { value: 'analytics', label: '访问与埋点分析', icon: <BarChart3 className="h-3.5 w-3.5" /> },
+                      {
+                        value: 'feedback',
+                        label:
+                          openFeedbackCount > 0
+                            ? `用户反馈收件箱 (${openFeedbackCount} 待处理)`
+                            : '用户反馈收件箱',
+                        icon: <MessageSquare className="h-3.5 w-3.5" />,
+                      },
+                    ]}
+                  />
+                  <span className="t-sm hidden md:inline text-[var(--ink-muted)]">
+                    在分析表点击任意版本行，可直接按该版本筛选对应用户反馈
+                  </span>
+                </>
+              )}
+
+              {activePillar === 'automation' && (
+                <>
+                  <SpringTabs
+                    layoutId="sub-automation"
+                    size="sm"
+                    value={tab === 'notifications' ? 'notifications' : 'api'}
+                    onChange={(v) => setTab(v)}
+                    options={[
+                      {
+                        value: 'api',
+                        label: tool.api_action_count
+                          ? `AI 接口契约 (${tool.api_action_count} Actions)`
+                          : 'AI 接口契约 (MCP & OpenAPI)',
+                        icon: <Bot className="h-3.5 w-3.5" />,
+                      },
+                      {
+                        value: 'notifications',
+                        label: '消息推送与定时任务 (飞书 / Webhook)',
+                        icon: <Bell className="h-3.5 w-3.5" />,
+                      },
+                    ]}
+                  />
+                  <span className="t-sm hidden md:inline text-[var(--ink-muted)]">
+                    对外暴露受控 AI 业务接口，或将数据变更与定时汇总推送到飞书群及外部系统
+                  </span>
+                </>
+              )}
+            </div>
+          </div>
+        )}
 
         {tab === 'preview' && viewingHistorical && (
           <div className="border-t border-[var(--border-hairline)] bg-[var(--accent-soft)] px-4 py-2 sm:px-6">
@@ -289,7 +420,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
             className={
               viewport === 'mobile'
                 ? 'h-[720px] w-[390px] rounded-2xl border border-[var(--border-hairline)] bg-white shadow-xl'
-                : 'h-[calc(100vh-114px)] w-full border-0 bg-white'
+                : 'h-[calc(100vh-152px)] w-full border-0 bg-white'
             }
           />
         </div>
@@ -306,139 +437,6 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
               }}
             />
           </Suspense>
-          {analytics?.available_prop_keys && analytics.available_prop_keys.length > 0 && (
-            <div className="mx-auto max-w-5xl px-4 pb-10 sm:px-6">
-              <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h3 className="t-heading flex items-center gap-2">
-                      <SlidersHorizontal className="h-4 w-4 text-[var(--accent)]" />
-                      事件属性维度拆解
-                    </h3>
-                    <p className="t-sm mt-0.5 text-[var(--ink-secondary)]">
-                      选择要分组统计的属性维度与事件类型，查看自定义埋点的明细分布
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select
-                      aria-label="筛选自定义事件"
-                      value={analyticsEvent}
-                      onChange={(e) => setAnalyticsEvent(e.target.value)}
-                      className="t-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-medium text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
-                    >
-                      <option value="">全部事件</option>
-                      {(analytics.events || []).map((ev) => (
-                        <option key={ev.event_name} value={ev.event_name}>
-                          {ev.event_name} ({ev.count})
-                        </option>
-                      ))}
-                    </select>
-
-                    <SpringTabs
-                      layoutId="analytics-breakdown-period"
-                      size="sm"
-                      value={String(analyticsDays)}
-                      onChange={(v) => setAnalyticsDays(Number(v) as 7 | 30)}
-                      options={[
-                        { value: '7', label: '近 7 天' },
-                        { value: '30', label: '近 30 天' },
-                      ]}
-                    />
-                  </div>
-                </div>
-
-                <div className="mt-4 flex flex-wrap items-center gap-2">
-                  <span className="t-sm text-[var(--ink-muted)]">分组维度：</span>
-                  {analytics.available_prop_keys.map((key) => {
-                    const active = analyticsGroupBy.includes(key);
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        onClick={() =>
-                          setAnalyticsGroupBy((prev) =>
-                            prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
-                          )
-                        }
-                        className={`t-sm t-mono rounded-full border px-3 py-1 font-medium transition-colors ease-studio ${
-                          active
-                            ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                            : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]'
-                        }`}
-                      >
-                        {key}
-                      </button>
-                    );
-                  })}
-                  {analyticsGroupBy.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setAnalyticsGroupBy([])}
-                      className="t-sm px-2 py-1 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-                    >
-                      清空
-                    </button>
-                  )}
-                </div>
-
-                <div className="mt-4 overflow-x-auto">
-                  {analyticsLoading ? (
-                    <div className="t-sm py-8 text-center text-[var(--ink-muted)]">
-                      正在汇总维度数据...
-                    </div>
-                  ) : analytics.breakdown && analytics.breakdown.length > 0 ? (
-                    <table className="w-full border-collapse text-left">
-                      <thead>
-                        <tr className="t-sm border-b border-[var(--border-hairline)] text-[var(--ink-muted)]">
-                          <th className="py-2 pr-3 font-medium">事件名</th>
-                          <th className="py-2 px-3 font-medium">维度值</th>
-                          <th className="py-2 pl-3 text-right font-medium">次数</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[var(--border-hairline)]">
-                        {analytics.breakdown.map((row, idx) => {
-                          const entries = Object.entries(row.dimensions || {});
-                          return (
-                            <tr key={`${row.event_name}-${idx}`} className="t-sm">
-                              <td className="t-mono py-2.5 pr-3 font-medium text-[var(--ink-primary)]">
-                                {row.event_name}
-                              </td>
-                              <td className="py-2.5 px-3">
-                                {entries.length > 0 ? (
-                                  <div className="flex flex-wrap gap-1.5">
-                                    {entries.map(([k, v]) => (
-                                      <span
-                                        key={k}
-                                        className="t-sm t-mono rounded-md bg-[var(--bg-canvas)] px-2 py-0.5 text-[var(--ink-secondary)]"
-                                      >
-                                        {k}={v || '-'}
-                                      </span>
-                                    ))}
-                                  </div>
-                                ) : (
-                                  <span className="text-[var(--ink-muted)]">-</span>
-                                )}
-                              </td>
-                              <td className="t-num py-2.5 pl-3 text-right font-semibold text-[var(--ink-primary)]">
-                                {row.count.toLocaleString()}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  ) : (
-                    <div className="t-sm py-8 text-center text-[var(--ink-muted)]">
-                      {analyticsGroupBy.length === 0
-                        ? '点击上方属性维度标签，即可按维度拆解查看事件统计'
-                        : '当前筛选条件下暂无拆解数据'}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
         </div>
       )}
 
@@ -470,10 +468,11 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
 
       {tab === 'api' && canManage && (
         <div key="tab-api" className="tb-animate-slide-up">
-          <Suspense fallback={<PanelSuspenseFallback label="正在加载接口与自动化..." />}>
+          <Suspense fallback={<PanelSuspenseFallback label="正在加载接口契约..." />}>
             <AppAPIPanel
               slug={slug}
               toolName={tool.name}
+              onOpenNotifications={() => setTab('notifications')}
               onSpecUpdated={(spec) =>
                 setTool((prev) =>
                   prev

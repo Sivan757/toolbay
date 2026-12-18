@@ -1,9 +1,28 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, buildPreviewURL, buildToolURL } from '../../api';
 import { useToast } from '../Toast';
-import type { PublicConfig, StudioWorkspaceTab, ToolAnalyticsResponse, ToolItem, VersionItem } from '../../types';
+import type { PublicConfig, StudioWorkspaceTab, ToolItem, VersionItem } from '../../types';
 
 export type WorkspaceTab = StudioWorkspaceTab;
+export type WorkspacePillar = 'delivery' | 'data' | 'insights' | 'automation' | 'settings';
+
+export function tabToPillar(tab: WorkspaceTab): WorkspacePillar {
+  switch (tab) {
+    case 'preview':
+    case 'versions':
+      return 'delivery';
+    case 'data':
+      return 'data';
+    case 'analytics':
+    case 'feedback':
+      return 'insights';
+    case 'api':
+    case 'notifications':
+      return 'automation';
+    case 'settings':
+      return 'settings';
+  }
+}
 
 export interface ToolWorkspaceProps {
   slug: string;
@@ -18,17 +37,53 @@ export interface ToolWorkspaceProps {
   onDeleted: () => void;
 }
 
-export function useToolWorkspaceController({ slug, config, isLoggedIn, isAdmin = false, initialTab = 'preview', onTabChange, onBack, onOpenPublishModal, onOpenConsoleConnections, onDeleted }: ToolWorkspaceProps) {
-
+export function useToolWorkspaceController({
+  slug,
+  config,
+  isLoggedIn,
+  isAdmin = false,
+  initialTab = 'preview',
+  onTabChange,
+  onBack,
+  onOpenPublishModal,
+  onOpenConsoleConnections,
+  onDeleted,
+}: ToolWorkspaceProps) {
   const { notify } = useToast();
   const [tab, setTabState] = useState<WorkspaceTab>(initialTab);
+
   useEffect(() => {
     setTabState(initialTab);
   }, [initialTab]);
+
   const setTab = (next: WorkspaceTab) => {
     setTabState(next);
     onTabChange?.(next);
   };
+
+  const activePillar = useMemo(() => tabToPillar(tab), [tab]);
+
+  const selectPillar = (pillar: WorkspacePillar) => {
+    if (pillar === activePillar) return;
+    switch (pillar) {
+      case 'delivery':
+        setTab('preview');
+        break;
+      case 'data':
+        setTab('data');
+        break;
+      case 'insights':
+        setTab('analytics');
+        break;
+      case 'automation':
+        setTab('api');
+        break;
+      case 'settings':
+        setTab('settings');
+        break;
+    }
+  };
+
   const [tool, setTool] = useState<ToolItem | null>(null);
   const [versions, setVersions] = useState<VersionItem[]>([]);
   const [previewToken, setPreviewToken] = useState('');
@@ -40,13 +95,6 @@ export function useToolWorkspaceController({ slug, config, isLoggedIn, isAdmin =
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [downloadingVersion, setDownloadingVersion] = useState<number | null>(null);
-
-  // Analytics breakdown state
-  const [analyticsDays, setAnalyticsDays] = useState<7 | 30>(7);
-  const [analyticsEvent, setAnalyticsEvent] = useState('');
-  const [analyticsGroupBy, setAnalyticsGroupBy] = useState<string[]>([]);
-  const [analytics, setAnalytics] = useState<ToolAnalyticsResponse | null>(null);
-  const [analyticsLoading, setAnalyticsLoading] = useState(false);
 
   const loadTool = async (resetSelection = false) => {
     setLoading(true);
@@ -79,41 +127,15 @@ export function useToolWorkspaceController({ slug, config, isLoggedIn, isAdmin =
   };
 
   useEffect(() => {
-    setTab(initialTab);
+    setTabState(initialTab);
   }, [slug, initialTab]);
 
   useEffect(() => {
     setFeedbackVersionFilter(0);
-    setAnalyticsEvent('');
-    setAnalyticsGroupBy([]);
-    setAnalytics(null);
     void loadTool(true);
   }, [slug, isLoggedIn]);
 
   const canManage = Boolean(tool?.can_manage);
-
-  useEffect(() => {
-    if (tab !== 'analytics' || !canManage) return;
-    let active = true;
-    setAnalyticsLoading(true);
-    api
-      .getToolAnalytics(slug, analyticsDays, {
-        event: analyticsEvent || undefined,
-        groupBy: analyticsGroupBy.length > 0 ? analyticsGroupBy : undefined,
-      })
-      .then((res) => {
-        if (active) setAnalytics(res);
-      })
-      .catch(() => {
-        if (active) setAnalytics(null);
-      })
-      .finally(() => {
-        if (active) setAnalyticsLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [slug, tab, canManage, analyticsDays, analyticsEvent, analyticsGroupBy]);
 
   const liveUrl = useMemo(() => buildToolURL(config, tool ?? slug), [config, tool, slug]);
   const viewingHistorical = Boolean(
@@ -180,14 +202,12 @@ export function useToolWorkspaceController({ slug, config, isLoggedIn, isAdmin =
     onDeleted,
     notify,
     tab,
-    setTabState,
     setTab,
+    activePillar,
+    selectPillar,
     tool,
     setTool,
     versions,
-    setVersions,
-    previewToken,
-    setPreviewToken,
     previewVersion,
     setPreviewVersion,
     feedbackVersionFilter,
@@ -199,21 +219,8 @@ export function useToolWorkspaceController({ slug, config, isLoggedIn, isAdmin =
     iframeKey,
     setIframeKey,
     loading,
-    setLoading,
     error,
-    setError,
     downloadingVersion,
-    setDownloadingVersion,
-    analyticsDays,
-    setAnalyticsDays,
-    analyticsEvent,
-    setAnalyticsEvent,
-    analyticsGroupBy,
-    setAnalyticsGroupBy,
-    analytics,
-    setAnalytics,
-    analyticsLoading,
-    setAnalyticsLoading,
     loadTool,
     canManage,
     liveUrl,

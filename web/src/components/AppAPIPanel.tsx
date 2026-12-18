@@ -115,7 +115,7 @@ export const AppAPIPanel: React.FC<AppAPIPanelProps> = (props) => {
             {mcpClientSnippet}
           </pre>
           <p className="t-sm mt-2 text-[var(--ink-muted)]">
-            请将 <span className="t-mono">&lt;YOUR_SCOPED_TOKEN&gt;</span> 替换为在「AI 接入」页面生成的
+            请将 <span className="t-mono">&lt;YOUR_SCOPED_TOKEN&gt;</span> 替换为在工作台「凭证与令牌」中心生成的
             Scoped API 令牌（建议限定当前应用 <span className="t-mono">{slug}</span> 与{' '}
             <span className="t-mono">data:read / data:write</span> 权限）。
           </p>
@@ -358,7 +358,7 @@ export const AppAPIPanel: React.FC<AppAPIPanelProps> = (props) => {
         </div>
       </section>
 
-      <AppWebhooksSection ctrl={ctrl} />
+      <AppWebhooksSection ctrl={ctrl} onOpenNotifications={props.onOpenNotifications} />
 
       <ConfirmDialog
         open={confirmClearSpecOpen}

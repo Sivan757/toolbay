@@ -4,6 +4,7 @@ export interface AppAPIPanelProps {
   slug: string;
   toolName?: string;
   onSpecUpdated?: (spec: AppAPISpec | null) => void;
+  onOpenNotifications?: () => void;
 }
 
 export const WEBHOOK_EVENT_OPTIONS = [
