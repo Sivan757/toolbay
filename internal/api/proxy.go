@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Sivan757/toolbay/internal/netguard"
 )
 
 const (
@@ -28,7 +30,6 @@ var (
 	ghRepoRegex  = regexp.MustCompile(`^[a-zA-Z0-9._-]{1,100}$`)
 
 	errProxyInvalidInput = errors.New("invalid proxy request")
-	errProxySSRFBlocked  = errors.New("proxy blocked private or non-routable target IP")
 )
 
 type proxyCacheEntry struct {
@@ -75,7 +76,7 @@ func NewSafeGitHubProxyWithOptions(baseURL, token string, cacheTTL time.Duration
 			ExpectContinueTimeout: 1 * time.Second,
 		}
 		if base == defaultGitHubBaseURL {
-			transport.DialContext = ssrfSafeDialContext(dialer)
+			transport.DialContext = netguard.SafeDialContext(dialer, nil)
 		} else {
 			transport.DialContext = dialer.DialContext
 		}
@@ -94,48 +95,6 @@ func NewSafeGitHubProxyWithOptions(baseURL, token string, cacheTTL time.Duration
 		httpClient: client,
 		cache:      make(map[string]proxyCacheEntry),
 	}
-}
-
-func ssrfSafeDialContext(dialer *net.Dialer) func(ctx context.Context, network, addr string) (net.Conn, error) {
-	return func(ctx context.Context, network, addr string) (net.Conn, error) {
-		host, port, err := net.SplitHostPort(addr)
-		if err != nil {
-			return nil, fmt.Errorf("invalid target address %q: %w", addr, err)
-		}
-		ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
-		if err != nil {
-			return nil, err
-		}
-		if len(ips) == 0 {
-			return nil, fmt.Errorf("no IP addresses resolved for %q", host)
-		}
-		for _, ip := range ips {
-			if isBlockedProxyIP(ip.IP) {
-				return nil, fmt.Errorf("%w: %s", errProxySSRFBlocked, ip.IP.String())
-			}
-		}
-		var lastErr error
-		for _, ip := range ips {
-			conn, dialErr := dialer.DialContext(ctx, network, net.JoinHostPort(ip.IP.String(), port))
-			if dialErr == nil {
-				return conn, nil
-			}
-			lastErr = dialErr
-		}
-		return nil, lastErr
-	}
-}
-
-func isBlockedProxyIP(ip net.IP) bool {
-	if ip == nil {
-		return true
-	}
-	return ip.IsLoopback() ||
-		ip.IsPrivate() ||
-		ip.IsLinkLocalUnicast() ||
-		ip.IsLinkLocalMulticast() ||
-		ip.IsMulticast() ||
-		ip.IsUnspecified()
 }
 
 // ParseGitHubRepoSubpath validates GitHub owner, repo, and allowed read-only repo subpath.

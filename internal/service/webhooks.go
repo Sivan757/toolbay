@@ -12,15 +12,14 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
+	"github.com/Sivan757/toolbay/internal/netguard"
 	"github.com/Sivan757/toolbay/internal/schema"
 )
 
@@ -35,9 +34,6 @@ const (
 )
 
 var (
-	_, cgnatCIDR, _ = net.ParseCIDR("100.64.0.0/10")
-	_, ulaCIDR, _   = net.ParseCIDR("fc00::/7")
-
 	allowedWebhookEvents = map[string]struct{}{
 		"row.created":      {},
 		"row.updated":      {},
@@ -581,116 +577,15 @@ func (s *Service) pruneWebhookDeliveries(toolID string) {
 }
 
 func (s *Service) newWebhookHTTPClient() *http.Client {
-	dialer := &net.Dialer{Timeout: 5 * time.Second}
-	transport := &http.Transport{
-		Proxy:                 nil,
-		ForceAttemptHTTP2:     true,
-		MaxIdleConns:          10,
-		IdleConnTimeout:       30 * time.Second,
-		TLSHandshakeTimeout:   5 * time.Second,
-		ExpectContinueTimeout: 1 * time.Second,
-	}
-	if s.allowPrivateWebhooks {
-		transport.DialContext = dialer.DialContext
-	} else {
-		transport.DialContext = ssrfSafeWebhookDialContext(dialer)
-	}
-	return &http.Client{
-		Timeout:   webhookDeliveryTimeout,
-		Transport: transport,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
-}
-
-func ssrfSafeWebhookDialContext(dialer *net.Dialer) func(ctx context.Context, network, addr string) (net.Conn, error) {
-	return func(ctx context.Context, network, addr string) (net.Conn, error) {
-		host, port, err := net.SplitHostPort(addr)
-		if err != nil {
-			return nil, fmt.Errorf("invalid target address %q: %w", addr, err)
-		}
-		ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
-		if err != nil {
-			return nil, err
-		}
-		if len(ips) == 0 {
-			return nil, fmt.Errorf("no IP addresses resolved for %q", host)
-		}
-		for _, ip := range ips {
-			if isBlockedWebhookIP(ip.IP) {
-				return nil, fmt.Errorf("webhook blocked private or non-routable target IP: %s", ip.IP.String())
-			}
-		}
-		var lastErr error
-		for _, ip := range ips {
-			conn, dialErr := dialer.DialContext(ctx, network, net.JoinHostPort(ip.IP.String(), port))
-			if dialErr == nil {
-				return conn, nil
-			}
-			lastErr = dialErr
-		}
-		return nil, lastErr
-	}
-}
-
-func isBlockedWebhookIP(ip net.IP) bool {
-	if ip == nil {
-		return true
-	}
-	if ip4 := ip.To4(); ip4 != nil {
-		ip = ip4
-	}
-	if ip.IsLoopback() ||
-		ip.IsPrivate() ||
-		ip.IsLinkLocalUnicast() ||
-		ip.IsLinkLocalMulticast() ||
-		ip.IsMulticast() ||
-		ip.IsUnspecified() {
-		return true
-	}
-	if cgnatCIDR != nil && cgnatCIDR.Contains(ip) {
-		return true
-	}
-	if ulaCIDR != nil && ulaCIDR.Contains(ip) {
-		return true
-	}
-	return false
+	return netguard.NewSafeHTTPClient(webhookDeliveryTimeout, s.allowPrivateWebhooks)
 }
 
 func validateWebhookURL(rawURL string, allowPrivate bool) (string, error) {
-	trimmed := strings.TrimSpace(rawURL)
-	if trimmed == "" {
-		return "", fmt.Errorf("%w: webhook url is required", ErrValidation)
-	}
-	if len(trimmed) > 1000 {
-		return "", fmt.Errorf("%w: webhook url exceeds 1000 characters", ErrValidation)
-	}
-	u, err := url.Parse(trimmed)
+	clean, err := netguard.ValidateOutboundURL(rawURL, allowPrivate)
 	if err != nil {
-		return "", fmt.Errorf("%w: invalid webhook url: %v", ErrValidation, err)
+		return "", fmt.Errorf("%w: %v", ErrValidation, err)
 	}
-	scheme := strings.ToLower(u.Scheme)
-	if scheme != "https" && scheme != "http" {
-		return "", fmt.Errorf("%w: webhook url must use https:// or http://", ErrValidation)
-	}
-	if u.User != nil {
-		return "", fmt.Errorf("%w: webhook url must not contain embedded credentials", ErrValidation)
-	}
-	host := strings.TrimSpace(u.Hostname())
-	if host == "" {
-		return "", fmt.Errorf("%w: webhook url must include a valid host", ErrValidation)
-	}
-	if !allowPrivate {
-		lowerHost := strings.ToLower(host)
-		if lowerHost == "localhost" || strings.HasSuffix(lowerHost, ".localhost") || strings.HasSuffix(lowerHost, ".local") || strings.HasSuffix(lowerHost, ".internal") {
-			return "", fmt.Errorf("%w: webhook url cannot target private or local host %q", ErrValidation, host)
-		}
-		if ip := net.ParseIP(host); ip != nil && isBlockedWebhookIP(ip) {
-			return "", fmt.Errorf("%w: webhook url cannot target private or non-routable IP %s", ErrValidation, ip.String())
-		}
-	}
-	return u.String(), nil
+	return clean, nil
 }
 
 func normalizeWebhookEvents(rawEvents []string, defaultAll bool) ([]string, error) {

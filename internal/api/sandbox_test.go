@@ -29,6 +29,7 @@ import (
 	"github.com/Sivan757/toolbay/internal/auth"
 	"github.com/Sivan757/toolbay/internal/cas"
 	"github.com/Sivan757/toolbay/internal/config"
+	"github.com/Sivan757/toolbay/internal/netguard"
 	"github.com/Sivan757/toolbay/internal/schema"
 	"github.com/Sivan757/toolbay/internal/service"
 	"github.com/Sivan757/toolbay/internal/token"
@@ -2522,12 +2523,12 @@ func TestSafeGitHubProxyAndSandboxRouting(t *testing.T) {
 	}
 
 	// 2. SSRF IP checks
-	for _, blocked := range []string{"127.0.0.1", "10.0.0.1", "172.16.0.1", "192.168.1.1", "169.254.169.254", "::1", "fc00::1"} {
-		if !isBlockedProxyIP(net.ParseIP(blocked)) {
+	for _, blocked := range []string{"127.0.0.1", "10.0.0.1", "172.16.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "::1", "fc00::1"} {
+		if !netguard.IsBlockedIP(net.ParseIP(blocked)) {
 			t.Fatalf("expected IP %s to be blocked", blocked)
 		}
 	}
-	if isBlockedProxyIP(net.ParseIP("140.82.112.6")) {
+	if netguard.IsBlockedIP(net.ParseIP("140.82.112.6")) {
 		t.Fatal("expected public GitHub IP to be allowed")
 	}
 

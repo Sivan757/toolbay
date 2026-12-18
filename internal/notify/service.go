@@ -19,6 +19,7 @@ import (
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/Sivan757/toolbay/internal/auth"
+	"github.com/Sivan757/toolbay/internal/netguard"
 	"github.com/Sivan757/toolbay/internal/schema"
 	"github.com/Sivan757/toolbay/internal/secretbox"
 )
@@ -386,7 +387,7 @@ func (s *Service) outboundHTTPClient() *http.Client {
 	if s.httpClient != nil {
 		return s.httpClient
 	}
-	return NewOutboundHTTPClient(deliveryRequestTimeout, s.allowPrivate)
+	return netguard.NewSafeHTTPClient(deliveryRequestTimeout, s.allowPrivate)
 }
 
 func (s *Service) canonicalToolURL(slug string) string {

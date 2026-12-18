@@ -24,6 +24,7 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/Sivan757/toolbay/internal/auth"
 	"github.com/Sivan757/toolbay/internal/config"
+	"github.com/Sivan757/toolbay/internal/netguard"
 	"github.com/Sivan757/toolbay/internal/schema"
 	"github.com/Sivan757/toolbay/internal/secretbox"
 )
@@ -286,7 +287,7 @@ func TestSSRFProtection(t *testing.T) {
 	}
 	for _, s := range blockedIPs {
 		ip := net.ParseIP(s)
-		if !IsBlockedIP(ip) {
+		if !netguard.IsBlockedIP(ip) {
 			t.Errorf("expected IP %s to be blocked", s)
 		}
 	}
@@ -299,7 +300,7 @@ func TestSSRFProtection(t *testing.T) {
 	}
 	for _, s := range allowedIPs {
 		ip := net.ParseIP(s)
-		if IsBlockedIP(ip) {
+		if netguard.IsBlockedIP(ip) {
 			t.Errorf("expected public IP %s to be allowed", s)
 		}
 	}
@@ -352,7 +353,7 @@ func TestSSRFProtection(t *testing.T) {
 	}
 
 	// DNS rebinding / mixed public+private resolution MUST be rejected at dial time.
-	dialFn := SSRFSafeDialContext(&net.Dialer{Timeout: time.Second}, fakeResolver{
+	dialFn := netguard.SafeDialContext(&net.Dialer{Timeout: time.Second}, fakeResolver{
 		ips: []net.IPAddr{
 			{IP: net.ParseIP("1.1.1.1")},
 			{IP: net.ParseIP("192.168.3.179")},
@@ -467,7 +468,7 @@ func TestFeishuWebhookAdapterSignAndPayloads(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			client := NewOutboundHTTPClient(5*time.Second, true)
+			client := netguard.NewSafeHTTPClient(5*time.Second, true)
 			res := adapter.Send(context.Background(), client, map[string]any{
 				"webhook_url": srv.URL,
 				"sign_secret": secret,
