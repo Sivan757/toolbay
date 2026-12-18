@@ -29,9 +29,6 @@ const (
 )
 
 var (
-	ErrUnauthorized    = errors.New("unauthorized: visitor login required")
-	ErrVersionConflict = errors.New("conflict: package version already exists")
-
 	blobPackageIDRegex = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,63}$`)
 	blobVersionRegex   = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,47}$`)
 )
@@ -101,7 +98,7 @@ type BlobVersionsResponse struct {
 func ValidateBlobPackageID(raw string) (string, error) {
 	pkgID := strings.TrimSpace(raw)
 	if !blobPackageIDRegex.MatchString(pkgID) {
-		return "", errors.New("invalid package_id: must be 2-64 chars of lowercase letters, digits, _ or -")
+		return "", fmt.Errorf("%w: invalid package_id: must be 2-64 chars of lowercase letters, digits, _ or -", ErrValidation)
 	}
 	return pkgID, nil
 }
@@ -110,10 +107,10 @@ func ValidateBlobPackageID(raw string) (string, error) {
 func ValidateBlobVersion(raw string) (string, error) {
 	ver := strings.TrimSpace(raw)
 	if !blobVersionRegex.MatchString(ver) {
-		return "", errors.New("invalid version: must be 1-48 chars of letters, digits, ., _, or -")
+		return "", fmt.Errorf("%w: invalid version: must be 1-48 chars of letters, digits, ., _, or -", ErrValidation)
 	}
 	if strings.EqualFold(ver, "versions.json") || strings.EqualFold(ver, "latest") {
-		return "", errors.New("invalid version: 'versions.json' and 'latest' are reserved")
+		return "", fmt.Errorf("%w: invalid version: 'versions.json' and 'latest' are reserved", ErrValidation)
 	}
 	return ver, nil
 }
@@ -124,10 +121,10 @@ func ValidateBlobArchive(filename string, data []byte, maxBytes int64) (normFile
 		maxBytes = DefaultMaxBlobBytes
 	}
 	if len(data) == 0 {
-		return "", "", errors.New("archive payload cannot be empty")
+		return "", "", fmt.Errorf("%w: archive payload cannot be empty", ErrValidation)
 	}
 	if int64(len(data)) > maxBytes {
-		return "", "", fmt.Errorf("archive exceeds max allowed size of %d bytes", maxBytes)
+		return "", "", fmt.Errorf("%w: archive exceeds max allowed size of %d bytes", ErrValidation, maxBytes)
 	}
 
 	isZip := len(data) >= 4 && ((data[0] == 'P' && data[1] == 'K' && data[2] == 0x03 && data[3] == 0x04) ||
@@ -146,7 +143,7 @@ func ValidateBlobArchive(filename string, data []byte, maxBytes int64) (normFile
 		}
 		return normalizeBlobFilename(filename, ".tgz", "plugin.tgz"), "application/gzip", nil
 	default:
-		return "", "", errors.New("unsupported archive format: only .zip and .tar.gz/.tgz archives are allowed")
+		return "", "", fmt.Errorf("%w: unsupported archive format: only .zip and .tar.gz/.tgz archives are allowed", ErrValidation)
 	}
 }
 
@@ -346,11 +343,11 @@ func (s *Service) UploadBlobRelease(
 	}
 	cleanChangelog := strings.TrimSpace(changelog)
 	if utf8.RuneCountInString(cleanChangelog) > 1000 {
-		return nil, errors.New("changelog exceeds max length of 1000 characters")
+		return nil, fmt.Errorf("%w: changelog exceeds max length of 1000 characters", ErrValidation)
 	}
 	cleanDesc := strings.TrimSpace(description)
 	if utf8.RuneCountInString(cleanDesc) > 500 {
-		return nil, errors.New("description exceeds max length of 500 characters")
+		return nil, fmt.Errorf("%w: description exceeds max length of 500 characters", ErrValidation)
 	}
 
 	toolRec, err := s.FindToolRecord(slug)

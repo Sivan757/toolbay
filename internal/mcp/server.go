@@ -14,6 +14,7 @@ import (
 	"github.com/Sivan757/toolbay/internal/api"
 	"github.com/Sivan757/toolbay/internal/auth"
 	"github.com/Sivan757/toolbay/internal/config"
+	"github.com/Sivan757/toolbay/internal/errcode"
 	"github.com/Sivan757/toolbay/internal/service"
 )
 
@@ -95,13 +96,13 @@ func RegisterMCPRoutes(
 		slug := e.Request.PathValue("slug")
 		toolRec, err := svc.RequireManage(slug, actor)
 		if err != nil {
-			if errors.Is(err, service.ErrForbidden) {
+			if errors.Is(err, errcode.ErrForbidden) {
 				return e.ForbiddenError(err.Error(), err)
 			}
-			if errors.Is(err, sql.ErrNoRows) {
+			if errors.Is(err, errcode.ErrNotFound) || errors.Is(err, sql.ErrNoRows) {
 				return e.NotFoundError("tool not found", err)
 			}
-			return e.BadRequestError(err.Error(), err)
+			return e.InternalServerError("internal server error", err)
 		}
 
 		body, err := io.ReadAll(io.LimitReader(e.Request.Body, 12*1024*1024))

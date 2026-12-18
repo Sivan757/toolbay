@@ -18,13 +18,6 @@ import (
 	"github.com/Sivan757/toolbay/internal/schema"
 )
 
-var (
-	// ErrConflict indicates an optimistic concurrency or precondition mismatch (HTTP 409).
-	ErrConflict = errors.New("conflict")
-	// ErrValidation indicates invalid input or manifest schema (HTTP 400).
-	ErrValidation = errors.New("validation error")
-)
-
 const (
 	MaxRowsPerTool = 2000
 	MaxKVPerTool   = 200
@@ -83,7 +76,7 @@ type UpdateRowOptions struct {
 func validateName(raw, kind string) (string, error) {
 	s := strings.TrimSpace(raw)
 	if !safeIdentifierRegex.MatchString(s) {
-		return "", fmt.Errorf("invalid %s name: must be 1-80 chars of letters, digits, _ or -", kind)
+		return "", fmt.Errorf("%w: invalid %s name: must be 1-80 chars of letters, digits, _ or -", ErrValidation, kind)
 	}
 	return s, nil
 }
@@ -162,7 +155,7 @@ func (s *Service) SetKV(slug, key string, value any, actor string) (*KVEntry, er
 			return nil, countErr
 		}
 		if kvCount >= MaxKVPerTool {
-			return nil, fmt.Errorf("该工具的键值配置已达到上限（最多 %d 个）", MaxKVPerTool)
+			return nil, fmt.Errorf("%w: 该工具的键值配置已达到上限（最多 %d 个）", ErrValidation, MaxKVPerTool)
 		}
 		col, colErr := s.app.FindCollectionByNameOrId(schema.ColKV)
 		if colErr != nil {
@@ -342,7 +335,7 @@ func (s *Service) AddRow(slug, tableName string, data map[string]any, actor stri
 	}
 	if rowCount >= MaxRowsPerTool {
 		s.rowOpMu.Unlock()
-		return nil, fmt.Errorf("该工具的数据行已达到上限（最多 %d 行）", MaxRowsPerTool)
+		return nil, fmt.Errorf("%w: 该工具的数据行已达到上限（最多 %d 行）", ErrValidation, MaxRowsPerTool)
 	}
 	col, err := s.app.FindCollectionByNameOrId(schema.ColRows)
 	if err != nil {

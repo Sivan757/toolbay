@@ -19,6 +19,7 @@ import (
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/Sivan757/toolbay/internal/auth"
+	"github.com/Sivan757/toolbay/internal/errcode"
 	"github.com/Sivan757/toolbay/internal/netguard"
 	"github.com/Sivan757/toolbay/internal/schema"
 	"github.com/Sivan757/toolbay/internal/secretbox"
@@ -36,12 +37,12 @@ const (
 )
 
 var (
-	ErrValidation     = errors.New("validation error")
-	ErrForbidden      = errors.New("forbidden")
-	ErrNotFound       = errors.New("not found")
-	ErrConflict       = errors.New("conflict")
-	ErrQuotaExceeded  = errors.New("quota exceeded")
-	ErrNotImplemented = errors.New("not implemented")
+	ErrValidation     = errcode.ErrValidation
+	ErrForbidden      = errcode.ErrForbidden
+	ErrNotFound       = errcode.ErrNotFound
+	ErrConflict       = errcode.ErrConflict
+	ErrQuotaExceeded  = errcode.ErrQuotaExceeded
+	ErrNotImplemented = errcode.ErrNotImplemented
 
 	allowedNotifyEvents = map[string]struct{}{
 		"row.created":      {},

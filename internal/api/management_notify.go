@@ -1,7 +1,6 @@
 package api
 
 import (
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -46,7 +45,7 @@ func RegisterNotificationRoutes(
 		}
 		items, err := notifySvc.ListConnections(actor, scopeFilter, wsFilter)
 		if err != nil {
-			return handleNotifyError(e, err, "workspace not found")
+			return handleServiceError(e, err, "workspace not found")
 		}
 		return e.JSON(http.StatusOK, map[string]any{"items": items})
 	})
@@ -62,7 +61,7 @@ func RegisterNotificationRoutes(
 		}
 		conn, err := notifySvc.CreateConnection(in, actor)
 		if err != nil {
-			return handleNotifyError(e, err, "workspace not found")
+			return handleServiceError(e, err, "workspace not found")
 		}
 		return e.JSON(http.StatusCreated, map[string]any{"connection": conn})
 	})
@@ -79,7 +78,7 @@ func RegisterNotificationRoutes(
 		}
 		conn, err := notifySvc.UpdateConnection(id, in, actor)
 		if err != nil {
-			return handleNotifyError(e, err, "connection not found")
+			return handleServiceError(e, err, "connection not found")
 		}
 		return e.JSON(http.StatusOK, map[string]any{"connection": conn})
 	})
@@ -91,7 +90,7 @@ func RegisterNotificationRoutes(
 		}
 		id := e.Request.PathValue("id")
 		if err := notifySvc.DeleteConnection(id, actor); err != nil {
-			return handleNotifyError(e, err, "connection not found")
+			return handleServiceError(e, err, "connection not found")
 		}
 		return e.JSON(http.StatusOK, map[string]bool{"deleted": true})
 	})
@@ -104,7 +103,7 @@ func RegisterNotificationRoutes(
 		id := e.Request.PathValue("id")
 		deliv, err := notifySvc.TestConnection(id, actor)
 		if err != nil {
-			return handleNotifyError(e, err, "connection not found")
+			return handleServiceError(e, err, "connection not found")
 		}
 		return e.JSON(http.StatusOK, map[string]any{"delivery": deliv})
 	})
@@ -119,7 +118,7 @@ func RegisterNotificationRoutes(
 		slug := e.Request.PathValue("slug")
 		rules, deliveries, err := notifySvc.ListRules(slug, actor)
 		if err != nil {
-			return handleNotifyError(e, err, "tool not found")
+			return handleServiceError(e, err, "tool not found")
 		}
 		return e.JSON(http.StatusOK, map[string]any{
 			"rules":      rules,
@@ -139,7 +138,7 @@ func RegisterNotificationRoutes(
 		}
 		rule, err := notifySvc.CreateRule(slug, in, actor)
 		if err != nil {
-			return handleNotifyError(e, err, "tool not found")
+			return handleServiceError(e, err, "tool not found")
 		}
 		return e.JSON(http.StatusCreated, map[string]any{"rule": rule})
 	})
@@ -157,7 +156,7 @@ func RegisterNotificationRoutes(
 		}
 		rule, err := notifySvc.UpdateRule(slug, id, in, actor)
 		if err != nil {
-			return handleNotifyError(e, err, "notification rule not found")
+			return handleServiceError(e, err, "notification rule not found")
 		}
 		return e.JSON(http.StatusOK, map[string]any{"rule": rule})
 	})
@@ -170,7 +169,7 @@ func RegisterNotificationRoutes(
 		slug := e.Request.PathValue("slug")
 		id := e.Request.PathValue("id")
 		if err := notifySvc.DeleteRule(slug, id, actor); err != nil {
-			return handleNotifyError(e, err, "notification rule not found")
+			return handleServiceError(e, err, "notification rule not found")
 		}
 		return e.JSON(http.StatusOK, map[string]bool{"deleted": true})
 	})
@@ -193,7 +192,7 @@ func RegisterNotificationRoutes(
 		}
 		deliv, err := notifySvc.TestRuleWithOptions(slug, id, actor, body.RespectCondition)
 		if err != nil {
-			return handleNotifyError(e, err, "notification rule not found")
+			return handleServiceError(e, err, "notification rule not found")
 		}
 		return e.JSON(http.StatusOK, map[string]any{"delivery": deliv})
 	})
@@ -209,35 +208,9 @@ func RegisterNotificationRoutes(
 		limit, _ := strconv.Atoi(q.Get("limit"))
 		items, err := notifySvc.ListDeliveries(slug, ruleID, limit, actor)
 		if err != nil {
-			return handleNotifyError(e, err, "tool not found")
+			return handleServiceError(e, err, "tool not found")
 		}
 		return e.JSON(http.StatusOK, map[string]any{"items": items})
 	})
 }
 
-func handleNotifyError(e *core.RequestEvent, err error, notFoundMsg string) error {
-	if errors.Is(err, notify.ErrConflict) {
-		return e.JSON(http.StatusConflict, map[string]any{
-			"error":   err.Error(),
-			"message": err.Error(),
-			"code":    "conflict",
-		})
-	}
-	if errors.Is(err, notify.ErrNotImplemented) {
-		return e.JSON(http.StatusNotImplemented, map[string]any{
-			"error":   err.Error(),
-			"message": err.Error(),
-			"code":    "not_implemented",
-		})
-	}
-	if errors.Is(err, notify.ErrValidation) {
-		return e.BadRequestError(err.Error(), err)
-	}
-	if errors.Is(err, notify.ErrForbidden) || errors.Is(err, notify.ErrQuotaExceeded) {
-		return e.ForbiddenError(err.Error(), err)
-	}
-	if errors.Is(err, notify.ErrNotFound) || errors.Is(err, sql.ErrNoRows) {
-		return e.NotFoundError(notFoundMsg, err)
-	}
-	return e.BadRequestError(err.Error(), err)
-}

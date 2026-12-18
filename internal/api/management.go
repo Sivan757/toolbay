@@ -10,6 +10,7 @@ import (
 	"github.com/pocketbase/pocketbase/tools/router"
 	"github.com/Sivan757/toolbay/internal/auth"
 	"github.com/Sivan757/toolbay/internal/config"
+	"github.com/Sivan757/toolbay/internal/errcode"
 	"github.com/Sivan757/toolbay/internal/oauth"
 	"github.com/Sivan757/toolbay/internal/service"
 	"github.com/Sivan757/toolbay/internal/skills"
@@ -220,23 +221,30 @@ func ExtractBearerJWT(r *http.Request) string {
 }
 
 func handleServiceError(e *core.RequestEvent, err error, notFoundMsg string) error {
-	if errors.Is(err, service.ErrConflict) {
+	switch {
+	case errors.Is(err, errcode.ErrConflict):
 		return e.JSON(http.StatusConflict, map[string]any{
 			"error":   err.Error(),
 			"message": err.Error(),
 			"code":    "conflict",
 		})
-	}
-	if errors.Is(err, service.ErrValidation) {
+	case errors.Is(err, errcode.ErrNotImplemented):
+		return e.JSON(http.StatusNotImplemented, map[string]any{
+			"error":   err.Error(),
+			"message": err.Error(),
+			"code":    "not_implemented",
+		})
+	case errors.Is(err, errcode.ErrValidation):
 		return e.BadRequestError(err.Error(), err)
-	}
-	if errors.Is(err, service.ErrForbidden) || errors.Is(err, service.ErrQuotaExceeded) {
+	case errors.Is(err, errcode.ErrUnauthorized):
+		return e.UnauthorizedError(err.Error(), err)
+	case errors.Is(err, errcode.ErrForbidden), errors.Is(err, errcode.ErrQuotaExceeded):
 		return e.ForbiddenError(err.Error(), err)
-	}
-	if errors.Is(err, sql.ErrNoRows) {
+	case errors.Is(err, errcode.ErrNotFound), errors.Is(err, sql.ErrNoRows):
 		return e.NotFoundError(notFoundMsg, err)
+	default:
+		return e.InternalServerError("internal server error", err)
 	}
-	return e.BadRequestError(err.Error(), err)
 }
 
 func actorLabel(actor *auth.Actor) string {

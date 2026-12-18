@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"errors"
+	"fmt"
 	"math/big"
 	"regexp"
 	"strings"
@@ -21,7 +22,6 @@ const (
 )
 
 var (
-	ErrQuotaExceeded = errors.New("quota exceeded")
 	inviteCodeRegex  = regexp.MustCompile(`^[A-Z0-9][A-Z0-9_-]{1,63}$`)
 	inviteAlphabet   = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 )
@@ -147,10 +147,10 @@ func (s *Service) GetRuntimeSettings() RuntimeSettings {
 // UpdateRuntimeSettings persists updated global runtime settings into tb_settings.
 func (s *Service) UpdateRuntimeSettings(in UpdateRuntimeSettingsInput) (RuntimeSettings, error) {
 	if in.DefaultMaxTools != nil && *in.DefaultMaxTools < 0 {
-		return RuntimeSettings{}, errors.New("default_max_tools 不能为负数（0 表示不限）")
+		return RuntimeSettings{}, fmt.Errorf("%w: default_max_tools 不能为负数（0 表示不限）", ErrValidation)
 	}
 	if in.DefaultMaxVersions != nil && *in.DefaultMaxVersions < 0 {
-		return RuntimeSettings{}, errors.New("default_max_versions 不能为负数（0 表示不限）")
+		return RuntimeSettings{}, fmt.Errorf("%w: default_max_versions 不能为负数（0 表示不限）", ErrValidation)
 	}
 
 	cur := s.GetRuntimeSettings()
@@ -308,7 +308,7 @@ func (s *Service) RecordTermsAcceptance(actor *auth.Actor, version string) error
 // ResolveUserQuota computes effective tool/version caps and current tool count for actor.
 func (s *Service) ResolveUserQuota(actor *auth.Actor) (QuotaSummary, error) {
 	if actor == nil {
-		return QuotaSummary{}, errors.New("authentication required")
+		return QuotaSummary{}, fmt.Errorf("%w: authentication required", ErrUnauthorized)
 	}
 	cnt, err := s.app.CountRecords(schema.ColTools, dbx.HashExp{"owner_id": actor.ID})
 	if err != nil {
@@ -438,7 +438,7 @@ func (s *Service) CreateInviteCode(in CreateInviteCodeInput, createdBy string) (
 	maxUses := 1
 	if in.MaxUses != nil {
 		if *in.MaxUses < 0 {
-			return nil, errors.New("max_uses 不能为负数（0 表示不限次数）")
+			return nil, fmt.Errorf("%w: max_uses 不能为负数（0 表示不限次数）", ErrValidation)
 		}
 		maxUses = *in.MaxUses
 	}
@@ -451,10 +451,10 @@ func (s *Service) CreateInviteCode(in CreateInviteCodeInput, createdBy string) (
 	code := normalizeInviteCode(in.Code)
 	if code != "" {
 		if !inviteCodeRegex.MatchString(code) {
-			return nil, errors.New("邀请码仅支持 2-64 位大写字母、数字、下划线或连字符")
+			return nil, fmt.Errorf("%w: 邀请码仅支持 2-64 位大写字母、数字、下划线或连字符", ErrValidation)
 		}
 		if _, findErr := s.app.FindFirstRecordByFilter(schema.ColInviteCodes, "code = {:code}", dbx.Params{"code": code}); findErr == nil {
-			return nil, errors.New("该邀请码已存在")
+			return nil, fmt.Errorf("%w: 该邀请码已存在", ErrValidation)
 		}
 	} else {
 		for i := 0; i < 10; i++ {
@@ -503,7 +503,7 @@ func (s *Service) UpdateInviteCode(id string, in UpdateInviteCodeInput) (*Invite
 	}
 	if in.MaxUses != nil {
 		if *in.MaxUses < 0 {
-			return nil, errors.New("max_uses 不能为负数（0 表示不限次数）")
+			return nil, fmt.Errorf("%w: max_uses 不能为负数（0 表示不限次数）", ErrValidation)
 		}
 		rec.Set("max_uses", *in.MaxUses)
 	}
@@ -557,13 +557,13 @@ func (s *Service) ListUserProfiles() ([]AdminUserProfile, error) {
 func (s *Service) UpdateUserProfileQuota(userID string, in UpdateUserProfileQuotaInput) (*AdminUserProfile, error) {
 	uid := strings.TrimSpace(userID)
 	if uid == "" {
-		return nil, errors.New("userId is required")
+		return nil, fmt.Errorf("%w: userId is required", ErrValidation)
 	}
 	if in.MaxTools != nil && *in.MaxTools < -1 {
-		return nil, errors.New("max_tools 无效（0 表示跟随全局默认，-1 表示不限，>0 表示指定上限）")
+		return nil, fmt.Errorf("%w: max_tools 无效（0 表示跟随全局默认，-1 表示不限，>0 表示指定上限）", ErrValidation)
 	}
 	if in.MaxVersions != nil && *in.MaxVersions < -1 {
-		return nil, errors.New("max_versions 无效（0 表示跟随全局默认，-1 表示不限，>0 表示指定上限）")
+		return nil, fmt.Errorf("%w: max_versions 无效（0 表示跟随全局默认，-1 表示不限，>0 表示指定上限）", ErrValidation)
 	}
 
 	rec, err := s.app.FindFirstRecordByFilter(
@@ -594,14 +594,14 @@ func (s *Service) UpdateUserProfileQuota(userID string, in UpdateUserProfileQuot
 	if in.PlatformRole != nil {
 		pr := strings.ToLower(strings.TrimSpace(*in.PlatformRole))
 		if pr != "user" && pr != "admin" {
-			return nil, errors.New("platform_role 仅支持 user 或 admin")
+			return nil, fmt.Errorf("%w: platform_role 仅支持 user 或 admin", ErrValidation)
 		}
 		rec.Set("platform_role", pr)
 	}
 	if in.Status != nil {
 		st := strings.ToLower(strings.TrimSpace(*in.Status))
 		if st != "active" && st != "suspended" {
-			return nil, errors.New("status 仅支持 active 或 suspended")
+			return nil, fmt.Errorf("%w: status 仅支持 active 或 suspended", ErrValidation)
 		}
 		rec.Set("status", st)
 	}
@@ -754,7 +754,7 @@ func normalizeInviteExpiry(raw string) (string, error) {
 		endOfDay := time.Date(t.Year(), t.Month(), t.Day(), 23, 59, 59, 0, shanghaiTZ)
 		return endOfDay.UTC().Format(time.RFC3339), nil
 	}
-	return "", errors.New("过期时间格式无效，请使用 ISO 时间或 YYYY-MM-DD")
+	return "", fmt.Errorf("%w: 过期时间格式无效，请使用 ISO 时间或 YYYY-MM-DD", ErrValidation)
 }
 
 func checkInviteRecordUsable(rec *core.Record, now time.Time) error {

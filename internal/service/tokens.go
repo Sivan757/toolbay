@@ -1,7 +1,6 @@
 package service
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 
@@ -106,7 +105,7 @@ func (s *Service) CreateAPITokenWithWorkspace(name string, scopes, allowedSlugs 
 	}
 	trimmed := strings.TrimSpace(name)
 	if trimmed == "" {
-		return nil, errors.New("token name is required")
+		return nil, fmt.Errorf("%w: token name is required", ErrValidation)
 	}
 
 	resolvedWorkspaceID := ""
@@ -201,7 +200,7 @@ func normalizeTokenScopes(rawScopes []string, isSlugScoped bool) ([]string, erro
 			continue
 		}
 		if _, ok := validTokenScopes[s]; !ok {
-			return nil, fmt.Errorf("unknown token scope %q (supported: deploy, publish, read, data, data:read, data:write, analytics:read, delete, *)", raw)
+			return nil, fmt.Errorf("%w: unknown token scope %q (supported: deploy, publish, read, data, data:read, data:write, analytics:read, delete, *)", ErrValidation, raw)
 		}
 		if _, dup := seen[s]; dup {
 			continue
@@ -237,7 +236,7 @@ func (s *Service) DeleteAPIToken(id string, actor *auth.Actor) error {
 func (s *Service) ValidateAPIToken(raw string) (*auth.Actor, error) {
 	trimmed := strings.TrimSpace(raw)
 	if !strings.HasPrefix(trimmed, "tb_") {
-		return nil, errors.New("invalid token prefix")
+		return nil, fmt.Errorf("%w: invalid token prefix", ErrUnauthorized)
 	}
 	hash := token.HashAPIToken(trimmed)
 	rec, err := s.app.FindFirstRecordByFilter(schema.ColAPITokens, "token_hash = {:hash}", dbx.Params{"hash": hash})
@@ -269,7 +268,7 @@ func (s *Service) ValidateAPIToken(raw string) (*auth.Actor, error) {
 	} else if !strings.HasPrefix(ownerID, "superuser:") {
 		if prof, pErr := s.app.FindFirstRecordByFilter(schema.ColUserProfiles, "user_id = {:uid}", dbx.Params{"uid": ownerID}); pErr == nil && prof != nil {
 			if strings.EqualFold(strings.TrimSpace(prof.GetString("status")), "suspended") {
-				return nil, errors.New("account suspended")
+				return nil, fmt.Errorf("%w: account suspended", ErrUnauthorized)
 			}
 			if v := strings.TrimSpace(prof.GetString("email")); v != "" {
 				ownerEmail = v

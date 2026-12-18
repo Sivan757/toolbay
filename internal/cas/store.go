@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Sivan757/toolbay/internal/errcode"
 )
 
 const (
@@ -331,10 +333,10 @@ func isValidShardName(name string) bool {
 // IngestHTML stores a single HTML file as index.html.
 func (s *Store) IngestHTML(html []byte) (*IngestResult, error) {
 	if len(html) == 0 {
-		return nil, errors.New("HTML content cannot be empty")
+		return nil, fmt.Errorf("%w: HTML content cannot be empty", errcode.ErrValidation)
 	}
 	if len(html) > MaxHTMLBytes {
-		return nil, fmt.Errorf("HTML exceeds max size of %d bytes", MaxHTMLBytes)
+		return nil, fmt.Errorf("%w: HTML exceeds max size of %d bytes", errcode.ErrValidation, MaxHTMLBytes)
 	}
 	hash, err := s.PutBytes(html)
 	if err != nil {
@@ -361,11 +363,11 @@ type rawArchiveFile struct {
 // IngestZIP validates and extracts a ZIP archive into CAS with zip-slip protection.
 func (s *Store) IngestZIP(zipBytes []byte) (*IngestResult, error) {
 	if len(zipBytes) == 0 {
-		return nil, errors.New("ZIP file cannot be empty")
+		return nil, fmt.Errorf("%w: ZIP file cannot be empty", errcode.ErrValidation)
 	}
 	zr, err := zip.NewReader(bytes.NewReader(zipBytes), int64(len(zipBytes)))
 	if err != nil {
-		return nil, fmt.Errorf("invalid ZIP archive: %w", err)
+		return nil, fmt.Errorf("%w: invalid ZIP archive: %v", errcode.ErrValidation, err)
 	}
 
 	var files []rawArchiveFile
@@ -376,7 +378,7 @@ func (s *Store) IngestZIP(zipBytes []byte) (*IngestResult, error) {
 			continue
 		}
 		if f.Mode()&os.ModeSymlink != 0 {
-			return nil, fmt.Errorf("symlinks are not allowed in ZIP: %s", f.Name)
+			return nil, fmt.Errorf("%w: symlinks are not allowed in ZIP: %s", errcode.ErrValidation, f.Name)
 		}
 
 		cleanName, err := sanitizeZipPath(f.Name)
@@ -388,7 +390,7 @@ func (s *Store) IngestZIP(zipBytes []byte) (*IngestResult, error) {
 		}
 
 		if len(files) >= MaxZipFiles {
-			return nil, fmt.Errorf("ZIP contains more than %d files", MaxZipFiles)
+			return nil, fmt.Errorf("%w: ZIP contains more than %d files", errcode.ErrValidation, MaxZipFiles)
 		}
 
 		rc, err := f.Open()
@@ -403,14 +405,14 @@ func (s *Store) IngestZIP(zipBytes []byte) (*IngestResult, error) {
 		}
 		totalBytes += int64(len(data))
 		if totalBytes > MaxZipTotalBytes {
-			return nil, fmt.Errorf("ZIP uncompressed total exceeds %d bytes", MaxZipTotalBytes)
+			return nil, fmt.Errorf("%w: ZIP uncompressed total exceeds %d bytes", errcode.ErrValidation, MaxZipTotalBytes)
 		}
 
 		files = append(files, rawArchiveFile{relPath: cleanName, data: data})
 	}
 
 	if len(files) == 0 {
-		return nil, errors.New("ZIP archive contains no usable files")
+		return nil, fmt.Errorf("%w: ZIP archive contains no usable files", errcode.ErrValidation)
 	}
 
 	// Strip common single top-level wrapper folder (e.g. dist/index.html -> index.html).
@@ -440,7 +442,7 @@ func (s *Store) IngestZIP(zipBytes []byte) (*IngestResult, error) {
 
 	entryFile := pickEntryFile(manifest, htmlCandidates)
 	if entryFile == "" {
-		return nil, errors.New("ZIP archive must contain at least one HTML entry file (e.g. index.html)")
+		return nil, fmt.Errorf("%w: ZIP archive must contain at least one HTML entry file (e.g. index.html)", errcode.ErrValidation)
 	}
 
 	return &IngestResult{
@@ -505,20 +507,20 @@ func (s *Store) ExportZIP(manifest map[string]FileEntry) ([]byte, error) {
 
 func sanitizeZipPath(raw string) (string, error) {
 	if strings.ContainsRune(raw, 0) {
-		return "", errors.New("invalid null byte in archive path")
+		return "", fmt.Errorf("%w: invalid null byte in archive path", errcode.ErrValidation)
 	}
 	norm := strings.ReplaceAll(raw, "\\", "/")
 	if strings.HasPrefix(norm, "/") {
-		return "", fmt.Errorf("absolute path not allowed in ZIP: %s", raw)
+		return "", fmt.Errorf("%w: absolute path not allowed in ZIP: %s", errcode.ErrValidation, raw)
 	}
 	for _, seg := range strings.Split(norm, "/") {
 		if seg == ".." {
-			return "", fmt.Errorf("path traversal not allowed in ZIP: %s", raw)
+			return "", fmt.Errorf("%w: path traversal not allowed in ZIP: %s", errcode.ErrValidation, raw)
 		}
 	}
 	cleaned := path.Clean(norm)
 	if cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, "../") {
-		return "", fmt.Errorf("invalid archive path: %s", raw)
+		return "", fmt.Errorf("%w: invalid archive path: %s", errcode.ErrValidation, raw)
 	}
 	return cleaned, nil
 }

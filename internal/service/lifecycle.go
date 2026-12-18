@@ -24,8 +24,6 @@ const (
 	LifecycleOffline    = "offline"
 )
 
-var ErrSunsetRequired = errors.New("该应用已有使用记录，请先开启 7 天下线冷静期以通知访客导出数据；冷静期结束后可彻底删除")
-
 // SetLifecycleInput captures lifecycle transition parameters for a tool.
 type SetLifecycleInput struct {
 	Status       string  `json:"status"`
@@ -99,7 +97,7 @@ func (s *Service) SetLifecycle(slug string, in SetLifecycleInput, actor *auth.Ac
 	switch status {
 	case LifecycleActive, LifecycleArchived, LifecycleSunsetting, LifecycleOffline:
 	default:
-		return nil, errors.New("无效的生命周期状态，仅支持 active / archived / sunsetting / offline")
+		return nil, fmt.Errorf("%w: 无效的生命周期状态，仅支持 active / archived / sunsetting / offline", ErrValidation)
 	}
 	if (status == LifecycleSunsetting || status == LifecycleOffline) && !s.CanDeleteTool(actor, toolRec) {
 		return nil, fmt.Errorf("%w: 仅应用创建者、工作空间管理员或平台管理员可设置下线生命周期", ErrForbidden)
@@ -109,11 +107,11 @@ func (s *Service) SetLifecycle(slug string, in SetLifecycleInput, actor *auth.Ac
 		rawURL := strings.TrimSpace(*in.RedirectURL)
 		if rawURL != "" {
 			if utf8.RuneCountInString(rawURL) > 500 || len(rawURL) > 500 {
-				return nil, errors.New("迁移地址长度不能超过 500 个字符")
+				return nil, fmt.Errorf("%w: 迁移地址长度不能超过 500 个字符", ErrValidation)
 			}
 			u, parseErr := url.Parse(rawURL)
 			if parseErr != nil || (!strings.EqualFold(u.Scheme, "http") && !strings.EqualFold(u.Scheme, "https")) || strings.TrimSpace(u.Host) == "" {
-				return nil, errors.New("迁移地址必须是有效的 http:// 或 https:// 链接")
+				return nil, fmt.Errorf("%w: 迁移地址必须是有效的 http:// 或 https:// 链接", ErrValidation)
 			}
 		}
 		toolRec.Set("redirect_url", rawURL)
@@ -122,7 +120,7 @@ func (s *Service) SetLifecycle(slug string, in SetLifecycleInput, actor *auth.Ac
 	if in.SunsetNotice != nil {
 		notice := strings.TrimSpace(*in.SunsetNotice)
 		if utf8.RuneCountInString(notice) > 500 {
-			return nil, errors.New("下线公告不能超过 500 个字符")
+			return nil, fmt.Errorf("%w: 下线公告不能超过 500 个字符", ErrValidation)
 		}
 		toolRec.Set("sunset_notice", notice)
 	}
@@ -144,7 +142,7 @@ func (s *Service) SetLifecycle(slug string, in SetLifecycleInput, actor *auth.Ac
 			days = 7
 		}
 		if days < 1 || days > 30 {
-			return nil, errors.New("下线冷静期天数需在 1 到 30 天之间")
+			return nil, fmt.Errorf("%w: 下线冷静期天数需在 1 到 30 天之间", ErrValidation)
 		}
 		toolRec.Set("lifecycle_status", LifecycleSunsetting)
 		toolRec.Set("sunset_at", time.Now().UTC().Add(time.Duration(days)*24*time.Hour).Format(time.RFC3339))
@@ -251,7 +249,7 @@ func (s *Service) RemixTool(sourceSlug string, in RemixInput, actor *auth.Actor)
 		return nil, nil, err
 	}
 	if _, findErr := s.FindToolRecord(newSlug); findErr == nil {
-		return nil, nil, errors.New("该访问路径已被占用，请更换新的 slug")
+		return nil, nil, fmt.Errorf("%w: 该访问路径已被占用，请更换新的 slug", ErrValidation)
 	} else if !errors.Is(findErr, sql.ErrNoRows) {
 		return nil, nil, findErr
 	}

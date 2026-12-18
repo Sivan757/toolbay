@@ -3,6 +3,7 @@ package service
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 	"unicode/utf8"
 
@@ -56,25 +57,25 @@ func (s *Service) CreateFeedback(slug string, in CreateFeedbackInput) (*Feedback
 	switch kind {
 	case "bug", "idea", "praise", "other":
 	default:
-		return nil, errors.New("反馈类型无效，仅支持 bug / idea / praise / other")
+		return nil, fmt.Errorf("%w: 反馈类型无效，仅支持 bug / idea / praise / other", ErrValidation)
 	}
 
 	content := strings.TrimSpace(in.Content)
 	if content == "" {
-		return nil, errors.New("请填写反馈内容")
+		return nil, fmt.Errorf("%w: 请填写反馈内容", ErrValidation)
 	}
 	if utf8.RuneCountInString(content) > 2000 {
-		return nil, errors.New("反馈内容不能超过 2000 个字符")
+		return nil, fmt.Errorf("%w: 反馈内容不能超过 2000 个字符", ErrValidation)
 	}
 
 	contact := strings.TrimSpace(in.Contact)
 	if utf8.RuneCountInString(contact) > 160 {
-		return nil, errors.New("联系方式不能超过 160 个字符")
+		return nil, fmt.Errorf("%w: 联系方式不能超过 160 个字符", ErrValidation)
 	}
 
 	rating := in.Rating
 	if rating < 0 || rating > 5 {
-		return nil, errors.New("评分需在 0 到 5 之间")
+		return nil, fmt.Errorf("%w: 评分需在 0 到 5 之间", ErrValidation)
 	}
 
 	version := in.Version
@@ -152,7 +153,7 @@ func (s *Service) ListFeedback(slug string, version int, status string) ([]Feedb
 func (s *Service) UpdateFeedbackStatus(slug, id, status string) (*FeedbackDTO, error) {
 	normStatus := strings.ToLower(strings.TrimSpace(status))
 	if normStatus != "open" && normStatus != "resolved" {
-		return nil, errors.New("status must be 'open' or 'resolved'")
+		return nil, fmt.Errorf("%w: status must be 'open' or 'resolved'", ErrValidation)
 	}
 	normSlug := strings.ToLower(strings.TrimSpace(slug))
 	rec, err := s.app.FindFirstRecordByFilter(

@@ -96,10 +96,7 @@ func registerManagementToolRoutes(
 		}
 		tool, ver, err := svc.Publish(*in, actor)
 		if err != nil {
-			if errors.Is(err, service.ErrForbidden) || errors.Is(err, service.ErrQuotaExceeded) {
-				return e.ForbiddenError(err.Error(), err)
-			}
-			return e.BadRequestError(err.Error(), err)
+			return handleServiceError(e, err, "workspace or tool not found")
 		}
 		return e.JSON(http.StatusCreated, map[string]any{
 			"tool":    tool,

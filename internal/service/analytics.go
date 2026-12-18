@@ -120,10 +120,10 @@ type ConsoleOverviewResponse struct {
 func ValidateEventName(eventName string) error {
 	trimmed := strings.TrimSpace(eventName)
 	if trimmed == "" || !eventNameRegex.MatchString(trimmed) {
-		return errors.New("事件名称格式无效（仅支持 1-48 位字母、数字及 _.:-）")
+		return fmt.Errorf("%w: 事件名称格式无效（仅支持 1-48 位字母、数字及 _.:-）", ErrValidation)
 	}
 	if strings.EqualFold(trimmed, "view") {
-		return errors.New("事件名称不能使用保留字 view")
+		return fmt.Errorf("%w: 事件名称不能使用保留字 view", ErrValidation)
 	}
 	return nil
 }

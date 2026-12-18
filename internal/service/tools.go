@@ -38,7 +38,6 @@ const (
 
 var (
 	slugRegex    = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,79}$`)
-	ErrForbidden = errors.New("forbidden: you do not own this tool")
 )
 
 // ToolDTO represents tool metadata returned by ToolBay APIs.
@@ -327,7 +326,7 @@ func (s *Service) CAS() *cas.Store {
 func NormalizeSlug(raw string) (string, error) {
 	slug := strings.ToLower(strings.TrimSpace(raw))
 	if !slugRegex.MatchString(slug) {
-		return "", errors.New("slug must be 2-80 chars of lowercase letters, digits, or hyphens (starting with letter/digit)")
+		return "", fmt.Errorf("%w: slug must be 2-80 chars of lowercase letters, digits, or hyphens (starting with letter/digit)", ErrValidation)
 	}
 	return slug, nil
 }
@@ -352,7 +351,7 @@ func NormalizeTableACL(in map[string]string) (map[string]string, error) {
 		case TableACLAppendOnly, TableACLReadOnly:
 			out[key] = mode
 		default:
-			return nil, fmt.Errorf("invalid table_acl mode %q for table %q (supported: read_write, append_only, read_only)", rawMode, key)
+			return nil, fmt.Errorf("%w: invalid table_acl mode %q for table %q (supported: read_write, append_only, read_only)", ErrValidation, rawMode, key)
 		}
 	}
 	return out, nil
@@ -367,7 +366,7 @@ func ParseTableACLString(raw string) (map[string]string, error) {
 	parsed := make(map[string]string)
 	if strings.HasPrefix(trimmed, "{") {
 		if err := json.Unmarshal([]byte(trimmed), &parsed); err != nil {
-			return nil, fmt.Errorf("invalid table_acl JSON: %w", err)
+			return nil, fmt.Errorf("%w: invalid table_acl JSON: %v", ErrValidation, err)
 		}
 		return NormalizeTableACL(parsed)
 	}
@@ -378,7 +377,7 @@ func ParseTableACLString(raw string) (map[string]string, error) {
 		}
 		sepIdx := strings.IndexAny(item, ":=")
 		if sepIdx <= 0 || sepIdx >= len(item)-1 {
-			return nil, fmt.Errorf("invalid table_acl entry %q (expected table:mode)", item)
+			return nil, fmt.Errorf("%w: invalid table_acl entry %q (expected table:mode)", ErrValidation, item)
 		}
 		tbl := strings.TrimSpace(item[:sepIdx])
 		mode := strings.TrimSpace(item[sepIdx+1:])
@@ -433,7 +432,7 @@ func NormalizeProxyAllow(in []string) ([]string, error) {
 		case "github", "github:repos", ProxyAllowGitHubRepos:
 			mapped = ProxyAllowGitHubRepos
 		default:
-			return nil, fmt.Errorf("unsupported proxy_allow pattern %q: only built-in safe patterns (such as %q / \"github\") are supported", raw, ProxyAllowGitHubRepos)
+			return nil, fmt.Errorf("%w: unsupported proxy_allow pattern %q: only built-in safe patterns (such as %q / \"github\") are supported", ErrValidation, raw, ProxyAllowGitHubRepos)
 		}
 		if _, ok := seen[mapped]; !ok {
 			seen[mapped] = struct{}{}
@@ -452,7 +451,7 @@ func ParseProxyAllowString(raw string) ([]string, error) {
 	if strings.HasPrefix(trimmed, "[") {
 		var items []string
 		if err := json.Unmarshal([]byte(trimmed), &items); err != nil {
-			return nil, fmt.Errorf("invalid proxy_allow JSON: %w", err)
+			return nil, fmt.Errorf("%w: invalid proxy_allow JSON: %v", ErrValidation, err)
 		}
 		return NormalizeProxyAllow(items)
 	}
@@ -552,7 +551,7 @@ func (s *Service) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, *Versio
 			sourceType = "html"
 		}
 	default:
-		return nil, nil, errors.New("either HTML content or ZIP archive must be provided")
+		return nil, nil, fmt.Errorf("%w: either HTML content or ZIP archive must be provided", ErrValidation)
 	}
 	if err != nil {
 		return nil, nil, err
@@ -1007,14 +1006,14 @@ func (s *Service) SetTableACL(slug, table, mode string, actor *auth.Actor) (*Too
 
 func validateAndDetectOGImage(data []byte) (string, error) {
 	if len(data) == 0 {
-		return "", errors.New("封面图片不能为空")
+		return "", fmt.Errorf("%w: 封面图片不能为空", ErrValidation)
 	}
 	if len(data) > MaxOGImageBytes {
-		return "", fmt.Errorf("封面图片大小不能超过 %d 字节（2MB）", MaxOGImageBytes)
+		return "", fmt.Errorf("%w: 封面图片大小不能超过 %d 字节（2MB）", ErrValidation, MaxOGImageBytes)
 	}
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
-		return "", errors.New("无法解析封面图片，仅支持有效的 PNG 或 JPEG 图片")
+		return "", fmt.Errorf("%w: 无法解析封面图片，仅支持有效的 PNG 或 JPEG 图片", ErrValidation)
 	}
 	var mimeType string
 	switch format {
@@ -1023,10 +1022,10 @@ func validateAndDetectOGImage(data []byte) (string, error) {
 	case "jpeg":
 		mimeType = "image/jpeg"
 	default:
-		return "", fmt.Errorf("不支持的图片格式 %q，仅支持 PNG 或 JPEG", format)
+		return "", fmt.Errorf("%w: 不支持的图片格式 %q，仅支持 PNG 或 JPEG", ErrValidation, format)
 	}
 	if cfg.Width < 1 || cfg.Width > 4096 || cfg.Height < 1 || cfg.Height > 4096 {
-		return "", errors.New("封面图片宽高需在 1 到 4096 像素之间")
+		return "", fmt.Errorf("%w: 封面图片宽高需在 1 到 4096 像素之间", ErrValidation)
 	}
 	return mimeType, nil
 }
@@ -1073,14 +1072,14 @@ func (s *Service) ClearToolOGImage(slug string, actor *auth.Actor) (*ToolDTO, er
 
 func validateAndDetectThumbnailImage(data []byte) (string, error) {
 	if len(data) == 0 {
-		return "", errors.New("卡片缩略图不能为空")
+		return "", fmt.Errorf("%w: 卡片缩略图不能为空", ErrValidation)
 	}
 	if len(data) > MaxThumbnailBytes {
-		return "", fmt.Errorf("卡片缩略图大小不能超过 %d 字节（2MB）", MaxThumbnailBytes)
+		return "", fmt.Errorf("%w: 卡片缩略图大小不能超过 %d 字节（2MB）", ErrValidation, MaxThumbnailBytes)
 	}
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
-		return "", errors.New("无法解析卡片缩略图，仅支持有效的 PNG、JPEG 或 WebP 图片")
+		return "", fmt.Errorf("%w: 无法解析卡片缩略图，仅支持有效的 PNG、JPEG 或 WebP 图片", ErrValidation)
 	}
 	var mimeType string
 	switch format {
@@ -1091,10 +1090,10 @@ func validateAndDetectThumbnailImage(data []byte) (string, error) {
 	case "webp":
 		mimeType = "image/webp"
 	default:
-		return "", fmt.Errorf("不支持的缩略图格式 %q，仅支持 PNG、JPEG 或 WebP", format)
+		return "", fmt.Errorf("%w: 不支持的缩略图格式 %q，仅支持 PNG、JPEG 或 WebP", ErrValidation, format)
 	}
 	if cfg.Width < 1 || cfg.Width > 4096 || cfg.Height < 1 || cfg.Height > 4096 {
-		return "", errors.New("卡片缩略图宽高需在 1 到 4096 像素之间")
+		return "", fmt.Errorf("%w: 卡片缩略图宽高需在 1 到 4096 像素之间", ErrValidation)
 	}
 	return mimeType, nil
 }
@@ -1200,7 +1199,7 @@ func applyPasscode(toolRec *core.Record, slug string, passcodePtr *string) error
 	}
 	n := utf8.RuneCountInString(p)
 	if n < 4 || n > 32 {
-		return errors.New("访问密码长度需在 4 到 32 个字符之间")
+		return fmt.Errorf("%w: 访问密码长度需在 4 到 32 个字符之间", ErrValidation)
 	}
 	toolRec.Set("access_code_hash", token.HashPasscode(slug, p))
 	return nil
