@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/Sivan757/toolbay/internal/secretbox"
 )
 
 const (
@@ -134,7 +136,7 @@ func (a *FeishuWebhookAdapter) ValidateAndNormalize(
 		normalized["sign_secret"] = signSecret
 	}
 	preview := map[string]any{
-		"url_masked":      MaskFeishuWebhookURL(cleanURL),
+		"url_masked":      secretbox.MaskFeishuWebhookURL(cleanURL),
 		"has_sign_secret": signSecret != "",
 	}
 	return normalized, preview, nil
@@ -493,7 +495,7 @@ func (a *GenericWebhookAdapter) ValidateAndNormalize(
 	}
 
 	preview := map[string]any{
-		"url_masked":  MaskGenericWebhookURL(cleanURL),
+		"url_masked":  secretbox.MaskURL(cleanURL),
 		"has_secret":  secret != "",
 		"header_keys": headerKeys,
 	}

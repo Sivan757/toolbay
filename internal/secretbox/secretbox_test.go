@@ -62,11 +62,36 @@ func TestSecretBoxRoundTripAndFormat(t *testing.T) {
 	if !bytes.Equal(emptyDec, []byte{}) {
 		t.Fatalf("expected empty bytes, got %q", emptyDec)
 	}
+
+	// JSON round-trip.
+	origJSON := map[string]any{
+		"webhook_url": "https://open.feishu.cn/open-apis/bot/v2/hook/9a8b7c6d-1234-5678-abcd-ef0123456789",
+		"sign_secret": "feishu-sign-secret-xyz",
+	}
+	encJSON, err := box.EncryptJSON(origJSON)
+	if err != nil {
+		t.Fatalf("EncryptJSON: %v", err)
+	}
+	var gotJSON map[string]any
+	if err := box.DecryptJSON(encJSON, &gotJSON); err != nil {
+		t.Fatalf("DecryptJSON: %v", err)
+	}
+	if gotJSON["webhook_url"] != origJSON["webhook_url"] || gotJSON["sign_secret"] != origJSON["sign_secret"] {
+		t.Fatalf("JSON round-trip mismatch: got %+v want %+v", gotJSON, origJSON)
+	}
 }
 
 func TestSecretBoxRejectionCases(t *testing.T) {
 	if _, err := New(""); err == nil {
 		t.Fatal("expected empty secret to fail")
+	}
+
+	var nilBox *Box
+	if _, err := nilBox.EncryptJSON(map[string]string{"a": "b"}); err == nil {
+		t.Fatal("expected nil box EncryptJSON to fail")
+	}
+	if err := nilBox.DecryptJSON(Prefix+"abc", &map[string]any{}); err == nil {
+		t.Fatal("expected nil box DecryptJSON to fail")
 	}
 
 	boxA, _ := New("secret-A")
@@ -107,7 +132,17 @@ func TestMaskHelpers(t *testing.T) {
 	if got := MaskSecret("client_secret_9876"); got != "••••9876" {
 		t.Fatalf("expected ••••9876, got %q", got)
 	}
-	if got := MaskURL("https://open.feishu.cn/open-apis/bot/v2/hook/secret-token"); got != "https://open.feishu.cn/••••" {
+	if got := MaskTail("abcdef", 2); got != "••••ef" {
+		t.Fatalf("expected ••••ef, got %q", got)
+	}
+	if got := MaskURL("https://hooks.example.com:8443/secret/path?token=123"); got != "https://hooks.example.com:8443/••••" {
 		t.Fatalf("unexpected masked URL: %q", got)
+	}
+	feishuMasked := MaskFeishuWebhookURL("https://open.feishu.cn/open-apis/bot/v2/hook/9a8b7c6d-1234-5678-abcd-ef0123456789?foo=bar")
+	if want := "https://open.feishu.cn/open-apis/bot/v2/hook/••••6789"; feishuMasked != want {
+		t.Fatalf("MaskFeishuWebhookURL = %q, want %q", feishuMasked, want)
+	}
+	if got := MaskFeishuWebhookURL("not-a-url"); got != "••••" {
+		t.Fatalf("expected •••• for invalid Feishu URL, got %q", got)
 	}
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/Sivan757/toolbay/internal/auth"
 	"github.com/Sivan757/toolbay/internal/schema"
+	"github.com/Sivan757/toolbay/internal/secretbox"
 )
 
 const (
@@ -239,7 +240,7 @@ type deliveryJob struct {
 // background delivery workers, and delivery audit logs.
 type Service struct {
 	app            core.App
-	box            *SecretBox
+	box            *secretbox.Box
 	allowPrivate   bool
 	tickInterval   time.Duration
 	access         AccessChecker
@@ -279,9 +280,10 @@ func NewService(app core.App, opts ServiceOptions) *Service {
 	if len(backoffs) == 0 {
 		backoffs = defaultRetryBackoffs
 	}
+	box, _ := secretbox.New(opts.Secret)
 	return &Service{
 		app:            app,
-		box:            NewSecretBox(opts.Secret),
+		box:            box,
 		allowPrivate:   opts.AllowPrivateWebhooks,
 		tickInterval:   tick,
 		access:         opts.Access,

@@ -25,6 +25,7 @@ import (
 	"github.com/Sivan757/toolbay/internal/auth"
 	"github.com/Sivan757/toolbay/internal/config"
 	"github.com/Sivan757/toolbay/internal/schema"
+	"github.com/Sivan757/toolbay/internal/secretbox"
 )
 
 func newTestApp(t *testing.T) core.App {
@@ -175,8 +176,14 @@ func seedTestRow(t *testing.T, app core.App, slug, table string, data map[string
 }
 
 func TestCryptoAndMasking(t *testing.T) {
-	box := NewSecretBox("super-secret-master-key-0123456789")
-	otherBox := NewSecretBox("different-secret-key-9876543210")
+	box, err := secretbox.New("super-secret-master-key-0123456789")
+	if err != nil {
+		t.Fatalf("secretbox.New: %v", err)
+	}
+	otherBox, err := secretbox.New("different-secret-key-9876543210")
+	if err != nil {
+		t.Fatalf("secretbox.New other: %v", err)
+	}
 
 	orig := map[string]any{
 		"webhook_url": "https://open.feishu.cn/open-apis/bot/v2/hook/9a8b7c6d-1234-5678-abcd-ef0123456789",
@@ -191,7 +198,7 @@ func TestCryptoAndMasking(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EncryptJSON #2: %v", err)
 	}
-	if !IsEncrypted(enc1) || !strings.HasPrefix(enc1, "enc:v1:") {
+	if !secretbox.IsEncrypted(enc1) || !strings.HasPrefix(enc1, "enc:v1:") {
 		t.Fatalf("expected enc:v1: prefix, got %q", enc1)
 	}
 	if enc1 == enc2 {
@@ -236,13 +243,13 @@ func TestCryptoAndMasking(t *testing.T) {
 	}
 
 	// Masking rules per ADR-0002 §4.2.
-	feishuMasked := MaskFeishuWebhookURL("https://open.feishu.cn/open-apis/bot/v2/hook/9a8b7c6d-1234-5678-abcd-ef0123456789?foo=bar")
+	feishuMasked := secretbox.MaskFeishuWebhookURL("https://open.feishu.cn/open-apis/bot/v2/hook/9a8b7c6d-1234-5678-abcd-ef0123456789?foo=bar")
 	if want := "https://open.feishu.cn/open-apis/bot/v2/hook/••••6789"; feishuMasked != want {
 		t.Fatalf("MaskFeishuWebhookURL = %q, want %q", feishuMasked, want)
 	}
-	genericMasked := MaskGenericWebhookURL("https://hooks.example.com:8443/secret/path?token=123")
+	genericMasked := secretbox.MaskURL("https://hooks.example.com:8443/secret/path?token=123")
 	if want := "https://hooks.example.com:8443/••••"; genericMasked != want {
-		t.Fatalf("MaskGenericWebhookURL = %q, want %q", genericMasked, want)
+		t.Fatalf("MaskURL = %q, want %q", genericMasked, want)
 	}
 }
 

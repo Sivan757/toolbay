@@ -6,7 +6,9 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/url"
 	"strings"
@@ -70,6 +72,18 @@ func (b *Box) EncryptString(plaintext string) (string, error) {
 	return b.Encrypt([]byte(plaintext))
 }
 
+// EncryptJSON marshals v to JSON and seals it into an enc:v1: envelope.
+func (b *Box) EncryptJSON(v any) (string, error) {
+	if b == nil || b.aead == nil {
+		return "", errors.New("secretbox: uninitialized box")
+	}
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return "", fmt.Errorf("secretbox: marshal json: %w", err)
+	}
+	return b.Encrypt(raw)
+}
+
 // Decrypt decrypts an enc:v1: ciphertext and returns the original plaintext bytes.
 func (b *Box) Decrypt(encoded string) ([]byte, error) {
 	if b == nil || b.aead == nil {
@@ -105,6 +119,18 @@ func (b *Box) DecryptString(encoded string) (string, error) {
 	return string(plain), nil
 }
 
+// DecryptJSON opens an enc:v1: envelope and unmarshals the JSON payload into dst.
+func (b *Box) DecryptJSON(encoded string, dst any) error {
+	plain, err := b.Decrypt(encoded)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(plain, dst); err != nil {
+		return fmt.Errorf("secretbox: unmarshal json: %w", err)
+	}
+	return nil
+}
+
 // EncryptString is a convenience helper that derives a Box from secret and encrypts plaintext.
 func EncryptString(secret, plaintext string) (string, error) {
 	box, err := New(secret)
@@ -123,17 +149,22 @@ func DecryptString(secret, encoded string) (string, error) {
 	return box.DecryptString(encoded)
 }
 
-// MaskSecret returns a masked preview ("••••" + last4) without leaking full secret material.
-func MaskSecret(raw string) string {
+// MaskTail masks all characters except the trailing keepLast runes.
+func MaskTail(raw string, keepLast int) string {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return ""
 	}
 	runes := []rune(trimmed)
-	if len(runes) <= 4 {
+	if keepLast <= 0 || len(runes) <= keepLast {
 		return "••••"
 	}
-	return "••••" + string(runes[len(runes)-4:])
+	return "••••" + string(runes[len(runes)-keepLast:])
+}
+
+// MaskSecret returns a masked preview ("••••" + last4) without leaking full secret material.
+func MaskSecret(raw string) string {
+	return MaskTail(raw, 4)
 }
 
 // MaskURL masks the path/token tail of a URL while keeping scheme and host visible.
@@ -147,4 +178,21 @@ func MaskURL(raw string) string {
 		return "••••"
 	}
 	return u.Scheme + "://" + u.Host + "/••••"
+}
+
+// MaskFeishuWebhookURL preserves the Feishu hook prefix and masks the token tail.
+// Example: "https://open.feishu.cn/open-apis/bot/v2/hook/••••a1b2".
+func MaskFeishuWebhookURL(rawURL string) string {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return "••••"
+	}
+	path := strings.TrimRight(u.Path, "/")
+	idx := strings.LastIndex(path, "/")
+	if idx < 0 || idx == len(path)-1 {
+		return u.Scheme + "://" + u.Host + "/••••"
+	}
+	prefix := path[:idx+1]
+	token := path[idx+1:]
+	return u.Scheme + "://" + u.Host + prefix + MaskTail(token, 4)
 }
