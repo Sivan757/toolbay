@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../api';
 import { buildFeedbackAIPrompt } from '../../feedbackHelpers';
-import type { ConsoleOverview, FeedbackItem, PublicConfig, StudioWorkspaceTab, ToolItem, UserActor, WorkspaceDTO } from '../../types';
+import type { ConsoleOverview, FeedbackItem, PublicConfig, StudioWorkspaceTab, UserActor, WorkspaceDTO } from '../../types';
 import { useToast } from '../Toast';
 
-export type ConsoleTab = 'apps' | 'connections' | 'workspace_settings' | 'admin';
+export type ConsoleTab = 'apps' | 'tokens' | 'connections' | 'workspace_settings' | 'admin';
 
 export interface CreatorConsoleViewProps {
   config: PublicConfig | null;
@@ -22,12 +22,22 @@ export interface CreatorConsoleViewProps {
 
 export type AppFilter = 'all' | 'feedback' | 'passcode';
 
-export function useCreatorConsoleViewController({ config, user, isAdmin = false, workspaces, activeWorkspace, onSelectWorkspace, onRefreshWorkspaces, initialTab = 'apps', onTabChange, onOpenTool, onOpenPublish }: CreatorConsoleViewProps) {
-
+export function useCreatorConsoleViewController({
+  config,
+  user,
+  isAdmin = false,
+  workspaces,
+  activeWorkspace,
+  onSelectWorkspace,
+  onRefreshWorkspaces,
+  initialTab = 'apps',
+  onTabChange,
+  onOpenTool,
+  onOpenPublish,
+}: CreatorConsoleViewProps) {
   const { notify } = useToast();
   const [consoleTab, setConsoleTabState] = useState<ConsoleTab>(initialTab);
   const [overview, setOverview] = useState<ConsoleOverview | null>(null);
-  const [workspaceTools, setWorkspaceTools] = useState<ToolItem[] | null>(null);
   const [showAllWorkspacesTools, setShowAllWorkspacesTools] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -46,27 +56,20 @@ export function useCreatorConsoleViewController({ config, user, isAdmin = false,
     [onTabChange]
   );
 
+  const targetWorkspaceId = !showAllWorkspacesTools && activeWorkspace?.id ? activeWorkspace.id : undefined;
+
   const loadOverview = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const [data, wsToolsRes] = await Promise.all([
-        api.getConsoleOverview(7),
-        activeWorkspace?.id
-          ? api
-              .listTools('all', activeWorkspace.id)
-              .then((r) => r.items || [])
-              .catch(() => null)
-          : Promise.resolve(null),
-      ]);
+      const data = await api.getConsoleOverview(7, targetWorkspaceId);
       setOverview(data);
-      setWorkspaceTools(wsToolsRes);
     } catch (err) {
       setError(err instanceof Error ? err.message : '加载工作台失败');
     } finally {
       setLoading(false);
     }
-  }, [activeWorkspace?.id]);
+  }, [targetWorkspaceId]);
 
   useEffect(() => {
     void loadOverview();
@@ -78,22 +81,7 @@ export function useCreatorConsoleViewController({ config, user, isAdmin = false,
     }
   }, [isAdmin, consoleTab, setConsoleTab]);
 
-  const scopedTools = useMemo(() => {
-    const overviewTools = overview?.tools || [];
-    if (showAllWorkspacesTools || !activeWorkspace) {
-      return overviewTools;
-    }
-    const overviewById = new Map(overviewTools.map((t) => [t.id, t]));
-    if (workspaceTools) {
-      return workspaceTools.map((t) => {
-        const stats = overviewById.get(t.id);
-        return stats ? { ...t, ...stats, workspace_id: t.workspace_id || stats.workspace_id, workspace_name: t.workspace_name || stats.workspace_name } : t;
-      });
-    }
-    return overviewTools.filter(
-      (t) => !t.workspace_id || t.workspace_id === activeWorkspace.id
-    );
-  }, [overview, workspaceTools, showAllWorkspacesTools, activeWorkspace]);
+  const scopedTools = useMemo(() => overview?.tools || [], [overview]);
 
   const filteredTools = useMemo(() => {
     if (filter === 'feedback') {
@@ -104,6 +92,11 @@ export function useCreatorConsoleViewController({ config, user, isAdmin = false,
     }
     return scopedTools;
   }, [scopedTools, filter]);
+
+  const openFeedbackItems = useMemo(
+    () => (overview?.recent_feedback || []).filter((item) => item.status === 'open'),
+    [overview]
+  );
 
   const handleCopyPrompt = async (item: FeedbackItem) => {
     try {
@@ -164,8 +157,6 @@ export function useCreatorConsoleViewController({ config, user, isAdmin = false,
     setConsoleTabState,
     overview,
     setOverview,
-    workspaceTools,
-    setWorkspaceTools,
     showAllWorkspacesTools,
     setShowAllWorkspacesTools,
     loading,
@@ -180,6 +171,7 @@ export function useCreatorConsoleViewController({ config, user, isAdmin = false,
     loadOverview,
     scopedTools,
     filteredTools,
+    openFeedbackItems,
     handleCopyPrompt,
     handleResolveFeedback,
     activeTab,

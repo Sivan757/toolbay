@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, ChevronDown, Download, Loader2, Plus, Search } from 'lucide-react';
-import type { AppView } from '../hooks/useStudioRouter';
+import type { AppView, StudioConsoleTab } from '../hooks/useStudioRouter';
 import { usePWAInstall } from '../pwa';
 import type { UserActor, WorkspaceDTO } from '../types';
 import { BrandMark } from './BrandMark';
@@ -16,7 +16,7 @@ interface StudioHeaderProps {
   onSelectWorkspace: (workspaceId: string) => void;
   onWorkspaceCreated: (workspace: WorkspaceDTO) => void | Promise<void>;
   onOpenWorkspaceSettings: () => void;
-  onOpenConsoleTab?: (tab: 'apps' | 'connections' | 'workspace_settings' | 'admin') => void;
+  onOpenConsoleTab?: (tab: StudioConsoleTab) => void;
   onNavigate: (view: AppView) => void;
   onOpenCmd: () => void;
   onOpenAuth: () => void;

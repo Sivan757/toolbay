@@ -162,7 +162,7 @@ function StudioShell() {
     };
   }, [isLoggedIn, notify]);
 
-  const handleScopeChange = async (nextScope: 'all' | 'mine') => {
+  const handleScopeChange = async (nextScope: 'all' | 'workspace' | 'mine') => {
     session.setScope(nextScope);
     await session.refresh(nextScope);
   };

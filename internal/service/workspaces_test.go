@@ -418,3 +418,94 @@ func TestConsoleOverviewWorkspaceIsolationAndDeleteWorkspaceConnectionGuard(t *t
 		t.Fatalf("expected DeleteWorkspace to succeed after removing connection, got %v", err)
 	}
 }
+
+func TestConsoleOverviewRespectsTeamWorkspaceAndFilter(t *testing.T) {
+	svc := newTestService(t)
+
+	owner := &auth.Actor{ID: "ov-owner", Email: "ov-owner@example.com", Name: "Owner"}
+	dev := &auth.Actor{ID: "ov-dev", Email: "ov-dev@example.com", Name: "Dev"}
+	viewer := &auth.Actor{ID: "ov-viewer", Email: "ov-viewer@example.com", Name: "Viewer"}
+	outsider := &auth.Actor{ID: "ov-outsider", Email: "ov-outsider@example.com", Name: "Outsider"}
+
+	for _, a := range []*auth.Actor{owner, dev, viewer, outsider} {
+		if _, err := svc.EnsureUserProfile(a, ""); err != nil {
+			t.Fatalf("ensure profile %s: %v", a.ID, err)
+		}
+	}
+
+	personalWS, err := svc.EnsurePersonalWorkspace(owner.ID, owner.Name)
+	if err != nil {
+		t.Fatalf("ensure personal ws: %v", err)
+	}
+	teamWS, err := svc.CreateWorkspace(CreateWorkspaceInput{Name: "Data Team", Slug: "data-team"}, owner)
+	if err != nil {
+		t.Fatalf("create team ws: %v", err)
+	}
+	if _, err := svc.AddWorkspaceMember(teamWS.ID, AddWorkspaceMemberInput{UserID: dev.ID, Role: WorkspaceRoleDeveloper}, owner); err != nil {
+		t.Fatalf("add developer: %v", err)
+	}
+	if _, err := svc.AddWorkspaceMember(teamWS.ID, AddWorkspaceMemberInput{UserID: viewer.ID, Role: WorkspaceRoleViewer}, owner); err != nil {
+		t.Fatalf("add viewer: %v", err)
+	}
+
+	if _, _, err := svc.Publish(PublishInput{
+		Slug:        "owner-personal-app",
+		Name:        "Owner Personal App",
+		Visibility:  "private",
+		WorkspaceID: personalWS.Id,
+		SourceType:  "html",
+		HTMLBytes:   []byte("<!doctype html><html><body>personal</body></html>"),
+		Activate:    true,
+	}, owner); err != nil {
+		t.Fatalf("publish personal app: %v", err)
+	}
+
+	if _, _, err := svc.Publish(PublishInput{
+		Slug:        "team-shared-app",
+		Name:        "Team Shared App",
+		Visibility:  "private",
+		WorkspaceID: teamWS.ID,
+		SourceType:  "html",
+		HTMLBytes:   []byte("<!doctype html><html><body>team</body></html>"),
+		Activate:    true,
+	}, owner); err != nil {
+		t.Fatalf("publish team app: %v", err)
+	}
+
+	// Developer in team workspace must see team-shared-app in both unfiltered and workspace-filtered overview.
+	devAll, err := svc.GetConsoleOverview(dev, 7)
+	if err != nil {
+		t.Fatalf("dev overview all: %v", err)
+	}
+	if devAll.Totals.ToolCount != 1 || len(devAll.Tools) != 1 || devAll.Tools[0].Slug != "team-shared-app" {
+		t.Fatalf("expected dev to see 1 manageable team tool, got count=%d tools=%+v", devAll.Totals.ToolCount, devAll.Tools)
+	}
+
+	// Owner filtered by team workspace sees only the team tool, whereas unfiltered sees both (2 tools).
+	ownerAll, err := svc.GetConsoleOverview(owner, 7)
+	if err != nil {
+		t.Fatalf("owner overview all: %v", err)
+	}
+	if ownerAll.Totals.ToolCount != 2 {
+		t.Fatalf("expected owner unfiltered tool count=2, got %d", ownerAll.Totals.ToolCount)
+	}
+	ownerTeam, err := svc.GetConsoleOverviewWithWorkspace(owner, 7, teamWS.Slug)
+	if err != nil {
+		t.Fatalf("owner overview team: %v", err)
+	}
+	if ownerTeam.Totals.ToolCount != 1 || len(ownerTeam.Tools) != 1 || ownerTeam.Tools[0].Slug != "team-shared-app" {
+		t.Fatalf("expected owner team-scoped tool count=1, got %d (%+v)", ownerTeam.Totals.ToolCount, ownerTeam.Tools)
+	}
+
+	// Viewer can view workspace (0 manageable tools), while outsider gets ErrForbidden.
+	viewerTeam, err := svc.GetConsoleOverviewWithWorkspace(viewer, 7, teamWS.ID)
+	if err != nil {
+		t.Fatalf("viewer overview team: %v", err)
+	}
+	if viewerTeam.Totals.ToolCount != 0 {
+		t.Fatalf("expected viewer manageable tool count=0, got %d", viewerTeam.Totals.ToolCount)
+	}
+	if _, err := svc.GetConsoleOverviewWithWorkspace(outsider, 7, teamWS.ID); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected outsider ErrForbidden, got %v", err)
+	}
+}

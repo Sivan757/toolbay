@@ -476,8 +476,12 @@ export const api = {
       body: JSON.stringify(patch),
     }),
 
-  getConsoleOverview: (days = 7) =>
-    req<ConsoleOverview>(`/api/toolbay/console/overview?days=${days}`),
+  getConsoleOverview: (days = 7, workspace?: string) => {
+    const params = new URLSearchParams();
+    params.set('days', String(days));
+    if (workspace) params.set('workspace', workspace);
+    return req<ConsoleOverview>(`/api/toolbay/console/overview?${params.toString()}`);
+  },
 
   getToolAnalytics: (
     slug: string,

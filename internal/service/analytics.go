@@ -1016,6 +1016,12 @@ func (s *OpsWebhookService) GetToolAnalyticsWithOptions(slug string, q ToolAnaly
 
 // GetConsoleOverview aggregates creator console metrics across all manageable tools.
 func (s *OpsWebhookService) GetConsoleOverview(actor *auth.Actor, days int) (*ConsoleOverviewResponse, error) {
+	return s.GetConsoleOverviewWithWorkspace(actor, days, "")
+}
+
+// GetConsoleOverviewWithWorkspace aggregates creator console metrics across all manageable tools,
+// optionally scoped to a specific workspace ID or slug (including team workspaces where actor is a manager/developer).
+func (s *OpsWebhookService) GetConsoleOverviewWithWorkspace(actor *auth.Actor, days int, workspaceRef string) (*ConsoleOverviewResponse, error) {
 	if actor == nil {
 		return nil, fmt.Errorf("%w: authentication required", ErrForbidden)
 	}
@@ -1024,16 +1030,52 @@ func (s *OpsWebhookService) GetConsoleOverview(actor *auth.Actor, days int) (*Co
 	quota, _ := s.svc.ResolveUserQuota(actor)
 	days, _, startDay := dateRangeShanghai(days)
 
+	wsRef := strings.TrimSpace(workspaceRef)
+	if tokenWS := strings.TrimSpace(actor.WorkspaceID); tokenWS != "" {
+		if wsRef != "" {
+			wsRec, wsErr := s.svc.FindWorkspaceRecord(wsRef)
+			if wsErr != nil {
+				return nil, wsErr
+			}
+			if !actor.AllowsWorkspace(wsRec.Id) {
+				return nil, ErrForbidden
+			}
+			wsRef = wsRec.Id
+		} else {
+			wsRef = tokenWS
+		}
+	}
+
 	var (
 		records []*core.Record
 		err     error
 	)
-	if wsID := strings.TrimSpace(actor.WorkspaceID); wsID != "" {
-		records, err = s.app.FindRecordsByFilter(schema.ColTools, "workspace_id = {:ws}", "-updated", 200, 0, dbx.Params{"ws": wsID})
+	if wsRef != "" {
+		wsRec, wsErr := s.svc.FindWorkspaceRecord(wsRef)
+		if wsErr != nil {
+			return nil, wsErr
+		}
+		if !s.svc.CanViewWorkspace(actor, wsRec.Id) {
+			return nil, ErrForbidden
+		}
+		records, err = s.app.FindRecordsByFilter(schema.ColTools, "workspace_id = {:ws}", "-updated", 200, 0, dbx.Params{"ws": wsRec.Id})
 	} else if actor.IsAdmin {
 		records, err = s.app.FindRecordsByFilter(schema.ColTools, "", "-updated", 200, 0)
 	} else {
-		records, err = s.app.FindRecordsByFilter(schema.ColTools, "owner_id = {:uid}", "-updated", 200, 0, dbx.Params{"uid": actor.ID})
+		wsIDs := s.svc.listMemberWorkspaceIDs(actor.ID)
+		if len(wsIDs) > 0 {
+			params := dbx.Params{"uid": actor.ID}
+			parts := make([]string, 0, len(wsIDs)+1)
+			parts = append(parts, "owner_id = {:uid}")
+			for i, wid := range wsIDs {
+				key := fmt.Sprintf("ws%d", i)
+				parts = append(parts, "workspace_id = {:"+key+"}")
+				params[key] = wid
+			}
+			records, err = s.app.FindRecordsByFilter(schema.ColTools, strings.Join(parts, " || "), "-updated", 200, 0, params)
+		} else {
+			records, err = s.app.FindRecordsByFilter(schema.ColTools, "owner_id = {:uid}", "-updated", 200, 0, dbx.Params{"uid": actor.ID})
+		}
 	}
 	if err != nil {
 		return nil, err

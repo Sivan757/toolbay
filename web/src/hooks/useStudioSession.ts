@@ -68,7 +68,7 @@ export function useStudioSession({
   const [tools, setTools] = useState<ToolItem[]>(() =>
     Array.isArray(initialBootstrap?.publicTools) ? initialBootstrap.publicTools : []
   );
-  const [scope, setScope] = useState<'all' | 'mine'>('all');
+  const [scope, setScope] = useState<'all' | 'workspace' | 'mine'>('all');
   const [loading, setLoading] = useState<boolean>(() => !canHydrateAnonymously);
 
   const reconcileWorkspaces = useCallback((list: WorkspaceDTO[], fallbackDefaultId = '') => {
@@ -132,16 +132,21 @@ export function useStudioSession({
   ]);
 
   const refresh = useCallback(
-    async (nextScope: 'all' | 'mine' = scope) => {
+    async (nextScope: 'all' | 'workspace' | 'mine' = scope, workspaceOverride?: string) => {
       setLoading(true);
       try {
         const existingConfig = configRef.current;
         const jwt = getStoredJWT();
 
         if (jwt) {
+          const targetWsId = workspaceOverride ?? activeWorkspaceId;
+          const listPromise =
+            nextScope === 'workspace' && targetWsId
+              ? api.listTools('all', targetWsId)
+              : api.listTools(nextScope === 'mine' ? 'mine' : 'all');
           const [cfg, authResult] = await Promise.all([
             existingConfig ? Promise.resolve(existingConfig) : api.getPublicConfig(),
-            Promise.all([api.checkMe(), api.listTools(nextScope)]).catch(() => null),
+            Promise.all([api.checkMe(), listPromise]).catch(() => null),
           ]);
           configRef.current = cfg;
           setConfig(cfg);
@@ -189,11 +194,22 @@ export function useStudioSession({
       consumePendingInvite,
       consumePendingRemix,
       handleAnonymousPendingParams,
+      activeWorkspaceId,
       onRemixReady,
       reconcileWorkspaces,
       scope,
     ]
   );
+
+  useEffect(() => {
+    if (!didHydrateRef.current) return;
+    if (scope === 'workspace' && activeWorkspaceId && getStoredJWT()) {
+      void api
+        .listTools('all', activeWorkspaceId)
+        .then((res) => setTools(res.items))
+        .catch(() => {});
+    }
+  }, [activeWorkspaceId, scope]);
 
   const didHydrateRef = useRef(false);
   useEffect(() => {

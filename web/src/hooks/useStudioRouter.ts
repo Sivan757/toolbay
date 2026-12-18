@@ -2,10 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { StudioWorkspaceTab } from '../types';
 
 export type AppView = 'gallery' | 'console' | 'mcp' | 'detail' | 'terms' | 'privacy';
-export type StudioConsoleTab = 'apps' | 'connections' | 'workspace_settings' | 'admin';
+export type StudioConsoleTab = 'apps' | 'tokens' | 'connections' | 'workspace_settings' | 'admin';
 
 const VALID_CONSOLE_TABS = new Set<StudioConsoleTab>([
   'apps',
+  'tokens',
   'connections',
   'workspace_settings',
   'admin',

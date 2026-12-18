@@ -1,7 +1,6 @@
 import React, { Suspense, lazy } from 'react';
-import { Activity, Bell, Eye, Inbox, Layers, Plus, RefreshCw, Shield, Users } from 'lucide-react';
+import { Activity, Bell, Building2, Eye, Inbox, Layers, Plus, RefreshCw, Shield, Users } from 'lucide-react';
 import { SpringTabs } from './motion';
-import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 import { useCreatorConsoleViewController } from './console/useCreatorConsoleViewController';
 import type { ConsoleTab, CreatorConsoleViewProps } from './console/useCreatorConsoleViewController';
 export type { ConsoleTab };
@@ -22,7 +21,7 @@ const WorkspaceSettingsView = lazy(() =>
 
 export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = (props) => {
   const ctrl = useCreatorConsoleViewController(props);
-  const { user, isAdmin, workspaces, activeWorkspace, onSelectWorkspace, onRefreshWorkspaces, onOpenPublish, overview, loading, error, setConsoleTab, loadOverview, scopedTools, activeTab } = ctrl;
+  const { user, isAdmin, workspaces, activeWorkspace, onRefreshWorkspaces, onOpenPublish, overview, loading, error, setConsoleTab, loadOverview, scopedTools, activeTab } = ctrl;
   const renderWorkspaceBody = () => {
     if (loading) {
       return (
@@ -61,7 +60,7 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = (props) => 
 
     const { totals, quota } = overview;
 
-    if (scopedTools.length === 0 && (overview.tools || []).length === 0) {
+    if (scopedTools.length === 0 && !activeWorkspace) {
       return (
         <div className="mt-6 rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-20 text-center">
           <p className="t-heading">还没有发布过微应用</p>
@@ -85,22 +84,19 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = (props) => 
         <section className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
           <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
             <div className="flex items-center justify-between text-[var(--ink-secondary)]">
-              <span className="t-sm font-medium">我的应用</span>
+              <span className="t-sm font-medium">
+                {!ctrl.showAllWorkspacesTools && activeWorkspace ? '当前空间应用' : '可管理应用'}
+              </span>
               <Layers className="h-4 w-4 text-[var(--ink-muted)]" />
             </div>
-            <div className="t-display t-num mt-2">
-              {quota
-                ? quota.is_unlimited || quota.max_tools < 0
-                  ? `${quota.used_tools} / 不限`
-                  : `${quota.used_tools} / ${quota.max_tools}`
-                : totals.tool_count}
-            </div>
+            <div className="t-display t-num mt-2">{totals.tool_count}</div>
             <p className="t-sm t-num mt-2 text-[var(--ink-muted)]">
               {totals.public_count} 公开 · {totals.private_count} 仅直链 · {totals.passcode_count} 口令
             </p>
-            {quota && quota.max_versions > 0 && (
+            {quota && (
               <p className="t-sm t-num mt-1 text-[var(--ink-muted)]">
-                每应用保留最新 {quota.max_versions} 版
+                个人配额：{quota.is_unlimited || quota.max_tools < 0 ? `${quota.used_tools} / 不限` : `${quota.used_tools} / ${quota.max_tools}`}
+                {quota.max_versions > 0 ? ` · 保留 ${quota.max_versions} 版` : ''}
               </p>
             )}
           </div>
@@ -156,16 +152,19 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = (props) => 
             <h1 className="t-display">
               {activeTab === 'admin' ? '平台管理中心' : '开发者工作台'}
             </h1>
-            {activeTab !== 'admin' && (
-              <WorkspaceSwitcher
-                workspaces={workspaces}
-                activeWorkspace={activeWorkspace}
-                onSelect={onSelectWorkspace}
-                onCreated={async () => {
-                  await onRefreshWorkspaces();
-                }}
-                onOpenSettings={() => setConsoleTab('workspace_settings')}
-              />
+            {activeTab !== 'admin' && activeWorkspace && (
+              <button
+                type="button"
+                onClick={() => setConsoleTab('workspace_settings')}
+                title="点击管理当前工作空间信息与成员（可在顶部导航栏切换空间）"
+                className="t-sm inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]"
+              >
+                <Building2 className="h-3.5 w-3.5 text-[var(--accent)]" />
+                <span>{activeWorkspace.name}</span>
+                <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.2 text-[11px] text-[var(--ink-secondary)]">
+                  {activeWorkspace.is_system ? '官方空间' : activeWorkspace.kind === 'team' ? '团队空间' : '个人空间'}
+                </span>
+              </button>
             )}
           </div>
           <p className="t-body mt-2 text-[var(--ink-secondary)]">

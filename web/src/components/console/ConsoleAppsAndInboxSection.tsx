@@ -11,7 +11,7 @@ const SharePopover = React.lazy(() =>
 
 export const ConsoleAppsAndInboxSection: React.FC<{ ctrl: CreatorConsoleViewController }> = ({ ctrl }) => {
   const { config, workspaces, activeWorkspace, onOpenTool, onOpenPublish, showAllWorkspacesTools, setShowAllWorkspacesTools, filter, setFilter, resolvingId, scopedTools, filteredTools, handleCopyPrompt, handleResolveFeedback } = ctrl;
-  const recentFeedback = ctrl.overview?.recent_feedback || [];
+  const recentFeedback = ctrl.openFeedbackItems;
   return (
     <>
       {/* Main split: My Apps & Feedback Inbox */}

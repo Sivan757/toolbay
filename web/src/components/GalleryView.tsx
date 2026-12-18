@@ -12,8 +12,8 @@ interface GalleryViewProps {
   tools: ToolItem[];
   loading: boolean;
   isLoggedIn: boolean;
-  scope: 'all' | 'mine';
-  onScopeChange: (scope: 'all' | 'mine') => void;
+  scope: 'all' | 'workspace' | 'mine';
+  onScopeChange: (scope: 'all' | 'workspace' | 'mine') => void;
   onOpenToolDetail: (
     slug: string,
     tab?: WorkspaceTab,
