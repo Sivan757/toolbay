@@ -8,7 +8,7 @@ LDFLAGS := -s -w -X github.com/Sivan757/toolbay/internal/config.AppVersion=$(VER
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*##"; printf "Usage: make <target>\n\nTargets:\n"} /^[a-zA-Z0-9_-]+:.*?##/ {printf "  %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-dev-backend: ## Run Go backend server locally
+dev-backend: sync-cli ## Run Go backend server locally
 	go run ./cmd/toolbay
 
 dev-web: ## Run Vite frontend dev server
@@ -21,18 +21,18 @@ build-web: ## Build Studio web SPA into internal/webui/dist/
 	cd web && npm run build
 	@[ -f internal/webui/dist/.gitkeep ] || : > internal/webui/dist/.gitkeep
 
-build-bin: ## Compile toolbay binary into build/toolbay
+build-bin: sync-cli ## Compile toolbay binary into build/toolbay
 	@mkdir -p build
 	go build -trimpath -ldflags="$(LDFLAGS)" -o build/toolbay ./cmd/toolbay
 
 build: sync-cli build-web build-bin ## Full-stack build (sync CLI/Skill, build web, compile Go binary)
 
-test: ## Run Go tests, CLI tests, and web TypeScript check
+test: sync-cli ## Run Go tests, CLI tests, and web TypeScript check
 	go test -count=1 ./...
 	cd cli && npm test
 	cd web && npx tsc -b
 
-lint: ## Run go vet and web TypeScript check
+lint: sync-cli ## Run go vet and web TypeScript check
 	go vet ./...
 	cd web && npx tsc -b
 

@@ -32,6 +32,7 @@ COPY --from=web-builder /src/internal/webui/dist ./internal/webui/dist
 COPY --from=web-builder /src/internal/skills/SKILL.md ./internal/skills/SKILL.md
 COPY --from=web-builder /src/internal/skills/references ./internal/skills/references
 COPY --from=web-builder /src/internal/skills/toolbay-cli.tgz ./internal/skills/toolbay-cli.tgz
+COPY --from=web-builder /src/internal/api/*.png ./internal/api/
 
 RUN GOOS="${TARGETOS:-linux}" GOARCH="${TARGETARCH:-amd64}" \
     go build -trimpath -ldflags="-s -w -X github.com/Sivan757/toolbay/internal/config.AppVersion=${VERSION}" \

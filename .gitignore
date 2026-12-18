@@ -21,3 +21,15 @@ internal/webui/dist/*
 
 # Local engineering notebook (private dev memory — never commit or expose publicly)
 .notebook/
+
+# Derived skill, CLI bundle, and brand icon copies (synced via ./scripts/sync-cli.sh)
+cli/skills/toolbay/
+internal/skills/SKILL.md
+internal/skills/references/
+internal/skills/toolbay-cli.tgz
+internal/api/apple-touch-icon.png
+internal/api/brand-logo.png
+internal/api/favicon.png
+internal/api/pwa-192.png
+internal/api/pwa-512.png
+internal/api/pwa-maskable-512.png
