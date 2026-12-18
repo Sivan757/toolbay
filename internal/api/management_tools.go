@@ -474,6 +474,10 @@ func parsePublishRequest(r *http.Request) (*service.PublishInput, error) {
 			b := parseOptBool(v, false)
 			in.AllowExternalCDN = &b
 		}
+		if v := strings.TrimSpace(r.FormValue("allow_remix")); v != "" {
+			b := parseOptBool(v, false)
+			in.AllowRemix = &b
+		}
 		if v := strings.TrimSpace(r.FormValue("allow_index")); v != "" {
 			b := parseOptBool(v, true)
 			in.AllowIndex = &b
@@ -570,6 +574,7 @@ func parsePublishRequest(r *http.Request) (*service.PublishInput, error) {
 		Passcode         *string           `json:"passcode"`
 		StrictCSP        *bool             `json:"strict_csp"`
 		AllowExternalCDN *bool             `json:"allow_external_cdn"`
+		AllowRemix       *bool             `json:"allow_remix"`
 		AllowIndex       *bool             `json:"allow_index"`
 		KVReadOnly       *bool             `json:"kv_readonly"`
 		TableACL         map[string]string `json:"table_acl"`
@@ -607,6 +612,7 @@ func parsePublishRequest(r *http.Request) (*service.PublishInput, error) {
 		Passcode:           body.Passcode,
 		StrictCSP:          body.StrictCSP,
 		AllowExternalCDN:   body.AllowExternalCDN,
+		AllowRemix:         body.AllowRemix,
 		AllowIndex:         body.AllowIndex,
 		KVReadOnly:         body.KVReadOnly,
 		TableACL:           body.TableACL,

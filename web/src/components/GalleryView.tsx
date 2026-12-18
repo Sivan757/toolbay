@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowUpRight, Lock, Search } from 'lucide-react';
+import { ArrowUpRight, Building2, GitFork, Lock, Search } from 'lucide-react';
 import { buildToolURL } from '../api';
 import type { WorkspaceTab } from '../feedbackHelpers';
 import type { PublicConfig, ToolItem } from '../types';
@@ -12,6 +12,7 @@ interface GalleryViewProps {
   tools: ToolItem[];
   loading: boolean;
   isLoggedIn: boolean;
+  activeWorkspaceName?: string;
   scope: 'all' | 'workspace' | 'mine';
   onScopeChange: (scope: 'all' | 'workspace' | 'mine') => void;
   onOpenToolDetail: (
@@ -19,6 +20,7 @@ interface GalleryViewProps {
     tab?: WorkspaceTab,
     returnTo?: 'gallery' | 'console'
   ) => void;
+  onRemixTool?: (slug: string) => void;
   onPrefetchWorkspace?: () => void;
 }
 
@@ -40,9 +42,11 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
   tools,
   loading,
   isLoggedIn,
+  activeWorkspaceName,
   scope,
   onScopeChange,
   onOpenToolDetail,
+  onRemixTool,
   onPrefetchWorkspace,
 }) => {
   const [categoryFilter, setCategoryFilter] = useState('全部');
@@ -69,6 +73,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
         t.name.toLowerCase().includes(q) ||
         t.slug.toLowerCase().includes(q) ||
         (t.owner_name || '').toLowerCase().includes(q) ||
+        (t.workspace_name || '').toLowerCase().includes(q) ||
         t.description.toLowerCase().includes(q)
       );
     });
@@ -96,7 +101,11 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                 onChange={onScopeChange}
                 options={[
                   { value: 'all', label: '全部广场' },
-                  { value: 'mine', label: '我的工具' },
+                  {
+                    value: 'workspace',
+                    label: activeWorkspaceName ? `当前空间 · ${activeWorkspaceName}` : '当前空间',
+                  },
+                  { value: 'mine', label: '我管理的' },
                 ]}
               />
             )}
@@ -116,7 +125,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="筛选工具..."
+                placeholder="筛选工具或空间..."
                 className="t-sm w-48 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] py-2 pl-9 pr-3 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none sm:w-56"
               />
             </div>
@@ -141,7 +150,11 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
         ) : filteredTools.length === 0 ? (
           <div className="mt-10 rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-20 text-center">
             <p className="t-heading">
-              {scope === 'mine' ? '你还没有发布过自己的工具' : '还没有符合条件的微应用'}
+              {scope === 'workspace'
+                ? `空间「${activeWorkspaceName || '当前空间'}」暂无匹配的微应用`
+                : scope === 'mine'
+                  ? '你还没有可管理的微应用'
+                  : '还没有符合条件的微应用'}
             </p>
             <p className="t-body mt-1.5 text-[var(--ink-secondary)]">
               直接将 .html 文件拖到页面任意位置，即可立刻生成可分享的在线工具。
@@ -152,6 +165,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
             {filteredTools.map((tool, index) => {
               const liveURL = buildToolURL(config, tool);
               const categoryLabel = tool.category || '效率工具';
+              const canRemix = Boolean(tool.allow_remix && !tool.has_passcode);
               const lifecycleLabel =
                 tool.lifecycle_status === 'archived'
                   ? '已归档'
@@ -226,6 +240,17 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                       >
                         {categoryLabel}
                       </span>
+                      {tool.workspace_name && scope !== 'workspace' && (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[11px] text-[var(--ink-secondary)]">
+                          <Building2 className="h-3 w-3 text-[var(--ink-muted)]" />
+                          {tool.workspace_name}
+                        </span>
+                      )}
+                      {canRemix && (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]">
+                          可复刻
+                        </span>
+                      )}
                       {lifecycleLabel && (
                         <span
                           className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ${
@@ -248,17 +273,29 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
 
                     <div className="t-sm t-num mt-auto flex items-center justify-between gap-2 pt-3.5 text-[var(--ink-muted)]">
                       <span className="min-w-0 truncate">{metaParts.join(' · ')}</span>
-                      {tool.can_manage && (
-                        <button
-                          type="button"
-                          onMouseEnter={onPrefetchWorkspace}
-                          onFocus={onPrefetchWorkspace}
-                          onClick={() => onOpenToolDetail(tool.slug, 'analytics', 'gallery')}
-                          className="shrink-0 rounded-md px-2 py-0.5 font-medium text-[var(--accent)] transition-colors ease-studio hover:bg-[var(--accent)]/8"
-                        >
-                          管理
-                        </button>
-                      )}
+                      <div className="flex shrink-0 items-center gap-1">
+                        {canRemix && onRemixTool && (
+                          <button
+                            type="button"
+                            onClick={() => onRemixTool(tool.slug)}
+                            className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
+                          >
+                            <GitFork className="h-3.5 w-3.5" />
+                            复刻
+                          </button>
+                        )}
+                        {tool.can_manage && (
+                          <button
+                            type="button"
+                            onMouseEnter={onPrefetchWorkspace}
+                            onFocus={onPrefetchWorkspace}
+                            onClick={() => onOpenToolDetail(tool.slug, 'preview', 'gallery')}
+                            className="rounded-md px-2 py-0.5 font-medium text-[var(--accent)] transition-colors ease-studio hover:bg-[var(--accent)]/8"
+                          >
+                            工作台
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </SpotlightCard>

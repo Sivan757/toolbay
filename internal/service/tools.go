@@ -127,6 +127,7 @@ type PublishInput struct {
 	Pinned           *bool
 	StrictCSP        *bool
 	AllowExternalCDN *bool
+	AllowRemix       *bool
 	AllowIndex       *bool
 	KVReadOnly       *bool
 	TableACL         map[string]string
@@ -500,7 +501,11 @@ func (s *CatalogService) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, 
 			toolRec.Set("api_spec", resolvedAPISpecJSON)
 		}
 		toolRec.Set("lifecycle_status", LifecycleActive)
-		toolRec.Set("allow_remix", false)
+		allowRemix := false
+		if in.AllowRemix != nil {
+			allowRemix = *in.AllowRemix
+		}
+		toolRec.Set("allow_remix", allowRemix)
 		seoNoIndex := false
 		if in.AllowIndex != nil {
 			seoNoIndex = !*in.AllowIndex
@@ -548,6 +553,9 @@ func (s *CatalogService) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, 
 		}
 		if in.AllowExternalCDN != nil {
 			toolRec.Set("allow_external_cdn", *in.AllowExternalCDN)
+		}
+		if in.AllowRemix != nil {
+			toolRec.Set("allow_remix", *in.AllowRemix)
 		}
 		if in.AllowIndex != nil {
 			toolRec.Set("seo_noindex", !*in.AllowIndex)

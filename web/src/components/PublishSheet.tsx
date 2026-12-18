@@ -89,6 +89,10 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
     [workspaces, isAdmin]
   );
 
+  const nextVersionNumber = existingTool
+    ? Math.max(existingTool.latest_version || 0, existingTool.active_version || 0) + 1
+    : 1;
+
   const [mode, setMode] = useState<'file' | 'paste'>('file');
   const [workspaceId, setWorkspaceId] = useState<string>(
     () =>
@@ -109,6 +113,8 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
   const [allowExternalCDN, setAllowExternalCDN] = useState(
     existingTool?.allow_external_cdn ?? false
   );
+  const [allowRemix, setAllowRemix] = useState(existingTool?.allow_remix ?? false);
+  const [allowIndex, setAllowIndex] = useState(existingTool?.allow_index ?? true);
   const [passcode, setPasscode] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [thumbFile, setThumbFile] = useState<File | null>(null);
@@ -131,9 +137,7 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
         try {
           const text = await picked.slice(0, 65536).text();
           const match = text.match(/<title[^>]*>([^<]{1,80})<\/title>/i);
-          if (match && match[1].trim()) {
-            detectedTitle = match[1].trim();
-          }
+          if (match && match[1].trim()) detectedTitle = match[1].trim();
         } catch {
           // ignore read fallback
         }
@@ -154,9 +158,7 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
   }, [workspaceId, existingTool?.workspace_id, defaultWorkspaceId, publishableWorkspaces]);
 
   useEffect(() => {
-    if (initialFile) {
-      void handleFilePick(initialFile);
-    }
+    if (initialFile) void handleFilePick(initialFile);
   }, [initialFile]);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -184,12 +186,10 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
         form.append('visibility', visibility);
         form.append('strict_csp', String(strictCSP));
         form.append('allow_external_cdn', String(allowExternalCDN));
-        if (workspaceId) {
-          form.append('workspace_id', workspaceId);
-        }
-        if (passcode) {
-          form.append('passcode', passcode);
-        }
+        form.append('allow_remix', String(allowRemix));
+        form.append('allow_index', String(allowIndex));
+        if (workspaceId) form.append('workspace_id', workspaceId);
+        if (passcode) form.append('passcode', passcode);
         if (mode === 'file') {
           if (!file) throw new Error('请拖入或选择一个 .html / .zip 文件');
           form.append('file', file);
@@ -197,9 +197,7 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
           if (!html.trim()) throw new Error('请粘贴 HTML 源码');
           form.append('html', html);
         }
-        if (thumbFile) {
-          form.append('thumbnail', thumbFile);
-        }
+        if (thumbFile) form.append('thumbnail', thumbFile);
         res = await api.publishForm(form);
       } else {
         if (!html.trim()) throw new Error('请粘贴 HTML 源码');
@@ -212,6 +210,8 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
           visibility,
           strict_csp: strictCSP,
           allow_external_cdn: allowExternalCDN,
+          allow_remix: allowRemix,
+          allow_index: allowIndex,
           ...(workspaceId ? { workspace_id: workspaceId } : {}),
           ...(passcode ? { passcode } : {}),
           html,
@@ -242,9 +242,16 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
         className="tb-animate-dialog-in max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl"
       >
         <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-6 py-4">
-          <h2 className="t-heading">
-            {existingTool ? `更新版本：${existingTool.name}` : '发布微应用'}
-          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="t-heading">
+              {existingTool ? `更新版本：${existingTool.name}` : '发布微应用'}
+            </h2>
+            {existingTool && (
+              <span className="t-sm t-mono t-num rounded-md bg-[var(--accent-soft)] px-2 py-0.5 font-medium text-[var(--accent)]">
+                v{existingTool.active_version} → v{nextVersionNumber}
+              </span>
+            )}
+          </div>
           <button
             type="button"
             onClick={onClose}
@@ -271,11 +278,10 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
 
           {existingTool && quota && !quota.is_unlimited && quota.max_versions > 0 && (
             <div className="t-sm t-num rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-[var(--ink-secondary)]">
-              每应用最多保留 {quota.max_versions} 个版本，发布后将自动清理最旧的非线上版本
+              每应用最多保留 {quota.max_versions} 个版本，发布 v{nextVersionNumber} 后将自动清理最旧的非线上快照
             </div>
           )}
 
-          {/* Segmented mode selector */}
           <SpringTabs
             layoutId="publish-mode"
             value={mode}
@@ -298,7 +304,7 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
                 setDragging(false);
                 void handleFilePick(e.dataTransfer.files?.[0] || null);
               }}
-              className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed px-6 py-9 text-center transition-colors ease-studio ${
+              className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed px-6 py-8 text-center transition-colors ease-studio ${
                 dragging
                   ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
                   : 'border-[var(--border-strong)] bg-[var(--bg-canvas)] hover:border-[var(--ink-secondary)]'
@@ -311,7 +317,7 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
                   : '将 .html 或前端构建 .zip 拖到这里，或点击选择'}
               </p>
               <p className="t-sm mt-1 text-[var(--ink-muted)]">
-                自动生成预览链接并注入在线数据读写能力
+                自动生成独立沙箱域名并注入 ToolBay SDK 在线数据读写能力
               </p>
               <input
                 type="file"
@@ -321,18 +327,15 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
               />
             </label>
           ) : (
-            <div>
-              <textarea
-                value={html}
-                onChange={(e) => setHtml(e.target.value)}
-                rows={9}
-                spellCheck={false}
-                className="t-sm t-mono w-full rounded-xl border border-[var(--border-hairline)] bg-[#191918] p-3.5 text-[#F4F4F1] focus:border-[var(--accent)] focus:outline-none"
-              />
-            </div>
+            <textarea
+              value={html}
+              onChange={(e) => setHtml(e.target.value)}
+              rows={9}
+              spellCheck={false}
+              className="t-sm t-mono w-full rounded-xl border border-[var(--border-hairline)] bg-[#191918] p-3.5 text-[#F4F4F1] focus:border-[var(--accent)] focus:outline-none"
+            />
           )}
 
-          {/* Essential fields */}
           <div className="space-y-3.5">
             {publishableWorkspaces.length > 0 && (
               <div>
@@ -348,16 +351,10 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
                 >
                   {publishableWorkspaces.map((ws) => (
                     <option key={ws.id} value={ws.id}>
-                      {ws.name} ({ws.is_system ? '官方' : ws.kind === 'personal' ? '个人' : '团队'} ·{' '}
-                      {ws.slug})
+                      {ws.name} ({ws.is_system ? '官方' : ws.kind === 'personal' ? '个人' : '团队'} · {ws.slug})
                     </option>
                   ))}
                 </select>
-                {existingTool && (
-                  <p className="t-sm mt-1 text-[var(--ink-muted)]">
-                    更新版本保持原所属空间；如需跨空间迁移，可在应用设置或 CLI 调整
-                  </p>
-                )}
               </div>
             )}
 
@@ -374,10 +371,22 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
               />
             </div>
 
-            {existingTool ? (
+            <div>
+              <label className="t-sm mb-1.5 block font-medium text-[var(--ink-primary)]">
+                一句话简介（可选）
+              </label>
+              <input
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="说明这个小工具能帮同事或访客解决什么问题"
+                className="t-body w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
+              />
+            </div>
+
+            {existingTool && (
               <div>
                 <label className="t-sm mb-1.5 block font-medium text-[var(--ink-primary)]">
-                  本次更新说明（可选）
+                  v{nextVersionNumber} 更新说明（可选）
                 </label>
                 <input
                   value={changelog}
@@ -386,43 +395,24 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
                   className="t-body w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
                 />
               </div>
-            ) : (
-              <div>
-                <label className="t-sm mb-1.5 block font-medium text-[var(--ink-primary)]">
-                  一句话简介（可选）
-                </label>
-                <input
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="说明这个小工具能帮同事解决什么问题"
-                  className="t-body w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
-                />
-              </div>
             )}
           </div>
 
-          {/* Collapsible advanced settings */}
           <div className="border-t border-[var(--border-hairline)] pt-3">
             <button
               type="button"
               onClick={() => setShowAdvanced((v) => !v)}
               className="t-sm inline-flex items-center gap-1.5 font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
             >
-              {showAdvanced ? (
-                <ChevronDown className="h-4 w-4" />
-              ) : (
-                <ChevronRight className="h-4 w-4" />
-              )}
-              更多设置（访问路径、分类与内网安全）
+              {showAdvanced ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+              更多设置（访问路径、开放复刻、SEO 与安全策略）
             </button>
 
             {showAdvanced && (
               <div className="mt-4 space-y-3.5 rounded-xl bg-[var(--bg-canvas)] p-4">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
-                    <label className="t-sm mb-1 block text-[var(--ink-secondary)]">
-                      访问路径 Slug
-                    </label>
+                    <label className="t-sm mb-1 block text-[var(--ink-secondary)]">访问路径 Slug</label>
                     <input
                       disabled={Boolean(existingTool)}
                       value={slug}
@@ -465,9 +455,7 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
                       onChange={(e) => setPasscode(e.target.value)}
                       maxLength={32}
                       placeholder={
-                        existingTool?.has_passcode
-                          ? '已设置口令，留空保持不变'
-                          : '留空则无需口令'
+                        existingTool?.has_passcode ? '已设置口令，留空保持不变' : '留空则无需口令'
                       }
                       className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5"
                     />
@@ -477,13 +465,11 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
                 <div className="space-y-2 pt-1">
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2">
                     <div className="min-w-0">
-                      <div className="t-sm font-medium text-[var(--ink-primary)]">
-                        卡片缩略图（可选）
-                      </div>
+                      <div className="t-sm font-medium text-[var(--ink-primary)]">卡片缩略图（可选）</div>
                       <div className="t-sm truncate text-[var(--ink-muted)]">
                         {thumbFile
                           ? `${thumbFile.name} (${(thumbFile.size / 1024).toFixed(1)} KB)`
-                          : 'PNG / JPG / WebP，≤ 2 MB；留空保留既有或默认静态预览'}
+                          : 'PNG / JPG / WebP，小于等于 2 MB；留空保留默认预览'}
                       </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
@@ -525,6 +511,23 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
                       )}
                     </div>
                   </div>
+
+                  <label className="t-sm flex items-center gap-2 text-[var(--ink-primary)]">
+                    <input
+                      type="checkbox"
+                      checked={allowRemix}
+                      onChange={(e) => setAllowRemix(e.target.checked)}
+                    />
+                    <span>允许其他开发者在广场一键复刻前端代码包（不包含任何私有业务数据）</span>
+                  </label>
+                  <label className="t-sm flex items-center gap-2 text-[var(--ink-primary)]">
+                    <input
+                      type="checkbox"
+                      checked={allowIndex}
+                      onChange={(e) => setAllowIndex(e.target.checked)}
+                    />
+                    <span>允许搜索引擎收录公开页面（SEO Sitemap）</span>
+                  </label>
                   <label
                     className={`t-sm flex items-center gap-2 ${
                       isAdmin ? 'text-[var(--ink-primary)]' : 'text-[var(--ink-muted)]'
@@ -547,7 +550,7 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
                       checked={allowExternalCDN}
                       onChange={(e) => setAllowExternalCDN(e.target.checked)}
                     />
-                    允许加载 HTTPS 外部静态脚本与样式库
+                    <span>允许加载 HTTPS 外部静态脚本与样式库</span>
                   </label>
                 </div>
               </div>
@@ -573,7 +576,11 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
               disabled={submitting}
               className="t-sm rounded-lg bg-[var(--ink-primary)] px-5 py-2 font-medium text-white transition-opacity ease-studio hover:opacity-90 disabled:opacity-50"
             >
-              {submitting ? '正在发布...' : existingTool ? '发布新版本' : '立即发布'}
+              {submitting
+                ? '正在发布...'
+                : existingTool
+                  ? `发布 v${nextVersionNumber}`
+                  : '立即发布'}
             </button>
           </div>
         </form>

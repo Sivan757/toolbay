@@ -438,6 +438,8 @@ export const api = {
     visibility?: 'public' | 'private';
     strict_csp?: boolean;
     allow_external_cdn?: boolean;
+    allow_remix?: boolean;
+    allow_index?: boolean;
     passcode?: string;
     workspace_id?: string;
     workspace_slug?: string;

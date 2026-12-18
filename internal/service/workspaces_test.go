@@ -509,3 +509,44 @@ func TestConsoleOverviewRespectsTeamWorkspaceAndFilter(t *testing.T) {
 		t.Fatalf("expected outsider ErrForbidden, got %v", err)
 	}
 }
+
+func TestPublishAllowRemixContinuity(t *testing.T) {
+	svc := newTestService(t)
+	owner := &auth.Actor{ID: "rmx-pub-owner", Email: "rmx-pub@example.com", Name: "Creator"}
+	if _, err := svc.EnsureUserProfile(owner, ""); err != nil {
+		t.Fatalf("ensure profile: %v", err)
+	}
+
+	allowTrue := true
+	toolV1, _, err := svc.Publish(PublishInput{
+		Slug:       "remixable-starter",
+		Name:       "Remixable Starter",
+		Visibility: "public",
+		AllowRemix: &allowTrue,
+		SourceType: "html",
+		HTMLBytes:  []byte("<!doctype html><html><body>v1</body></html>"),
+		Activate:   true,
+	}, owner)
+	if err != nil {
+		t.Fatalf("publish v1: %v", err)
+	}
+	if !toolV1.AllowRemix {
+		t.Fatalf("expected v1 allow_remix=true")
+	}
+
+	// Publishing v2 without specifying AllowRemix must preserve allow_remix=true.
+	toolV2, _, err := svc.Publish(PublishInput{
+		Slug:       "remixable-starter",
+		Name:       "Remixable Starter",
+		Visibility: "public",
+		SourceType: "html",
+		HTMLBytes:  []byte("<!doctype html><html><body>v2</body></html>"),
+		Activate:   true,
+	}, owner)
+	if err != nil {
+		t.Fatalf("publish v2: %v", err)
+	}
+	if !toolV2.AllowRemix {
+		t.Fatalf("expected v2 to preserve allow_remix=true")
+	}
+}

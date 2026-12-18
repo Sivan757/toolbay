@@ -57,6 +57,7 @@ function StudioShell() {
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register' | null>(null);
   const [initialInviteCode, setInitialInviteCode] = useState('');
   const [remixSourceSlug, setRemixSourceSlug] = useState('');
+  const [pendingAuthRemixSlug, setPendingAuthRemixSlug] = useState('');
   const [publishTarget, setPublishTarget] = useState<ToolItem | null | undefined>(undefined);
   const [droppedFile, setDroppedFile] = useState<File | null>(null);
   const [windowDragging, setWindowDragging] = useState(false);
@@ -275,9 +276,19 @@ function StudioShell() {
           tools={session.tools}
           loading={session.loading}
           isLoggedIn={isLoggedIn}
+          activeWorkspaceName={session.activeWorkspace?.name}
           scope={session.scope}
           onScopeChange={(s) => void handleScopeChange(s)}
           onOpenToolDetail={router.openToolDetail}
+          onRemixTool={(sourceSlug) => {
+            if (!isLoggedIn) {
+              setPendingAuthRemixSlug(sourceSlug);
+              setAuthModalMode('login');
+              notify('请先登录或注册账号以复刻此微应用', 'info');
+              return;
+            }
+            openRemixModal(sourceSlug);
+          }}
           onPrefetchWorkspace={() => void loadToolWorkspace()}
         />
       )}
@@ -388,14 +399,22 @@ function StudioShell() {
           <CommandPalette
             open={cmdOpen}
             tools={session.tools}
-            isAdmin={isLoggedIn}
+            isLoggedIn={isLoggedIn}
+            isAdmin={isAdmin}
+            workspaces={session.workspaces}
+            activeWorkspace={session.activeWorkspace}
             onClose={() => setCmdOpen(false)}
-            onSelectTool={(slug) => router.openToolDetail(slug, 'preview', 'gallery')}
+            onSelectTool={(slug, tab = 'preview') =>
+              router.openToolDetail(slug, tab, router.view === 'console' ? 'console' : 'gallery')
+            }
+            onSelectWorkspace={session.setActiveWorkspaceId}
+            onOpenConsoleTab={openConsoleTab}
             onOpenPublish={() => {
               setDroppedFile(null);
               setPublishTarget(null);
             }}
             onOpenMCP={() => router.navigateToView('mcp')}
+            onOpenAuth={() => setAuthModalMode('login')}
           />
         </Suspense>
       )}
@@ -409,13 +428,17 @@ function StudioShell() {
             onClose={() => {
               setAuthModalMode(null);
               setInitialInviteCode('');
+              setPendingAuthRemixSlug('');
               router.clearPendingRemix();
             }}
             onSuccess={() => {
               setAuthModalMode(null);
               setInitialInviteCode('');
               void session.refresh(session.scope);
-              if (droppedFile) {
+              if (pendingAuthRemixSlug) {
+                openRemixModal(pendingAuthRemixSlug);
+                setPendingAuthRemixSlug('');
+              } else if (droppedFile) {
                 setPublishTarget(null);
               }
             }}
