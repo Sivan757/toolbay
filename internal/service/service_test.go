@@ -1113,7 +1113,7 @@ func TestScopedTokensAndScopePermissions(t *testing.T) {
 	if fullActor.IsScopedToken() {
 		t.Fatal("expected full token IsScopedToken() == false")
 	}
-	for _, sc := range []string{"deploy", "publish", "read", "data", "data:read", "data:write", "analytics:read", "delete"} {
+	for _, sc := range []string{"deploy", "read", "data", "data:read", "data:write", "analytics:read", "delete"} {
 		if !fullActor.HasScope(sc) {
 			t.Fatalf("expected legacy full token to have scope %q", sc)
 		}
@@ -1145,7 +1145,7 @@ func TestScopedTokensAndScopePermissions(t *testing.T) {
 	if !ciActor.AllowsSlug("tok-app-a") || ciActor.AllowsSlug("tok-app-b") {
 		t.Fatal("unexpected AllowsSlug behavior on scoped token")
 	}
-	if !ciActor.HasScope("deploy") || !ciActor.HasScope("publish") || !ciActor.HasScope("data:read") || !ciActor.HasScope("data:write") || !ciActor.HasScope("analytics:read") {
+	if !ciActor.HasScope("deploy") || !ciActor.HasScope("data:read") || !ciActor.HasScope("data:write") || !ciActor.HasScope("analytics:read") {
 		t.Fatalf("expected default scoped CI token to allow deploy/data/analytics, got scopes=%v", ciActor.TokenScopes)
 	}
 	if ciActor.HasScope("delete") {

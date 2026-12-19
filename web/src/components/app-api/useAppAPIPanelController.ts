@@ -35,8 +35,8 @@ export function useAppAPIPanelController({ slug, toolName, onSpecUpdated }: AppA
   } | null>(null);
 
   const mcpEndpoint = `${origin}/mcp/${slug}`;
-  const openApiUrl = `${origin}/api/apps/${slug}/openapi.json`;
-  const actionsEndpoint = `${origin}/api/apps/${slug}/actions`;
+  const openApiUrl = `${origin}/api/v2/apps/${slug}/openapi.json`;
+  const actionsEndpoint = `${origin}/api/v2/apps/${slug}/actions`;
 
   const mcpClientSnippet = useMemo(
     () =>

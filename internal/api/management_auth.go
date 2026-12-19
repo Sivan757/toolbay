@@ -66,7 +66,7 @@ func registerManagementAuthRoutes(
 			if err != nil {
 				return e.JSON(http.StatusBadRequest, map[string]string{"error": "invalid_grant", "error_description": err.Error()})
 			}
-			minted, err := svc.CreateAPIToken("CLI · "+rec.DeviceName, []string{"publish", "read", "data"}, &rec.Actor)
+			minted, err := svc.CreateAPIToken("CLI · "+rec.DeviceName, []string{"deploy", "read", "data", "delete"}, &rec.Actor)
 			if err != nil {
 				return e.JSON(http.StatusInternalServerError, map[string]string{"error": "server_error", "error_description": err.Error()})
 			}
@@ -87,7 +87,7 @@ func registerManagementAuthRoutes(
 				}
 				return e.JSON(http.StatusBadRequest, map[string]string{"error": status, "error_description": desc})
 			}
-			minted, err := svc.CreateAPIToken("CLI · "+devName, []string{"publish", "read", "data"}, actor)
+			minted, err := svc.CreateAPIToken("CLI · "+devName, []string{"deploy", "read", "data", "delete"}, actor)
 			if err != nil {
 				return e.JSON(http.StatusInternalServerError, map[string]string{"error": "server_error", "error_description": err.Error()})
 			}

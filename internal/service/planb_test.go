@@ -358,7 +358,7 @@ func TestAppAPISpecExtractionValidationActionsAndOpenAPI(t *testing.T) {
 		t.Fatalf("expected openapi 3.1.0, got %v", openapiDoc["openapi"])
 	}
 	paths := openapiDoc["paths"].(map[string]any)
-	if _, ok := paths["/api/apps/zip-board/actions/claim_task"]; !ok {
+	if _, ok := paths["/api/v2/apps/zip-board/actions/claim_task"]; !ok {
 		t.Fatalf("expected claim_task path in OpenAPI doc, got %+v", paths)
 	}
 }

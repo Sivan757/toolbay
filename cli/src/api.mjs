@@ -195,7 +195,7 @@ export class ToolBayClient {
     const params = new URLSearchParams();
     params.set('scope', scope);
     if (workspace && String(workspace).trim()) {
-      params.set('workspace', String(workspace).trim());
+      params.set('workspace_id', String(workspace).trim());
     }
     return this.request(`/api/toolbay/tools?${params.toString()}`);
   }
@@ -542,17 +542,17 @@ export class ToolBayClient {
   }
 
   getAppOpenAPI(slug) {
-    return this.request(`/api/apps/${encodeURIComponent(slug)}/openapi.json`);
+    return this.request(`/api/v2/apps/${encodeURIComponent(slug)}/openapi.json`);
   }
 
   listAppActions(slug) {
-    return this.request(`/api/apps/${encodeURIComponent(slug)}/actions`);
+    return this.request(`/api/v2/apps/${encodeURIComponent(slug)}/actions`);
   }
 
   callAppAction(slug, action, params = {}) {
     const body = typeof params === 'string' ? params : JSON.stringify(params ?? {});
     return this.request(
-      `/api/apps/${encodeURIComponent(slug)}/actions/${encodeURIComponent(action)}`,
+      `/api/v2/apps/${encodeURIComponent(slug)}/actions/${encodeURIComponent(action)}`,
       {
         method: 'POST',
         body,

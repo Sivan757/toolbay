@@ -1679,9 +1679,9 @@ test('ToolBayClient Plan B & Webhooks methods send expected requests', async (t)
   assert.equal(calls[5].url, 'https://toolbay.example.com/api/toolbay/tools/orders-app/api-spec');
   assert.equal(calls[5].init.method, 'DELETE');
 
-  assert.equal(calls[6].url, 'https://toolbay.example.com/api/apps/orders-app/openapi.json');
-  assert.equal(calls[7].url, 'https://toolbay.example.com/api/apps/orders-app/actions');
-  assert.equal(calls[8].url, 'https://toolbay.example.com/api/apps/orders-app/actions/approve_order');
+  assert.equal(calls[6].url, 'https://toolbay.example.com/api/v2/apps/orders-app/openapi.json');
+  assert.equal(calls[7].url, 'https://toolbay.example.com/api/v2/apps/orders-app/actions');
+  assert.equal(calls[8].url, 'https://toolbay.example.com/api/v2/apps/orders-app/actions/approve_order');
   assert.equal(calls[8].init.method, 'POST');
   assert.deepEqual(JSON.parse(calls[8].init.body), { id: 'row_9' });
 });
@@ -1823,12 +1823,12 @@ test('CLI deploy --api-spec and toolbay api subcommands work as expected', async
       res.end(JSON.stringify({ deleted: true }));
       return;
     }
-    if (req.method === 'GET' && req.url === '/api/apps/orders-app/openapi.json') {
+    if (req.method === 'GET' && req.url === '/api/v2/apps/orders-app/openapi.json') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ openapi: '3.1.0', info: { title: 'Orders', version: '1.0.0' } }));
       return;
     }
-    if (req.method === 'GET' && req.url === '/api/apps/orders-app/actions') {
+    if (req.method === 'GET' && req.url === '/api/v2/apps/orders-app/actions') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({
@@ -1837,7 +1837,7 @@ test('CLI deploy --api-spec and toolbay api subcommands work as expected', async
       );
       return;
     }
-    if (req.method === 'POST' && req.url === '/api/apps/orders-app/actions/approve_order') {
+    if (req.method === 'POST' && req.url === '/api/v2/apps/orders-app/actions/approve_order') {
       if (req.json.id === 'conflict_row') {
         res.writeHead(409, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'expectation mismatch: status is already approved', code: 'precondition_failed' }));
@@ -1884,7 +1884,7 @@ test('CLI deploy --api-spec and toolbay api subcommands work as expected', async
   const actionsRes = await runCLI(['api', 'actions', 'orders-app']);
   assert.equal(actionsRes.code, 0, actionsRes.stderr);
   assert.match(actionsRes.stdout, /approve_order/);
-  assert.match(actionsRes.stdout, /POST \/api\/apps\/orders-app\/actions\/approve_order/);
+  assert.match(actionsRes.stdout, /POST \/api\/v2\/apps\/orders-app\/actions\/approve_order/);
 
   const callRes = await runCLI(['api', 'call', 'orders-app', 'approve_order', '--params', `@${paramsPath}`]);
   assert.equal(callRes.code, 0, callRes.stderr);
@@ -2228,7 +2228,7 @@ test('CLI workspaces (ws / workspaces) CRUD, member management, and --workspace 
       res.end(JSON.stringify({ tool: { slug: 'meal', name: '拼好饭', workspace_id: 'ws_1', workspace_slug: 'zealwon' }, version: { version: 3 } }));
       return;
     }
-    if (req.method === 'GET' && req.url === '/api/toolbay/tools?scope=all&workspace=zealwon') {
+    if (req.method === 'GET' && req.url === '/api/toolbay/tools?scope=all&workspace_id=zealwon') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ items: [{ slug: 'meal', name: '拼好饭', active_version: 3, workspace_slug: 'zealwon' }] }));
       return;

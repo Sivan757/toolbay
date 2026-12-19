@@ -307,7 +307,7 @@ export const AppAPIPanel: React.FC<AppAPIPanelProps> = (props) => {
 
                 <div className="flex items-center justify-between gap-2">
                   <span className="t-sm t-mono truncate text-[var(--ink-muted)]">
-                    POST /api/apps/{slug}/actions/{selectedActionName}
+                    POST /api/v2/apps/{slug}/actions/{selectedActionName}
                   </span>
                   <button
                     type="button"

@@ -55,7 +55,6 @@ func RegisterManagementRoutes(
 		return err
 	}
 	r.GET("/skills/toolbay/SKILL.md", serveSkill)
-	r.GET("/skill/toolbay/SKILL.md", serveSkill)
 
 	serveSkillRef := func(e *core.RequestEvent) error {
 		origin := requestOrigin(e.Request)
@@ -69,7 +68,6 @@ func RegisterManagementRoutes(
 		return err
 	}
 	r.GET("/skills/toolbay/references/{name}", serveSkillRef)
-	r.GET("/skill/toolbay/references/{name}", serveSkillRef)
 
 	serveSkillManifest := func(e *core.RequestEvent) error {
 		origin := requestOrigin(e.Request)
@@ -77,7 +75,6 @@ func RegisterManagementRoutes(
 		return e.JSON(http.StatusOK, skills.BuildManifest(origin, config.AppVersion))
 	}
 	r.GET("/skills/toolbay/manifest.json", serveSkillManifest)
-	r.GET("/skill/toolbay/manifest.json", serveSkillManifest)
 
 	r.GET("/downloads/toolbay-cli.tgz", func(e *core.RequestEvent) error {
 		e.Response.Header().Set("Content-Type", "application/gzip")
@@ -134,9 +131,6 @@ func RegisterManagementRoutes(
 	authGroup := r.Group("/api/toolbay")
 	authGroup.BindFunc(RequireActor(authProvider, svc))
 
-	appsGroup := r.Group("/api/apps")
-	appsGroup.BindFunc(RequireActor(authProvider, svc))
-
 	v2AppsGroup := r.Group("/api/v2/apps")
 	v2AppsGroup.BindFunc(RequireActor(authProvider, svc))
 
@@ -157,7 +151,7 @@ func RegisterManagementRoutes(
 	registerManagementWorkspaceRoutes(authGroup, svc)
 	registerManagementToolRoutes(authGroup, v2ToolsGroup, svc, signer, limiter)
 	registerManagementDataRoutes(authGroup, v2AppsGroup, svc, cfg)
-	registerManagementAppAPIRoutes(authGroup, appsGroup, v2AppsGroup, svc)
+	registerManagementAppAPIRoutes(authGroup, v2AppsGroup, svc)
 	registerManagementAdminRoutes(adminGroup, svc, antiSpam)
 }
 

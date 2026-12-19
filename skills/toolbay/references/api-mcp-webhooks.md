@@ -74,8 +74,8 @@ Example `toolbay.api.json`:
 
 ## 3. OpenAPI 3.1, REST Actions, Per-App MCP (`/mcp/{slug}`) & Global `/mcp`
 
-- **OpenAPI 3.1 Spec**: `GET /api/apps/{slug}/openapi.json` (`toolbay api openapi <slug>`) dynamically compiles all declared actions into OpenAPI `3.1.0`.
-- **REST Semantic Actions**: `GET /api/apps/{slug}/actions` and `POST /api/apps/{slug}/actions/{action}` (`toolbay api actions <slug>`, `toolbay api call <slug> <action> --params '{...}'`).
+- **OpenAPI 3.1 Spec**: `GET /api/v2/apps/{slug}/openapi.json` (`toolbay api openapi <slug>`) dynamically compiles all declared actions into OpenAPI `3.1.0`.
+- **REST Semantic Actions**: `GET /api/v2/apps/{slug}/actions` and `POST /api/v2/apps/{slug}/actions/{action}` (`toolbay api actions <slug>`, `toolbay api call <slug> <action> --params '{...}'`).
 - **Per-App MCP Endpoint (`/mcp/{slug}`)**: Dedicated Streamable HTTP MCP server at `POST /mcp/{slug}` projecting every `api_spec` action as a native MCP tool plus app-scoped fallback tools (`data_summary`, `query_table`, `add_row`, `update_row`, `delete_row`, `kv_get`, `kv_set`). Run `toolbay api mcp <slug>` to print ready-to-paste client JSON.
 - **Upgraded Global `/mcp`**: Platform endpoint `POST /mcp` provides 12 tools (`toolbay_list_tools`, `toolbay_publish_html`, `toolbay_list_versions`, `toolbay_activate_version`, `toolbay_query_table`, `toolbay_add_row`, `toolbay_update_row`, `toolbay_delete_row`, `toolbay_kv_get`, `toolbay_kv_set`, `toolbay_call_app_action`, `toolbay_sdk_guide`), enforcing `actor.HasScope` and `AllowsSlug`.
 

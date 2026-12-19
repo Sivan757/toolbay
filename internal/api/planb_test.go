@@ -149,34 +149,34 @@ func TestManagementDataQueryOptimisticConcurrencyAndAppAPIs(t *testing.T) {
 		t.Fatalf("get api-spec failed: %d %s", getSpecRec.Code, getSpecRec.Body.String())
 	}
 
-	// GET /api/apps/{slug}/openapi.json requires auth & manage access
-	unauthOpenAPI := doJSONReq(t, mux, http.MethodGet, "/api/apps/desk-tickets/openapi.json", "", nil)
+	// GET /api/v2/apps/{slug}/openapi.json requires auth & manage access
+	unauthOpenAPI := doJSONReq(t, mux, http.MethodGet, "/api/v2/apps/desk-tickets/openapi.json", "", nil)
 	if unauthOpenAPI.Code != http.StatusUnauthorized {
 		t.Fatalf("expected 401 for unauthenticated openapi.json, got %d", unauthOpenAPI.Code)
 	}
-	otherOpenAPI := doJSONReq(t, mux, http.MethodGet, "/api/apps/desk-tickets/openapi.json", other.Token, nil)
+	otherOpenAPI := doJSONReq(t, mux, http.MethodGet, "/api/v2/apps/desk-tickets/openapi.json", other.Token, nil)
 	if otherOpenAPI.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 for non-owner openapi.json, got %d", otherOpenAPI.Code)
 	}
 
-	openAPIRec := doJSONReq(t, mux, http.MethodGet, "/api/apps/desk-tickets/openapi.json", owner.Token, nil)
+	openAPIRec := doJSONReq(t, mux, http.MethodGet, "/api/v2/apps/desk-tickets/openapi.json", owner.Token, nil)
 	if openAPIRec.Code != http.StatusOK || !strings.Contains(openAPIRec.Body.String(), `"openapi":"3.1.0"`) {
 		t.Fatalf("unexpected openapi.json response: %d %s", openAPIRec.Code, openAPIRec.Body.String())
 	}
 
-	// GET /api/apps/{slug}/actions
-	actionsRec := doJSONReq(t, mux, http.MethodGet, "/api/apps/desk-tickets/actions", owner.Token, nil)
+	// GET /api/v2/apps/{slug}/actions
+	actionsRec := doJSONReq(t, mux, http.MethodGet, "/api/v2/apps/desk-tickets/actions", owner.Token, nil)
 	if actionsRec.Code != http.StatusOK || !strings.Contains(actionsRec.Body.String(), "create_ticket") {
 		t.Fatalf("unexpected actions list response: %d %s", actionsRec.Code, actionsRec.Body.String())
 	}
 
-	// POST /api/apps/{slug}/actions/create_ticket (invalid -> 400, valid -> 200)
-	badCreate := doJSONReq(t, mux, http.MethodPost, "/api/apps/desk-tickets/actions/create_ticket", owner.Token, map[string]any{})
+	// POST /api/v2/apps/{slug}/actions/create_ticket (invalid -> 400, valid -> 200)
+	badCreate := doJSONReq(t, mux, http.MethodPost, "/api/v2/apps/desk-tickets/actions/create_ticket", owner.Token, map[string]any{})
 	if badCreate.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 for missing subject, got %d %s", badCreate.Code, badCreate.Body.String())
 	}
 
-	okCreate := doJSONReq(t, mux, http.MethodPost, "/api/apps/desk-tickets/actions/create_ticket", owner.Token, map[string]any{
+	okCreate := doJSONReq(t, mux, http.MethodPost, "/api/v2/apps/desk-tickets/actions/create_ticket", owner.Token, map[string]any{
 		"subject":  "VPN down",
 		"priority": 1,
 	})
@@ -220,11 +220,11 @@ func TestManagementDataQueryOptimisticConcurrencyAndAppAPIs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create read-only token: %v", err)
 	}
-	roList := doJSONReq(t, mux, http.MethodPost, "/api/apps/desk-tickets/actions/list_tickets", readOnlyTok.RawToken, map[string]any{"status": "open"})
+	roList := doJSONReq(t, mux, http.MethodPost, "/api/v2/apps/desk-tickets/actions/list_tickets", readOnlyTok.RawToken, map[string]any{"status": "open"})
 	if roList.Code != http.StatusOK {
 		t.Fatalf("expected read-only token to execute list_tickets, got %d %s", roList.Code, roList.Body.String())
 	}
-	roClaim := doJSONReq(t, mux, http.MethodPost, "/api/apps/desk-tickets/actions/claim_ticket", readOnlyTok.RawToken, map[string]any{"id": ticketID, "owner": "bot"})
+	roClaim := doJSONReq(t, mux, http.MethodPost, "/api/v2/apps/desk-tickets/actions/claim_ticket", readOnlyTok.RawToken, map[string]any{"id": ticketID, "owner": "bot"})
 	if roClaim.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 for read-only token calling mutating action, got %d", roClaim.Code)
 	}
@@ -239,17 +239,17 @@ func TestManagementDataQueryOptimisticConcurrencyAndAppAPIs(t *testing.T) {
 	}
 
 	// Claim via action succeeds once, then 409 Conflict on second attempt
-	claim1 := doJSONReq(t, mux, http.MethodPost, "/api/apps/desk-tickets/actions/claim_ticket", owner.Token, map[string]any{"id": ticketID, "owner": "agent-a"})
+	claim1 := doJSONReq(t, mux, http.MethodPost, "/api/v2/apps/desk-tickets/actions/claim_ticket", owner.Token, map[string]any{"id": ticketID, "owner": "agent-a"})
 	if claim1.Code != http.StatusOK {
 		t.Fatalf("first claim failed: %d %s", claim1.Code, claim1.Body.String())
 	}
-	claim2 := doJSONReq(t, mux, http.MethodPost, "/api/apps/desk-tickets/actions/claim_ticket", owner.Token, map[string]any{"id": ticketID, "owner": "agent-b"})
+	claim2 := doJSONReq(t, mux, http.MethodPost, "/api/v2/apps/desk-tickets/actions/claim_ticket", owner.Token, map[string]any{"id": ticketID, "owner": "agent-b"})
 	if claim2.Code != http.StatusConflict {
 		t.Fatalf("expected 409 on second claim, got %d %s", claim2.Code, claim2.Body.String())
 	}
 
 	// Unknown action -> 404
-	missingAction := doJSONReq(t, mux, http.MethodPost, "/api/apps/desk-tickets/actions/nonexistent", owner.Token, map[string]any{})
+	missingAction := doJSONReq(t, mux, http.MethodPost, "/api/v2/apps/desk-tickets/actions/nonexistent", owner.Token, map[string]any{})
 	if missingAction.Code != http.StatusNotFound {
 		t.Fatalf("expected 404 for unknown action, got %d", missingAction.Code)
 	}

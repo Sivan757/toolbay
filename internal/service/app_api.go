@@ -790,7 +790,7 @@ func (s *RuntimeDataService) BuildOpenAPI31Spec(slug, baseURL string) (map[strin
 		if summary == "" {
 			summary = action.Name
 		}
-		actionPath := fmt.Sprintf("/api/apps/%s/actions/%s", normSlug, action.Name)
+		actionPath := fmt.Sprintf("/api/v2/apps/%s/actions/%s", normSlug, action.Name)
 		paths[actionPath] = map[string]any{
 			"post": map[string]any{
 				"operationId": action.Name,

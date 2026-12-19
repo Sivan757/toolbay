@@ -34,8 +34,8 @@ func TestSkillReferenceAndManifestEndpoints(t *testing.T) {
 		wantOrigin bool
 	}{
 		{"/skills/toolbay/references/install-and-auth.md", true},
-		{"/skill/toolbay/references/sdk-and-app.md", false},
-		{"/skill/toolbay/references/api-mcp-webhooks", false},
+		{"/skills/toolbay/references/sdk-and-app.md", false},
+		{"/skills/toolbay/references/api-mcp-webhooks", false},
 	} {
 		req := httptest.NewRequest(http.MethodGet, "https://custom.toolbay.test"+tc.path, nil)
 		rec := httptest.NewRecorder()
@@ -57,6 +57,16 @@ func TestSkillReferenceAndManifestEndpoints(t *testing.T) {
 	mux.ServeHTTP(recMiss, reqMiss)
 	if recMiss.Code != http.StatusNotFound {
 		t.Fatalf("expected 404 for unknown reference, got %d", recMiss.Code)
+	}
+
+	// Legacy singular /skill/toolbay/* aliases removed in v2.0 -> 404
+	for _, legacy := range []string{"/skill/toolbay/SKILL.md", "/skill/toolbay/manifest.json", "/skill/toolbay/references/sdk-and-app.md"} {
+		reqLegacy := httptest.NewRequest(http.MethodGet, "https://custom.toolbay.test"+legacy, nil)
+		recLegacy := httptest.NewRecorder()
+		mux.ServeHTTP(recLegacy, reqLegacy)
+		if recLegacy.Code != http.StatusNotFound {
+			t.Fatalf("expected 404 for removed legacy alias %s, got %d", legacy, recLegacy.Code)
+		}
 	}
 
 	// Manifest JSON

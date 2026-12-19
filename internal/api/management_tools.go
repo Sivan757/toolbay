@@ -28,10 +28,7 @@ func registerManagementToolRoutes(
 	authGroup.GET("/console/overview", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
 		days, _ := strconv.Atoi(e.Request.URL.Query().Get("days"))
-		workspace := strings.TrimSpace(e.Request.URL.Query().Get("workspace"))
-		if workspace == "" {
-			workspace = strings.TrimSpace(e.Request.URL.Query().Get("workspace_id"))
-		}
+		workspace := strings.TrimSpace(e.Request.URL.Query().Get("workspace_id"))
 		overview, err := svc.GetConsoleOverviewWithWorkspace(actor, days, workspace)
 		if err != nil {
 			return handleServiceError(e, err, "failed to load console overview")
@@ -42,10 +39,7 @@ func registerManagementToolRoutes(
 	authGroup.GET("/tools", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
 		scope := e.Request.URL.Query().Get("scope")
-		workspace := strings.TrimSpace(e.Request.URL.Query().Get("workspace"))
-		if workspace == "" {
-			workspace = strings.TrimSpace(e.Request.URL.Query().Get("workspace_id"))
-		}
+		workspace := strings.TrimSpace(e.Request.URL.Query().Get("workspace_id"))
 		tools, err := svc.ListToolsWithWorkspace(actor, scope, workspace)
 		if err != nil {
 			return handleServiceError(e, err, "workspace not found")

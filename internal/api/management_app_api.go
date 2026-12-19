@@ -14,7 +14,6 @@ import (
 
 func registerManagementAppAPIRoutes(
 	authGroup *router.RouterGroup[*core.RequestEvent],
-	appsGroup *router.RouterGroup[*core.RequestEvent],
 	v2AppsGroup *router.RouterGroup[*core.RequestEvent],
 	svc *service.Service,
 ) {
@@ -87,9 +86,8 @@ func registerManagementAppAPIRoutes(
 		return e.JSON(http.StatusOK, map[string]bool{"cleared": true})
 	})
 
-	// Per-app declarative runtime API & OpenAPI 3.1 endpoints (mounted on both /api/v2/apps and /api/apps)
-	mountAppAPIRoutes := func(g *router.RouterGroup[*core.RequestEvent]) {
-	g.GET("/{slug}/openapi.json", func(e *core.RequestEvent) error {
+	// Per-app declarative runtime API & OpenAPI 3.1 endpoints (/api/v2/apps/{slug}/*)
+	v2AppsGroup.GET("/{slug}/openapi.json", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
 		if actor == nil || (!actor.HasScope("read") && !actor.HasScope("data:read") && !actor.HasScope("deploy")) {
 			return e.ForbiddenError("当前 API Token 缺少读取权限", nil)
@@ -106,7 +104,7 @@ func registerManagementAppAPIRoutes(
 		return e.JSON(http.StatusOK, doc)
 	})
 
-	g.GET("/{slug}/actions", func(e *core.RequestEvent) error {
+	v2AppsGroup.GET("/{slug}/actions", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
 		if actor == nil || (!actor.HasScope("read") && !actor.HasScope("data:read") && !actor.HasScope("deploy")) {
 			return e.ForbiddenError("当前 API Token 缺少读取权限", nil)
@@ -129,7 +127,7 @@ func registerManagementAppAPIRoutes(
 		})
 	})
 
-	g.POST("/{slug}/actions/{action}", func(e *core.RequestEvent) error {
+	v2AppsGroup.POST("/{slug}/actions/{action}", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
 		slug := e.Request.PathValue("slug")
 		toolRec, err := svc.RequireManage(slug, actor)
@@ -161,11 +159,6 @@ func registerManagementAppAPIRoutes(
 		}
 		return e.JSON(http.StatusOK, res)
 	})
-	}
-	mountAppAPIRoutes(appsGroup)
-	if v2AppsGroup != nil {
-		mountAppAPIRoutes(v2AppsGroup)
-	}
 }
 
 func extractAPISpecPayload(rawBody []byte) (string, error) {

@@ -412,7 +412,7 @@ export const api = {
   listTools: (scope: 'all' | 'mine' = 'all', workspace?: string) => {
     const params = new URLSearchParams();
     params.set('scope', scope);
-    if (workspace) params.set('workspace', workspace);
+    if (workspace) params.set('workspace_id', workspace);
     return req<{ items: ToolItem[] }>(`/api/toolbay/tools?${params.toString()}`);
   },
 
@@ -511,7 +511,7 @@ export const api = {
   getConsoleOverview: (days = 7, workspace?: string) => {
     const params = new URLSearchParams();
     params.set('days', String(days));
-    if (workspace) params.set('workspace', workspace);
+    if (workspace) params.set('workspace_id', workspace);
     return req<ConsoleOverview>(`/api/toolbay/console/overview?${params.toString()}`);
   },
 
@@ -781,7 +781,7 @@ export const api = {
 
   invokeAppAction: (slug: string, action: string, params: Record<string, unknown>) =>
     req<unknown>(
-      `/api/apps/${encodeURIComponent(slug)}/actions/${encodeURIComponent(action)}`,
+      `/api/v2/apps/${encodeURIComponent(slug)}/actions/${encodeURIComponent(action)}`,
       {
         method: 'POST',
         body: JSON.stringify(params),

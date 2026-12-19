@@ -14,7 +14,6 @@ import (
 
 var validTokenScopes = map[string]struct{}{
 	"deploy":         {},
-	"publish":        {},
 	"read":           {},
 	"data":           {},
 	"data:read":      {},
@@ -204,7 +203,7 @@ func normalizeTokenScopes(rawScopes []string, isSlugScoped bool) ([]string, erro
 			continue
 		}
 		if _, ok := validTokenScopes[s]; !ok {
-			return nil, fmt.Errorf("%w: unknown token scope %q (supported: deploy, publish, read, data, data:read, data:write, analytics:read, delete, *)", ErrValidation, raw)
+			return nil, fmt.Errorf("%w: unknown token scope %q (supported: deploy, read, data, data:read, data:write, analytics:read, delete, *)", ErrValidation, raw)
 		}
 		if _, dup := seen[s]; dup {
 			continue
@@ -216,7 +215,7 @@ func normalizeTokenScopes(rawScopes []string, isSlugScoped bool) ([]string, erro
 		if isSlugScoped {
 			return []string{"deploy", "read", "data:read", "data:write", "analytics:read"}, nil
 		}
-		return []string{"publish", "read", "data"}, nil
+		return []string{"deploy", "read", "data", "delete"}, nil
 	}
 	return out, nil
 }

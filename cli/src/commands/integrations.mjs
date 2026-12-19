@@ -102,7 +102,7 @@ async function handle_api({ cmd, positionals, flags, cfg, server }) {
       }
       const name = act.name || act.id || '-';
       const desc = act.description || act.summary || '';
-      const endpoint = act.path || `/api/apps/${slug}/actions/${name}`;
+      const endpoint = act.path || `/api/v2/apps/${slug}/actions/${name}`;
       console.log(`  ${String(name).padEnd(24)} POST ${endpoint}${desc ? `  — ${desc}` : ''}`);
     }
     return;

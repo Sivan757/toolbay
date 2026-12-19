@@ -104,9 +104,9 @@ func (a *Actor) HasScope(required string) bool {
 
 	switch req {
 	case "delete":
-		return hasExact("delete") || (!a.IsScopedToken() && hasExact("publish"))
-	case "deploy", "publish":
-		return hasExact("deploy") || hasExact("publish")
+		return hasExact("delete")
+	case "deploy":
+		return hasExact("deploy")
 	case "data":
 		return hasExact("data") || (hasExact("data:read") && hasExact("data:write"))
 	case "data:read":
