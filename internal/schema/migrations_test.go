@@ -303,3 +303,98 @@ func TestV2WorkspaceSingleTrackMigrationAndAdminBootstrap(t *testing.T) {
 		t.Fatalf("expected bootstrapped admin profile with is_platform_admin=true: prof=%v err=%v", adminProf, err)
 	}
 }
+
+func TestV2ToolIDForeignKeysMigrationBackfillsAllChildTablesAndTokens(t *testing.T) {
+	app := pocketbase.NewWithConfig(pocketbase.Config{DefaultDataDir: t.TempDir()})
+	if err := app.Bootstrap(); err != nil {
+		t.Fatalf("bootstrap: %v", err)
+	}
+	t.Cleanup(func() { _ = app.ResetBootstrapState() })
+
+	cfg := &config.Config{
+		AdminEmail:    "admin@toolbay.local",
+		AdminPassword: "test-password-123",
+		Secret:        "0123456789abcdef0123456789abcdef",
+	}
+	if err := EnsureSchema(app, cfg); err != nil {
+		t.Fatalf("EnsureSchema: %v", err)
+	}
+
+	// Seed a tool and child records that only have legacy tool_slug (empty tool_id).
+	wsCol, _ := app.FindCollectionByNameOrId(ColWorkspaces)
+	wsRec := core.NewRecord(wsCol)
+	wsRec.Set("slug", "ws-mig-tid")
+	wsRec.Set("name", "WS Mig")
+	wsRec.Set("kind", "team")
+	if err := app.Save(wsRec); err != nil {
+		t.Fatalf("save ws: %v", err)
+	}
+	toolsCol, _ := app.FindCollectionByNameOrId(ColTools)
+	toolRec := core.NewRecord(toolsCol)
+	toolRec.Set("slug", "rename-target")
+	toolRec.Set("name", "Rename Target")
+	toolRec.Set("workspace_id", wsRec.Id)
+	toolRec.Set("visibility", "public")
+	if err := app.Save(toolRec); err != nil {
+		t.Fatalf("save tool: %v", err)
+	}
+
+	seedLegacy := func(colName string, fields map[string]any) *core.Record {
+		col, err := app.FindCollectionByNameOrId(colName)
+		if err != nil {
+			t.Fatalf("find %s: %v", colName, err)
+		}
+		rec := core.NewRecord(col)
+		for k, v := range fields {
+			rec.Set(k, v)
+		}
+		if err := app.Save(rec); err != nil {
+			t.Fatalf("save %s: %v", colName, err)
+		}
+		return rec
+	}
+
+	kvRec := seedLegacy(ColKV, map[string]any{"tool_slug": "rename-target", "key": "cfg", "value": map[string]any{"a": 1}})
+	rowRec := seedLegacy(ColRows, map[string]any{"tool_slug": "rename-target", "table_name": "orders", "data": map[string]any{"n": 1}})
+	fbRec := seedLegacy(ColFeedback, map[string]any{"tool_slug": "rename-target", "kind": "idea", "content": "nice", "status": "open"})
+	adRec := seedLegacy(ColAnalyticsDaily, map[string]any{"tool_slug": "rename-target", "version": 1, "day": "2026-12-20", "event_name": "page_view", "count": 3})
+	uvRec := seedLegacy(ColAnalyticsVisitors, map[string]any{"tool_slug": "rename-target", "version": 1, "day": "2026-12-20", "visitor_hash": "vh1"})
+	apRec := seedLegacy(ColAnalyticsProps, map[string]any{"tool_slug": "rename-target", "version": 1, "day": "2026-12-20", "event_name": "click", "props_hash": "ph1", "props": map[string]any{"btn": "go"}, "count": 2})
+	bpRec := seedLegacy(ColBlobPackages, map[string]any{"tool_slug": "rename-target", "package_id": "pkg1", "owner_id": "u1"})
+	brRec := seedLegacy(ColBlobReleases, map[string]any{"tool_slug": "rename-target", "package_id": "pkg1", "version": "1.0.0", "filename": "a.zip", "sha256": "deadbeef", "mime": "application/zip", "owner_id": "u1"})
+	tokRec := seedLegacy(ColAPITokens, map[string]any{"name": "ci", "token_hash": "hash_v10_test", "token_prefix": "tb_test", "allowed_slugs": []string{"rename-target"}})
+
+	if err := MigrateToolIDForeignKeys(app); err != nil {
+		t.Fatalf("MigrateToolIDForeignKeys: %v", err)
+	}
+
+	for _, pair := range []struct{ col, id string }{
+		{ColKV, kvRec.Id},
+		{ColRows, rowRec.Id},
+		{ColFeedback, fbRec.Id},
+		{ColAnalyticsDaily, adRec.Id},
+		{ColAnalyticsVisitors, uvRec.Id},
+		{ColAnalyticsProps, apRec.Id},
+		{ColBlobPackages, bpRec.Id},
+		{ColBlobReleases, brRec.Id},
+	} {
+		reloaded, err := app.FindRecordById(pair.col, pair.id)
+		if err != nil || reloaded.GetString("tool_id") != toolRec.Id {
+			t.Fatalf("expected %s/%s tool_id=%q, got %q (err=%v)", pair.col, pair.id, toolRec.Id, reloaded.GetString("tool_id"), err)
+		}
+	}
+
+	reloadedTok, err := app.FindRecordById(ColAPITokens, tokRec.Id)
+	if err != nil {
+		t.Fatalf("reload token: %v", err)
+	}
+	var allowedIDs []string
+	_ = reloadedTok.UnmarshalJSONField("allowed_tool_ids", &allowedIDs)
+	if len(allowedIDs) != 1 || allowedIDs[0] != toolRec.Id {
+		t.Fatalf("expected allowed_tool_ids=[%s], got %+v", toolRec.Id, allowedIDs)
+	}
+
+	if _, err := app.FindCollectionByNameOrId(ColSlugRedirects); err != nil {
+		t.Fatalf("expected tb_slug_redirects collection to exist: %v", err)
+	}
+}

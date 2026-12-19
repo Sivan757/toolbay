@@ -23,6 +23,9 @@ const (
 
 	// MigrationVersionWorkspaceSingleTrack moves quotas to tb_workspaces, enforces non-empty tb_tools.workspace_id, adds created_by & is_platform_admin.
 	MigrationVersionWorkspaceSingleTrack = 9
+
+	// MigrationVersionToolIDForeignKeys adds immutable tool_id foreign keys and composite indexes across all child tables, adds allowed_tool_ids, and creates tb_slug_redirects.
+	MigrationVersionToolIDForeignKeys = 10
 )
 
 // Migration defines a versioned, idempotent schema or data migration step.
@@ -571,6 +574,165 @@ func MigrateWorkspaceSingleTrackAndQuotas(app core.App) error {
 		tf.Required = true
 		if err := app.Save(toolsCol); err != nil {
 			return fmt.Errorf("enforce required workspace_id on tb_tools: %w", err)
+		}
+	}
+	return nil
+}
+
+type childToolIDIndexSpec struct {
+	collection string
+	indexes    []struct {
+		name   string
+		unique bool
+		cols   string
+	}
+}
+
+// MigrateToolIDForeignKeys adds immutable tool_id columns and composite indexes to all tool child tables,
+// backfills tool_id from tb_tools(slug -> id), adds allowed_tool_ids on tb_api_tokens, and ensures tb_slug_redirects.
+func MigrateToolIDForeignKeys(app core.App) error {
+	if err := ensureSlugRedirectsCollection(app); err != nil {
+		return fmt.Errorf("ensure tb_slug_redirects: %w", err)
+	}
+
+	specs := []childToolIDIndexSpec{
+		{ColVersions, []struct{ name string; unique bool; cols string }{
+			{"idx_tb_versions_tool_id_ver", false, "tool_id, version"},
+		}},
+		{ColKV, []struct{ name string; unique bool; cols string }{
+			{"idx_tb_kv_tool_id_key", false, "tool_id, key"},
+		}},
+		{ColRows, []struct{ name string; unique bool; cols string }{
+			{"idx_tb_rows_tool_id_table", false, "tool_id, table_name, created"},
+		}},
+		{ColFeedback, []struct{ name string; unique bool; cols string }{
+			{"idx_tb_feedback_tid_ver", false, "tool_id, version, created"},
+			{"idx_tb_feedback_tid_status", false, "tool_id, status"},
+		}},
+		{ColAnalyticsDaily, []struct{ name string; unique bool; cols string }{
+			{"idx_tb_analytics_daily_tid_key", false, "tool_id, version, day, event_name"},
+			{"idx_tb_analytics_daily_tid_day", false, "tool_id, day"},
+		}},
+		{ColAnalyticsVisitors, []struct{ name string; unique bool; cols string }{
+			{"idx_tb_analytics_uv_tid_key", false, "tool_id, version, day, visitor_hash"},
+			{"idx_tb_analytics_uv_tid_day", false, "tool_id, day"},
+		}},
+		{ColAnalyticsProps, []struct{ name string; unique bool; cols string }{
+			{"idx_tb_analytics_props_tid_uniq", false, "tool_id, version, day, event_name, props_hash"},
+			{"idx_tb_analytics_props_tid_lookup", false, "tool_id, day, event_name"},
+		}},
+		{ColBlobPackages, []struct{ name string; unique bool; cols string }{
+			{"idx_tb_blob_pkg_tid_uniq", false, "tool_id, package_id"},
+		}},
+		{ColBlobReleases, []struct{ name string; unique bool; cols string }{
+			{"idx_tb_blob_rel_tid_uniq", false, "tool_id, package_id, version"},
+			{"idx_tb_blob_rel_tid_pkg", false, "tool_id, package_id"},
+		}},
+		{ColNotifyRules, nil},
+	}
+
+	for _, sp := range specs {
+		col, err := app.FindCollectionByNameOrId(sp.collection)
+		if err != nil || col == nil {
+			continue
+		}
+		changed := false
+		if col.Fields.GetByName("tool_id") == nil {
+			col.Fields.Add(&core.TextField{Name: "tool_id", Max: 80})
+			changed = true
+		}
+		if tf, ok := col.Fields.GetByName("tool_slug").(*core.TextField); ok && tf != nil && tf.Required {
+			tf.Required = false
+			changed = true
+		}
+		for _, idx := range sp.indexes {
+			if col.GetIndex(idx.name) == "" {
+				col.AddIndex(idx.name, idx.unique, idx.cols, "")
+				changed = true
+			}
+		}
+		if changed {
+			if err := app.Save(col); err != nil {
+				return fmt.Errorf("upgrade %s tool_id schema: %w", sp.collection, err)
+			}
+		}
+	}
+
+	// Upgrade tb_api_tokens with allowed_tool_ids.
+	if tokCol, err := app.FindCollectionByNameOrId(ColAPITokens); err == nil && tokCol != nil {
+		if tokCol.Fields.GetByName("allowed_tool_ids") == nil {
+			tokCol.Fields.Add(&core.JSONField{Name: "allowed_tool_ids", MaxSize: 32768})
+			if err := app.Save(tokCol); err != nil {
+				return fmt.Errorf("add allowed_tool_ids to tb_api_tokens: %w", err)
+			}
+		}
+	}
+
+	// Build slug -> tool_id lookup map from tb_tools.
+	slugToID := make(map[string]string)
+	if tools, err := app.FindRecordsByFilter(ColTools, "", "", 20000, 0); err == nil {
+		for _, t := range tools {
+			slug := strings.ToLower(strings.TrimSpace(t.GetString("slug")))
+			if slug != "" {
+				slugToID[slug] = t.Id
+			}
+		}
+	}
+
+	// Backfill tb_versions.tool_id from its existing relation column `tool` first.
+	if _, err := app.FindCollectionByNameOrId(ColVersions); err == nil {
+		_, _ = app.DB().NewQuery("UPDATE tb_versions SET tool_id = tool WHERE (tool_id = '' OR tool_id IS NULL) AND tool != ''").Execute()
+	}
+
+	// Batch backfill tool_id from tool_slug across all child tables.
+	childTables := []string{
+		ColVersions,
+		ColKV,
+		ColRows,
+		ColFeedback,
+		ColAnalyticsDaily,
+		ColAnalyticsVisitors,
+		ColAnalyticsProps,
+		ColBlobPackages,
+		ColBlobReleases,
+		ColNotifyRules,
+	}
+	for _, tbl := range childTables {
+		if _, err := app.FindCollectionByNameOrId(tbl); err != nil {
+			continue
+		}
+		for slug, tid := range slugToID {
+			_, _ = app.DB().NewQuery("UPDATE " + tbl + " SET tool_id = {:tid} WHERE (tool_id = '' OR tool_id IS NULL) AND lower(tool_slug) = {:slug}").Bind(dbx.Params{"tid": tid, "slug": slug}).Execute()
+		}
+	}
+
+	// Backfill tb_api_tokens.allowed_tool_ids from allowed_slugs.
+	if tokens, err := app.FindRecordsByFilter(ColAPITokens, "", "", 10000, 0); err == nil {
+		for _, tok := range tokens {
+			var slugs []string
+			_ = tok.UnmarshalJSONField("allowed_slugs", &slugs)
+			if len(slugs) == 0 {
+				continue
+			}
+			var existingIDs []string
+			_ = tok.UnmarshalJSONField("allowed_tool_ids", &existingIDs)
+			if len(existingIDs) > 0 {
+				continue
+			}
+			ids := make([]string, 0, len(slugs))
+			seen := make(map[string]struct{}, len(slugs))
+			for _, raw := range slugs {
+				if tid, ok := slugToID[strings.ToLower(strings.TrimSpace(raw))]; ok {
+					if _, dup := seen[tid]; !dup {
+						seen[tid] = struct{}{}
+						ids = append(ids, tid)
+					}
+				}
+			}
+			if len(ids) > 0 {
+				tok.Set("allowed_tool_ids", ids)
+				_ = app.Save(tok)
+			}
 		}
 	}
 	return nil

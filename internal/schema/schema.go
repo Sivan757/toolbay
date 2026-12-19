@@ -24,6 +24,7 @@ const (
 	ColSettings          = "tb_settings"
 	ColBlobPackages      = "tb_blob_packages"
 	ColBlobReleases      = "tb_blob_releases"
+	ColSlugRedirects     = "tb_slug_redirects"
 )
 
 // EnsureSchema creates the ToolBay collections and initial superuser idempotently.
@@ -72,6 +73,9 @@ func EnsureSchema(app core.App, cfg *config.Config) error {
 	if err := ensureBlobCollections(app); err != nil {
 		return err
 	}
+	if err := ensureSlugRedirectsCollection(app); err != nil {
+		return err
+	}
 	if err := EnsureAuthWorkspaceSchema(app); err != nil {
 		return err
 	}
@@ -87,6 +91,9 @@ func EnsureSchema(app core.App, cfg *config.Config) error {
 		return err
 	}
 	if _, err := RunOnce(app, MigrationVersionWorkspaceSingleTrack, "20261220_v2_workspace_single_track_and_quotas", MigrateWorkspaceSingleTrackAndQuotas); err != nil {
+		return err
+	}
+	if _, err := RunOnce(app, MigrationVersionToolIDForeignKeys, "20261220_v2_tool_id_foreign_keys_and_slug_redirects", MigrateToolIDForeignKeys); err != nil {
 		return err
 	}
 	if cfg.AuthPBURL == "" {
@@ -255,7 +262,8 @@ func ensureVersionsCollection(app core.App, toolsCollectionID string) error {
 			MaxSelect:     1,
 			Required:      true,
 		},
-		&core.TextField{Name: "tool_slug", Required: true, Max: 80},
+		&core.TextField{Name: "tool_id", Max: 80},
+		&core.TextField{Name: "tool_slug", Max: 80},
 		&core.NumberField{Name: "version", OnlyInt: true, Required: true},
 		&core.TextField{Name: "entry_file", Required: true, Max: 255},
 		&core.TextField{Name: "changelog", Max: 1000},
@@ -271,6 +279,7 @@ func ensureVersionsCollection(app core.App, toolsCollectionID string) error {
 		&core.AutodateField{Name: "created", OnCreate: true},
 	)
 	col.AddIndex("idx_tb_versions_slug_ver", true, "tool_slug, version", "")
+	col.AddIndex("idx_tb_versions_tool_id_ver", false, "tool_id, version", "")
 	return app.Save(col)
 }
 
@@ -281,7 +290,8 @@ func ensureKVCollection(app core.App) error {
 
 	col := core.NewBaseCollection(ColKV)
 	col.Fields.Add(
-		&core.TextField{Name: "tool_slug", Required: true, Max: 80},
+		&core.TextField{Name: "tool_id", Max: 80},
+		&core.TextField{Name: "tool_slug", Max: 80},
 		&core.TextField{Name: "key", Required: true, Max: 200},
 		&core.JSONField{Name: "value", MaxSize: 2 * 1024 * 1024},
 		&core.TextField{Name: "updated_by", Max: 120},
@@ -289,6 +299,7 @@ func ensureKVCollection(app core.App) error {
 		&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
 	)
 	col.AddIndex("idx_tb_kv_slug_key", true, "tool_slug, key", "")
+	col.AddIndex("idx_tb_kv_tool_id_key", false, "tool_id, key", "")
 	return app.Save(col)
 }
 
@@ -299,7 +310,8 @@ func ensureRowsCollection(app core.App) error {
 
 	col := core.NewBaseCollection(ColRows)
 	col.Fields.Add(
-		&core.TextField{Name: "tool_slug", Required: true, Max: 80},
+		&core.TextField{Name: "tool_id", Max: 80},
+		&core.TextField{Name: "tool_slug", Max: 80},
 		&core.TextField{Name: "table_name", Required: true, Max: 80},
 		&core.JSONField{Name: "data", MaxSize: 2 * 1024 * 1024},
 		&core.TextField{Name: "created_by", Max: 120},
@@ -307,6 +319,7 @@ func ensureRowsCollection(app core.App) error {
 		&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
 	)
 	col.AddIndex("idx_tb_rows_slug_table", false, "tool_slug, table_name, created", "")
+	col.AddIndex("idx_tb_rows_tool_id_table", false, "tool_id, table_name, created", "")
 	return app.Save(col)
 }
 
@@ -326,6 +339,7 @@ func ensureAPITokensCollection(app core.App) error {
 		&core.TextField{Name: "owner_role", Max: 32},
 		&core.JSONField{Name: "scopes", MaxSize: 65536},
 		&core.JSONField{Name: "allowed_slugs", MaxSize: 32768},
+		&core.JSONField{Name: "allowed_tool_ids", MaxSize: 32768},
 		&core.TextField{Name: "workspace_id", Max: 80},
 		&core.TextField{Name: "last_used_at", Max: 64},
 		&core.AutodateField{Name: "created", OnCreate: true},
@@ -342,7 +356,8 @@ func ensureAnalyticsDailyCollection(app core.App) error {
 
 	col := core.NewBaseCollection(ColAnalyticsDaily)
 	col.Fields.Add(
-		&core.TextField{Name: "tool_slug", Required: true, Max: 80},
+		&core.TextField{Name: "tool_id", Max: 80},
+		&core.TextField{Name: "tool_slug", Max: 80},
 		&core.NumberField{Name: "version", OnlyInt: true},
 		&core.TextField{Name: "day", Required: true, Max: 16},
 		&core.TextField{Name: "event_name", Required: true, Max: 64},
@@ -350,6 +365,8 @@ func ensureAnalyticsDailyCollection(app core.App) error {
 	)
 	col.AddIndex("idx_tb_analytics_daily_key", true, "tool_slug, version, day, event_name", "")
 	col.AddIndex("idx_tb_analytics_daily_slug_day", false, "tool_slug, day", "")
+	col.AddIndex("idx_tb_analytics_daily_tid_key", false, "tool_id, version, day, event_name", "")
+	col.AddIndex("idx_tb_analytics_daily_tid_day", false, "tool_id, day", "")
 	return app.Save(col)
 }
 
@@ -360,13 +377,16 @@ func ensureAnalyticsVisitorsCollection(app core.App) error {
 
 	col := core.NewBaseCollection(ColAnalyticsVisitors)
 	col.Fields.Add(
-		&core.TextField{Name: "tool_slug", Required: true, Max: 80},
+		&core.TextField{Name: "tool_id", Max: 80},
+		&core.TextField{Name: "tool_slug", Max: 80},
 		&core.NumberField{Name: "version", OnlyInt: true},
 		&core.TextField{Name: "day", Required: true, Max: 16},
 		&core.TextField{Name: "visitor_hash", Required: true, Max: 64},
 	)
 	col.AddIndex("idx_tb_analytics_uv_key", true, "tool_slug, version, day, visitor_hash", "")
 	col.AddIndex("idx_tb_analytics_uv_slug_day", false, "tool_slug, day", "")
+	col.AddIndex("idx_tb_analytics_uv_tid_key", false, "tool_id, version, day, visitor_hash", "")
+	col.AddIndex("idx_tb_analytics_uv_tid_day", false, "tool_id, day", "")
 	return app.Save(col)
 }
 
@@ -377,7 +397,8 @@ func ensureAnalyticsPropsCollection(app core.App) error {
 
 	col := core.NewBaseCollection(ColAnalyticsProps)
 	col.Fields.Add(
-		&core.TextField{Name: "tool_slug", Required: true, Max: 80},
+		&core.TextField{Name: "tool_id", Max: 80},
+		&core.TextField{Name: "tool_slug", Max: 80},
 		&core.NumberField{Name: "version", OnlyInt: true},
 		&core.TextField{Name: "day", Required: true, Max: 16},
 		&core.TextField{Name: "event_name", Required: true, Max: 64},
@@ -387,6 +408,8 @@ func ensureAnalyticsPropsCollection(app core.App) error {
 	)
 	col.AddIndex("idx_tb_analytics_props_uniq", true, "tool_slug, version, day, event_name, props_hash", "")
 	col.AddIndex("idx_tb_analytics_props_lookup", false, "tool_slug, day, event_name", "")
+	col.AddIndex("idx_tb_analytics_props_tid_uniq", false, "tool_id, version, day, event_name, props_hash", "")
+	col.AddIndex("idx_tb_analytics_props_tid_lookup", false, "tool_id, day, event_name", "")
 	return app.Save(col)
 }
 
@@ -397,7 +420,8 @@ func ensureFeedbackCollection(app core.App) error {
 
 	col := core.NewBaseCollection(ColFeedback)
 	col.Fields.Add(
-		&core.TextField{Name: "tool_slug", Required: true, Max: 80},
+		&core.TextField{Name: "tool_id", Max: 80},
+		&core.TextField{Name: "tool_slug", Max: 80},
 		&core.NumberField{Name: "version", OnlyInt: true},
 		&core.SelectField{Name: "kind", Values: []string{"bug", "idea", "praise", "other"}, MaxSelect: 1, Required: true},
 		&core.NumberField{Name: "rating", OnlyInt: true},
@@ -408,6 +432,8 @@ func ensureFeedbackCollection(app core.App) error {
 	)
 	col.AddIndex("idx_tb_feedback_slug_ver", false, "tool_slug, version, created", "")
 	col.AddIndex("idx_tb_feedback_slug_status", false, "tool_slug, status", "")
+	col.AddIndex("idx_tb_feedback_tid_ver", false, "tool_id, version, created", "")
+	col.AddIndex("idx_tb_feedback_tid_status", false, "tool_id, status", "")
 	return app.Save(col)
 }
 
@@ -482,7 +508,8 @@ func ensureBlobCollections(app core.App) error {
 	if _, err := app.FindCollectionByNameOrId(ColBlobPackages); err != nil {
 		col := core.NewBaseCollection(ColBlobPackages)
 		col.Fields.Add(
-			&core.TextField{Name: "tool_slug", Required: true, Max: 80},
+			&core.TextField{Name: "tool_id", Max: 80},
+			&core.TextField{Name: "tool_slug", Max: 80},
 			&core.TextField{Name: "package_id", Required: true, Max: 80},
 			&core.TextField{Name: "owner_id", Required: true, Max: 80},
 			&core.TextField{Name: "owner_name", Max: 120},
@@ -492,6 +519,7 @@ func ensureBlobCollections(app core.App) error {
 			&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
 		)
 		col.AddIndex("idx_tb_blob_pkg_uniq", true, "tool_slug, package_id", "")
+		col.AddIndex("idx_tb_blob_pkg_tid_uniq", false, "tool_id, package_id", "")
 		col.AddIndex("idx_tb_blob_pkg_owner", false, "owner_id", "")
 		if err := app.Save(col); err != nil {
 			return err
@@ -501,7 +529,8 @@ func ensureBlobCollections(app core.App) error {
 	if _, err := app.FindCollectionByNameOrId(ColBlobReleases); err != nil {
 		col := core.NewBaseCollection(ColBlobReleases)
 		col.Fields.Add(
-			&core.TextField{Name: "tool_slug", Required: true, Max: 80},
+			&core.TextField{Name: "tool_id", Max: 80},
+			&core.TextField{Name: "tool_slug", Max: 80},
 			&core.TextField{Name: "package_id", Required: true, Max: 80},
 			&core.TextField{Name: "version", Required: true, Max: 64},
 			&core.TextField{Name: "filename", Required: true, Max: 120},
@@ -515,9 +544,26 @@ func ensureBlobCollections(app core.App) error {
 		)
 		col.AddIndex("idx_tb_blob_rel_uniq", true, "tool_slug, package_id, version", "")
 		col.AddIndex("idx_tb_blob_rel_pkg", false, "tool_slug, package_id", "")
+		col.AddIndex("idx_tb_blob_rel_tid_uniq", false, "tool_id, package_id, version", "")
+		col.AddIndex("idx_tb_blob_rel_tid_pkg", false, "tool_id, package_id", "")
 		if err := app.Save(col); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func ensureSlugRedirectsCollection(app core.App) error {
+	if _, err := app.FindCollectionByNameOrId(ColSlugRedirects); err == nil {
+		return nil
+	}
+	col := core.NewBaseCollection(ColSlugRedirects)
+	col.Fields.Add(
+		&core.TextField{Name: "old_slug", Required: true, Max: 80},
+		&core.TextField{Name: "tool_id", Required: true, Max: 80},
+		&core.AutodateField{Name: "created", OnCreate: true},
+	)
+	col.AddIndex("idx_tb_slug_redirects_old_slug", true, "old_slug", "")
+	col.AddIndex("idx_tb_slug_redirects_tool_id", false, "tool_id", "")
+	return app.Save(col)
 }
