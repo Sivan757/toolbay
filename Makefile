@@ -3,7 +3,7 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X github.com/Sivan757/toolbay/internal/config.AppVersion=$(VERSION)
 
-.PHONY: help dev-backend dev-web sync-cli build-web build-bin build test lint docker-build up-stack down-stack status-stack
+.PHONY: help dev-backend dev-web sync-cli gen-contracts build-web build-bin build test lint docker-build up-stack down-stack status-stack
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*##"; printf "Usage: make <target>\n\nTargets:\n"} /^[a-zA-Z0-9_-]+:.*?##/ {printf "  %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -16,6 +16,10 @@ dev-web: ## Run Vite frontend dev server
 
 sync-cli: ## Sync SKILL.md and pack toolbay-cli.tgz into internal/skills/
 	./scripts/sync-cli.sh
+
+gen-contracts: ## Regenerate openapi.v2.json and generated Web/CLI API clients
+	go run ./cmd/gen-openapi > openapi.v2.json
+	node ./scripts/gen-api-clients.mjs
 
 build-web: ## Build Studio web SPA into internal/webui/dist/
 	cd web && npm run build

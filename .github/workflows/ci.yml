@@ -51,6 +51,12 @@ jobs:
       - name: Run go vet
         run: go vet ./...
 
+      - name: Verify OpenAPI v2 contract and generated clients
+        run: |
+          go run ./cmd/gen-openapi > openapi.v2.json
+          node ./scripts/gen-api-clients.mjs
+          git diff --exit-code openapi.v2.json web/src/api.gen.ts cli/src/api.gen.mjs
+
       - name: Run Go tests
         run: go test -race -count=1 ./...
 

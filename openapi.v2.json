@@ -1,0 +1,1198 @@
+{
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "bearerFormat": "JWT or tb_... API Token",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "description": "Single-source OpenAPI 3.1 contract driving ToolBay v2.0 Web Studio and CLI clients.",
+    "title": "ToolBay Control Plane \u0026 App Data API v2",
+    "version": "2.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/toolbay/admin/workspaces/{id}/quota": {
+      "patch": {
+        "operationId": "updateWorkspaceQuota",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Update workspace quota overrides (Platform Admin)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/toolbay/auth/me": {
+      "get": {
+        "operationId": "getAuthMe",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Current authenticated actor",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/toolbay/connections": {
+      "get": {
+        "operationId": "listConnections",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "workspace_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "List reusable notification connections",
+        "tags": [
+          "notifications"
+        ]
+      },
+      "post": {
+        "operationId": "createConnection",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Create reusable notification connection (feishu_webhook / generic_webhook with raw_event)",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/api/toolbay/console/overview": {
+      "get": {
+        "operationId": "getConsoleOverview",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "workspace_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Creator console overview scoped by workspace_id",
+        "tags": [
+          "console"
+        ]
+      }
+    },
+    "/api/toolbay/health": {
+      "get": {
+        "operationId": "getHealth",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Health check",
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/api/toolbay/public/config": {
+      "get": {
+        "operationId": "getPublicConfig",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Public platform configuration",
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/api/toolbay/public/tools": {
+      "get": {
+        "operationId": "listPublicTools",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "List public tools",
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/api/toolbay/tokens": {
+      "get": {
+        "operationId": "listTokens",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "List API tokens",
+        "tags": [
+          "tokens"
+        ]
+      },
+      "post": {
+        "operationId": "createToken",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Create scoped API token",
+        "tags": [
+          "tokens"
+        ]
+      }
+    },
+    "/api/toolbay/tools": {
+      "get": {
+        "operationId": "listTools",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "workspace_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "List accessible tools",
+        "tags": [
+          "tools"
+        ]
+      }
+    },
+    "/api/toolbay/tools/publish": {
+      "post": {
+        "operationId": "publishTool",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Publish a new micro-app or version",
+        "tags": [
+          "tools"
+        ]
+      }
+    },
+    "/api/toolbay/tools/{slug}": {
+      "delete": {
+        "operationId": "deleteTool",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "force",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Delete micro-app",
+        "tags": [
+          "tools"
+        ]
+      },
+      "get": {
+        "operationId": "getTool",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Get micro-app detail",
+        "tags": [
+          "tools"
+        ]
+      },
+      "patch": {
+        "operationId": "updateTool",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Update micro-app settings",
+        "tags": [
+          "tools"
+        ]
+      }
+    },
+    "/api/toolbay/tools/{slug}/rename": {
+      "post": {
+        "operationId": "renameTool",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Rename micro-app slug with 301 redirect",
+        "tags": [
+          "tools"
+        ]
+      }
+    },
+    "/api/toolbay/tools/{slug}/versions": {
+      "get": {
+        "operationId": "listToolVersions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "List micro-app versions",
+        "tags": [
+          "tools"
+        ]
+      }
+    },
+    "/api/toolbay/tools/{slug}/versions/{version}/activate": {
+      "post": {
+        "operationId": "activateToolVersion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Activate or rollback micro-app version",
+        "tags": [
+          "tools"
+        ]
+      }
+    },
+    "/api/toolbay/workspaces": {
+      "get": {
+        "operationId": "listWorkspaces",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "all",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "List workspaces",
+        "tags": [
+          "workspaces"
+        ]
+      },
+      "post": {
+        "operationId": "createWorkspace",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Create team workspace",
+        "tags": [
+          "workspaces"
+        ]
+      }
+    },
+    "/api/toolbay/workspaces/{id}": {
+      "delete": {
+        "operationId": "deleteWorkspace",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Delete team workspace",
+        "tags": [
+          "workspaces"
+        ]
+      },
+      "get": {
+        "operationId": "getWorkspace",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Get workspace detail",
+        "tags": [
+          "workspaces"
+        ]
+      },
+      "patch": {
+        "operationId": "updateWorkspace",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Update workspace metadata",
+        "tags": [
+          "workspaces"
+        ]
+      }
+    },
+    "/api/v2/apps/{slug}/actions": {
+      "get": {
+        "operationId": "listAppActions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "List declared semantic actions",
+        "tags": [
+          "actions"
+        ]
+      }
+    },
+    "/api/v2/apps/{slug}/actions/{action}": {
+      "post": {
+        "operationId": "invokeAppAction",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Invoke declared semantic action",
+        "tags": [
+          "actions"
+        ]
+      }
+    },
+    "/api/v2/apps/{slug}/export/{table}": {
+      "get": {
+        "operationId": "exportAppTable",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "table",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Export virtual table as CSV or JSON",
+        "tags": [
+          "data"
+        ]
+      }
+    },
+    "/api/v2/apps/{slug}/kv": {
+      "get": {
+        "operationId": "listAppKV",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "List all KV entries",
+        "tags": [
+          "data"
+        ]
+      }
+    },
+    "/api/v2/apps/{slug}/kv/{key}": {
+      "delete": {
+        "operationId": "deleteAppKV",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Delete KV entry",
+        "tags": [
+          "data"
+        ]
+      },
+      "get": {
+        "operationId": "getAppKV",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Get single KV entry",
+        "tags": [
+          "data"
+        ]
+      },
+      "put": {
+        "operationId": "setAppKV",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Upsert KV entry",
+        "tags": [
+          "data"
+        ]
+      }
+    },
+    "/api/v2/apps/{slug}/openapi.json": {
+      "get": {
+        "operationId": "getAppOpenAPI",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Per-app declarative OpenAPI 3.1 spec",
+        "tags": [
+          "actions"
+        ]
+      }
+    },
+    "/api/v2/apps/{slug}/summary": {
+      "get": {
+        "operationId": "getAppDataSummary",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Get tables and KV summary",
+        "tags": [
+          "data"
+        ]
+      }
+    },
+    "/api/v2/apps/{slug}/tables/{table}": {
+      "get": {
+        "operationId": "queryAppTable",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "table",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "where",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Query table rows with SQLite json_extract pushdown",
+        "tags": [
+          "data"
+        ]
+      },
+      "post": {
+        "operationId": "addAppRow",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "table",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Insert a row into a virtual table",
+        "tags": [
+          "data"
+        ]
+      }
+    },
+    "/api/v2/apps/{slug}/tables/{table}/{id}": {
+      "delete": {
+        "operationId": "deleteAppRow",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "table",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Delete row from virtual table",
+        "tags": [
+          "data"
+        ]
+      },
+      "patch": {
+        "operationId": "updateAppRow",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "table",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Update row with optimistic locking",
+        "tags": [
+          "data"
+        ]
+      }
+    },
+    "/api/v2/openapi.json": {
+      "get": {
+        "operationId": "getPlatformOpenAPI",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Platform v2 OpenAPI 3.1 contract",
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/api/v2/tools/{slug}/versions/{version}/file": {
+      "get": {
+        "operationId": "readVersionFile",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "path",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Read a single UTF-8 source file from CAS",
+        "tags": [
+          "source"
+        ]
+      }
+    },
+    "/api/v2/tools/{slug}/versions/{version}/files": {
+      "get": {
+        "operationId": "listVersionFiles",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "List CAS source files for a version",
+        "tags": [
+          "source"
+        ]
+      },
+      "post": {
+        "operationId": "hotEditVersion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Hot-edit CAS source files and publish v{N+1}",
+        "tags": [
+          "source"
+        ]
+      }
+    }
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:6080"
+    }
+  ]
+}

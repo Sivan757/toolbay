@@ -1040,3 +1040,5 @@ export function buildPreviewURL(
   const sep = base.includes('?') ? '&' : '?';
   return `${base}${sep}${params.toString()}`;
 }
+
+export { API_V2_OPERATIONS, OPENAPI_V2_VERSION, createGeneratedApiClient } from './api.gen';

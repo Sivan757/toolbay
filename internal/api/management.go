@@ -92,6 +92,10 @@ func RegisterManagementRoutes(
 		})
 	})
 
+	r.GET("/api/v2/openapi.json", func(e *core.RequestEvent) error {
+		return e.JSON(http.StatusOK, BuildPlatformOpenAPIv2(requestOrigin(e.Request), config.AppVersion))
+	})
+
 	r.GET("/api/toolbay/public/config", func(e *core.RequestEvent) error {
 		return e.JSON(http.StatusOK, buildPublicConfigMap(cfg, svc))
 	})

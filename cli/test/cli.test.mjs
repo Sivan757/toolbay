@@ -2918,3 +2918,17 @@ test('CLI rename changes micro-app slug via POST /tools/{slug}/rename', async (t
   const hit = requests.find((x) => x.method === 'POST' && x.url === '/api/toolbay/tools/old-app/rename');
   assert.deepEqual(hit.json, { new_slug: 'new-app' });
 });
+
+test('CLI generated contract client (api.gen.mjs) stays aligned with openapi.v2.json', async () => {
+  const gen = await import('../src/api.gen.mjs');
+  assert.equal(gen.OPENAPI_V2_VERSION, '2.0.0');
+  assert.equal(gen.API_V2_OPERATIONS.queryAppTable.path, '/api/v2/apps/{slug}/tables/{table}');
+  assert.equal(gen.API_V2_OPERATIONS.hotEditVersion.path, '/api/v2/tools/{slug}/versions/{version}/files');
+  assert.equal(gen.API_V2_OPERATIONS.renameTool.path, '/api/toolbay/tools/{slug}/rename');
+  assert.equal(gen.API_V2_OPERATIONS.updateWorkspaceQuota.path, '/api/toolbay/admin/workspaces/{id}/quota');
+  const recorded = [];
+  const methods = gen.createGeneratedCLIMethods((p, init) => { recorded.push({ p, init }); return Promise.resolve({ ok: true }); });
+  await methods.queryAppTable({ slug: 'demo', table: 'orders' }, { where: 'status:open', limit: 20 });
+  assert.equal(recorded[0].p, '/api/v2/apps/demo/tables/orders?where=status%3Aopen&limit=20');
+  assert.equal(recorded[0].init.method, 'GET');
+});

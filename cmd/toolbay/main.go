@@ -113,6 +113,9 @@ func main() {
 			if strings.HasPrefix(p, "/api/") {
 				return e.NotFoundError("not found", nil)
 			}
+			if strings.HasPrefix(p, "/skill/") {
+				return e.NotFoundError("not found", nil)
+			}
 			if strings.HasPrefix(p, "/_/") || p == "/_" || p == "/mcp" || strings.HasPrefix(p, "/mcp/") {
 				return e.Next()
 			}
