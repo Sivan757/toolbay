@@ -66,6 +66,23 @@ func (h *sandboxHandler) serveTool(w http.ResponseWriter, r *http.Request, slug,
 	toolRec, verRec, manifest, err := h.svc.GetVersionAndManifest(slug, version)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
+			if newSlug, ok := h.svc.ResolveSlugRedirect(slug); ok {
+				var target string
+				if wildcardMode && h.wildcardCanonicalDomain != "" {
+					scheme := h.wildcardScheme
+					if scheme == "" {
+						scheme = "https"
+					}
+					target = fmt.Sprintf("%s://%s.%s/%s", scheme, newSlug, h.wildcardCanonicalDomain, strings.TrimPrefix(rest, "/"))
+				} else {
+					target = fmt.Sprintf("/t/%s/%s", newSlug, strings.TrimPrefix(rest, "/"))
+				}
+				if r.URL.RawQuery != "" {
+					target += "?" + r.URL.RawQuery
+				}
+				http.Redirect(w, r, target, http.StatusMovedPermanently)
+				return
+			}
 			http.NotFound(w, r)
 			return
 		}

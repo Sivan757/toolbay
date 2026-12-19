@@ -198,10 +198,15 @@ func (s *CatalogService) DeleteToolWithOptions(slug string, actor *auth.Actor, f
 		schema.ColRows,
 		schema.ColAnalyticsDaily,
 		schema.ColAnalyticsVisitors,
+		schema.ColAnalyticsProps,
 		schema.ColFeedback,
+		schema.ColBlobPackages,
+		schema.ColBlobReleases,
 	} {
 		s.deleteRecordsByToolSlug(col, normSlug)
+		_, _ = s.app.DB().NewQuery("DELETE FROM " + col + " WHERE tool_id = {:tid}").Bind(dbx.Params{"tid": toolRec.Id}).Execute()
 	}
+	_, _ = s.app.DB().NewQuery("DELETE FROM " + schema.ColSlugRedirects + " WHERE tool_id = {:tid}").Bind(dbx.Params{"tid": toolRec.Id}).Execute()
 	s.svc.invokeToolDeleteHook(toolRec.Id)
 	if err := s.app.Delete(toolRec); err != nil {
 		return err
@@ -348,6 +353,7 @@ func (s *CatalogService) RemixTool(sourceSlug string, in RemixInput, actor *auth
 
 	newVerRec := core.NewRecord(versionsCol)
 	newVerRec.Set("tool", newToolRec.Id)
+	newVerRec.Set("tool_id", newToolRec.Id)
 	newVerRec.Set("tool_slug", newSlug)
 	newVerRec.Set("version", 1)
 	newVerRec.Set("entry_file", srcVerRec.GetString("entry_file"))

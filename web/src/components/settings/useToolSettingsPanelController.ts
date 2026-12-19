@@ -16,6 +16,8 @@ export function useToolSettingsPanelController({ slug, tool, isAdmin = false, on
   const { notify } = useToast();
 
   const [editName, setEditName] = useState(tool.name);
+  const [editSlug, setEditSlug] = useState(tool.slug);
+  const [renamingSlug, setRenamingSlug] = useState(false);
   const [editDesc, setEditDesc] = useState(tool.description);
   const [editCat, setEditCat] = useState(tool.category);
   const [editVis, setEditVis] = useState<'public' | 'private'>(tool.visibility);
@@ -52,6 +54,7 @@ export function useToolSettingsPanelController({ slug, tool, isAdmin = false, on
 
   useEffect(() => {
     setEditName(tool.name);
+    setEditSlug(tool.slug);
     setEditDesc(tool.description);
     setEditCat(tool.category);
     setEditVis(tool.visibility);
@@ -72,6 +75,24 @@ export function useToolSettingsPanelController({ slug, tool, isAdmin = false, on
 
   const lifecycleStatus: ToolLifecycleStatus = tool.lifecycle_status || 'active';
   const sunsetDate = tool.sunset_at ? tool.sunset_at.slice(0, 10) : '';
+
+  const handleRenameSlug = async () => {
+    const nextSlug = editSlug.trim().toLowerCase();
+    if (!nextSlug || nextSlug === tool.slug) return;
+    setRenamingSlug(true);
+    try {
+      const res = await api.renameTool(slug, nextSlug);
+      onToolUpdated(res.tool, true);
+      notify(`已将访问路径更改为 ${res.new_slug}，旧链接已自动启用 301 重定向`, 'success');
+      if (typeof window !== 'undefined') {
+        window.location.assign(`/apps/${encodeURIComponent(res.new_slug)}/settings`);
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '修改访问路径失败', 'error');
+    } finally {
+      setRenamingSlug(false);
+    }
+  };
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -281,6 +302,10 @@ export function useToolSettingsPanelController({ slug, tool, isAdmin = false, on
     notify,
     editName,
     setEditName,
+    editSlug,
+    setEditSlug,
+    renamingSlug,
+    handleRenameSlug,
     editDesc,
     setEditDesc,
     editCat,

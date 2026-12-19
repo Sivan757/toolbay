@@ -243,6 +243,34 @@ func registerManagementToolRoutes(
 		return e.JSON(http.StatusOK, map[string]bool{"deleted": true})
 	})
 
+	authGroup.POST("/tools/{slug}/rename", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("deploy") {
+			return e.ForbiddenError("当前 API Token 缺少 deploy 权限", nil)
+		}
+		oldSlug := e.Request.PathValue("slug")
+		var body struct {
+			Slug    string `json:"slug"`
+			NewSlug string `json:"new_slug"`
+		}
+		if err := json.NewDecoder(io.LimitReader(e.Request.Body, 16*1024)).Decode(&body); err != nil {
+			return e.BadRequestError("invalid JSON payload", err)
+		}
+		targetSlug := strings.TrimSpace(body.NewSlug)
+		if targetSlug == "" {
+			targetSlug = strings.TrimSpace(body.Slug)
+		}
+		tool, err := svc.RenameToolSlug(oldSlug, targetSlug, actor)
+		if err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		return e.JSON(http.StatusOK, map[string]any{
+			"tool":     tool,
+			"old_slug": strings.ToLower(strings.TrimSpace(oldSlug)),
+			"new_slug": tool.Slug,
+		})
+	})
+
 	authGroup.POST("/tools/{slug}/lifecycle", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
 		if actor == nil || !actor.HasScope("deploy") {

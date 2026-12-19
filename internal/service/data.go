@@ -162,6 +162,9 @@ func (s *RuntimeDataService) SetKV(slug, key string, value any, actor string) (*
 			return nil, colErr
 		}
 		rec = core.NewRecord(col)
+		if toolRec, tErr := s.svc.FindToolRecord(norm); tErr == nil && toolRec != nil {
+			rec.Set("tool_id", toolRec.Id)
+		}
 		rec.Set("tool_slug", norm)
 		rec.Set("key", k)
 	}
@@ -343,6 +346,9 @@ func (s *RuntimeDataService) AddRow(slug, tableName string, data map[string]any,
 		return nil, err
 	}
 	rec := core.NewRecord(col)
+	if toolRec, tErr := s.svc.FindToolRecord(norm); tErr == nil && toolRec != nil {
+		rec.Set("tool_id", toolRec.Id)
+	}
 	rec.Set("tool_slug", norm)
 	rec.Set("table_name", tbl)
 	rec.Set("data", data)

@@ -438,6 +438,7 @@ func (s *RuntimeDataService) UploadBlobRelease(
 	if err := s.app.RunInTransaction(func(txApp core.App) error {
 		if pkgRec == nil {
 			pkgRec = core.NewRecord(pkgCol)
+			pkgRec.Set("tool_id", toolRec.Id)
 			pkgRec.Set("tool_slug", normSlug)
 			pkgRec.Set("package_id", pkgID)
 			pkgRec.Set("owner_id", visitor.ID)
@@ -451,8 +452,9 @@ func (s *RuntimeDataService) UploadBlobRelease(
 			return err
 		}
 
-		relRec := core.NewRecord(relCol)
-		relRec.Set("tool_slug", normSlug)
+	relRec := core.NewRecord(relCol)
+	relRec.Set("tool_id", toolRec.Id)
+	relRec.Set("tool_slug", normSlug)
 		relRec.Set("package_id", pkgID)
 		relRec.Set("version", ver)
 		relRec.Set("filename", normFilename)

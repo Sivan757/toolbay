@@ -122,6 +122,7 @@ func (s *WorkspaceService) CreateAPITokenWithWorkspace(name string, scopes, allo
 	}
 
 	normSlugs := []string{}
+	allowedToolIDs := []string{}
 	seenSlugs := make(map[string]struct{})
 	for _, rawSlug := range allowedSlugs {
 		sTrim := strings.TrimSpace(rawSlug)
@@ -144,6 +145,7 @@ func (s *WorkspaceService) CreateAPITokenWithWorkspace(name string, scopes, allo
 		}
 		seenSlugs[norm] = struct{}{}
 		normSlugs = append(normSlugs, norm)
+		allowedToolIDs = append(allowedToolIDs, toolRec.Id)
 	}
 
 	normScopes, err := normalizeTokenScopes(scopes, len(normSlugs) > 0)
@@ -170,6 +172,7 @@ func (s *WorkspaceService) CreateAPITokenWithWorkspace(name string, scopes, allo
 	rec.Set("owner_role", actor.Role)
 	rec.Set("scopes", normScopes)
 	rec.Set("allowed_slugs", normSlugs)
+	rec.Set("allowed_tool_ids", allowedToolIDs)
 	rec.Set("workspace_id", resolvedWorkspaceID)
 	if err := s.app.Save(rec); err != nil {
 		return nil, err
@@ -255,6 +258,25 @@ func (s *WorkspaceService) ValidateAPIToken(raw string) (*auth.Actor, error) {
 	_ = rec.UnmarshalJSONField("allowed_slugs", &allowedSlugs)
 	if allowedSlugs == nil {
 		allowedSlugs = []string{}
+	}
+	var allowedToolIDs []string
+	_ = rec.UnmarshalJSONField("allowed_tool_ids", &allowedToolIDs)
+	if len(allowedToolIDs) > 0 {
+		resolved := make([]string, 0, len(allowedToolIDs))
+		seen := make(map[string]struct{}, len(allowedToolIDs))
+		for _, tid := range allowedToolIDs {
+			if toolRec, tErr := s.app.FindRecordById(schema.ColTools, strings.TrimSpace(tid)); tErr == nil && toolRec != nil {
+				if curSlug := strings.ToLower(strings.TrimSpace(toolRec.GetString("slug"))); curSlug != "" {
+					if _, dup := seen[curSlug]; !dup {
+						seen[curSlug] = struct{}{}
+						resolved = append(resolved, curSlug)
+					}
+				}
+			}
+		}
+		if len(resolved) > 0 {
+			allowedSlugs = resolved
+		}
 	}
 
 	ownerID := rec.GetString("owner_id")

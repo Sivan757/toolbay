@@ -352,11 +352,28 @@ async function handle_rm({ cmd, positionals, flags, cfg, server }) {
   return;
 }
 
+async function handle_rename({ positionals, flags, cfg, server }) {
+  requireToken(cfg);
+  const oldSlug = positionals[1];
+  const newSlug = positionals[2] || (typeof flags.slug === 'string' ? flags.slug : '');
+  if (!oldSlug || !newSlug) {
+    throw new Error('Usage: toolbay rename <old-slug> <new-slug> [--json]');
+  }
+  const client = new ToolBayClient(server, cfg.token);
+  const res = await client.renameTool(oldSlug, newSlug);
+  if (flags.json) {
+    outJSON(res);
+    return;
+  }
+  console.log(`已将微应用路径 ${oldSlug} 更改为 ${res?.new_slug || newSlug}（旧直链已自动启用 301 重定向）`);
+}
+
 export const settingsCommands = {
   'share': handle_share,
   'thumb': handle_thumb,
   'thumbnail': handle_thumb,
   'lifecycle': handle_lifecycle,
+  'rename': handle_rename,
   'remix': handle_remix,
   'rm': handle_rm,
 };

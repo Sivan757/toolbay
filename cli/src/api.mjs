@@ -232,6 +232,13 @@ export class ToolBayClient {
     );
   }
 
+  renameTool(oldSlug, newSlug) {
+    return this.request(`/api/toolbay/tools/${encodeURIComponent(oldSlug)}/rename`, {
+      method: 'POST',
+      body: JSON.stringify({ new_slug: newSlug }),
+    });
+  }
+
   analytics(slug, days = 7, opts = {}) {
     const params = new URLSearchParams();
     params.set('days', String(days));

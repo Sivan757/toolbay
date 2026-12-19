@@ -31,6 +31,7 @@ Usage:
                     [--allow-remix true|false] [--json]
   toolbay remix <source-slug> --slug <new-slug> [--name "..."] [--visibility private|public] [--json]
   toolbay rm <slug> [--force] [--json]
+  toolbay rename <old-slug> <new-slug> [--json]
 
   toolbay stats <slug> [--days 7|30] [--event <name>] [--group-by <k1,k2>] [--limit <n>] [--json]
   toolbay feedback <slug> [--version <n>] [--status open|resolved|all] [--json]

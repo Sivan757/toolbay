@@ -88,6 +88,7 @@ func (s *RuntimeDataService) CreateFeedback(slug string, in CreateFeedbackInput)
 		return nil, err
 	}
 	rec := core.NewRecord(col)
+	rec.Set("tool_id", toolRec.Id)
 	rec.Set("tool_slug", normSlug)
 	rec.Set("version", version)
 	rec.Set("kind", kind)

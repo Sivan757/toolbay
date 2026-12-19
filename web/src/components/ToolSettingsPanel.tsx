@@ -8,7 +8,7 @@ import { ToolSettingsSidebar } from './settings/ToolSettingsSidebar';
 
 export const ToolSettingsPanel: React.FC<ToolSettingsPanelProps> = (props) => {
   const ctrl = useToolSettingsPanelController(props);
-  const { tool, isAdmin, editName, setEditName, editDesc, setEditDesc, editCat, setEditCat, editVis, setEditVis, editStrict, setEditStrict, editCDN, setEditCDN, editReadOnly, setEditReadOnly, editKVReadOnly, setEditKVReadOnly, editAllowRemix, setEditAllowRemix, editAllowIndex, setEditAllowIndex, editProxyAllowGitHub, setEditProxyAllowGitHub, editPinned, setEditPinned, editPasscode, setEditPasscode, clearPasscode, setClearPasscode, saving, confirmDeleteOpen, setConfirmDeleteOpen, deleteForce, setDeleteForce, deleting, handleSaveSettings, handleDelete } = ctrl;
+  const { tool, isAdmin, editName, setEditName, editSlug, setEditSlug, renamingSlug, handleRenameSlug, editDesc, setEditDesc, editCat, setEditCat, editVis, setEditVis, editStrict, setEditStrict, editCDN, setEditCDN, editReadOnly, setEditReadOnly, editKVReadOnly, setEditKVReadOnly, editAllowRemix, setEditAllowRemix, editAllowIndex, setEditAllowIndex, editProxyAllowGitHub, setEditProxyAllowGitHub, editPinned, setEditPinned, editPasscode, setEditPasscode, clearPasscode, setClearPasscode, saving, confirmDeleteOpen, setConfirmDeleteOpen, deleteForce, setDeleteForce, deleting, handleSaveSettings, handleDelete } = ctrl;
   return (
     <div className="tb-animate-slide-up mx-auto grid max-w-5xl grid-cols-1 gap-6 px-4 py-8 sm:px-6 lg:grid-cols-[1.6fr_1fr]">
       <form
@@ -37,6 +37,28 @@ export const ToolSettingsPanel: React.FC<ToolSettingsPanelProps> = (props) => {
               onChange={(e) => setEditCat(e.target.value)}
               className="t-body w-full rounded-lg border border-[var(--border-hairline)] px-3 py-2"
             />
+          </div>
+        </div>
+
+        <div>
+          <label className="t-sm mb-1.5 block font-medium text-[var(--ink-secondary)]">
+            访问路径（Slug，修改后旧直链自动 301 重定向且数据 100% 保留）
+          </label>
+          <div className="flex items-center gap-2">
+            <input
+              value={editSlug}
+              onChange={(e) => setEditSlug(e.target.value)}
+              placeholder="小写字母、数字和连字符"
+              className="t-body t-mono min-w-0 flex-1 rounded-lg border border-[var(--border-hairline)] px-3 py-2"
+            />
+            <button
+              type="button"
+              disabled={renamingSlug || !editSlug.trim() || editSlug.trim().toLowerCase() === tool.slug}
+              onClick={() => void handleRenameSlug()}
+              className="t-sm shrink-0 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2 font-medium text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-subtle)] disabled:opacity-45"
+            >
+              {renamingSlug ? '修改中...' : '修改路径'}
+            </button>
           </div>
         </div>
 

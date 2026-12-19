@@ -591,6 +591,7 @@ func (s *CatalogService) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, 
 
 	verRec := core.NewRecord(versionsCol)
 	verRec.Set("tool", toolRec.Id)
+	verRec.Set("tool_id", toolRec.Id)
 	verRec.Set("tool_slug", slug)
 	verRec.Set("version", nextVersion)
 	verRec.Set("entry_file", ingest.EntryFile)

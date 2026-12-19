@@ -506,6 +506,9 @@ func (s *OpsWebhookService) FlushAnalytics() error {
 			}
 
 			newRec := core.NewRecord(dailyCol)
+			if tr, tErr := txApp.FindFirstRecordByFilter(schema.ColTools, "slug = {:s}", dbx.Params{"s": ck.slug}); tErr == nil && tr != nil {
+				newRec.Set("tool_id", tr.Id)
+			}
 			newRec.Set("tool_slug", ck.slug)
 			newRec.Set("version", ck.version)
 			newRec.Set("day", ck.day)
@@ -529,6 +532,9 @@ func (s *OpsWebhookService) FlushAnalytics() error {
 				return err
 			}
 			rec := core.NewRecord(visitorsCol)
+			if tr, tErr := txApp.FindFirstRecordByFilter(schema.ColTools, "slug = {:s}", dbx.Params{"s": vk.slug}); tErr == nil && tr != nil {
+				rec.Set("tool_id", tr.Id)
+			}
 			rec.Set("tool_slug", vk.slug)
 			rec.Set("version", vk.version)
 			rec.Set("day", vk.day)
@@ -598,6 +604,9 @@ func (s *OpsWebhookService) FlushAnalytics() error {
 				propsMap = map[string]string{}
 			}
 			newRec := core.NewRecord(propsCol)
+			if tr, tErr := txApp.FindFirstRecordByFilter(schema.ColTools, "slug = {:s}", dbx.Params{"s": pk.slug}); tErr == nil && tr != nil {
+				newRec.Set("tool_id", tr.Id)
+			}
 			newRec.Set("tool_slug", pk.slug)
 			newRec.Set("version", pk.version)
 			newRec.Set("day", pk.day)

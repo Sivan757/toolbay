@@ -2902,3 +2902,19 @@ test('CLI ws quota updates workspace max_tools, max_versions, and max_blob_bytes
   const hit = requests.find((x) => x.method === 'PATCH' && x.url === '/api/toolbay/admin/workspaces/zealwon/quota');
   assert.deepEqual(hit.json, { max_tools: 20, max_versions: 10, max_blob_bytes: 52428800 });
 });
+
+test('CLI rename changes micro-app slug via POST /tools/{slug}/rename', async (t) => {
+  const { requests, runCLI } = await withMockCLI(t, (req, res) => {
+    if (req.method === 'POST' && req.url === '/api/toolbay/tools/old-app/rename') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ old_slug: 'old-app', new_slug: req.json.new_slug, tool: { slug: req.json.new_slug } }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  const r = await runCLI(['rename', 'old-app', 'new-app', '--json']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(JSON.parse(r.stdout).new_slug, 'new-app');
+  const hit = requests.find((x) => x.method === 'POST' && x.url === '/api/toolbay/tools/old-app/rename');
+  assert.deepEqual(hit.json, { new_slug: 'new-app' });
+});

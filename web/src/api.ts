@@ -474,6 +474,15 @@ export const api = {
       body: JSON.stringify(patch),
     }),
 
+  renameTool: (oldSlug: string, newSlug: string) =>
+    req<{ tool: ToolItem; old_slug: string; new_slug: string }>(
+      `/api/toolbay/tools/${encodeURIComponent(oldSlug)}/rename`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ new_slug: newSlug }),
+      }
+    ),
+
   getConsoleOverview: (days = 7, workspace?: string) => {
     const params = new URLSearchParams();
     params.set('days', String(days));
