@@ -43,7 +43,6 @@ func setupManagementTestMux(t *testing.T, allowPrivateWebhooks bool) (http.Handl
 		t.Fatalf("cas new: %v", err)
 	}
 	svc := service.NewWithOptions(app, casStore, service.OptionsFromConfig(cfg, URLResolver{}))
-	svc.ConfigureWebhooks(cfg.AllowPrivateWebhooks)
 	authProvider := auth.NewProvider(app, "")
 	signer := token.NewSigner(cfg.Secret)
 	authProvider.SetSessionSigner(signer)
@@ -260,7 +259,7 @@ func TestManagementDataQueryOptimisticConcurrencyAndAppAPIs(t *testing.T) {
 	}
 }
 
-func TestManagementWebhookEndpointsAndSigning(t *testing.T) {
+func TestLegacyWebhookRoutesPhysicallyRemoved(t *testing.T) {
 	mux, _, authProvider := setupManagementTestMux(t, true)
 
 	owner, err := authProvider.Register(t.Context(), auth.RegisterInput{
@@ -273,73 +272,14 @@ func TestManagementWebhookEndpointsAndSigning(t *testing.T) {
 		t.Fatalf("register owner: %v", err)
 	}
 
-	pubRec := doJSONReq(t, mux, http.MethodPost, "/api/toolbay/tools/publish", owner.Token, map[string]any{
-		"slug":       "wh-app",
-		"name":       "WH App",
-		"visibility": "public",
-		"html":       "<html><body>wh</body></html>",
-	})
-	if pubRec.Code != http.StatusCreated {
-		t.Fatalf("publish: %d", pubRec.Code)
-	}
-
-	var gotSig, gotEvent string
-	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotSig = r.Header.Get("X-ToolBay-Signature")
-		gotEvent = r.Header.Get("X-ToolBay-Event")
-		w.WriteHeader(http.StatusAccepted)
-		_, _ = w.Write([]byte(`{"ok":true}`))
-	}))
-	defer receiver.Close()
-
-	// POST /webhooks
-	createRec := doJSONReq(t, mux, http.MethodPost, "/api/toolbay/tools/wh-app/webhooks", owner.Token, map[string]any{
-		"url":         receiver.URL,
-		"events":      []string{"row.created"},
-		"description": "HTTP test hook",
-	})
-	if createRec.Code != http.StatusCreated {
-		t.Fatalf("create webhook: %d %s", createRec.Code, createRec.Body.String())
-	}
-	var created service.WebhookCreatedDTO
-	_ = json.Unmarshal(createRec.Body.Bytes(), &created)
-	if !strings.HasPrefix(created.Secret, "whsec_") || created.Webhook.ID == "" {
-		t.Fatalf("unexpected created webhook: %+v", created)
-	}
-
-	// POST /webhooks/{id}/test
-	testRec := doJSONReq(t, mux, http.MethodPost, "/api/toolbay/tools/wh-app/webhooks/"+created.Webhook.ID+"/test", owner.Token, nil)
-	if testRec.Code != http.StatusOK {
-		t.Fatalf("test webhook: %d %s", testRec.Code, testRec.Body.String())
-	}
-	if gotEvent != "webhook.test" || !strings.HasPrefix(gotSig, "sha256=") {
-		t.Fatalf("unexpected delivered headers event=%q sig=%q", gotEvent, gotSig)
-	}
-
-	// PATCH /webhooks/{id}
-	patchRec := doJSONReq(t, mux, http.MethodPatch, "/api/toolbay/tools/wh-app/webhooks/"+created.Webhook.ID, owner.Token, map[string]any{
-		"enabled": false,
-		"events":  []string{"action.executed"},
-	})
-	if patchRec.Code != http.StatusOK {
-		t.Fatalf("patch webhook: %d %s", patchRec.Code, patchRec.Body.String())
-	}
-
-	// GET /webhooks returns masked secret_preview and deliveries
 	listRec := doJSONReq(t, mux, http.MethodGet, "/api/toolbay/tools/wh-app/webhooks", owner.Token, nil)
-	if listRec.Code != http.StatusOK {
-		t.Fatalf("list webhooks: %d", listRec.Code)
+	if listRec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for physically removed legacy GET /webhooks, got %d", listRec.Code)
 	}
-	if strings.Contains(listRec.Body.String(), created.Secret) {
-		t.Fatalf("plaintext secret must NEVER appear in GET /webhooks response")
-	}
-	if !strings.Contains(listRec.Body.String(), "webhook.test") {
-		t.Fatalf("expected delivery history in GET /webhooks: %s", listRec.Body.String())
-	}
-
-	// DELETE /webhooks/{id}
-	delRec := doJSONReq(t, mux, http.MethodDelete, "/api/toolbay/tools/wh-app/webhooks/"+created.Webhook.ID, owner.Token, nil)
-	if delRec.Code != http.StatusOK {
-		t.Fatalf("delete webhook: %d", delRec.Code)
+	createRec := doJSONReq(t, mux, http.MethodPost, "/api/toolbay/tools/wh-app/webhooks", owner.Token, map[string]any{
+		"url": "https://hooks.example.com/removed",
+	})
+	if createRec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for physically removed legacy POST /webhooks, got %d", createRec.Code)
 	}
 }

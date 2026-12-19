@@ -1646,17 +1646,8 @@ test('ToolBayClient Plan B & Webhooks methods send expected requests', async (t)
   await client.getAppOpenAPI('orders-app');
   await client.listAppActions('orders-app');
   await client.callAppAction('orders-app', 'approve_order', { id: 'row_9' });
-  await client.listWebhooks('orders-app');
-  await client.createWebhook('orders-app', {
-    url: 'https://hooks.example.com/toolbay',
-    events: ['row.created', 'action.executed'],
-    description: 'Order alerts',
-  });
-  await client.updateWebhook('orders-app', 'wh_1', { enabled: false });
-  await client.testWebhook('orders-app', 'wh_1');
-  await client.deleteWebhook('orders-app', 'wh_1');
 
-  assert.equal(calls.length, 14);
+  assert.equal(calls.length, 9);
 
   const queryUrl = new URL(calls[0].url);
   assert.equal(queryUrl.pathname, '/api/toolbay/tools/orders-app/data/tables/orders');
@@ -1693,22 +1684,6 @@ test('ToolBayClient Plan B & Webhooks methods send expected requests', async (t)
   assert.equal(calls[8].url, 'https://toolbay.example.com/api/apps/orders-app/actions/approve_order');
   assert.equal(calls[8].init.method, 'POST');
   assert.deepEqual(JSON.parse(calls[8].init.body), { id: 'row_9' });
-
-  assert.equal(calls[9].url, 'https://toolbay.example.com/api/toolbay/tools/orders-app/webhooks');
-  assert.equal(calls[10].url, 'https://toolbay.example.com/api/toolbay/tools/orders-app/webhooks');
-  assert.equal(calls[10].init.method, 'POST');
-  assert.deepEqual(JSON.parse(calls[10].init.body), {
-    url: 'https://hooks.example.com/toolbay',
-    events: ['row.created', 'action.executed'],
-    description: 'Order alerts',
-  });
-  assert.equal(calls[11].url, 'https://toolbay.example.com/api/toolbay/tools/orders-app/webhooks/wh_1');
-  assert.equal(calls[11].init.method, 'PATCH');
-  assert.deepEqual(JSON.parse(calls[11].init.body), { enabled: false });
-  assert.equal(calls[12].url, 'https://toolbay.example.com/api/toolbay/tools/orders-app/webhooks/wh_1/test');
-  assert.equal(calls[12].init.method, 'POST');
-  assert.equal(calls[13].url, 'https://toolbay.example.com/api/toolbay/tools/orders-app/webhooks/wh_1');
-  assert.equal(calls[13].init.method, 'DELETE');
 });
 
 test('CLI data query supports --where, --q, --sort, --limit, --offset and data update supports --expect & --expected-updated', async (t) => {
@@ -1938,111 +1913,45 @@ test('CLI deploy --api-spec and toolbay api subcommands work as expected', async
   assert.deepEqual(JSON.parse(rmRes.stdout), { deleted: true });
 });
 
-test('CLI webhook ls, add, toggle, test, and rm work as expected', async (t) => {
+test('CLI legacy webhook command is removed and conn add supports generic_webhook raw_event + hmac-secret', async (t) => {
   const { requests, runCLI } = await withMockCLI(t, (req, res) => {
-    if (req.method === 'GET' && req.url === '/api/toolbay/tools/orders-app/webhooks') {
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(
-        JSON.stringify({
-          items: [
-            {
-              id: 'wh_1',
-              url: 'https://hooks.example.com/orders',
-              events: ['row.created', 'action.executed'],
-              enabled: true,
-              description: 'Order pipeline',
-              recent_deliveries: [
-                { event: 'row.created', status_code: 200, duration_ms: 42, created: '2026-12-10T11:00:00Z' },
-              ],
-            },
-          ],
-        })
-      );
-      return;
-    }
-    if (req.method === 'POST' && req.url === '/api/toolbay/tools/orders-app/webhooks') {
+    if (req.method === 'POST' && req.url === '/api/toolbay/connections') {
       res.writeHead(201, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({
-          secret: 'whsec_test_secret_once_123',
-          webhook: {
-            id: 'wh_2',
-            url: req.json.url,
-            events: req.json.events,
-            description: req.json.description,
-            enabled: true,
+          connection: {
+            id: 'conn_raw_1',
+            name: req.json.name,
+            scope: req.json.scope,
+            provider_type: req.json.provider_type,
+            config_preview: { url_masked: 'https://hooks.example.com/•••', payload_mode: req.json.config.payload_mode, has_hmac_secret: true },
           },
         })
       );
       return;
     }
-    if (req.method === 'PATCH' && req.url === '/api/toolbay/tools/orders-app/webhooks/wh_2') {
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ webhook: { id: 'wh_2', enabled: req.json.enabled } }));
-      return;
-    }
-    if (req.method === 'POST' && req.url === '/api/toolbay/tools/orders-app/webhooks/wh_2/test') {
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: true, status_code: 200, duration_ms: 35 }));
-      return;
-    }
-    if (req.method === 'DELETE' && req.url === '/api/toolbay/tools/orders-app/webhooks/wh_2') {
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ deleted: true }));
-      return;
-    }
     res.writeHead(404).end();
   });
 
-  const lsRes = await runCLI(['webhook', 'ls', 'orders-app']);
-  assert.equal(lsRes.code, 0, lsRes.stderr);
-  assert.match(lsRes.stdout, /wh_1\s+\[enabled\]\s+https:\/\/hooks\.example\.com\/orders/);
-  assert.match(lsRes.stdout, /row\.created -> 200 \(42ms\)/);
+  const legacyRes = await runCLI(['webhook', 'ls', 'orders-app']);
+  assert.notEqual(legacyRes.code, 0, 'legacy webhook subcommand must be removed');
 
-  const addRes = await runCLI([
-    'webhook',
-    'add',
-    'orders-app',
-    '--url',
-    'https://hooks.example.com/new',
-    '--events',
-    'row.created,feedback.created',
-    '--description',
-    'Notify Slack',
+  const addConnRes = await runCLI([
+    'conn', 'add',
+    '--name', 'Orders Raw Hook',
+    '--type', 'generic_webhook',
+    '--scope', 'workspace',
+    '--workspace', 'ws_1',
+    '--url', 'https://hooks.example.com/raw',
+    '--hmac-secret', 'whsec_v2_test_123',
+    '--payload-mode', 'raw_event',
+    '--json',
   ]);
-  assert.equal(addRes.code, 0, addRes.stderr);
-  assert.match(addRes.stdout, /wh_2/);
-  assert.match(addRes.stdout, /SIGNING SECRET: whsec_test_secret_once_123/);
-  const postWh = requests.find((r) => r.method === 'POST' && r.url.endsWith('/webhooks'));
-  assert.deepEqual(postWh.json, {
-    url: 'https://hooks.example.com/new',
-    events: ['row.created', 'feedback.created'],
-    description: 'Notify Slack',
-  });
-
-  const disableRes = await runCLI(['webhook', 'toggle', 'orders-app', 'wh_2', '--disable']);
-  assert.equal(disableRes.code, 0, disableRes.stderr);
-  assert.match(disableRes.stdout, /已停用 Webhook：wh_2/);
-  assert.deepEqual(
-    requests.find((r) => r.method === 'PATCH' && r.url.endsWith('/wh_2')).json,
-    { enabled: false }
-  );
-
-  const enableRes = await runCLI(['webhook', 'toggle', 'orders-app', 'wh_2', '--enable', '--json']);
-  assert.equal(enableRes.code, 0, enableRes.stderr);
-  assert.equal(JSON.parse(enableRes.stdout).webhook.enabled, true);
-
-  const enabledFlagRes = await runCLI(['webhook', 'toggle', 'orders-app', 'wh_2', '--enabled', 'false', '--json']);
-  assert.equal(enabledFlagRes.code, 0, enabledFlagRes.stderr);
-  assert.equal(JSON.parse(enabledFlagRes.stdout).webhook.enabled, false);
-
-  const testRes = await runCLI(['webhook', 'test', 'orders-app', 'wh_2']);
-  assert.equal(testRes.code, 0, testRes.stderr);
-  assert.match(testRes.stdout, /SUCCESS\s+status=200\s+duration=35ms/);
-
-  const rmRes = await runCLI(['webhook', 'rm', 'orders-app', 'wh_2', '--json']);
-  assert.equal(rmRes.code, 0, rmRes.stderr);
-  assert.deepEqual(JSON.parse(rmRes.stdout), { deleted: true });
+  assert.equal(addConnRes.code, 0, addConnRes.stderr);
+  const postConn = requests.find((r) => r.method === 'POST' && r.url === '/api/toolbay/connections');
+  assert.equal(postConn.json.provider_type, 'generic_webhook');
+  assert.equal(postConn.json.config.hmac_secret, 'whsec_v2_test_123');
+  assert.equal(postConn.json.config.payload_mode, 'raw_event');
 });
 
 

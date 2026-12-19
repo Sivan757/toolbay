@@ -89,22 +89,20 @@ toolbay api call team-lunch approve_order --params '{"id":"row_1","reviewer":"Al
 toolbay api mcp team-lunch
 ```
 
-## 4. Signed Outbound Webhooks (`HMAC-SHA256`)
+## 4. Signed Outbound Webhooks (`generic_webhook` + `raw_event`)
 
-- **Events**: `row.created`, `row.updated`, `row.deleted`, `kv.updated`, `action.executed`, `feedback.created`, `*` (plus synchronous `webhook.test`; max 5 webhooks per tool; 50 recent delivery logs kept per tool).
+- In v2.0, legacy per-tool `tb_webhooks` and `toolbay webhook` are physically removed and unified into reusable **Connections** (`generic_webhook`) + event-triggered **Notification Rules** (`toolbay notify`).
+- Configure `--payload-mode raw_event` and `--hmac-secret <secret>` on a `generic_webhook` connection to receive raw domain event JSON (`{"id","event","tool","timestamp","data"}`) with `X-ToolBay-Event`, `X-ToolBay-Tool`, `X-ToolBay-Delivery`, `X-ToolBay-Timestamp`, and `X-ToolBay-Signature: sha256=<hex>` over `"<timestamp>.<rawBody>"`.
 - **SSRF Guard**: By default (`TOOLBAY_ALLOW_PRIVATE_WEBHOOKS=false`), loopback, link-local, RFC1918, CGNAT, ULA targets, and `3xx` redirects are blocked.
-- **CLI Management**:
 
 ```bash
-toolbay webhook add team-lunch --url https://hooks.example.com/toolbay --events row.created,action.executed --description "Order alerts"
-# Save the one-time whsec_... signing secret printed on creation!
-toolbay webhook ls team-lunch
-toolbay webhook test team-lunch <id>
-toolbay webhook toggle team-lunch <id> --disable   # or --enable
-toolbay webhook rm team-lunch <id>
+toolbay conn add --name "Orders Hook" --type generic_webhook --scope workspace --workspace <ws-id> \
+                 --url https://hooks.example.com/toolbay --hmac-secret "<secret>" --payload-mode raw_event --json
+toolbay notify add team-lunch --name "Order events" --conn <conn-id> \
+                   --events row.created,action.executed --format text --title "Order event" --body "{{event.name}}" --json
 ```
 
-- **Signature Verification**: Headers include `X-ToolBay-Event`, `X-ToolBay-Tool`, `X-ToolBay-Delivery`, `X-ToolBay-Timestamp` (Unix seconds), and `X-ToolBay-Signature: sha256=<hex>` over `"<timestamp>.<rawBody>"`:
+- **Signature Verification**:
 
 ```js
 import crypto from 'node:crypto';

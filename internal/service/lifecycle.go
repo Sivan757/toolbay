@@ -202,7 +202,6 @@ func (s *CatalogService) DeleteToolWithOptions(slug string, actor *auth.Actor, f
 	} {
 		s.deleteRecordsByToolSlug(col, normSlug)
 	}
-	s.svc.deleteWebhooksByToolID(toolRec.Id)
 	s.svc.invokeToolDeleteHook(toolRec.Id)
 	if err := s.app.Delete(toolRec); err != nil {
 		return err

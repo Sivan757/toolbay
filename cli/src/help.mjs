@@ -59,12 +59,6 @@ Usage:
   toolbay api call <slug> <action> [--params <json|@file>] [--json]
   toolbay api mcp <slug> [--json]
 
-  toolbay webhook ls <slug> [--json]
-  toolbay webhook add <slug> --url <url> [--events <e1,e2>] [--description <text>] [--json]
-  toolbay webhook toggle <slug> <id> (--enable|--disable|--enabled true|false) [--json]
-  toolbay webhook test <slug> <id> [--json]
-  toolbay webhook rm <slug> <id> [--json]
-
   toolbay ws|workspaces ls [--all] [--json]
   toolbay ws|workspaces create --slug <slug> --name <name> [--desc <text>] [--json]
   toolbay ws|workspaces show <ws-slug> [--json]
@@ -78,7 +72,8 @@ Usage:
   toolbay conn|connections ls [--scope user|workspace|platform] [--workspace <ws-id>] [--json]
   toolbay conn|connections add --name <name> --type <feishu_webhook|generic_webhook>
                                --scope <user|workspace|platform> [--workspace <ws-id>]
-                               --url <url> [--secret <secret>] [--desc <text>] [--disable] [--json]
+                               --url <url> [--secret <secret>] [--hmac-secret <secret>]
+                               [--payload-mode rendered|raw_event] [--desc <text>] [--disable] [--json]
   toolbay conn|connections toggle <id> (--enable|--disable|--enabled true|false) [--json]
   toolbay conn|connections test <id> [--json]
   toolbay conn|connections rm <id> [--json]

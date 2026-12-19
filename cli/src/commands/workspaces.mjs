@@ -279,7 +279,18 @@ async function handle_conn({ cmd, positionals, flags, cfg, server }) {
     } else if (providerType === 'generic_webhook') {
       if (!urlVal) throw new Error('--url <webhook-url> is required for generic_webhook');
       configObj = { url: urlVal };
-      if (secretVal) configObj.secret = secretVal;
+      const hmacSecretVal = typeof flags['hmac-secret'] === 'string' ? flags['hmac-secret'].trim() : secretVal;
+      if (hmacSecretVal) {
+        configObj.hmac_secret = hmacSecretVal;
+        configObj.secret = hmacSecretVal;
+      }
+      const payloadModeVal = typeof flags['payload-mode'] === 'string' ? flags['payload-mode'].trim() : '';
+      if (payloadModeVal) {
+        if (payloadModeVal !== 'rendered' && payloadModeVal !== 'raw_event') {
+          throw new Error('--payload-mode must be rendered or raw_event');
+        }
+        configObj.payload_mode = payloadModeVal;
+      }
     } else {
       configObj = {};
       if (urlVal) configObj.url = urlVal;

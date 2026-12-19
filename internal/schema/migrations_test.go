@@ -85,14 +85,10 @@ func TestMigrateLegacyWebhooksToNotifyAndDropTables(t *testing.T) {
 		AdminPassword: "password123456",
 		Secret:        masterSecret,
 	}
-	if err := EnsureSchema(app, cfg); err != nil {
-		t.Fatalf("EnsureSchema: %v", err)
-	}
-
-	// Seed a tool and a legacy webhook record with an HMAC secret.
-	toolsCol, err := app.FindCollectionByNameOrId(ColTools)
+	// Seed legacy pre-v2 tb_tools, tb_webhooks, and tb_webhook_deliveries before EnsureSchema runs.
+	toolsCol, err := ensureToolsCollection(app)
 	if err != nil {
-		t.Fatalf("find tb_tools: %v", err)
+		t.Fatalf("ensureToolsCollection: %v", err)
 	}
 	toolRec := core.NewRecord(toolsCol)
 	toolRec.Set("slug", "legacy-app")
@@ -104,9 +100,27 @@ func TestMigrateLegacyWebhooksToNotifyAndDropTables(t *testing.T) {
 		t.Fatalf("save tool: %v", err)
 	}
 
-	whCol, err := app.FindCollectionByNameOrId(ColWebhooks)
-	if err != nil {
-		t.Fatalf("find legacy tb_webhooks: %v", err)
+	whCol := core.NewBaseCollection("tb_webhooks")
+	whCol.Fields.Add(
+		&core.TextField{Name: "tool_id", Required: true, Max: 80},
+		&core.TextField{Name: "tool_slug", Max: 80},
+		&core.TextField{Name: "url", Required: true, Max: 1000},
+		&core.TextField{Name: "secret", Required: true, Max: 128},
+		&core.JSONField{Name: "events", MaxSize: 8192},
+		&core.BoolField{Name: "enabled"},
+		&core.TextField{Name: "description", Max: 500},
+		&core.TextField{Name: "created_by", Max: 120},
+	)
+	if err := app.Save(whCol); err != nil {
+		t.Fatalf("save legacy tb_webhooks collection: %v", err)
+	}
+	delivCol := core.NewBaseCollection("tb_webhook_deliveries")
+	delivCol.Fields.Add(
+		&core.TextField{Name: "webhook_id", Required: true, Max: 80},
+		&core.TextField{Name: "tool_id", Required: true, Max: 80},
+	)
+	if err := app.Save(delivCol); err != nil {
+		t.Fatalf("save legacy tb_webhook_deliveries collection: %v", err)
 	}
 	whRec := core.NewRecord(whCol)
 	whRec.Set("tool_id", toolRec.Id)
@@ -121,8 +135,8 @@ func TestMigrateLegacyWebhooksToNotifyAndDropTables(t *testing.T) {
 		t.Fatalf("save legacy webhook: %v", err)
 	}
 
-	if err := MigrateLegacyWebhooksToNotify(app, masterSecret); err != nil {
-		t.Fatalf("MigrateLegacyWebhooksToNotify: %v", err)
+	if err := EnsureSchema(app, cfg); err != nil {
+		t.Fatalf("EnsureSchema: %v", err)
 	}
 
 	// Verify legacy collections and SQLite tables were physically dropped.

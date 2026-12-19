@@ -290,6 +290,25 @@ export const ConnectionFormModal: React.FC<{ ctrl: ConnectionsPanelController }>
                   </div>
 
                   <div>
+                    <label className="t-sm mb-1 block font-medium text-[var(--ink-primary)]">
+                      载荷模式（Payload Mode）
+                    </label>
+                    <select
+                      value={form.generic_payload_mode}
+                      onChange={(e) =>
+                        setForm((prev) => ({
+                          ...prev,
+                          generic_payload_mode: e.target.value as 'rendered' | 'raw_event',
+                        }))
+                      }
+                      className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
+                    >
+                      <option value="rendered">rendered — 渲染后的标题与正文 JSON</option>
+                      <option value="raw_event">raw_event — 原始领域事件 JSON 直通（兼容旧版 Webhook 验签）</option>
+                    </select>
+                  </div>
+
+                  <div>
                     <div className="mb-1.5 flex items-center justify-between">
                       <label className="t-sm font-medium text-[var(--ink-primary)]">
                         自定义请求头（可选）

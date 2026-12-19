@@ -35,10 +35,6 @@ import type {
   ToolLifecycleStatus,
   UserActor,
   VersionItem,
-  WebhookCreateResponse,
-  WebhookDeliveryItem,
-  WebhookItem,
-  WebhooksListResponse,
   WorkspaceDTO,
   WorkspaceMemberDTO,
   WorkspaceRole,
@@ -757,48 +753,6 @@ export const api = {
         body: JSON.stringify(params),
       }
     ),
-
-  listWebhooks: (slug: string) =>
-    req<WebhooksListResponse>(`/api/toolbay/tools/${encodeURIComponent(slug)}/webhooks`),
-
-  createWebhook: (
-    slug: string,
-    input: { url: string; events: string[]; description?: string; enabled?: boolean }
-  ) =>
-    req<WebhookCreateResponse>(`/api/toolbay/tools/${encodeURIComponent(slug)}/webhooks`, {
-      method: 'POST',
-      body: JSON.stringify(input),
-    }),
-
-  updateWebhook: async (
-    slug: string,
-    id: string,
-    patch: { url?: string; events?: string[]; description?: string; enabled?: boolean }
-  ): Promise<WebhookItem> => {
-    const res = await req<WebhookItem | { webhook: WebhookItem }>(
-      `/api/toolbay/tools/${encodeURIComponent(slug)}/webhooks/${encodeURIComponent(id)}`,
-      {
-        method: 'PATCH',
-        body: JSON.stringify(patch),
-      }
-    );
-    return 'webhook' in res ? res.webhook : res;
-  },
-
-  deleteWebhook: async (slug: string, id: string): Promise<void> => {
-    await req<unknown>(
-      `/api/toolbay/tools/${encodeURIComponent(slug)}/webhooks/${encodeURIComponent(id)}`,
-      { method: 'DELETE' }
-    );
-  },
-
-  testWebhook: async (slug: string, id: string): Promise<WebhookDeliveryItem> => {
-    const res = await req<WebhookDeliveryItem | { delivery: WebhookDeliveryItem }>(
-      `/api/toolbay/tools/${encodeURIComponent(slug)}/webhooks/${encodeURIComponent(id)}/test`,
-      { method: 'POST' }
-    );
-    return 'delivery' in res ? res.delivery : res;
-  },
 
   listTokens: () => req<{ items: APITokenItem[] }>('/api/toolbay/tokens'),
   createToken: (

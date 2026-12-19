@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { ApiError, api } from '../../api';
-import type { AppActionSpec, AppAPISpec, WebhookDeliveryItem, WebhookItem } from '../../types';
+import type { AppActionSpec, AppAPISpec } from '../../types';
 import { useToast } from '../Toast';
 import { TASK_BOARD_TEMPLATE, buildActionDefaultParams, formatTemplateJSON, parseAPISpecDraft } from './appApiHelpers';
 import type { AppAPIPanelProps } from './appApiHelpers';
@@ -33,25 +33,6 @@ export function useAppAPIPanelController({ slug, toolName, onSpecUpdated }: AppA
     payload: unknown;
     ranAt: string;
   } | null>(null);
-
-  // Section C: Webhooks state
-  const [webhooksLoading, setWebhooksLoading] = useState(true);
-  const [webhooks, setWebhooks] = useState<WebhookItem[]>([]);
-  const [deliveries, setDeliveries] = useState<WebhookDeliveryItem[]>([]);
-  const [webhookUrl, setWebhookUrl] = useState('');
-  const [webhookDesc, setWebhookDesc] = useState('');
-  const [webhookEvents, setWebhookEvents] = useState<string[]>([
-    'row.created',
-    'row.updated',
-    'action.executed',
-  ]);
-  const [creatingWebhook, setCreatingWebhook] = useState(false);
-  const [createdSecret, setCreatedSecret] = useState('');
-  const [busyWebhookId, setBusyWebhookId] = useState('');
-  const [testingWebhookId, setTestingWebhookId] = useState('');
-  const [deleteWebhookTarget, setDeleteWebhookTarget] = useState<WebhookItem | null>(null);
-  const [deletingWebhook, setDeletingWebhook] = useState(false);
-  const [expandedDeliveryId, setExpandedDeliveryId] = useState('');
 
   const mcpEndpoint = `${origin}/mcp/${slug}`;
   const openApiUrl = `${origin}/api/apps/${slug}/openapi.json`;
@@ -110,30 +91,10 @@ export function useAppAPIPanelController({ slug, toolName, onSpecUpdated }: AppA
     }
   }, [slug, notify]);
 
-  const loadWebhooks = useCallback(async () => {
-    setWebhooksLoading(true);
-    try {
-      const res = await api.listWebhooks(slug);
-      setWebhooks(Array.isArray(res.webhooks) ? res.webhooks : []);
-      setDeliveries(Array.isArray(res.deliveries) ? res.deliveries : []);
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 404) {
-        setWebhooks([]);
-        setDeliveries([]);
-      } else {
-        notify(err instanceof Error ? err.message : '加载 Webhook 配置失败', 'error');
-      }
-    } finally {
-      setWebhooksLoading(false);
-    }
-  }, [slug, notify]);
-
   useEffect(() => {
-    setCreatedSecret('');
     setInvokeResult(null);
-    setExpandedDeliveryId('');
-    void Promise.all([loadSpec(), loadWebhooks()]);
-  }, [slug, loadSpec, loadWebhooks]);
+    void loadSpec();
+  }, [slug, loadSpec]);
 
   const draftParse = useMemo(() => parseAPISpecDraft(rawSpec), [rawSpec]);
   const runnerActions = useMemo<AppActionSpec[]>(() => {
@@ -254,7 +215,6 @@ export function useAppAPIPanelController({ slug, toolName, onSpecUpdated }: AppA
         ranAt: new Date().toLocaleTimeString(),
       });
       notify(`Action「${selectedAction.name}」执行成功`, 'success');
-      void loadWebhooks();
     } catch (err) {
       if (err instanceof ApiError) {
         const isConflict = err.status === 409;
@@ -283,94 +243,6 @@ export function useAppAPIPanelController({ slug, toolName, onSpecUpdated }: AppA
       }
     } finally {
       setInvoking(false);
-    }
-  };
-
-  const toggleWebhookEvent = (ev: string) => {
-    setWebhookEvents((prev) => {
-      if (ev === '*') {
-        return prev.includes('*') ? [] : ['*'];
-      }
-      const withoutWildcard = prev.filter((item) => item !== '*');
-      return withoutWildcard.includes(ev)
-        ? withoutWildcard.filter((item) => item !== ev)
-        : [...withoutWildcard, ev];
-    });
-  };
-
-  const handleCreateWebhook = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanUrl = webhookUrl.trim();
-    if (!cleanUrl) return;
-    if (webhookEvents.length === 0) {
-      notify('请至少选择一个订阅事件', 'error');
-      return;
-    }
-    setCreatingWebhook(true);
-    try {
-      const res = await api.createWebhook(slug, {
-        url: cleanUrl,
-        events: webhookEvents,
-        description: webhookDesc.trim() || undefined,
-        enabled: true,
-      });
-      setCreatedSecret(res.secret || '');
-      setWebhookUrl('');
-      setWebhookDesc('');
-      notify('Webhook 已创建，请立即保存一次性签名密钥', 'success');
-      await loadWebhooks();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : '创建 Webhook 失败', 'error');
-    } finally {
-      setCreatingWebhook(false);
-    }
-  };
-
-  const handleToggleWebhookEnabled = async (wh: WebhookItem) => {
-    setBusyWebhookId(wh.id);
-    try {
-      await api.updateWebhook(slug, wh.id, { enabled: !wh.enabled });
-      notify(wh.enabled ? 'Webhook 已停用' : 'Webhook 已启用', 'success');
-      await loadWebhooks();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : '更新 Webhook 状态失败', 'error');
-    } finally {
-      setBusyWebhookId('');
-    }
-  };
-
-  const handleTestWebhook = async (wh: WebhookItem) => {
-    setTestingWebhookId(wh.id);
-    try {
-      const delivery = await api.testWebhook(slug, wh.id);
-      if (delivery.success) {
-        notify(`测试投递成功 (HTTP ${delivery.status_code}, ${delivery.duration_ms}ms)`, 'success');
-      } else {
-        notify(
-          `测试投递返回异常 (HTTP ${delivery.status_code || 'ERR'}${delivery.error ? `: ${delivery.error}` : ''})`,
-          'error'
-        );
-      }
-      await loadWebhooks();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : '发送测试事件失败', 'error');
-    } finally {
-      setTestingWebhookId('');
-    }
-  };
-
-  const handleConfirmDeleteWebhook = async () => {
-    if (!deleteWebhookTarget) return;
-    setDeletingWebhook(true);
-    try {
-      await api.deleteWebhook(slug, deleteWebhookTarget.id);
-      setDeleteWebhookTarget(null);
-      notify('Webhook 已删除', 'success');
-      await loadWebhooks();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : '删除 Webhook 失败', 'error');
-    } finally {
-      setDeletingWebhook(false);
     }
   };
 
@@ -409,39 +281,12 @@ export function useAppAPIPanelController({ slug, toolName, onSpecUpdated }: AppA
     setInvoking,
     invokeResult,
     setInvokeResult,
-    webhooksLoading,
-    setWebhooksLoading,
-    webhooks,
-    setWebhooks,
-    deliveries,
-    setDeliveries,
-    webhookUrl,
-    setWebhookUrl,
-    webhookDesc,
-    setWebhookDesc,
-    webhookEvents,
-    setWebhookEvents,
-    creatingWebhook,
-    setCreatingWebhook,
-    createdSecret,
-    setCreatedSecret,
-    busyWebhookId,
-    setBusyWebhookId,
-    testingWebhookId,
-    setTestingWebhookId,
-    deleteWebhookTarget,
-    setDeleteWebhookTarget,
-    deletingWebhook,
-    setDeletingWebhook,
-    expandedDeliveryId,
-    setExpandedDeliveryId,
     mcpEndpoint,
     openApiUrl,
     actionsEndpoint,
     mcpClientSnippet,
     copyText,
     loadSpec,
-    loadWebhooks,
     draftParse,
     runnerActions,
     selectedAction,
@@ -450,11 +295,6 @@ export function useAppAPIPanelController({ slug, toolName, onSpecUpdated }: AppA
     handleSaveSpec,
     handleConfirmClearSpec,
     handleInvokeAction,
-    toggleWebhookEvent,
-    handleCreateWebhook,
-    handleToggleWebhookEnabled,
-    handleTestWebhook,
-    handleConfirmDeleteWebhook,
     hasUnsavedSpecChanges,
     savedActionCount,
   };

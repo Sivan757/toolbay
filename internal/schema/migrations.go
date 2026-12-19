@@ -253,7 +253,7 @@ func MigrateLegacyWebhooksToNotify(app core.App, secret string) error {
 	}
 
 	if whErr == nil && webhooksCol != nil {
-		legacyHooks, err := app.FindRecordsByFilter("tb_webhooks", "", "created", 5000, 0)
+		legacyHooks, err := app.FindRecordsByFilter("tb_webhooks", "", "", 5000, 0)
 		if err != nil {
 			return fmt.Errorf("read legacy tb_webhooks: %w", err)
 		}

@@ -218,9 +218,8 @@ func (s *OpsWebhookService) CreateDBBackupSnapshot(destPath string) error {
 	return nil
 }
 
-// StartBackgroundWorkers launches periodic analytics flush (5s), CAS orphan GC (6h), and webhook workers.
+// StartBackgroundWorkers launches periodic analytics flush (5s) and CAS orphan GC (6h).
 func (s *OpsWebhookService) StartBackgroundWorkers(ctx context.Context) {
-	s.StartWebhookWorkers(ctx)
 	s.workerMu.Lock()
 	if s.workerCancel != nil {
 		s.workerMu.Unlock()
@@ -260,7 +259,7 @@ func (s *OpsWebhookService) StartBackgroundWorkers(ctx context.Context) {
 	}()
 }
 
-// StopBackgroundWorkers stops background tickers, drains webhook workers, and performs a final analytics flush.
+// StopBackgroundWorkers stops background tickers and performs a final analytics flush.
 func (s *OpsWebhookService) StopBackgroundWorkers() {
 	s.workerMu.Lock()
 	cancel := s.workerCancel
@@ -271,6 +270,5 @@ func (s *OpsWebhookService) StopBackgroundWorkers() {
 		cancel()
 	}
 	s.workerWG.Wait()
-	s.StopWebhookWorkers()
 	_ = s.FlushAnalytics()
 }

@@ -553,41 +553,6 @@ export class ToolBayClient {
     );
   }
 
-  listWebhooks(slug) {
-    return this.request(`/api/toolbay/tools/${encodeURIComponent(slug)}/webhooks`);
-  }
-
-  createWebhook(slug, payload) {
-    return this.request(`/api/toolbay/tools/${encodeURIComponent(slug)}/webhooks`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-  }
-
-  updateWebhook(slug, id, patch) {
-    return this.request(
-      `/api/toolbay/tools/${encodeURIComponent(slug)}/webhooks/${encodeURIComponent(id)}`,
-      {
-        method: 'PATCH',
-        body: JSON.stringify(patch),
-      }
-    );
-  }
-
-  deleteWebhook(slug, id) {
-    return this.request(
-      `/api/toolbay/tools/${encodeURIComponent(slug)}/webhooks/${encodeURIComponent(id)}`,
-      { method: 'DELETE' }
-    );
-  }
-
-  testWebhook(slug, id) {
-    return this.request(
-      `/api/toolbay/tools/${encodeURIComponent(slug)}/webhooks/${encodeURIComponent(id)}/test`,
-      { method: 'POST' }
-    );
-  }
-
   listTokens() {
     return this.request('/api/toolbay/tokens');
   }

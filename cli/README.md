@@ -128,12 +128,11 @@ toolbay api actions team-lunch
 toolbay api call team-lunch approve_order --params '{"id":"row_1"}'
 toolbay api mcp team-lunch
 
-# Signed Outbound Webhooks (HMAC-SHA256 via X-ToolBay-Signature)
-toolbay webhook ls team-lunch
-toolbay webhook add team-lunch --url https://hooks.example.com/toolbay --events row.created,action.executed --description "Order alerts"
-toolbay webhook toggle team-lunch <id> --disable   # or --enable / --enabled true|false
-toolbay webhook test team-lunch <id>
-toolbay webhook rm team-lunch <id>
+# Signed Raw-Event Webhooks (unified into Connections + Notify Rules)
+toolbay conn add --name "Order alerts" --type generic_webhook --scope workspace --workspace <ws-id> \
+                 --url https://hooks.example.com/toolbay --hmac-secret "<secret>" --payload-mode raw_event --json
+toolbay notify add team-lunch --name "Order events" --conn <conn-id> \
+                   --events row.created,action.executed --format text --title "Order event" --body "{{event.name}}" --json
 
 # Explicit Workspaces & Team RBAC (owner | admin | developer | viewer)
 toolbay ws ls --json                                      # alias: toolbay workspaces

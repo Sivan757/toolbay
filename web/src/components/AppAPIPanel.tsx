@@ -5,18 +5,17 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { useAppAPIPanelController } from './app-api/useAppAPIPanelController';
 import { buildActionDefaultParams } from './app-api/appApiHelpers';
 import type { AppAPIPanelProps } from './app-api/appApiHelpers';
-import { AppWebhooksSection } from './app-api/AppWebhooksSection';
 
 export const AppAPIPanel: React.FC<AppAPIPanelProps> = (props) => {
   const ctrl = useAppAPIPanelController(props);
-  const { slug, toolName, copiedId, specLoading, savedSpec, rawSpec, setRawSpec, specSaving, specClearing, specSaveError, setSpecSaveError, confirmClearSpecOpen, setConfirmClearSpecOpen, selectedActionName, actionInputRaw, setActionInputRaw, invoking, invokeResult, deleteWebhookTarget, setDeleteWebhookTarget, deletingWebhook, mcpEndpoint, openApiUrl, actionsEndpoint, mcpClientSnippet, copyText, draftParse, runnerActions, selectedAction, handleSelectAction, handleLoadTemplate, handleSaveSpec, handleConfirmClearSpec, handleInvokeAction, handleConfirmDeleteWebhook, hasUnsavedSpecChanges, savedActionCount } = ctrl;
+  const { slug, toolName, copiedId, specLoading, savedSpec, rawSpec, setRawSpec, specSaving, specClearing, specSaveError, setSpecSaveError, confirmClearSpecOpen, setConfirmClearSpecOpen, selectedActionName, actionInputRaw, setActionInputRaw, invoking, invokeResult, mcpEndpoint, openApiUrl, actionsEndpoint, mcpClientSnippet, copyText, draftParse, runnerActions, selectedAction, handleSelectAction, handleLoadTemplate, handleSaveSpec, handleConfirmClearSpec, handleInvokeAction, hasUnsavedSpecChanges, savedActionCount } = ctrl;
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
       <div className="border-b border-[var(--border-hairline)] pb-4">
         <h2 className="t-heading">接口契约与自动化</h2>
         <p className="t-body mt-1 text-[var(--ink-secondary)]">
           为{toolName ? `「${toolName}」` : '当前微应用'}暴露 Per-App MCP 工具集与 OpenAPI 3.1
-          接口，并通过 HMAC-SHA256 Webhook 将状态变更实时推送到外部系统。
+          接口；事件推送与定时提醒已统一收敛至「消息推送与定时任务」（支持 HMAC 原始事件 Webhook 与飞书卡片）。
         </p>
       </div>
 
@@ -358,7 +357,23 @@ export const AppAPIPanel: React.FC<AppAPIPanelProps> = (props) => {
         </div>
       </section>
 
-      <AppWebhooksSection ctrl={ctrl} onOpenNotifications={props.onOpenNotifications} />
+      {props.onOpenNotifications && (
+        <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-6 py-4">
+          <div>
+            <h3 className="t-heading">事件 Webhook 与定时消息推送</h3>
+            <p className="t-sm mt-0.5 text-[var(--ink-secondary)]">
+              已统一整合至通知引擎：支持工作空间共享通道、原始事件 JSON（raw_event）+ HMAC-SHA256 验签及飞书群机器人卡片。
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={props.onOpenNotifications}
+            className="t-sm shrink-0 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2 font-medium text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-subtle)]"
+          >
+            前往消息推送与定时任务
+          </button>
+        </section>
+      )}
 
       <ConfirmDialog
         open={confirmClearSpecOpen}
@@ -369,17 +384,6 @@ export const AppAPIPanel: React.FC<AppAPIPanelProps> = (props) => {
         loading={specClearing}
         onCancel={() => setConfirmClearSpecOpen(false)}
         onConfirm={() => void handleConfirmClearSpec()}
-      />
-
-      <ConfirmDialog
-        open={Boolean(deleteWebhookTarget)}
-        title="删除 Webhook 订阅"
-        description={`确认删除指向「${deleteWebhookTarget?.url || ''}」的 Webhook 吗？删除后将不再推送事件通知。`}
-        confirmLabel="确认删除"
-        danger
-        loading={deletingWebhook}
-        onCancel={() => setDeleteWebhookTarget(null)}
-        onConfirm={() => void handleConfirmDeleteWebhook()}
       />
     </div>
   );

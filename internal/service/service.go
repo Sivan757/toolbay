@@ -119,7 +119,7 @@ type IdentityQuotaService struct {
 	defaultRequireInvite bool
 }
 
-// OpsWebhookService manages buffered analytics, outbound webhook delivery workers, and background CAS/retention maintenance.
+// OpsWebhookService manages buffered analytics and background CAS/retention maintenance.
 type OpsWebhookService struct {
 	app                  core.App
 	cas                  *cas.Store
@@ -127,11 +127,6 @@ type OpsWebhookService struct {
 	analyticsMu          sync.Mutex
 	analyticsBufMu       sync.Mutex
 	analyticsBuf         *analyticsBuffer
-	allowPrivateWebhooks bool
-	webhookQueue         chan webhookJob
-	webhookWorkerMu      sync.Mutex
-	webhookWorkerCancel  context.CancelFunc
-	webhookWorkerWG      sync.WaitGroup
 	workerMu             sync.Mutex
 	workerCancel         context.CancelFunc
 	workerWG             sync.WaitGroup
@@ -231,11 +226,7 @@ func NewWithOptions(app core.App, casStore *cas.Store, opts Options) *Service {
 		cas:                  casStore,
 		svc:                  s,
 		analyticsBuf:         newAnalyticsBuffer(),
-		allowPrivateWebhooks: opts.AllowPrivateWebhooks,
-		webhookQueue:         make(chan webhookJob, webhookQueueCapacity),
 	}
-
-	s.eventBus.Subscribe(s.OpsWebhookService.handleWebhookDomainEvent)
 	return s
 }
 
@@ -379,14 +370,6 @@ func (s *Service) ResolveVersionURL(slug string, version int) string {
 		return ""
 	}
 	return r.VersionURL(slug, version)
-}
-
-// ConfigureWebhooks updates outbound webhook delivery policy (kept for test overrides; prefer Options).
-func (s *Service) ConfigureWebhooks(allowPrivate bool) {
-	if s == nil || s.OpsWebhookService == nil {
-		return
-	}
-	s.OpsWebhookService.allowPrivateWebhooks = allowPrivate
 }
 
 // ConfigureBlobLimits updates per-file and per-tool blob limits (kept for test overrides; prefer Options).

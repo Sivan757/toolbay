@@ -31,6 +31,7 @@ export interface ConnectionFormState {
   // Generic webhook
   generic_url: string;
   generic_secret: string;
+  generic_payload_mode: 'rendered' | 'raw_event';
   custom_headers: HeaderRow[];
 }
 
@@ -96,6 +97,7 @@ export function useConnectionsPanelController({ mode, activeWorkspace = null, wo
     sign_secret: '',
     generic_url: '',
     generic_secret: '',
+    generic_payload_mode: 'rendered',
     custom_headers: [],
   });
   const [showSecret, setShowSecret] = useState(false);
@@ -191,6 +193,7 @@ export function useConnectionsPanelController({ mode, activeWorkspace = null, wo
       sign_secret: '',
       generic_url: '',
       generic_secret: '',
+      generic_payload_mode: 'rendered',
       custom_headers: [],
     });
     setModalOpen(true);
@@ -212,6 +215,8 @@ export function useConnectionsPanelController({ mode, activeWorkspace = null, wo
       sign_secret: '',
       generic_url: '',
       generic_secret: '',
+      generic_payload_mode:
+        conn.config_preview?.payload_mode === 'raw_event' ? 'raw_event' : 'rendered',
       custom_headers: [],
     });
     setModalOpen(true);
@@ -263,8 +268,10 @@ export function useConnectionsPanelController({ mode, activeWorkspace = null, wo
         config.url = url;
       }
       if (form.generic_secret.trim()) {
+        config.hmac_secret = form.generic_secret.trim();
         config.secret = form.generic_secret.trim();
       }
+      config.payload_mode = form.generic_payload_mode;
       const headers: Record<string, string> = {};
       for (const row of form.custom_headers) {
         const k = row.key.trim();
