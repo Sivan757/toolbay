@@ -104,7 +104,12 @@ func (h *sandboxHandler) handleData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rest := strings.TrimPrefix(r.URL.Path, "/_data/")
+	rest := r.URL.Path
+	if strings.HasPrefix(rest, "/api/v2/apps/") {
+		rest = strings.TrimPrefix(rest, "/api/v2/apps/")
+	} else {
+		rest = strings.TrimPrefix(rest, "/_data/")
+	}
 	parts := strings.Split(strings.Trim(rest, "/"), "/")
 	if len(parts) < 2 {
 		writeJSONError(w, http.StatusNotFound, "invalid data path")

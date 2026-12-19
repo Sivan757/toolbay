@@ -341,12 +341,12 @@ export class ToolBayClient {
   }
 
   dataSummary(slug) {
-    return this.request(`/api/toolbay/tools/${encodeURIComponent(slug)}/data/summary`);
+    return this.request(`/api/v2/apps/${encodeURIComponent(slug)}/summary`);
   }
 
   listRows(slug, table, limit = 100) {
     return this.request(
-      `/api/toolbay/tools/${encodeURIComponent(slug)}/data/tables/${encodeURIComponent(table)}?limit=${limit}`
+      `/api/v2/apps/${encodeURIComponent(slug)}/tables/${encodeURIComponent(table)}?limit=${limit}`
     );
   }
 
@@ -375,13 +375,13 @@ export class ToolBayClient {
     }
     const qs = params.toString();
     return this.request(
-      `/api/toolbay/tools/${encodeURIComponent(slug)}/data/tables/${encodeURIComponent(table)}${qs ? `?${qs}` : ''}`
+      `/api/v2/apps/${encodeURIComponent(slug)}/tables/${encodeURIComponent(table)}${qs ? `?${qs}` : ''}`
     );
   }
 
   async exportTable(slug, table, format = 'csv') {
     const res = await fetch(
-      `${this.server}/api/toolbay/tools/${encodeURIComponent(slug)}/data/export/${encodeURIComponent(table)}?format=${encodeURIComponent(format)}`,
+      `${this.server}/api/v2/apps/${encodeURIComponent(slug)}/export/${encodeURIComponent(table)}?format=${encodeURIComponent(format)}`,
       { headers: this.token ? { Authorization: `Bearer ${this.token}` } : {} }
     );
     if (!res.ok) {
@@ -392,7 +392,7 @@ export class ToolBayClient {
 
   setKV(slug, key, value) {
     return this.request(
-      `/api/toolbay/tools/${encodeURIComponent(slug)}/data/kv/${encodeURIComponent(key)}`,
+      `/api/v2/apps/${encodeURIComponent(slug)}/kv/${encodeURIComponent(key)}`,
       {
         method: 'PUT',
         body: JSON.stringify({ value }),
@@ -409,7 +409,7 @@ export class ToolBayClient {
 
   addRow(slug, table, data) {
     return this.request(
-      `/api/toolbay/tools/${encodeURIComponent(slug)}/data/tables/${encodeURIComponent(table)}`,
+      `/api/v2/apps/${encodeURIComponent(slug)}/tables/${encodeURIComponent(table)}`,
       {
         method: 'POST',
         body: JSON.stringify({ data }),
@@ -455,7 +455,7 @@ export class ToolBayClient {
       }
     }
     return this.request(
-      `/api/toolbay/tools/${encodeURIComponent(slug)}/data/tables/${encodeURIComponent(table)}/${encodeURIComponent(id)}`,
+      `/api/v2/apps/${encodeURIComponent(slug)}/tables/${encodeURIComponent(table)}/${encodeURIComponent(id)}`,
       {
         method: 'PATCH',
         body: JSON.stringify(payload),
@@ -465,7 +465,7 @@ export class ToolBayClient {
 
   deleteRow(slug, table, id) {
     return this.request(
-      `/api/toolbay/tools/${encodeURIComponent(slug)}/data/tables/${encodeURIComponent(table)}/${encodeURIComponent(id)}`,
+      `/api/v2/apps/${encodeURIComponent(slug)}/tables/${encodeURIComponent(table)}/${encodeURIComponent(id)}`,
       { method: 'DELETE' }
     );
   }
@@ -583,7 +583,7 @@ export class ToolBayClient {
 
   delKV(slug, key) {
     return this.request(
-      `/api/toolbay/tools/${encodeURIComponent(slug)}/data/kv/${encodeURIComponent(key)}`,
+      `/api/v2/apps/${encodeURIComponent(slug)}/kv/${encodeURIComponent(key)}`,
       { method: 'DELETE' }
     );
   }

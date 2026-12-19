@@ -52,6 +52,7 @@
     if (url.origin !== self.location.origin) return true;
     var p = url.pathname;
     if (
+      p.indexOf('/api/v2/apps/') === 0 ||
       p.indexOf('/_data/') === 0 ||
       p.indexOf('/_blobs/') === 0 ||
       p.indexOf('/_proxy/') === 0 ||

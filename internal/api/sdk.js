@@ -1,7 +1,7 @@
 (function (global) {
   var ctx = global.__TOOLBAY_CTX__ || {};
   var slug = ctx.slug || '';
-  var apiBase = ctx.apiBase || ('/_data/' + encodeURIComponent(slug));
+  var apiBase = ctx.apiBase || ('/api/v2/apps/' + encodeURIComponent(slug));
   var blobsBase = ctx.blobsBase || ('/_blobs/' + encodeURIComponent(slug));
   var proxyBase = ctx.proxyBase || ('/_proxy/' + encodeURIComponent(slug));
   var studioUrl = String(ctx.studioUrl || '').replace(/\/+$/, '');

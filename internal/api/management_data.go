@@ -17,6 +17,7 @@ import (
 
 func registerManagementDataRoutes(
 	authGroup *router.RouterGroup[*core.RequestEvent],
+	v2AppsGroup *router.RouterGroup[*core.RequestEvent],
 	svc *service.Service,
 	cfg *config.Config,
 ) {
@@ -132,8 +133,8 @@ func registerManagementDataRoutes(
 		return e.JSON(http.StatusOK, map[string]bool{"deleted": true})
 	})
 
-	// Online Data Management routes (owner or admin only)
-	authGroup.GET("/tools/{slug}/data/summary", func(e *core.RequestEvent) error {
+	// Unified v2.0 Data Management routes (/api/v2/apps/{slug}/*); legacy /api/toolbay/tools/{slug}/data/* retired.
+	v2AppsGroup.GET("/{slug}/summary", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
 		if actor == nil || !actor.HasScope("data:read") {
 			return e.ForbiddenError("当前 API Token 缺少 data:read 权限", nil)
@@ -149,7 +150,7 @@ func registerManagementDataRoutes(
 		return e.JSON(http.StatusOK, summary)
 	})
 
-	authGroup.GET("/tools/{slug}/data/tables/{table}", func(e *core.RequestEvent) error {
+	v2AppsGroup.GET("/{slug}/tables/{table}", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
 		if actor == nil || !actor.HasScope("data:read") {
 			return e.ForbiddenError("当前 API Token 缺少 data:read 权限", nil)
@@ -196,7 +197,7 @@ func registerManagementDataRoutes(
 		})
 	})
 
-	authGroup.POST("/tools/{slug}/data/tables/{table}", func(e *core.RequestEvent) error {
+	v2AppsGroup.POST("/{slug}/tables/{table}", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
 		if actor == nil || !actor.HasScope("data:write") {
 			return e.ForbiddenError("当前 API Token 缺少 data:write 权限", nil)
@@ -219,7 +220,7 @@ func registerManagementDataRoutes(
 		return e.JSON(http.StatusCreated, row)
 	})
 
-	authGroup.PATCH("/tools/{slug}/data/tables/{table}/{id}", func(e *core.RequestEvent) error {
+	v2AppsGroup.PATCH("/{slug}/tables/{table}/{id}", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
 		if actor == nil || !actor.HasScope("data:write") {
 			return e.ForbiddenError("当前 API Token 缺少 data:write 权限", nil)
@@ -251,7 +252,7 @@ func registerManagementDataRoutes(
 		return e.JSON(http.StatusOK, row)
 	})
 
-	authGroup.DELETE("/tools/{slug}/data/tables/{table}/{id}", func(e *core.RequestEvent) error {
+	v2AppsGroup.DELETE("/{slug}/tables/{table}/{id}", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
 		if actor == nil || !actor.HasScope("data:write") {
 			return e.ForbiddenError("当前 API Token 缺少 data:write 权限", nil)
@@ -268,7 +269,7 @@ func registerManagementDataRoutes(
 		return e.JSON(http.StatusOK, map[string]bool{"deleted": true})
 	})
 
-	authGroup.GET("/tools/{slug}/data/export/{table}", func(e *core.RequestEvent) error {
+	v2AppsGroup.GET("/{slug}/export/{table}", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
 		if actor == nil || !actor.HasScope("data:read") {
 			return e.ForbiddenError("当前 API Token 缺少 data:read 权限", nil)
@@ -299,7 +300,39 @@ func registerManagementDataRoutes(
 		return err
 	})
 
-	authGroup.PUT("/tools/{slug}/data/kv/{key}", func(e *core.RequestEvent) error {
+	v2AppsGroup.GET("/{slug}/kv", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("data:read") {
+			return e.ForbiddenError("当前 API Token 缺少 data:read 权限", nil)
+		}
+		slug := e.Request.PathValue("slug")
+		if _, err := svc.RequireManage(slug, actor); err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		items, err := svc.ListKV(slug)
+		if err != nil {
+			return e.InternalServerError("failed to list kv", err)
+		}
+		return e.JSON(http.StatusOK, map[string]any{"items": items})
+	})
+
+	v2AppsGroup.GET("/{slug}/kv/{key}", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || !actor.HasScope("data:read") {
+			return e.ForbiddenError("当前 API Token 缺少 data:read 权限", nil)
+		}
+		slug := e.Request.PathValue("slug")
+		if _, err := svc.RequireManage(slug, actor); err != nil {
+			return handleServiceError(e, err, "tool not found")
+		}
+		entry, err := svc.GetKV(slug, e.Request.PathValue("key"))
+		if err != nil {
+			return handleServiceError(e, err, "key not found")
+		}
+		return e.JSON(http.StatusOK, entry)
+	})
+
+	v2AppsGroup.PUT("/{slug}/kv/{key}", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
 		if actor == nil || !actor.HasScope("data:write") {
 			return e.ForbiddenError("当前 API Token 缺少 data:write 权限", nil)
@@ -322,7 +355,7 @@ func registerManagementDataRoutes(
 		return e.JSON(http.StatusOK, entry)
 	})
 
-	authGroup.DELETE("/tools/{slug}/data/kv/{key}", func(e *core.RequestEvent) error {
+	v2AppsGroup.DELETE("/{slug}/kv/{key}", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
 		if actor == nil || !actor.HasScope("data:write") {
 			return e.ForbiddenError("当前 API Token 缺少 data:write 权限", nil)

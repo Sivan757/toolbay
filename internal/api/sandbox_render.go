@@ -307,7 +307,7 @@ func injectSDKContext(html []byte, selfOrigin, studioURL, canonicalURL string, t
 		"tableAcl":   service.ParseRecordTableACL(toolRec),
 		"preview":    isPreview,
 		"studioUrl":  studioURL,
-		"apiBase":    selfOrigin + "/_data/" + slug,
+		"apiBase":    selfOrigin + "/api/v2/apps/" + slug,
 		"blobsBase":  selfOrigin + "/_blobs/" + slug,
 		"proxyBase":  selfOrigin + "/_proxy/" + slug,
 		"proxyAllow": proxyAllow,
@@ -324,7 +324,7 @@ func injectSDKContext(html []byte, selfOrigin, studioURL, canonicalURL string, t
 			"notice":      toolRec.GetString("sunset_notice"),
 			"redirectUrl": sanitizeHTTPURL(toolRec.GetString("redirect_url")),
 			"allowRemix":  toolRec.GetBool("allow_remix"),
-			"backupUrl":   selfOrigin + "/_data/" + slug + "/backup?token=" + url.QueryEscape(tok),
+			"backupUrl":   selfOrigin + "/api/v2/apps/" + slug + "/backup?token=" + url.QueryEscape(tok),
 		},
 	}
 	ctxJSON, _ := json.Marshal(ctxPayload)

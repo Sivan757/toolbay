@@ -195,8 +195,14 @@ func TestManagementDataQueryOptimisticConcurrencyAndAppAPIs(t *testing.T) {
 	// Add second ticket directly for filtering tests
 	_, _ = svc.AddRow("desk-tickets", "tickets", map[string]any{"subject": "Printer jam", "status": "closed", "priority": 3}, owner.User.Email)
 
-	// GET /api/toolbay/tools/{slug}/data/tables/{table}?where=...&q=...
-	queryRec := doJSONReq(t, mux, http.MethodGet, "/api/toolbay/tools/desk-tickets/data/tables/tickets?where=status:open,priority:1&q=vpn&sort=-created&limit=10&offset=0", owner.Token, nil)
+	// Legacy /api/toolbay/tools/{slug}/data/* retired in v2.0 -> 404
+	legacyRec := doJSONReq(t, mux, http.MethodGet, "/api/toolbay/tools/desk-tickets/data/tables/tickets", owner.Token, nil)
+	if legacyRec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for retired legacy data route, got %d", legacyRec.Code)
+	}
+
+	// GET /api/v2/apps/{slug}/tables/{table}?where=...&q=...
+	queryRec := doJSONReq(t, mux, http.MethodGet, "/api/v2/apps/desk-tickets/tables/tickets?where=status:open,priority:1&q=vpn&sort=-created&limit=10&offset=0", owner.Token, nil)
 	if queryRec.Code != http.StatusOK {
 		t.Fatalf("query table failed: %d %s", queryRec.Code, queryRec.Body.String())
 	}
@@ -223,8 +229,8 @@ func TestManagementDataQueryOptimisticConcurrencyAndAppAPIs(t *testing.T) {
 		t.Fatalf("expected 403 for read-only token calling mutating action, got %d", roClaim.Code)
 	}
 
-	// PATCH /api/toolbay/tools/{slug}/data/tables/{table}/{id} with stale expected_updated -> 409
-	stalePatch := doJSONReq(t, mux, http.MethodPatch, "/api/toolbay/tools/desk-tickets/data/tables/tickets/"+ticketID, owner.Token, map[string]any{
+	// PATCH /api/v2/apps/{slug}/tables/{table}/{id} with stale expected_updated -> 409
+	stalePatch := doJSONReq(t, mux, http.MethodPatch, "/api/v2/apps/desk-tickets/tables/tickets/"+ticketID, owner.Token, map[string]any{
 		"data":             map[string]any{"note": "stale"},
 		"expected_updated": "2000-01-01 00:00:00.000Z",
 	})

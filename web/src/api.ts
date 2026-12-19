@@ -672,16 +672,16 @@ export const api = {
   },
 
   getDataSummary: (slug: string) =>
-    req<DataSummary>(`/api/toolbay/tools/${encodeURIComponent(slug)}/data/summary`),
+    req<DataSummary>(`/api/v2/apps/${encodeURIComponent(slug)}/summary`),
 
   listRows: (slug: string, table: string) =>
     req<{ items: RowItem[] }>(
-      `/api/toolbay/tools/${encodeURIComponent(slug)}/data/tables/${encodeURIComponent(table)}`
+      `/api/v2/apps/${encodeURIComponent(slug)}/tables/${encodeURIComponent(table)}`
     ),
 
   addRow: (slug: string, table: string, data: Record<string, unknown>) =>
     req<RowItem>(
-      `/api/toolbay/tools/${encodeURIComponent(slug)}/data/tables/${encodeURIComponent(table)}`,
+      `/api/v2/apps/${encodeURIComponent(slug)}/tables/${encodeURIComponent(table)}`,
       { method: 'POST', body: JSON.stringify({ data }) }
     ),
 
@@ -693,20 +693,20 @@ export const api = {
     replace = true
   ) =>
     req<RowItem>(
-      `/api/toolbay/tools/${encodeURIComponent(slug)}/data/tables/${encodeURIComponent(table)}/${encodeURIComponent(id)}`,
+      `/api/v2/apps/${encodeURIComponent(slug)}/tables/${encodeURIComponent(table)}/${encodeURIComponent(id)}`,
       { method: 'PATCH', body: JSON.stringify({ data, replace }) }
     ),
 
   deleteRow: (slug: string, table: string, id: string) =>
     req<{ deleted: boolean }>(
-      `/api/toolbay/tools/${encodeURIComponent(slug)}/data/tables/${encodeURIComponent(table)}/${encodeURIComponent(id)}`,
+      `/api/v2/apps/${encodeURIComponent(slug)}/tables/${encodeURIComponent(table)}/${encodeURIComponent(id)}`,
       { method: 'DELETE' }
     ),
 
   downloadExport: async (slug: string, table: string, format: 'csv' | 'json') => {
     const jwt = getStoredJWT();
     const res = await fetch(
-      `/api/toolbay/tools/${encodeURIComponent(slug)}/data/export/${encodeURIComponent(table)}?format=${format}`,
+      `/api/v2/apps/${encodeURIComponent(slug)}/export/${encodeURIComponent(table)}?format=${format}`,
       { headers: jwt ? { Authorization: `Bearer ${jwt}` } : {} }
     );
     if (!res.ok) throw new Error('导出失败');
@@ -720,13 +720,13 @@ export const api = {
   },
 
   setKV: (slug: string, key: string, value: unknown) =>
-    req(`/api/toolbay/tools/${encodeURIComponent(slug)}/data/kv/${encodeURIComponent(key)}`, {
+    req(`/api/v2/apps/${encodeURIComponent(slug)}/kv/${encodeURIComponent(key)}`, {
       method: 'PUT',
       body: JSON.stringify({ value }),
     }),
 
   deleteKV: (slug: string, key: string) =>
-    req(`/api/toolbay/tools/${encodeURIComponent(slug)}/data/kv/${encodeURIComponent(key)}`, {
+    req(`/api/v2/apps/${encodeURIComponent(slug)}/kv/${encodeURIComponent(key)}`, {
       method: 'DELETE',
     }),
 

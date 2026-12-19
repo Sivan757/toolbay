@@ -63,7 +63,7 @@ Example `toolbay.api.json`:
 
 ## 2. Query Filtering & Optimistic Concurrency Control
 
-- **Filtered & Paginated Table Queries** (`toolbay data query` / `GET /api/toolbay/tools/{slug}/data/tables/{table}`):
+- **Filtered & Paginated Table Queries** (`toolbay data query` / `GET /api/v2/apps/{slug}/tables/{table}`, SQLite `json_extract` pushdown):
   - `where=<field:value>` (repeatable or comma-separated, e.g. `--where status:pending,paid:true`)
   - `q=<search>` (case-insensitive substring match across row JSON)
   - `sort=-created|created|-updated|updated`

@@ -1002,15 +1002,15 @@ test('ToolBayClient new methods: tableAcl, rows CRUD, OG image, tokens, and anal
   assert.equal(calls[0].init.method, 'PUT');
   assert.deepEqual(JSON.parse(calls[0].init.body), { table: 'submissions', mode: 'append_only' });
 
-  assert.equal(calls[1].url, 'https://toolbay.example.com/api/toolbay/tools/market/data/tables/plugins');
+  assert.equal(calls[1].url, 'https://toolbay.example.com/api/v2/apps/market/tables/plugins');
   assert.equal(calls[1].init.method, 'POST');
   assert.deepEqual(JSON.parse(calls[1].init.body), { data: { name: 'foo' } });
 
-  assert.equal(calls[2].url, 'https://toolbay.example.com/api/toolbay/tools/market/data/tables/plugins/row_1');
+  assert.equal(calls[2].url, 'https://toolbay.example.com/api/v2/apps/market/tables/plugins/row_1');
   assert.equal(calls[2].init.method, 'PATCH');
   assert.deepEqual(JSON.parse(calls[2].init.body), { data: { name: 'bar' }, replace: true });
 
-  assert.equal(calls[3].url, 'https://toolbay.example.com/api/toolbay/tools/market/data/tables/plugins/row_1');
+  assert.equal(calls[3].url, 'https://toolbay.example.com/api/v2/apps/market/tables/plugins/row_1');
   assert.equal(calls[3].init.method, 'DELETE');
 
   assert.equal(calls[4].url, 'https://toolbay.example.com/api/toolbay/tools/market/og-image');
@@ -1105,12 +1105,12 @@ test('CLI table acl lists permissions, updates mode, and rejects invalid mode', 
 
 test('CLI data add, update --replace, rm, and kv set @file.json', async (t) => {
   const { requests, runCLI } = await withMockCLI(t, (req, res) => {
-    if (req.method === 'POST' && req.url === '/api/toolbay/tools/market/data/tables/plugins') {
+    if (req.method === 'POST' && req.url === '/api/v2/apps/market/tables/plugins') {
       res.writeHead(201, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ id: 'row_1', table_name: 'plugins', data: req.json.data }));
       return;
     }
-    if (req.method === 'PATCH' && req.url === '/api/toolbay/tools/market/data/tables/plugins/row_1') {
+    if (req.method === 'PATCH' && req.url === '/api/v2/apps/market/tables/plugins/row_1') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({
@@ -1122,12 +1122,12 @@ test('CLI data add, update --replace, rm, and kv set @file.json', async (t) => {
       );
       return;
     }
-    if (req.method === 'DELETE' && req.url === '/api/toolbay/tools/market/data/tables/plugins/row_1') {
+    if (req.method === 'DELETE' && req.url === '/api/v2/apps/market/tables/plugins/row_1') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ deleted: true }));
       return;
     }
-    if (req.method === 'PUT' && req.url === '/api/toolbay/tools/market/data/kv/catalog') {
+    if (req.method === 'PUT' && req.url === '/api/v2/apps/market/kv/catalog') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ key: 'catalog', value: req.json.value }));
       return;
@@ -1650,14 +1650,14 @@ test('ToolBayClient Plan B & Webhooks methods send expected requests', async (t)
   assert.equal(calls.length, 9);
 
   const queryUrl = new URL(calls[0].url);
-  assert.equal(queryUrl.pathname, '/api/toolbay/tools/orders-app/data/tables/orders');
+  assert.equal(queryUrl.pathname, '/api/v2/apps/orders-app/tables/orders');
   assert.deepEqual(queryUrl.searchParams.getAll('where'), ['status:open', 'paid:false']);
   assert.equal(queryUrl.searchParams.get('q'), 'noodles');
   assert.equal(queryUrl.searchParams.get('sort'), '-created');
   assert.equal(queryUrl.searchParams.get('limit'), '25');
   assert.equal(queryUrl.searchParams.get('offset'), '50');
 
-  assert.equal(calls[1].url, 'https://toolbay.example.com/api/toolbay/tools/orders-app/data/tables/orders/row_9');
+  assert.equal(calls[1].url, 'https://toolbay.example.com/api/v2/apps/orders-app/tables/orders/row_9');
   assert.equal(calls[1].init.method, 'PATCH');
   assert.deepEqual(JSON.parse(calls[1].init.body), {
     data: { status: 'approved' },
@@ -1688,12 +1688,12 @@ test('ToolBayClient Plan B & Webhooks methods send expected requests', async (t)
 
 test('CLI data query supports --where, --q, --sort, --limit, --offset and data update supports --expect & --expected-updated', async (t) => {
   const { requests, runCLI } = await withMockCLI(t, (req, res) => {
-    if (req.method === 'GET' && req.url.startsWith('/api/toolbay/tools/orders-app/data/tables/orders')) {
+    if (req.method === 'GET' && req.url.startsWith('/api/v2/apps/orders-app/tables/orders')) {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ items: [{ id: 'row_1', data: { status: 'open' } }], total: 1 }));
       return;
     }
-    if (req.method === 'PATCH' && req.url === '/api/toolbay/tools/orders-app/data/tables/orders/row_1') {
+    if (req.method === 'PATCH' && req.url === '/api/v2/apps/orders-app/tables/orders/row_1') {
       if (req.json.expected_updated === 'stale-ts') {
         res.writeHead(409, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'row modified concurrently', code: 'conflict' }));

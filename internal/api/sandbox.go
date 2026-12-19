@@ -132,6 +132,7 @@ func NewSandboxServerWithOptions(addr string, svc *service.Service, signer *toke
 		h.handleUnlock(w, r, slug)
 	})
 	mux.HandleFunc("/_data/", h.handleData)
+	mux.HandleFunc("/api/v2/apps/", h.handleData)
 	mux.HandleFunc("/_blobs/", h.handleBlobs)
 	mux.HandleFunc("/_proxy/", h.handleProxy)
 	mux.HandleFunc("/t/", h.handleTool)
@@ -451,7 +452,7 @@ func (h *sandboxHandler) handleRobotsTxt(w http.ResponseWriter, r *http.Request)
 					}
 				}
 				var b strings.Builder
-				b.WriteString("User-agent: *\nAllow: /\nDisallow: /_data/\nDisallow: /_unlock\nDisallow: /v/\n")
+				b.WriteString("User-agent: *\nAllow: /\nDisallow: /api/v2/apps/\nDisallow: /_data/\nDisallow: /_unlock\nDisallow: /v/\n")
 				if h.studioURL != "" {
 					b.WriteString("Sitemap: " + h.studioURL + "/sitemap.xml\n")
 				}
@@ -468,7 +469,7 @@ func (h *sandboxHandler) handleRobotsTxt(w http.ResponseWriter, r *http.Request)
 	}
 
 	var b strings.Builder
-	b.WriteString("User-agent: *\nAllow: /\nDisallow: /_data/\nDisallow: /_unlock\nDisallow: /_sdk/\n")
+	b.WriteString("User-agent: *\nAllow: /\nDisallow: /api/v2/apps/\nDisallow: /_data/\nDisallow: /_unlock\nDisallow: /_sdk/\n")
 	if h.studioURL != "" {
 		b.WriteString("Sitemap: " + h.studioURL + "/sitemap.xml\n")
 	}

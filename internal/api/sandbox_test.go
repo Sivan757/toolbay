@@ -1774,7 +1774,7 @@ func TestManagementScopedCITokensAndEndpoints(t *testing.T) {
 	}); rec.Code != http.StatusOK {
 		t.Fatalf("expected 200 patching ci-app, got %d: %s", rec.Code, rec.Body.String())
 	}
-	if rec := doJSON(http.MethodGet, "/api/toolbay/tools/ci-app/data/summary", scopedTok, nil); rec.Code != http.StatusOK {
+	if rec := doJSON(http.MethodGet, "/api/v2/apps/ci-app/summary", scopedTok, nil); rec.Code != http.StatusOK {
 		t.Fatalf("expected 200 reading data summary, got %d: %s", rec.Code, rec.Body.String())
 	}
 
@@ -1785,7 +1785,7 @@ func TestManagementScopedCITokensAndEndpoints(t *testing.T) {
 	}); rec.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 publishing other-app with scoped token, got %d: %s", rec.Code, rec.Body.String())
 	}
-	if rec := doJSON(http.MethodPut, "/api/toolbay/tools/ci-app/data/kv/k1", scopedTok, map[string]any{"value": "v1"}); rec.Code != http.StatusForbidden {
+	if rec := doJSON(http.MethodPut, "/api/v2/apps/ci-app/kv/k1", scopedTok, map[string]any{"value": "v1"}); rec.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 writing KV without data:write scope, got %d: %s", rec.Code, rec.Body.String())
 	}
 	if rec := doJSON(http.MethodGet, "/api/toolbay/tools/ci-app/analytics", scopedTok, nil); rec.Code != http.StatusForbidden {
