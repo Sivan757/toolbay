@@ -3,10 +3,12 @@ package schema
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
+	"github.com/Sivan757/toolbay/internal/secretbox"
 )
 
 const (
@@ -15,6 +17,9 @@ const (
 
 	// MigrationVersionBackfillWorkspaces guards the one-time full-table workspace backfill on startup.
 	MigrationVersionBackfillWorkspaces = 7
+
+	// MigrationVersionMigrateLegacyWebhooks migrates legacy tb_webhooks into tb_connections + tb_notify_rules and drops legacy tables.
+	MigrationVersionMigrateLegacyWebhooks = 8
 )
 
 // Migration defines a versioned, idempotent schema or data migration step.
@@ -232,6 +237,167 @@ func migrateToolsCollectionFields(app core.App) error {
 	if changed {
 		return app.Save(existing)
 	}
+	return nil
+}
+
+// MigrateLegacyWebhooksToNotify converts any existing tb_webhooks rows into
+// workspace/user generic_webhook tb_connections (with hmac_secret + raw_event payload_mode)
+// and matching event-triggered tb_notify_rules, then physically drops tb_webhooks and tb_webhook_deliveries.
+func MigrateLegacyWebhooksToNotify(app core.App, secret string) error {
+	webhooksCol, whErr := app.FindCollectionByNameOrId("tb_webhooks")
+	deliveriesCol, delivErr := app.FindCollectionByNameOrId("tb_webhook_deliveries")
+	if whErr != nil && delivErr != nil {
+		_, _ = app.DB().NewQuery("DROP TABLE IF EXISTS tb_webhook_deliveries").Execute()
+		_, _ = app.DB().NewQuery("DROP TABLE IF EXISTS tb_webhooks").Execute()
+		return nil
+	}
+
+	if whErr == nil && webhooksCol != nil {
+		legacyHooks, err := app.FindRecordsByFilter("tb_webhooks", "", "created", 5000, 0)
+		if err != nil {
+			return fmt.Errorf("read legacy tb_webhooks: %w", err)
+		}
+		if len(legacyHooks) > 0 {
+			if err := EnsureNotificationSchema(app); err != nil {
+				return fmt.Errorf("ensure notification schema before webhook migration: %w", err)
+			}
+			box, err := secretbox.New(secret)
+			if err != nil {
+				return fmt.Errorf("init secretbox for legacy webhook migration: %w", err)
+			}
+			connCol, err := app.FindCollectionByNameOrId(ColConnections)
+			if err != nil {
+				return err
+			}
+			ruleCol, err := app.FindCollectionByNameOrId(ColNotifyRules)
+			if err != nil {
+				return err
+			}
+
+			for _, hook := range legacyHooks {
+				targetURL := strings.TrimSpace(hook.GetString("url"))
+				if targetURL == "" {
+					continue
+				}
+				hookSecret := strings.TrimSpace(hook.GetString("secret"))
+				toolID := strings.TrimSpace(hook.GetString("tool_id"))
+				toolSlug := strings.TrimSpace(hook.GetString("tool_slug"))
+				createdBy := strings.TrimSpace(hook.GetString("created_by"))
+				desc := strings.TrimSpace(hook.GetString("description"))
+				enabled := hook.GetBool("enabled")
+
+				var workspaceID string
+				var ownerID string
+				if toolID != "" {
+					if toolRec, tErr := app.FindRecordById(ColTools, toolID); tErr == nil && toolRec != nil {
+						workspaceID = strings.TrimSpace(toolRec.GetString("workspace_id"))
+						ownerID = strings.TrimSpace(toolRec.GetString("owner_id"))
+						if toolSlug == "" {
+							toolSlug = strings.TrimSpace(toolRec.GetString("slug"))
+						}
+					}
+				}
+				if ownerID == "" {
+					ownerID = createdBy
+				}
+				if ownerID == "" {
+					ownerID = "system"
+				}
+
+				scope := "user"
+				if workspaceID != "" {
+					scope = "workspace"
+				}
+
+				rawCfg := map[string]any{
+					"url":          targetURL,
+					"payload_mode": "raw_event",
+				}
+				if hookSecret != "" {
+					rawCfg["hmac_secret"] = hookSecret
+					rawCfg["secret"] = hookSecret
+				}
+				configEnc, err := box.EncryptJSON(rawCfg)
+				if err != nil {
+					return fmt.Errorf("encrypt migrated webhook %s: %w", hook.Id, err)
+				}
+				preview := map[string]any{
+					"url_masked":      secretbox.MaskURL(targetURL),
+					"has_secret":      hookSecret != "",
+					"has_hmac_secret": hookSecret != "",
+					"payload_mode":    "raw_event",
+					"header_keys":     []string{},
+				}
+
+				connName := fmt.Sprintf("Webhook (%s)", toolSlug)
+				if desc != "" {
+					connName = desc
+				}
+				if len(connName) > 120 {
+					connName = connName[:120]
+				}
+
+				connRec := core.NewRecord(connCol)
+				connRec.Set("name", connName)
+				connRec.Set("description", desc)
+				connRec.Set("scope", scope)
+				connRec.Set("workspace_id", workspaceID)
+				connRec.Set("owner_id", ownerID)
+				connRec.Set("owner_name", createdBy)
+				connRec.Set("provider_type", "generic_webhook")
+				connRec.Set("config_enc", configEnc)
+				connRec.Set("config_preview", preview)
+				connRec.Set("enabled", enabled)
+				if err := app.Save(connRec); err != nil {
+					return fmt.Errorf("save migrated connection for webhook %s: %w", hook.Id, err)
+				}
+
+				var events []string
+				_ = hook.UnmarshalJSONField("events", &events)
+				if len(events) == 0 {
+					events = []string{"*"}
+				}
+
+				ruleRec := core.NewRecord(ruleCol)
+				ruleRec.Set("tool_id", toolID)
+				ruleRec.Set("tool_slug", toolSlug)
+				ruleRec.Set("workspace_id", workspaceID)
+				ruleRec.Set("connection_id", connRec.Id)
+				ruleRec.Set("name", connName)
+				ruleRec.Set("description", desc)
+				ruleRec.Set("enabled", enabled)
+				ruleRec.Set("trigger_type", "event")
+				ruleRec.Set("cron_expr", "")
+				ruleRec.Set("timezone", "Asia/Shanghai")
+				ruleRec.Set("events", events)
+				ruleRec.Set("event_filter", map[string]string{})
+				ruleRec.Set("data_context", map[string]any{})
+				ruleRec.Set("condition", map[string]any{"type": "always"})
+				ruleRec.Set("template", map[string]any{
+					"format": "text",
+					"title":  "Webhook: " + toolSlug,
+					"body":   "{{event.name}}",
+				})
+				ruleRec.Set("created_by", createdBy)
+				if err := app.Save(ruleRec); err != nil {
+					return fmt.Errorf("save migrated notify rule for webhook %s: %w", hook.Id, err)
+				}
+			}
+		}
+	}
+
+	if delivErr == nil && deliveriesCol != nil {
+		if err := app.Delete(deliveriesCol); err != nil {
+			return fmt.Errorf("drop collection tb_webhook_deliveries: %w", err)
+		}
+	}
+	if whErr == nil && webhooksCol != nil {
+		if err := app.Delete(webhooksCol); err != nil {
+			return fmt.Errorf("drop collection tb_webhooks: %w", err)
+		}
+	}
+	_, _ = app.DB().NewQuery("DROP TABLE IF EXISTS tb_webhook_deliveries").Execute()
+	_, _ = app.DB().NewQuery("DROP TABLE IF EXISTS tb_webhooks").Execute()
 	return nil
 }
 

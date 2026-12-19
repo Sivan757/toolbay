@@ -7,6 +7,7 @@ import (
 	"github.com/pocketbase/pocketbase"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/Sivan757/toolbay/internal/config"
+	"github.com/Sivan757/toolbay/internal/secretbox"
 )
 
 func TestEnsureSchemaAndRunOnceSkipAlreadyAppliedMigrations(t *testing.T) {
@@ -68,5 +69,114 @@ func TestEnsureSchemaAndRunOnceSkipAlreadyAppliedMigrations(t *testing.T) {
 	})
 	if err != nil || ran2 || calls.Load() != 1 {
 		t.Fatalf("expected second RunOnce to skip scan: ran=%v calls=%d err=%v", ran2, calls.Load(), err)
+	}
+}
+
+func TestMigrateLegacyWebhooksToNotifyAndDropTables(t *testing.T) {
+	app := pocketbase.NewWithConfig(pocketbase.Config{DefaultDataDir: t.TempDir()})
+	if err := app.Bootstrap(); err != nil {
+		t.Fatalf("bootstrap: %v", err)
+	}
+	t.Cleanup(func() { _ = app.ResetBootstrapState() })
+
+	const masterSecret = "0123456789abcdef0123456789abcdef"
+	cfg := &config.Config{
+		AdminEmail:    "admin@toolbay.local",
+		AdminPassword: "password123456",
+		Secret:        masterSecret,
+	}
+	if err := EnsureSchema(app, cfg); err != nil {
+		t.Fatalf("EnsureSchema: %v", err)
+	}
+
+	// Seed a tool and a legacy webhook record with an HMAC secret.
+	toolsCol, err := app.FindCollectionByNameOrId(ColTools)
+	if err != nil {
+		t.Fatalf("find tb_tools: %v", err)
+	}
+	toolRec := core.NewRecord(toolsCol)
+	toolRec.Set("slug", "legacy-app")
+	toolRec.Set("name", "Legacy App")
+	toolRec.Set("visibility", "private")
+	toolRec.Set("owner_id", "user_owner_1")
+	toolRec.Set("workspace_id", "ws_team_1")
+	if err := app.Save(toolRec); err != nil {
+		t.Fatalf("save tool: %v", err)
+	}
+
+	whCol, err := app.FindCollectionByNameOrId(ColWebhooks)
+	if err != nil {
+		t.Fatalf("find legacy tb_webhooks: %v", err)
+	}
+	whRec := core.NewRecord(whCol)
+	whRec.Set("tool_id", toolRec.Id)
+	whRec.Set("tool_slug", "legacy-app")
+	whRec.Set("url", "https://hooks.example.com/legacy")
+	whRec.Set("secret", "whsec_migrated_secret_123456")
+	whRec.Set("events", []string{"row.created", "feedback.created"})
+	whRec.Set("enabled", true)
+	whRec.Set("description", "Orders Hook")
+	whRec.Set("created_by", "user_owner_1")
+	if err := app.Save(whRec); err != nil {
+		t.Fatalf("save legacy webhook: %v", err)
+	}
+
+	if err := MigrateLegacyWebhooksToNotify(app, masterSecret); err != nil {
+		t.Fatalf("MigrateLegacyWebhooksToNotify: %v", err)
+	}
+
+	// Verify legacy collections and SQLite tables were physically dropped.
+	if _, err := app.FindCollectionByNameOrId("tb_webhooks"); err == nil {
+		t.Fatal("expected tb_webhooks collection to be dropped")
+	}
+	if _, err := app.FindCollectionByNameOrId("tb_webhook_deliveries"); err == nil {
+		t.Fatal("expected tb_webhook_deliveries collection to be dropped")
+	}
+	var remainingTables int
+	if err := app.DB().NewQuery("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('tb_webhooks', 'tb_webhook_deliveries')").Row(&remainingTables); err != nil {
+		t.Fatalf("query sqlite_master: %v", err)
+	}
+	if remainingTables != 0 {
+		t.Fatalf("expected 0 legacy webhook SQLite tables, got %d", remainingTables)
+	}
+
+	// Verify 1:1 migrated connection and rule.
+	conns, err := app.FindRecordsByFilter(ColConnections, "", "", 10, 0)
+	if err != nil || len(conns) != 1 {
+		t.Fatalf("expected 1 migrated connection, got %d (err=%v)", len(conns), err)
+	}
+	conn := conns[0]
+	if conn.GetString("scope") != "workspace" || conn.GetString("workspace_id") != "ws_team_1" || conn.GetString("provider_type") != "generic_webhook" {
+		t.Fatalf("unexpected migrated connection metadata: scope=%q ws=%q provider=%q", conn.GetString("scope"), conn.GetString("workspace_id"), conn.GetString("provider_type"))
+	}
+	box, err := secretbox.New(masterSecret)
+	if err != nil {
+		t.Fatalf("secretbox.New: %v", err)
+	}
+	var decCfg map[string]any
+	if err := box.DecryptJSON(conn.GetString("config_enc"), &decCfg); err != nil {
+		t.Fatalf("DecryptJSON: %v", err)
+	}
+	if decCfg["url"] != "https://hooks.example.com/legacy" || decCfg["hmac_secret"] != "whsec_migrated_secret_123456" || decCfg["payload_mode"] != "raw_event" {
+		t.Fatalf("unexpected decrypted migrated config: %+v", decCfg)
+	}
+
+	rules, err := app.FindRecordsByFilter(ColNotifyRules, "", "", 10, 0)
+	if err != nil || len(rules) != 1 {
+		t.Fatalf("expected 1 migrated rule, got %d (err=%v)", len(rules), err)
+	}
+	rule := rules[0]
+	if rule.GetString("connection_id") != conn.Id || rule.GetString("tool_id") != toolRec.Id || rule.GetString("trigger_type") != "event" {
+		t.Fatalf("unexpected migrated rule: conn=%q tool=%q trigger=%q", rule.GetString("connection_id"), rule.GetString("tool_id"), rule.GetString("trigger_type"))
+	}
+	var evs []string
+	_ = rule.UnmarshalJSONField("events", &evs)
+	if len(evs) != 2 || evs[0] != "row.created" || evs[1] != "feedback.created" {
+		t.Fatalf("unexpected migrated events: %+v", evs)
+	}
+
+	// Second call must be idempotent.
+	if err := MigrateLegacyWebhooksToNotify(app, masterSecret); err != nil {
+		t.Fatalf("idempotent second MigrateLegacyWebhooksToNotify: %v", err)
 	}
 }

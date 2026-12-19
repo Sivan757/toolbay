@@ -25,6 +25,9 @@ const (
 	ProviderTypeGenericWebhook = "generic_webhook"
 	ProviderTypeFeishuAppBot   = "feishu_app_bot"
 
+	PayloadModeRendered = "rendered"
+	PayloadModeRawEvent = "raw_event"
+
 	maxNotifyResponseReadBytes = 64 * 1024
 	maxNotifyResponseExcerpt   = 2048
 	maxCustomHeaders           = 10
@@ -37,6 +40,8 @@ var forbiddenCustomHeaderKeys = map[string]struct{}{
 	"transfer-encoding":   {},
 	"connection":          {},
 	"x-toolbay-signature": {},
+	"x-toolbay-event":     {},
+	"x-toolbay-tool":      {},
 	"x-toolbay-delivery":  {},
 	"x-toolbay-timestamp": {},
 	"x-toolbay-trigger":   {},
@@ -59,6 +64,7 @@ type RenderedMessage struct {
 	MentionAll    bool
 	Timestamp     time.Time
 	Context       map[string]any
+	EventData     map[string]any
 }
 
 // SendResult captures the outcome of a single outbound delivery attempt.
@@ -454,13 +460,32 @@ func (a *GenericWebhookAdapter) ValidateAndNormalize(
 		return nil, nil, err
 	}
 
-	secret := stringFromMap(rawConfig, "secret")
-	clearSecret := boolFromMap(rawConfig, "clear_secret")
+	secret := stringFromMap(rawConfig, "hmac_secret")
+	if secret == "" {
+		secret = stringFromMap(rawConfig, "secret")
+	}
+	clearSecret := boolFromMap(rawConfig, "clear_hmac_secret") || boolFromMap(rawConfig, "clear_secret")
 	if secret == "" && !clearSecret && existingConfig != nil {
-		secret = stringFromMap(existingConfig, "secret")
+		secret = stringFromMap(existingConfig, "hmac_secret")
+		if secret == "" {
+			secret = stringFromMap(existingConfig, "secret")
+		}
 	}
 	if len(secret) > 256 {
 		return nil, nil, fmt.Errorf("%w: webhook secret exceeds 256 characters", ErrValidation)
+	}
+
+	payloadMode := strings.ToLower(stringFromMap(rawConfig, "payload_mode"))
+	if payloadMode == "" && existingConfig != nil {
+		payloadMode = strings.ToLower(stringFromMap(existingConfig, "payload_mode"))
+	}
+	if payloadMode == "" {
+		payloadMode = PayloadModeRendered
+	}
+	switch payloadMode {
+	case PayloadModeRendered, PayloadModeRawEvent:
+	default:
+		return nil, nil, fmt.Errorf("%w: payload_mode must be rendered or raw_event", ErrValidation)
 	}
 
 	var headers map[string]string
@@ -485,9 +510,11 @@ func (a *GenericWebhookAdapter) ValidateAndNormalize(
 	sort.Strings(headerKeys)
 
 	normalized := map[string]any{
-		"url": cleanURL,
+		"url":          cleanURL,
+		"payload_mode": payloadMode,
 	}
 	if secret != "" {
+		normalized["hmac_secret"] = secret
 		normalized["secret"] = secret
 	}
 	if len(headers) > 0 {
@@ -495,9 +522,11 @@ func (a *GenericWebhookAdapter) ValidateAndNormalize(
 	}
 
 	preview := map[string]any{
-		"url_masked":  secretbox.MaskURL(cleanURL),
-		"has_secret":  secret != "",
-		"header_keys": headerKeys,
+		"url_masked":      secretbox.MaskURL(cleanURL),
+		"has_secret":      secret != "",
+		"has_hmac_secret": secret != "",
+		"payload_mode":    payloadMode,
+		"header_keys":     headerKeys,
 	}
 	return normalized, preview, nil
 }
@@ -512,7 +541,14 @@ func SignGenericPayload(secret string, tsUnix int64, rawBody []byte) string {
 
 func (a *GenericWebhookAdapter) Send(ctx context.Context, client *http.Client, config map[string]any, msg RenderedMessage) SendResult {
 	targetURL := stringFromMap(config, "url")
-	secret := stringFromMap(config, "secret")
+	secret := stringFromMap(config, "hmac_secret")
+	if secret == "" {
+		secret = stringFromMap(config, "secret")
+	}
+	payloadMode := strings.ToLower(stringFromMap(config, "payload_mode"))
+	if payloadMode == "" {
+		payloadMode = PayloadModeRendered
+	}
 	if targetURL == "" {
 		return SendResult{Success: false, Retryable: false, Error: "missing generic webhook url"}
 	}
@@ -522,16 +558,40 @@ func (a *GenericWebhookAdapter) Send(ctx context.Context, client *http.Client, c
 		ts = time.Now().UTC()
 	}
 	tsUnix := ts.Unix()
-	payload := map[string]any{
-		"delivery_id":    msg.DeliveryID,
-		"rule_id":        msg.RuleID,
-		"tool":           msg.ToolSlug,
-		"trigger_source": msg.TriggerSource,
-		"title":          msg.Title,
-		"body":           msg.Body,
-		"link_url":       msg.LinkURL,
-		"timestamp":      ts.UTC().Format(time.RFC3339),
-		"context":        msg.Context,
+	eventName := strings.TrimSpace(msg.EventName)
+	if eventName == "" {
+		eventName = strings.TrimSpace(msg.TriggerSource)
+	}
+
+	var payload map[string]any
+	if payloadMode == PayloadModeRawEvent {
+		eventData := msg.EventData
+		if eventData == nil {
+			if ev, ok := msg.Context["event"].(map[string]any); ok && ev != nil {
+				eventData = ev
+			} else {
+				eventData = map[string]any{}
+			}
+		}
+		payload = map[string]any{
+			"id":        msg.DeliveryID,
+			"event":     eventName,
+			"tool":      msg.ToolSlug,
+			"timestamp": ts.UTC().Format(time.RFC3339),
+			"data":      eventData,
+		}
+	} else {
+		payload = map[string]any{
+			"delivery_id":    msg.DeliveryID,
+			"rule_id":        msg.RuleID,
+			"tool":           msg.ToolSlug,
+			"trigger_source": msg.TriggerSource,
+			"title":          msg.Title,
+			"body":           msg.Body,
+			"link_url":       msg.LinkURL,
+			"timestamp":      ts.UTC().Format(time.RFC3339),
+			"context":        msg.Context,
+		}
 	}
 	rawBody, err := json.Marshal(payload)
 	if err != nil {
@@ -556,6 +616,12 @@ func (a *GenericWebhookAdapter) Send(ctx context.Context, client *http.Client, c
 	req.Header.Set("X-ToolBay-Delivery", msg.DeliveryID)
 	req.Header.Set("X-ToolBay-Timestamp", strconv.FormatInt(tsUnix, 10))
 	req.Header.Set("X-ToolBay-Trigger", msg.TriggerSource)
+	if eventName != "" {
+		req.Header.Set("X-ToolBay-Event", eventName)
+	}
+	if msg.ToolSlug != "" {
+		req.Header.Set("X-ToolBay-Tool", msg.ToolSlug)
+	}
 	if secret != "" {
 		req.Header.Set("X-ToolBay-Signature", SignGenericPayload(secret, tsUnix, rawBody))
 	}

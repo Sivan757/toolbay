@@ -502,6 +502,7 @@ func RenderTemplate(tpl NotifyTemplate, vars RenderVars) RenderedMessage {
 		MentionAll:    tpl.MentionAll,
 		Timestamp:     now.UTC(),
 		Context:       ctxPayload,
+		EventData:     vars.EventData,
 	}
 }
 
