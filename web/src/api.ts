@@ -35,6 +35,8 @@ import type {
   ToolLifecycleStatus,
   UserActor,
   VersionItem,
+  VersionFileContentResponse,
+  VersionFilesResponse,
   WorkspaceDTO,
   WorkspaceMemberDTO,
   WorkspaceRole,
@@ -480,6 +482,29 @@ export const api = {
       {
         method: 'POST',
         body: JSON.stringify({ new_slug: newSlug }),
+      }
+    ),
+
+  listVersionFiles: (slug: string, version: number | 'active' = 'active') =>
+    req<VersionFilesResponse>(
+      `/api/v2/tools/${encodeURIComponent(slug)}/versions/${encodeURIComponent(String(version))}/files`
+    ),
+
+  readVersionFile: (slug: string, version: number | 'active', path: string) =>
+    req<VersionFileContentResponse>(
+      `/api/v2/tools/${encodeURIComponent(slug)}/versions/${encodeURIComponent(String(version))}/file?path=${encodeURIComponent(path)}`
+    ),
+
+  hotEditVersion: (
+    slug: string,
+    baseVersion: number | 'active',
+    input: { files: Record<string, string>; delete_files?: string[]; changelog?: string; activate?: boolean }
+  ) =>
+    req<{ tool: ToolItem; version: VersionItem }>(
+      `/api/v2/tools/${encodeURIComponent(slug)}/versions/${encodeURIComponent(String(baseVersion))}/files`,
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
       }
     ),
 

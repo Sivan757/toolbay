@@ -1,10 +1,11 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import {
   ArrowLeft,
   BarChart3,
   Bell,
   Bot,
   Building2,
+  Code2,
   Eye,
   GitBranch,
   MessageSquare,
@@ -27,6 +28,7 @@ const loadToolFeedbackPanel = () => import('./ToolFeedbackPanel');
 const loadToolNotificationsPanel = () => import('./ToolNotificationsPanel');
 const loadToolVersionsPanel = () => import('./ToolVersionsPanel');
 const loadToolSettingsPanel = () => import('./ToolSettingsPanel');
+const loadLiveSplitSourceEditor = () => import('./workspace/LiveSplitSourceEditor');
 const AppAPIPanel = lazy(() =>
   loadAppAPIPanel().then((m) => ({ default: m.AppAPIPanel }))
 );
@@ -51,12 +53,16 @@ const ToolVersionsPanel = lazy(() =>
 const ToolSettingsPanel = lazy(() =>
   loadToolSettingsPanel().then((m) => ({ default: m.ToolSettingsPanel }))
 );
+const LiveSplitSourceEditor = lazy(() =>
+  loadLiveSplitSourceEditor().then((m) => ({ default: m.LiveSplitSourceEditor }))
+);
 const PanelSuspenseFallback: React.FC<{ label?: string }> = ({ label = '正在加载模块...' }) => (
   <div className="t-sm py-16 text-center text-[var(--ink-muted)]">{label}</div>
 );
 
 export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
   const ctrl = useToolWorkspaceController(props);
+  const [sourceSplitMode, setSourceSplitMode] = useState(false);
   const {
     slug,
     config,
@@ -287,10 +293,20 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
                   <SpringTabs
                     layoutId="sub-delivery"
                     size="sm"
-                    value={tab === 'versions' ? 'versions' : 'preview'}
-                    onChange={(v) => setTab(v)}
+                    value={tab === 'versions' ? 'versions' : sourceSplitMode ? 'source' : 'preview'}
+                    onChange={(v) => {
+                      if (v === 'source') {
+                        void loadLiveSplitSourceEditor();
+                        setTab('preview');
+                        setSourceSplitMode(true);
+                      } else {
+                        setSourceSplitMode(false);
+                        setTab(v);
+                      }
+                    }}
                     options={[
                       { value: 'preview', label: '实时沙箱预览', icon: <Eye className="h-3.5 w-3.5" /> },
+                      { value: 'source', label: '在线源码热改', icon: <Code2 className="h-3.5 w-3.5" /> },
                       {
                         value: 'versions',
                         label: `版本快照与回滚 (${versions.length})`,
@@ -403,7 +419,26 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
         )}
       </div>
 
-      {tab === 'preview' && (
+      {tab === 'preview' && sourceSplitMode && canManage && (
+        <Suspense fallback={<PanelSuspenseFallback label="正在加载在线源码分屏编辑器..." />}>
+          <LiveSplitSourceEditor
+            slug={slug}
+            tool={tool}
+            baseVersion={previewVersion || tool.active_version}
+            previewUrl={previewUrl}
+            iframeKey={iframeKey}
+            onRefreshPreview={() => setIframeKey((k) => k + 1)}
+            onPublished={(nextTool) => {
+              setTool(nextTool);
+              setPreviewVersion(nextTool.active_version);
+              setIframeKey((k) => k + 1);
+              void ctrl.loadTool();
+            }}
+          />
+        </Suspense>
+      )}
+
+      {tab === 'preview' && (!sourceSplitMode || !canManage) && (
         <div
           key="tab-preview"
           className={`tb-animate-slide-up ${

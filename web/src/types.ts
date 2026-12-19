@@ -436,6 +436,32 @@ export interface VersionItem {
   created: string;
 }
 
+export interface VersionFileItem {
+  path: string;
+  size: number;
+  hash: string;
+  mime: string;
+  editable: boolean;
+}
+
+export interface VersionFilesResponse {
+  slug: string;
+  version: number;
+  entry_file: string;
+  total_bytes: number;
+  files: VersionFileItem[];
+}
+
+export interface VersionFileContentResponse {
+  slug: string;
+  version: number;
+  path: string;
+  size: number;
+  hash: string;
+  mime: string;
+  content: string;
+}
+
 export interface FeedbackItem {
   id: string;
   tool_slug: string;
