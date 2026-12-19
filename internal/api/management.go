@@ -140,6 +140,9 @@ func RegisterManagementRoutes(
 	v2AppsGroup := r.Group("/api/v2/apps")
 	v2AppsGroup.BindFunc(RequireActor(authProvider, svc))
 
+	v2ToolsGroup := r.Group("/api/v2/tools")
+	v2ToolsGroup.BindFunc(RequireActor(authProvider, svc))
+
 	adminGroup := authGroup.Group("/admin")
 	adminGroup.BindFunc(func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
@@ -152,7 +155,7 @@ func RegisterManagementRoutes(
 	registerManagementAuthRoutes(r, authGroup, svc, authProvider, signer, cfg, oauthStore, limiter, antiSpam)
 	registerManagementOIDCRoutes(r, authGroup, adminGroup, svc, signer, cfg, limiter)
 	registerManagementWorkspaceRoutes(authGroup, svc)
-	registerManagementToolRoutes(authGroup, svc, signer, limiter)
+	registerManagementToolRoutes(authGroup, v2ToolsGroup, svc, signer, limiter)
 	registerManagementDataRoutes(authGroup, v2AppsGroup, svc, cfg)
 	registerManagementAppAPIRoutes(authGroup, appsGroup, v2AppsGroup, svc)
 	registerManagementAdminRoutes(adminGroup, svc, antiSpam)

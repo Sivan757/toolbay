@@ -20,6 +20,7 @@ import (
 
 func registerManagementToolRoutes(
 	authGroup *router.RouterGroup[*core.RequestEvent],
+	v2ToolsGroup *router.RouterGroup[*core.RequestEvent],
 	svc *service.Service,
 	signer *token.Signer,
 	limiter *rateLimiter,
@@ -270,6 +271,77 @@ func registerManagementToolRoutes(
 			"new_slug": tool.Slug,
 		})
 	})
+
+	parseVersionParam := func(raw string) (int, error) {
+		v := strings.ToLower(strings.TrimSpace(raw))
+		if v == "" || v == "0" || v == "latest" || v == "active" {
+			return 0, nil
+		}
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			return 0, fmt.Errorf("invalid version %q", raw)
+		}
+		return n, nil
+	}
+
+	// Live Split Studio: CAS source file tree, single file reader, and inline hot-edit publisher (/api/v2/tools/*)
+	if v2ToolsGroup != nil {
+		v2ToolsGroup.GET("/{slug}/versions/{version}/files", func(e *core.RequestEvent) error {
+			actor := ActorFromEvent(e)
+			if actor == nil || !actor.HasScope("read") {
+				return e.ForbiddenError("当前 API Token 缺少 read 权限", nil)
+			}
+			ver, err := parseVersionParam(e.Request.PathValue("version"))
+			if err != nil {
+				return e.BadRequestError(err.Error(), err)
+			}
+			res, err := svc.ListVersionFiles(e.Request.PathValue("slug"), ver, actor)
+			if err != nil {
+				return handleServiceError(e, err, "tool or version not found")
+			}
+			return e.JSON(http.StatusOK, res)
+		})
+
+		v2ToolsGroup.GET("/{slug}/versions/{version}/file", func(e *core.RequestEvent) error {
+			actor := ActorFromEvent(e)
+			if actor == nil || !actor.HasScope("read") {
+				return e.ForbiddenError("当前 API Token 缺少 read 权限", nil)
+			}
+			ver, err := parseVersionParam(e.Request.PathValue("version"))
+			if err != nil {
+				return e.BadRequestError(err.Error(), err)
+			}
+			relPath := e.Request.URL.Query().Get("path")
+			res, err := svc.ReadVersionFile(e.Request.PathValue("slug"), ver, relPath, actor)
+			if err != nil {
+				return handleServiceError(e, err, "file not found")
+			}
+			return e.JSON(http.StatusOK, res)
+		})
+
+		v2ToolsGroup.POST("/{slug}/versions/{version}/files", func(e *core.RequestEvent) error {
+			actor := ActorFromEvent(e)
+			if actor == nil || !actor.HasScope("deploy") {
+				return e.ForbiddenError("当前 API Token 缺少 deploy 权限", nil)
+			}
+			ver, err := parseVersionParam(e.Request.PathValue("version"))
+			if err != nil {
+				return e.BadRequestError(err.Error(), err)
+			}
+			var in service.HotEditVersionInput
+			if err := json.NewDecoder(io.LimitReader(e.Request.Body, 12*1024*1024)).Decode(&in); err != nil {
+				return e.BadRequestError("invalid JSON payload", err)
+			}
+			tool, version, err := svc.HotEditVersion(e.Request.PathValue("slug"), ver, in, actor)
+			if err != nil {
+				return handleServiceError(e, err, "tool or version not found")
+			}
+			return e.JSON(http.StatusCreated, map[string]any{
+				"tool":    tool,
+				"version": version,
+			})
+		})
+	}
 
 	authGroup.POST("/tools/{slug}/lifecycle", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
