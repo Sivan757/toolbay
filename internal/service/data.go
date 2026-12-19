@@ -206,22 +206,18 @@ func (s *RuntimeDataService) DeleteKV(slug, key string) error {
 // ListTables aggregates distinct table names and counts for a tool.
 func (s *RuntimeDataService) ListTables(slug string) ([]TableSummary, error) {
 	norm := strings.ToLower(strings.TrimSpace(slug))
-	records, err := s.app.FindRecordsByFilter(schema.ColRows, "tool_slug = {:slug}", "table_name", 10000, 0, dbx.Params{"slug": norm})
-	if err != nil {
+	var rows []struct {
+		TableName string `db:"table_name"`
+		Cnt       int    `db:"cnt"`
+	}
+	if err := s.app.DB().NewQuery(
+		"SELECT table_name, COUNT(*) AS cnt FROM " + schema.ColRows + " WHERE tool_slug = {:slug} GROUP BY table_name ORDER BY table_name ASC",
+	).Bind(dbx.Params{"slug": norm}).All(&rows); err != nil {
 		return nil, err
 	}
-	counts := make(map[string]int)
-	for _, r := range records {
-		counts[r.GetString("table_name")]++
-	}
-	names := make([]string, 0, len(counts))
-	for n := range counts {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	out := make([]TableSummary, 0, len(names))
-	for _, n := range names {
-		out = append(out, TableSummary{Name: n, RowCount: counts[n]})
+	out := make([]TableSummary, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, TableSummary{Name: r.TableName, RowCount: r.Cnt})
 	}
 	return out, nil
 }
@@ -255,20 +251,12 @@ func (s *RuntimeDataService) ListRows(slug, tableName string, limit int) ([]RowD
 }
 
 // QueryRows filters, searches, sorts, and paginates rows in a tool's virtual table.
-// It returns the paginated slice and total matching count before limit/offset.
+// Filtering, sorting, and pagination are pushed down to SQLite via parameterized json_extract queries
+// so memory usage stays O(limit) even on tables with 50,000+ rows.
 func (s *RuntimeDataService) QueryRows(slug, tableName string, opts RowQueryOptions) ([]RowDTO, int, error) {
 	tbl, err := validateName(tableName, "table")
 	if err != nil {
 		return nil, 0, fmt.Errorf("%w: %v", ErrValidation, err)
-	}
-	sortExpr := strings.TrimSpace(opts.Sort)
-	if sortExpr == "" {
-		sortExpr = "-created"
-	}
-	switch sortExpr {
-	case "-created", "created", "-updated", "updated":
-	default:
-		return nil, 0, fmt.Errorf("%w: invalid sort %q (supported: -created, created, -updated, updated)", ErrValidation, opts.Sort)
 	}
 
 	limit := opts.Limit
@@ -283,40 +271,7 @@ func (s *RuntimeDataService) QueryRows(slug, tableName string, opts RowQueryOpti
 	}
 
 	norm := strings.ToLower(strings.TrimSpace(slug))
-	records, err := s.app.FindRecordsByFilter(
-		schema.ColRows,
-		"tool_slug = {:slug} && table_name = {:tbl}",
-		sortExpr,
-		MaxRowsPerTool,
-		0,
-		dbx.Params{"slug": norm, "tbl": tbl},
-	)
-	if err != nil {
-		return nil, 0, err
-	}
-
-	needle := strings.ToLower(strings.TrimSpace(opts.Query))
-	filtered := make([]RowDTO, 0, len(records))
-	for _, r := range records {
-		dto := recordToRowDTO(r)
-		if len(opts.Where) > 0 && !matchRowWhere(dto.Data, opts.Where) {
-			continue
-		}
-		if needle != "" && !matchRowQuery(dto, needle) {
-			continue
-		}
-		filtered = append(filtered, dto)
-	}
-
-	total := len(filtered)
-	if offset >= total {
-		return []RowDTO{}, total, nil
-	}
-	end := offset + limit
-	if end > total {
-		end = total
-	}
-	return filtered[offset:end], total, nil
+	return s.queryRowsSQL(norm, tbl, opts, limit, offset)
 }
 
 // AddRow inserts a new row into a tool's virtual table.
