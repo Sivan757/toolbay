@@ -18,6 +18,13 @@ func TestBackfillWorkspacesProtectsSuperuserMealAndPreservesData(t *testing.T) {
 	if err != nil {
 		t.Fatalf("find tools col: %v", err)
 	}
+	// Simulate pre-v2.0 schema where tb_tools.workspace_id was nullable so legacy empty rows can be seeded.
+	if tf, ok := toolsCol.Fields.GetByName("workspace_id").(*core.TextField); ok && tf != nil && tf.Required {
+		tf.Required = false
+		if err := app.Save(toolsCol); err != nil {
+			t.Fatalf("relax workspace_id for legacy seed: %v", err)
+		}
+	}
 
 	// Simulate pre-v0.11 live `meal` app owned by superuser with empty workspace_id.
 	mealRec := core.NewRecord(toolsCol)
@@ -548,5 +555,69 @@ func TestPublishAllowRemixContinuity(t *testing.T) {
 	}
 	if !toolV2.AllowRemix {
 		t.Fatalf("expected v2 to preserve allow_remix=true")
+	}
+}
+
+func TestWorkspaceQuotaIsolatesTeamFromPersonalQuota(t *testing.T) {
+	svc := newTestService(t)
+	svc.ConfigureQuotas(1, 5, false)
+
+	member := &auth.Actor{ID: "u_ws_q_1", Email: "m1@example.com", Name: "Member1", Role: "user"}
+	// Fill member's personal workspace quota (1/1).
+	if _, _, err := svc.Publish(PublishInput{
+		Slug:       "personal-app-1",
+		Name:       "Personal 1",
+		Visibility: "private",
+		HTMLBytes:  []byte("<html><body>p1</body></html>"),
+		Activate:   true,
+	}, member); err != nil {
+		t.Fatalf("publish personal app 1: %v", err)
+	}
+	if _, _, err := svc.Publish(PublishInput{
+		Slug:       "personal-app-2",
+		Name:       "Personal 2",
+		Visibility: "private",
+		HTMLBytes:  []byte("<html><body>p2</body></html>"),
+		Activate:   true,
+	}, member); !errors.Is(err, ErrQuotaExceeded) {
+		t.Fatalf("expected ErrQuotaExceeded in personal workspace at 1/1, got %v", err)
+	}
+
+	// Create a team workspace with max_tools=2 and verify member can publish 2 apps into the team workspace
+	// even though their personal workspace is already full.
+	teamWS, err := svc.CreateWorkspace(CreateWorkspaceInput{Slug: "team-quota-ws", Name: "Team Quota"}, member)
+	if err != nil {
+		t.Fatalf("create team workspace: %v", err)
+	}
+	maxTwo := 2
+	updatedWS, err := svc.UpdateWorkspaceQuota(teamWS.ID, UpdateWorkspaceQuotaInput{MaxTools: &maxTwo})
+	if err != nil || updatedWS.MaxTools != 2 {
+		t.Fatalf("UpdateWorkspaceQuota: ws=%+v err=%v", updatedWS, err)
+	}
+	for i, slug := range []string{"team-q-app-1", "team-q-app-2"} {
+		toolDTO, _, err := svc.Publish(PublishInput{
+			Slug:        slug,
+			Name:        slug,
+			Visibility:  "private",
+			WorkspaceID: teamWS.ID,
+			HTMLBytes:   []byte("<html><body>team</body></html>"),
+			Activate:    true,
+		}, member)
+		if err != nil {
+			t.Fatalf("publish team app #%d (%s): %v", i+1, slug, err)
+		}
+		if toolDTO.CreatedBy != member.ID || toolDTO.WorkspaceID != teamWS.ID {
+			t.Fatalf("expected created_by=%s workspace_id=%s, got %+v", member.ID, teamWS.ID, toolDTO)
+		}
+	}
+	if _, _, err := svc.Publish(PublishInput{
+		Slug:        "team-q-app-3",
+		Name:        "Team App 3",
+		Visibility:  "private",
+		WorkspaceID: teamWS.ID,
+		HTMLBytes:   []byte("<html><body>team3</body></html>"),
+		Activate:    true,
+	}, member); !errors.Is(err, ErrQuotaExceeded) {
+		t.Fatalf("expected ErrQuotaExceeded at 2/2 in team workspace, got %v", err)
 	}
 }

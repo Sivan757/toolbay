@@ -488,6 +488,10 @@ func projectToolDTO(rec *core.Record, canManage bool, includeOwnerEmail bool, st
 	if ownerName == "" {
 		ownerName = "兔贝官方"
 	}
+	createdBy := strings.TrimSpace(rec.GetString("created_by"))
+	if createdBy == "" {
+		createdBy = rec.GetString("owner_id")
+	}
 	dto := ToolDTO{
 		ID:               rec.Id,
 		Slug:             slug,
@@ -495,6 +499,7 @@ func projectToolDTO(rec *core.Record, canManage bool, includeOwnerEmail bool, st
 		Description:      rec.GetString("description"),
 		Category:         rec.GetString("category"),
 		OwnerID:          rec.GetString("owner_id"),
+		CreatedBy:        createdBy,
 		OwnerName:        ownerName,
 		WorkspaceID:      strings.TrimSpace(rec.GetString("workspace_id")),
 		CanManage:        canManage,

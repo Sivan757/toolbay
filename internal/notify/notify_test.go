@@ -186,7 +186,10 @@ func createTestTool(t *testing.T, app core.App, slug, name, ownerID, workspaceID
 	rec.Set("name", name)
 	rec.Set("owner_id", ownerID)
 	rec.Set("visibility", "public")
-	if workspaceID != "" && col.Fields.GetByName("workspace_id") != nil {
+	if col.Fields.GetByName("workspace_id") != nil {
+		if workspaceID == "" {
+			workspaceID = "ws_test_default"
+		}
 		rec.Set("workspace_id", workspaceID)
 	}
 	if err := app.Save(rec); err != nil {

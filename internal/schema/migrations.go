@@ -20,6 +20,9 @@ const (
 
 	// MigrationVersionMigrateLegacyWebhooks migrates legacy tb_webhooks into tb_connections + tb_notify_rules and drops legacy tables.
 	MigrationVersionMigrateLegacyWebhooks = 8
+
+	// MigrationVersionWorkspaceSingleTrack moves quotas to tb_workspaces, enforces non-empty tb_tools.workspace_id, adds created_by & is_platform_admin.
+	MigrationVersionWorkspaceSingleTrack = 9
 )
 
 // Migration defines a versioned, idempotent schema or data migration step.
@@ -398,6 +401,178 @@ func MigrateLegacyWebhooksToNotify(app core.App, secret string) error {
 	}
 	_, _ = app.DB().NewQuery("DROP TABLE IF EXISTS tb_webhook_deliveries").Execute()
 	_, _ = app.DB().NewQuery("DROP TABLE IF EXISTS tb_webhooks").Execute()
+	return nil
+}
+
+// MigrateWorkspaceSingleTrackAndQuotas upgrades legacy instances to the v2.0 Workspace single-track model:
+// 1. Adds max_tools, max_versions, max_blob_bytes to tb_workspaces.
+// 2. Adds is_platform_admin to tb_user_profiles (backfilled from platform_role="admin") and migrates per-user quota overrides onto personal workspaces.
+// 3. Adds created_by to tb_tools (backfilled from owner_id), backfills any empty tb_tools.workspace_id into personal/official workspaces, and enforces workspace_id Required=true.
+func MigrateWorkspaceSingleTrackAndQuotas(app core.App) error {
+	// 1. Ensure tb_workspaces quota columns exist.
+	wsCol, err := app.FindCollectionByNameOrId(ColWorkspaces)
+	if err != nil {
+		return err
+	}
+	wsChanged := false
+	for _, name := range []string{"max_tools", "max_versions", "max_blob_bytes"} {
+		if wsCol.Fields.GetByName(name) == nil {
+			wsCol.Fields.Add(&core.NumberField{Name: name, OnlyInt: true})
+			wsChanged = true
+		}
+	}
+	if wsChanged {
+		if err := app.Save(wsCol); err != nil {
+			return fmt.Errorf("add quota fields to tb_workspaces: %w", err)
+		}
+	}
+
+	// Ensure system `official` workspace exists as the canonical container for system/unowned tools.
+	officialWS, err := app.FindFirstRecordByFilter(ColWorkspaces, "slug = 'official'", nil)
+	if err != nil || officialWS == nil {
+		officialWS = core.NewRecord(wsCol)
+		officialWS.Set("slug", "official")
+		officialWS.Set("name", "兔贝官方")
+		officialWS.Set("description", "平台官方展示与系统内置微应用空间")
+		officialWS.Set("kind", "team")
+		officialWS.Set("is_system", true)
+		if err := app.Save(officialWS); err != nil {
+			return fmt.Errorf("create official workspace during v2.2 migration: %w", err)
+		}
+	}
+
+	// Helper: find or create personal workspace for a regular user ID.
+	memCol, _ := app.FindCollectionByNameOrId(ColWorkspaceMembers)
+	ensurePersonalWS := func(userID, displayName string) (*core.Record, error) {
+		uid := strings.TrimSpace(userID)
+		if uid == "" || strings.HasPrefix(uid, "superuser:") {
+			return officialWS, nil
+		}
+		if existing, fErr := app.FindFirstRecordByFilter(ColWorkspaces, "kind = 'personal' && owner_user_id = {:uid}", dbx.Params{"uid": uid}); fErr == nil && existing != nil {
+			return existing, nil
+		}
+		slug := "u-" + strings.ToLower(uid)
+		if len(slug) > 64 {
+			slug = slug[:64]
+		}
+		if existing, fErr := app.FindFirstRecordByFilter(ColWorkspaces, "slug = {:s}", dbx.Params{"s": slug}); fErr == nil && existing != nil {
+			return existing, nil
+		}
+		name := strings.TrimSpace(displayName)
+		if name == "" {
+			name = "个人空间"
+		} else {
+			name = name + " 的个人空间"
+		}
+		rec := core.NewRecord(wsCol)
+		rec.Set("slug", slug)
+		rec.Set("name", name)
+		rec.Set("kind", "personal")
+		rec.Set("owner_user_id", uid)
+		rec.Set("is_system", false)
+		if err := app.Save(rec); err != nil {
+			return nil, err
+		}
+		if memCol != nil {
+			mem := core.NewRecord(memCol)
+			mem.Set("workspace_id", rec.Id)
+			mem.Set("user_id", uid)
+			mem.Set("role", "owner")
+			_ = app.Save(mem)
+		}
+		return rec, nil
+	}
+
+	// 2. Ensure tb_user_profiles.is_platform_admin exists, backfill from platform_role, and migrate user quota overrides to personal workspaces.
+	if profCol, pErr := app.FindCollectionByNameOrId(ColUserProfiles); pErr == nil && profCol != nil {
+		if profCol.Fields.GetByName("is_platform_admin") == nil {
+			profCol.Fields.Add(&core.BoolField{Name: "is_platform_admin"})
+			if err := app.Save(profCol); err != nil {
+				return fmt.Errorf("add is_platform_admin to tb_user_profiles: %w", err)
+			}
+		}
+		if profiles, fErr := app.FindRecordsByFilter(ColUserProfiles, "", "", 10000, 0); fErr == nil {
+			for _, prof := range profiles {
+				dirty := false
+				if strings.EqualFold(strings.TrimSpace(prof.GetString("platform_role")), "admin") && !prof.GetBool("is_platform_admin") {
+					prof.Set("is_platform_admin", true)
+					dirty = true
+				}
+				maxTools := prof.GetInt("max_tools")
+				maxVersions := prof.GetInt("max_versions")
+				if maxTools > 0 || maxVersions > 0 {
+					if pws, wErr := ensurePersonalWS(prof.GetString("user_id"), prof.GetString("name")); wErr == nil && pws != nil && !pws.GetBool("is_system") {
+						wsDirty := false
+						if maxTools > 0 && pws.GetInt("max_tools") == 0 {
+							pws.Set("max_tools", maxTools)
+							wsDirty = true
+						}
+						if maxVersions > 0 && pws.GetInt("max_versions") == 0 {
+							pws.Set("max_versions", maxVersions)
+							wsDirty = true
+						}
+						if wsDirty {
+							_ = app.Save(pws)
+						}
+						if strings.TrimSpace(prof.GetString("default_workspace_id")) == "" {
+							prof.Set("default_workspace_id", pws.Id)
+							dirty = true
+						}
+					}
+				}
+				if dirty {
+					_ = app.Save(prof)
+				}
+			}
+		}
+	}
+
+	// 3. Ensure tb_tools.created_by exists, backfill created_by and empty workspace_id, then enforce workspace_id Required=true.
+	toolsCol, err := app.FindCollectionByNameOrId(ColTools)
+	if err != nil {
+		return err
+	}
+	if toolsCol.Fields.GetByName("created_by") == nil {
+		toolsCol.Fields.Add(&core.TextField{Name: "created_by", Max: 80})
+		if err := app.Save(toolsCol); err != nil {
+			return fmt.Errorf("add created_by to tb_tools: %w", err)
+		}
+	}
+	if allTools, tErr := app.FindRecordsByFilter(ColTools, "", "", 20000, 0); tErr == nil {
+		for _, tool := range allTools {
+			dirty := false
+			oid := strings.TrimSpace(tool.GetString("owner_id"))
+			if strings.TrimSpace(tool.GetString("created_by")) == "" && oid != "" {
+				tool.Set("created_by", oid)
+				dirty = true
+			}
+			if strings.TrimSpace(tool.GetString("workspace_id")) == "" {
+				wsRec, wErr := ensurePersonalWS(oid, tool.GetString("owner_name"))
+				if wErr != nil || wsRec == nil {
+					wsRec = officialWS
+				}
+				tool.Set("workspace_id", wsRec.Id)
+				dirty = true
+			}
+			if dirty {
+				if err := app.Save(tool); err != nil {
+					return fmt.Errorf("backfill tool %s workspace_id/created_by: %w", tool.Id, err)
+				}
+			}
+		}
+	}
+
+	// Reload tb_tools and enforce workspace_id Required=true now that all rows have a valid workspace_id.
+	toolsCol, err = app.FindCollectionByNameOrId(ColTools)
+	if err != nil {
+		return err
+	}
+	if tf, ok := toolsCol.Fields.GetByName("workspace_id").(*core.TextField); ok && tf != nil && !tf.Required {
+		tf.Required = true
+		if err := app.Save(toolsCol); err != nil {
+			return fmt.Errorf("enforce required workspace_id on tb_tools: %w", err)
+		}
+	}
 	return nil
 }
 

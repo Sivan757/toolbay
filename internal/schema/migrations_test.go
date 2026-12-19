@@ -194,3 +194,112 @@ func TestMigrateLegacyWebhooksToNotifyAndDropTables(t *testing.T) {
 		t.Fatalf("idempotent second MigrateLegacyWebhooksToNotify: %v", err)
 	}
 }
+
+func TestV2WorkspaceSingleTrackMigrationAndAdminBootstrap(t *testing.T) {
+	app := pocketbase.NewWithConfig(pocketbase.Config{DefaultDataDir: t.TempDir()})
+	if err := app.Bootstrap(); err != nil {
+		t.Fatalf("bootstrap: %v", err)
+	}
+	t.Cleanup(func() { _ = app.ResetBootstrapState() })
+
+	// Seed a pre-v2.0 schema with nullable workspace_id, user profile quota overrides, and platform_role=admin.
+	wsCol := core.NewBaseCollection(ColWorkspaces)
+	wsCol.Fields.Add(
+		&core.TextField{Name: "slug", Required: true, Max: 64},
+		&core.TextField{Name: "name", Required: true, Max: 120},
+		&core.TextField{Name: "description", Max: 500},
+		&core.SelectField{Name: "kind", Values: []string{"personal", "team"}, MaxSelect: 1, Required: true},
+		&core.TextField{Name: "owner_user_id", Max: 80},
+		&core.BoolField{Name: "is_system"},
+	)
+	if err := app.Save(wsCol); err != nil {
+		t.Fatalf("save legacy tb_workspaces: %v", err)
+	}
+	profCol := core.NewBaseCollection(ColUserProfiles)
+	profCol.Fields.Add(
+		&core.TextField{Name: "user_id", Required: true, Max: 80},
+		&core.TextField{Name: "email", Max: 160},
+		&core.TextField{Name: "name", Max: 120},
+		&core.SelectField{Name: "platform_role", Values: []string{"user", "admin"}, MaxSelect: 1},
+		&core.SelectField{Name: "status", Values: []string{"active", "suspended"}, MaxSelect: 1},
+		&core.TextField{Name: "default_workspace_id", Max: 80},
+		&core.NumberField{Name: "max_tools", OnlyInt: true},
+		&core.NumberField{Name: "max_versions", OnlyInt: true},
+	)
+	if err := app.Save(profCol); err != nil {
+		t.Fatalf("save legacy tb_user_profiles: %v", err)
+	}
+	legacyProf := core.NewRecord(profCol)
+	legacyProf.Set("user_id", "usr_legacy_1")
+	legacyProf.Set("email", "legacy@example.com")
+	legacyProf.Set("name", "Legacy Admin")
+	legacyProf.Set("platform_role", "admin")
+	legacyProf.Set("status", "active")
+	legacyProf.Set("max_tools", 7)
+	legacyProf.Set("max_versions", 9)
+	if err := app.Save(legacyProf); err != nil {
+		t.Fatalf("save legacy profile: %v", err)
+	}
+	toolsCol := core.NewBaseCollection(ColTools)
+	toolsCol.Fields.Add(
+		&core.TextField{Name: "slug", Required: true, Max: 80},
+		&core.TextField{Name: "name", Required: true, Max: 120},
+		&core.TextField{Name: "owner_id", Max: 80},
+		&core.TextField{Name: "owner_name", Max: 120},
+		&core.TextField{Name: "workspace_id", Max: 80},
+		&core.SelectField{Name: "visibility", Values: []string{"public", "private"}, MaxSelect: 1, Required: true},
+	)
+	if err := app.Save(toolsCol); err != nil {
+		t.Fatalf("save legacy tb_tools: %v", err)
+	}
+	orphanTool := core.NewRecord(toolsCol)
+	orphanTool.Set("slug", "orphan-app")
+	orphanTool.Set("name", "Orphan App")
+	orphanTool.Set("owner_id", "usr_legacy_1")
+	orphanTool.Set("owner_name", "Legacy Admin")
+	orphanTool.Set("workspace_id", "")
+	orphanTool.Set("visibility", "public")
+	if err := app.Save(orphanTool); err != nil {
+		t.Fatalf("save orphan tool: %v", err)
+	}
+
+	cfg := &config.Config{
+		AdminEmail:    "boss@toolbay.local",
+		AdminPassword: "test-admin-pass-123",
+		Secret:        "0123456789abcdef0123456789abcdef",
+	}
+	if err := EnsureSchema(app, cfg); err != nil {
+		t.Fatalf("EnsureSchema: %v", err)
+	}
+
+	// 1. Verify profile received is_platform_admin=true and personal workspace received max_tools=7, max_versions=9.
+	reloadedProf, err := app.FindRecordById(ColUserProfiles, legacyProf.Id)
+	if err != nil || !reloadedProf.GetBool("is_platform_admin") {
+		t.Fatalf("expected is_platform_admin=true on migrated admin profile: err=%v val=%v", err, reloadedProf.GetBool("is_platform_admin"))
+	}
+	pws, err := app.FindFirstRecordByFilter(ColWorkspaces, "owner_user_id = 'usr_legacy_1' && kind = 'personal'", nil)
+	if err != nil || pws == nil || pws.GetInt("max_tools") != 7 || pws.GetInt("max_versions") != 9 {
+		t.Fatalf("expected migrated personal workspace quotas (7, 9), got ws=%v err=%v", pws, err)
+	}
+
+	// 2. Verify orphan tool got created_by backfilled, workspace_id assigned, and tb_tools.workspace_id is now Required=true.
+	reloadedTool, err := app.FindRecordById(ColTools, orphanTool.Id)
+	if err != nil || reloadedTool.GetString("created_by") != "usr_legacy_1" || reloadedTool.GetString("workspace_id") != pws.Id {
+		t.Fatalf("unexpected migrated tool: created_by=%q ws=%q (want %q)", reloadedTool.GetString("created_by"), reloadedTool.GetString("workspace_id"), pws.Id)
+	}
+	upgradedTools, _ := app.FindCollectionByNameOrId(ColTools)
+	tf, _ := upgradedTools.Fields.GetByName("workspace_id").(*core.TextField)
+	if tf == nil || !tf.Required {
+		t.Fatal("expected tb_tools.workspace_id to be Required=true after v2.2 migration")
+	}
+
+	// 3. Verify standard `users` platform admin account was bootstrapped with is_platform_admin=true.
+	adminUser, err := app.FindAuthRecordByEmail("users", "boss@toolbay.local")
+	if err != nil || adminUser == nil {
+		t.Fatalf("expected standard users platform admin to be bootstrapped: %v", err)
+	}
+	adminProf, err := app.FindFirstRecordByFilter(ColUserProfiles, "user_id = {:uid}", map[string]any{"uid": adminUser.Id})
+	if err != nil || adminProf == nil || !adminProf.GetBool("is_platform_admin") {
+		t.Fatalf("expected bootstrapped admin profile with is_platform_admin=true: prof=%v err=%v", adminProf, err)
+	}
+}

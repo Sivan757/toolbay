@@ -28,10 +28,19 @@ var (
 
 // QuotaSummary reports a user's current tool usage and effective limits.
 type QuotaSummary struct {
-	UsedTools   int  `json:"used_tools"`
-	MaxTools    int  `json:"max_tools"`
-	MaxVersions int  `json:"max_versions"`
-	IsUnlimited bool `json:"is_unlimited"`
+	WorkspaceID  string `json:"workspace_id,omitempty"`
+	UsedTools    int    `json:"used_tools"`
+	MaxTools     int    `json:"max_tools"`
+	MaxVersions  int    `json:"max_versions"`
+	MaxBlobBytes int64  `json:"max_blob_bytes,omitempty"`
+	IsUnlimited  bool   `json:"is_unlimited"`
+}
+
+// UpdateWorkspaceQuotaInput captures admin overrides for workspace-level tool, version, and blob quotas (0 = platform default).
+type UpdateWorkspaceQuotaInput struct {
+	MaxTools     *int   `json:"max_tools"`
+	MaxVersions  *int   `json:"max_versions"`
+	MaxBlobBytes *int64 `json:"max_blob_bytes"`
 }
 
 // RuntimeSettings holds dynamically editable global quota and invite policy settings.
@@ -303,9 +312,14 @@ func (s *IdentityQuotaService) RecordTermsAcceptance(actor *auth.Actor, version 
 }
 
 // ResolveUserQuota computes effective tool/version caps and current tool count for actor.
+// In v2.0, quotas belong to Workspaces; this delegates to actor's default workspace when available.
 func (s *IdentityQuotaService) ResolveUserQuota(actor *auth.Actor) (QuotaSummary, error) {
 	if actor == nil {
 		return QuotaSummary{}, fmt.Errorf("%w: authentication required", ErrUnauthorized)
+	}
+	wsID := s.svc.ResolveActorDefaultWorkspaceID(actor)
+	if wsID != "" {
+		return s.ResolveWorkspaceQuota(wsID, actor)
 	}
 	cnt, err := s.app.CountRecords(schema.ColTools, dbx.HashExp{"owner_id": actor.ID})
 	if err != nil {
@@ -316,6 +330,7 @@ func (s *IdentityQuotaService) ResolveUserQuota(actor *auth.Actor) (QuotaSummary
 			UsedTools:   int(cnt),
 			MaxTools:    0,
 			MaxVersions: 0,
+			MaxBlobBytes: s.svc.MaxBlobBytes(),
 			IsUnlimited: true,
 		}, nil
 	}
@@ -337,8 +352,87 @@ func (s *IdentityQuotaService) ResolveUserQuota(actor *auth.Actor) (QuotaSummary
 		UsedTools:   int(cnt),
 		MaxTools:    effTools,
 		MaxVersions: effVersions,
+		MaxBlobBytes: s.svc.MaxBlobBytes(),
 		IsUnlimited: effTools <= 0,
 	}, nil
+}
+
+// ResolveWorkspaceQuota computes effective tool/version/blob quotas and current usage for a Workspace.
+// Every business resource and quota check in v2.0 is scoped to its owning Workspace rather than individual actor profiles.
+func (s *IdentityQuotaService) ResolveWorkspaceQuota(workspaceID string, actor *auth.Actor) (QuotaSummary, error) {
+	wsID := strings.TrimSpace(workspaceID)
+	if wsID == "" {
+		return QuotaSummary{}, fmt.Errorf("%w: workspace_id is required", ErrValidation)
+	}
+	wsRec, err := s.svc.FindWorkspaceRecord(wsID)
+	if err != nil {
+		return QuotaSummary{}, err
+	}
+	cnt, err := s.app.CountRecords(schema.ColTools, dbx.HashExp{"workspace_id": wsRec.Id})
+	if err != nil {
+		return QuotaSummary{}, err
+	}
+	defaultBlobBytes := s.svc.MaxBlobBytes()
+	wsMaxBlob := int64(wsRec.GetInt("max_blob_bytes"))
+	effBlobBytes := defaultBlobBytes
+	if wsMaxBlob > 0 {
+		effBlobBytes = wsMaxBlob
+	}
+	if (actor != nil && actor.IsAdmin) || wsRec.GetBool("is_system") {
+		return QuotaSummary{
+			WorkspaceID:  wsRec.Id,
+			UsedTools:    int(cnt),
+			MaxTools:     0,
+			MaxVersions:  0,
+			MaxBlobBytes: effBlobBytes,
+			IsUnlimited:  true,
+		}, nil
+	}
+	settings := s.GetRuntimeSettings()
+	overrideTools := wsRec.GetInt("max_tools")
+	overrideVersions := wsRec.GetInt("max_versions")
+	effTools := resolveEffectiveLimit(overrideTools, settings.DefaultMaxTools)
+	effVersions := resolveEffectiveLimit(overrideVersions, settings.DefaultMaxVersions)
+	return QuotaSummary{
+		WorkspaceID:  wsRec.Id,
+		UsedTools:    int(cnt),
+		MaxTools:     effTools,
+		MaxVersions:  effVersions,
+		MaxBlobBytes: effBlobBytes,
+		IsUnlimited:  effTools <= 0,
+	}, nil
+}
+
+// UpdateWorkspaceQuota updates quota overrides (max_tools, max_versions, max_blob_bytes) on a Workspace (Platform Admin).
+func (s *IdentityQuotaService) UpdateWorkspaceQuota(idOrSlug string, in UpdateWorkspaceQuotaInput) (*WorkspaceDTO, error) {
+	wsRec, err := s.svc.FindWorkspaceRecord(idOrSlug)
+	if err != nil {
+		return nil, err
+	}
+	if in.MaxTools != nil {
+		if *in.MaxTools < -1 {
+			return nil, fmt.Errorf("%w: max_tools 无效（0 表示遵循全局默认，-1 表示不限，>0 表示指定上限）", ErrValidation)
+		}
+		wsRec.Set("max_tools", *in.MaxTools)
+	}
+	if in.MaxVersions != nil {
+		if *in.MaxVersions < -1 {
+			return nil, fmt.Errorf("%w: max_versions 无效（0 表示遵循全局默认，-1 表示不限，>0 表示指定上限）", ErrValidation)
+		}
+		wsRec.Set("max_versions", *in.MaxVersions)
+	}
+	if in.MaxBlobBytes != nil {
+		if *in.MaxBlobBytes < 0 {
+			return nil, fmt.Errorf("%w: max_blob_bytes 不能为负数（0 表示遵循全局默认）", ErrValidation)
+		}
+		wsRec.Set("max_blob_bytes", *in.MaxBlobBytes)
+	}
+	if err := s.app.Save(wsRec); err != nil {
+		return nil, err
+	}
+	memberCounts, toolCounts := s.svc.batchWorkspaceCounts([]*core.Record{wsRec})
+	dto := recordToWorkspaceDTO(wsRec, WorkspaceRoleOwner, memberCounts[wsRec.Id], toolCounts[wsRec.Id])
+	return &dto, nil
 }
 
 // ValidateInviteCode checks that an invite code exists, is enabled, unexpired, and has remaining uses.
@@ -594,6 +688,7 @@ func (s *IdentityQuotaService) UpdateUserProfileQuota(userID string, in UpdateUs
 			return nil, fmt.Errorf("%w: platform_role 仅支持 user 或 admin", ErrValidation)
 		}
 		rec.Set("platform_role", pr)
+		rec.Set("is_platform_admin", pr == "admin")
 	}
 	if in.Status != nil {
 		st := strings.ToLower(strings.TrimSpace(*in.Status))
@@ -604,6 +699,18 @@ func (s *IdentityQuotaService) UpdateUserProfileQuota(userID string, in UpdateUs
 	}
 	if err := s.app.Save(rec); err != nil {
 		return nil, err
+	}
+	// Sync quota overrides onto the user's personal Workspace (v2.0 authoritative quota container).
+	if in.MaxTools != nil || in.MaxVersions != nil {
+		if pws, wErr := s.svc.EnsurePersonalWorkspace(uid, rec.GetString("name")); wErr == nil && pws != nil {
+			if in.MaxTools != nil {
+				pws.Set("max_tools", *in.MaxTools)
+			}
+			if in.MaxVersions != nil {
+				pws.Set("max_versions", *in.MaxVersions)
+			}
+			_ = s.app.Save(pws)
+		}
 	}
 
 	cnt, _ := s.app.CountRecords(schema.ColTools, dbx.HashExp{"owner_id": uid})

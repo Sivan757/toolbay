@@ -45,6 +45,7 @@ type ToolDTO struct {
 	Description          string                    `json:"description"`
 	Category             string                    `json:"category"`
 	OwnerID              string                    `json:"owner_id,omitempty"`
+	CreatedBy            string                    `json:"created_by,omitempty"`
 	OwnerName            string                    `json:"owner_name,omitempty"`
 	OwnerEmail           string                    `json:"owner_email,omitempty"`
 	WorkspaceID          string                    `json:"workspace_id,omitempty"`
@@ -422,19 +423,22 @@ func (s *CatalogService) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, 
 		if !errors.Is(err, sql.ErrNoRows) {
 			return nil, nil, err
 		}
+		targetWorkspaceID, wsErr := s.resolvePublishTargetWorkspace(in, actor)
+		if wsErr != nil {
+			return nil, nil, wsErr
+		}
+		if strings.TrimSpace(targetWorkspaceID) == "" {
+			return nil, nil, fmt.Errorf("%w: 无法确定目标工作空间", ErrValidation)
+		}
+
 		if actor != nil && !actor.IsAdmin {
-			quota, qErr := s.svc.ResolveUserQuota(actor)
+			quota, qErr := s.svc.ResolveWorkspaceQuota(targetWorkspaceID, actor)
 			if qErr != nil {
 				return nil, nil, qErr
 			}
 			if !quota.IsUnlimited && quota.MaxTools > 0 && quota.UsedTools >= quota.MaxTools {
-				return nil, nil, fmt.Errorf("%w: 当前最多允许创建 %d 个应用，请删除旧应用或联系管理员扩容", ErrQuotaExceeded, quota.MaxTools)
+				return nil, nil, fmt.Errorf("%w: 当前工作空间最多允许创建 %d 个应用，请删除旧应用或联系管理员扩容", ErrQuotaExceeded, quota.MaxTools)
 			}
-		}
-
-		targetWorkspaceID, wsErr := s.resolvePublishTargetWorkspace(in, actor)
-		if wsErr != nil {
-			return nil, nil, wsErr
 		}
 
 		isNew = true
@@ -453,6 +457,7 @@ func (s *CatalogService) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, 
 		toolRec.Set("category", cat)
 		if actor != nil {
 			toolRec.Set("owner_id", actor.ID)
+			toolRec.Set("created_by", actor.ID)
 			ownerName := strings.TrimSpace(actor.Name)
 			if ownerName == "" {
 				ownerName = actor.Email
@@ -622,7 +627,7 @@ func (s *CatalogService) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, 
 	}
 
 	if actor != nil && !actor.IsAdmin {
-		if quota, qErr := s.svc.ResolveUserQuota(actor); qErr == nil && quota.MaxVersions > 0 {
+		if quota, qErr := s.svc.ResolveWorkspaceQuota(toolRec.GetString("workspace_id"), actor); qErr == nil && quota.MaxVersions > 0 {
 			_ = s.svc.PruneOldVersions(slug, toolRec.GetInt("active_version"), quota.MaxVersions)
 		}
 	}

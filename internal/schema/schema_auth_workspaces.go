@@ -42,6 +42,9 @@ func ensureWorkspacesCollection(app core.App) error {
 		&core.SelectField{Name: "kind", Values: []string{"personal", "team"}, MaxSelect: 1, Required: true},
 		&core.TextField{Name: "owner_user_id", Max: 80},
 		&core.BoolField{Name: "is_system"},
+		&core.NumberField{Name: "max_tools", OnlyInt: true},
+		&core.NumberField{Name: "max_versions", OnlyInt: true},
+		&core.NumberField{Name: "max_blob_bytes", OnlyInt: true},
 		&core.AutodateField{Name: "created", OnCreate: true},
 		&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
 	)

@@ -450,11 +450,17 @@ func TestInviteCodesMaxUsesAndAttribution(t *testing.T) {
 	}
 
 	profiles, err := svc.ListUserProfiles()
-	if err != nil || len(profiles) != 2 {
-		t.Fatalf("list user profiles: len=%d err=%v", len(profiles), err)
+	if err != nil {
+		t.Fatalf("list user profiles: err=%v", err)
 	}
-	if profiles[0].InvitedByCode != item.Code || profiles[0].EffectiveMaxTools != 4 {
-		t.Fatalf("unexpected user profile: %+v", profiles[0])
+	invited := make([]AdminUserProfile, 0, 2)
+	for _, p := range profiles {
+		if p.InvitedByCode == item.Code {
+			invited = append(invited, p)
+		}
+	}
+	if len(invited) != 2 || invited[0].EffectiveMaxTools != 4 {
+		t.Fatalf("expected 2 invited user profiles with max_tools=4, got %d (%+v)", len(invited), invited)
 	}
 }
 

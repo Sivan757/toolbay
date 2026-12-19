@@ -233,16 +233,6 @@ func (s *CatalogService) RemixTool(sourceSlug string, in RemixInput, actor *auth
 		return nil, nil, fmt.Errorf("%w: 无权复刻此私有应用", ErrForbidden)
 	}
 
-	if !actor.IsAdmin {
-		quota, qErr := s.svc.ResolveUserQuota(actor)
-		if qErr != nil {
-			return nil, nil, qErr
-		}
-		if !quota.IsUnlimited && quota.MaxTools > 0 && quota.UsedTools >= quota.MaxTools {
-			return nil, nil, fmt.Errorf("%w: 当前最多允许创建 %d 个应用，请删除旧应用或联系管理员扩容", ErrQuotaExceeded, quota.MaxTools)
-		}
-	}
-
 	newSlug, err := NormalizeSlug(in.NewSlug)
 	if err != nil {
 		return nil, nil, err
@@ -282,6 +272,18 @@ func (s *CatalogService) RemixTool(sourceSlug string, in RemixInput, actor *auth
 	if wsErr != nil {
 		return nil, nil, wsErr
 	}
+	if strings.TrimSpace(targetWorkspaceID) == "" {
+		return nil, nil, fmt.Errorf("%w: 无法确定目标工作空间", ErrValidation)
+	}
+	if !actor.IsAdmin {
+		quota, qErr := s.svc.ResolveWorkspaceQuota(targetWorkspaceID, actor)
+		if qErr != nil {
+			return nil, nil, qErr
+		}
+		if !quota.IsUnlimited && quota.MaxTools > 0 && quota.UsedTools >= quota.MaxTools {
+			return nil, nil, fmt.Errorf("%w: 当前工作空间最多允许创建 %d 个应用，请删除旧应用或联系管理员扩容", ErrQuotaExceeded, quota.MaxTools)
+		}
+	}
 
 	name := strings.TrimSpace(in.Name)
 	if name == "" {
@@ -320,6 +322,7 @@ func (s *CatalogService) RemixTool(sourceSlug string, in RemixInput, actor *auth
 	newToolRec.Set("description", sourceRec.GetString("description"))
 	newToolRec.Set("category", cat)
 	newToolRec.Set("owner_id", actor.ID)
+	newToolRec.Set("created_by", actor.ID)
 	newToolRec.Set("owner_name", ownerName)
 	newToolRec.Set("owner_email", actor.Email)
 	if targetWorkspaceID != "" {

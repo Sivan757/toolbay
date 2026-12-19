@@ -363,7 +363,13 @@ func (s *RuntimeDataService) UploadBlobRelease(
 		return nil, fmt.Errorf("%w: tool is archived or data_readonly", ErrForbidden)
 	}
 
-	normFilename, mimeType, err := ValidateBlobArchive(filename, data, s.svc.MaxBlobBytes())
+	maxBlobBytes := s.svc.MaxBlobBytes()
+	if wsID := strings.TrimSpace(toolRec.GetString("workspace_id")); wsID != "" {
+		if wsQuota, qErr := s.svc.ResolveWorkspaceQuota(wsID, nil); qErr == nil && wsQuota.MaxBlobBytes > 0 {
+			maxBlobBytes = wsQuota.MaxBlobBytes
+		}
+	}
+	normFilename, mimeType, err := ValidateBlobArchive(filename, data, maxBlobBytes)
 	if err != nil {
 		return nil, err
 	}

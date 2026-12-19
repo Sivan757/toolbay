@@ -41,6 +41,9 @@ type WorkspaceDTO struct {
 	Kind        string `json:"kind"` // "personal" | "team"
 	OwnerUserID string `json:"owner_user_id"`
 	IsSystem    bool   `json:"is_system"`
+	MaxTools     int   `json:"max_tools,omitempty"`
+	MaxVersions  int   `json:"max_versions,omitempty"`
+	MaxBlobBytes int64 `json:"max_blob_bytes,omitempty"`
 	MyRole      string `json:"my_role,omitempty"` // "owner" | "admin" | "developer" | "viewer"
 	MemberCount int    `json:"member_count,omitempty"`
 	ToolCount   int    `json:"tool_count,omitempty"`
@@ -647,7 +650,7 @@ func (s *WorkspaceService) ResolveActorDefaultWorkspaceID(actor *auth.Actor) str
 	if strings.TrimSpace(actor.WorkspaceID) != "" {
 		return strings.TrimSpace(actor.WorkspaceID)
 	}
-	if actor.IsSuperuser() {
+	if strings.TrimSpace(actor.ID) == "" || actor.IsSuperuser() {
 		if ws, err := s.EnsureOfficialWorkspace(); err == nil && ws != nil {
 			return ws.Id
 		}
@@ -1296,6 +1299,9 @@ func recordToWorkspaceDTO(rec *core.Record, myRole string, memberCount, toolCoun
 		Kind:        rec.GetString("kind"),
 		OwnerUserID: rec.GetString("owner_user_id"),
 		IsSystem:    rec.GetBool("is_system"),
+		MaxTools:     rec.GetInt("max_tools"),
+		MaxVersions:  rec.GetInt("max_versions"),
+		MaxBlobBytes: int64(rec.GetInt("max_blob_bytes")),
 		MyRole:      myRole,
 		MemberCount: memberCount,
 		ToolCount:   toolCount,

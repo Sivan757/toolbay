@@ -1058,6 +1058,9 @@ func (s *OpsWebhookService) GetConsoleOverviewWithWorkspace(actor *auth.Actor, d
 		if !s.svc.CanViewWorkspace(actor, wsRec.Id) {
 			return nil, ErrForbidden
 		}
+		if wsQuota, qErr := s.svc.ResolveWorkspaceQuota(wsRec.Id, actor); qErr == nil {
+			quota = wsQuota
+		}
 		records, err = s.app.FindRecordsByFilter(schema.ColTools, "workspace_id = {:ws}", "-updated", 200, 0, dbx.Params{"ws": wsRec.Id})
 	} else if actor.IsAdmin {
 		records, err = s.app.FindRecordsByFilter(schema.ColTools, "", "-updated", 200, 0)

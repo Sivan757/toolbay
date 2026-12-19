@@ -86,8 +86,14 @@ func EnsureSchema(app core.App, cfg *config.Config) error {
 	}); err != nil {
 		return err
 	}
+	if _, err := RunOnce(app, MigrationVersionWorkspaceSingleTrack, "20261220_v2_workspace_single_track_and_quotas", MigrateWorkspaceSingleTrackAndQuotas); err != nil {
+		return err
+	}
 	if cfg.AuthPBURL == "" {
 		if err := ensureLocalUsersRegistration(app); err != nil {
+			return err
+		}
+		if err := ensurePlatformAdminUser(app, cfg.AdminEmail, cfg.AdminPassword); err != nil {
 			return err
 		}
 	}
@@ -130,6 +136,59 @@ func ensureSuperuser(app core.App, email, password string) error {
 	return app.Save(record)
 }
 
+// ensurePlatformAdminUser bootstraps a standard `users` + `tb_user_profiles` platform admin account
+// so Studio administrators authenticate as standard users (is_platform_admin=true) without using _superusers.
+func ensurePlatformAdminUser(app core.App, email, password string) error {
+	if email == "" || password == "" {
+		return nil
+	}
+	usersCol, err := app.FindCollectionByNameOrId("users")
+	if err != nil {
+		return nil
+	}
+	userRec, err := app.FindAuthRecordByEmail(usersCol, email)
+	if err != nil || userRec == nil {
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		userRec = core.NewRecord(usersCol)
+		userRec.SetEmail(email)
+		userRec.SetPassword(password)
+		userRec.SetVerified(true)
+		if usersCol.Fields.GetByName("name") != nil {
+			userRec.Set("name", "平台管理员")
+		}
+		if err := app.Save(userRec); err != nil {
+			return err
+		}
+	}
+	profCol, err := app.FindCollectionByNameOrId(ColUserProfiles)
+	if err != nil {
+		return nil
+	}
+	prof, err := app.FindFirstRecordByFilter(ColUserProfiles, "user_id = {:uid}", map[string]any{"uid": userRec.Id})
+	if err != nil || prof == nil {
+		prof = core.NewRecord(profCol)
+		prof.Set("user_id", userRec.Id)
+		prof.Set("email", email)
+		prof.Set("name", "平台管理员")
+		prof.Set("platform_role", "admin")
+		prof.Set("is_platform_admin", true)
+		prof.Set("status", "active")
+		prof.Set("can_invite", true)
+		return app.Save(prof)
+	}
+	if !prof.GetBool("is_platform_admin") || prof.GetString("platform_role") != "admin" {
+		prof.Set("is_platform_admin", true)
+		prof.Set("platform_role", "admin")
+		if prof.GetString("status") == "" {
+			prof.Set("status", "active")
+		}
+		return app.Save(prof)
+	}
+	return nil
+}
+
 func ensureToolsCollection(app core.App) (*core.Collection, error) {
 	if existing, err := app.FindCollectionByNameOrId(ColTools); err == nil {
 		return existing, nil
@@ -142,9 +201,10 @@ func ensureToolsCollection(app core.App) (*core.Collection, error) {
 		&core.TextField{Name: "description", Max: 1000},
 		&core.TextField{Name: "category", Max: 60},
 		&core.TextField{Name: "owner_id", Max: 80},
+		&core.TextField{Name: "created_by", Max: 80},
 		&core.TextField{Name: "owner_name", Max: 120},
 		&core.TextField{Name: "owner_email", Max: 160},
-		&core.TextField{Name: "workspace_id", Max: 80},
+		&core.TextField{Name: "workspace_id", Required: true, Max: 80},
 		&core.TextField{Name: "access_code_hash", Max: 128},
 		&core.NumberField{Name: "active_version", OnlyInt: true},
 		&core.NumberField{Name: "latest_version", OnlyInt: true},
@@ -364,6 +424,7 @@ func ensureUserProfilesCollection(app core.App) error {
 		&core.TextField{Name: "handle", Max: 64},
 		&core.TextField{Name: "avatar_url", Max: 500},
 		&core.SelectField{Name: "platform_role", Values: []string{"user", "admin"}, MaxSelect: 1},
+		&core.BoolField{Name: "is_platform_admin"},
 		&core.SelectField{Name: "status", Values: []string{"active", "suspended"}, MaxSelect: 1},
 		&core.TextField{Name: "default_workspace_id", Max: 80},
 		&core.TextField{Name: "invited_by_code", Max: 64},
