@@ -8,6 +8,7 @@
 | --- | --- | --- | --- | --- |
 | [ADR-0001](0001-backend-function-runtime.md) | 后端微应用函数运行时选型（P0 声明式规则优先，P1 `wazero` + QuickJS-Wasm 能力沙箱） | Accepted | 2026-12-15 | 服务端执行模型、安全与 SSRF 边界、非目标 |
 | [ADR-0002](0002-resource-hierarchy-auth-notifications.md) | 资源层级（Workspace）、平台 OIDC/OAuth2 登录与通用通知/连接器架构 | Accepted | 2026-12-15 | Workspace RBAC、OIDC/飞书登录、Connections/Cron/Event 通知、跨层契约与并行开发分工 |
+| [ADR-0004](0004-functional-top-down-refactoring.md) | 从界面功能自顶向下的产品与系统功能性重构（全局空间上下文、凭证控制平面、五维单应用工作台、广场复刻闭环与全键盘 `⌘K`） | Accepted | 2026-12-18 | Workspace 总览聚合、`/console/tokens`、`ToolWorkspace` 五维支柱、广场复刻与命令中心 |
 
 ## 规范说明
 

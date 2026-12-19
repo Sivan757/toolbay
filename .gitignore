@@ -1,10 +1,10 @@
 # Runtime & secrets
 .env
 *.env.local
-pb_data/
-data/
-build/
-tmp/
+/pb_data/
+/data/
+/build/
+/tmp/
 
 # Frontend dependencies & build artifacts
 web/node_modules/
