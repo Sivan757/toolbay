@@ -145,7 +145,7 @@ func (s *CatalogService) ListToolsWithWorkspace(actor *auth.Actor, scope string,
 				continue
 			}
 			canManage := s.svc.CanManageTool(actor, rec)
-			if scope == "mine" && actor != nil && !actor.IsAdmin && !canManage && rec.GetString("owner_id") != actor.ID {
+			if scope == "mine" && actor != nil && !actor.IsAdmin && !canManage {
 				continue
 			}
 			filtered = append(filtered, rec)
@@ -168,27 +168,26 @@ func (s *CatalogService) ListToolsWithWorkspace(actor *auth.Actor, scope string,
 		filter = "visibility = 'public'"
 	case scope == "mine":
 		wsIDs := s.svc.listMemberWorkspaceIDs(actor.ID)
-		if len(wsIDs) > 0 {
-			params = dbx.Params{"uid": actor.ID}
-			parts := make([]string, 0, len(wsIDs)+1)
-			parts = append(parts, "owner_id = {:uid}")
-			for i, wid := range wsIDs {
-				key := "ws" + strconv.Itoa(i)
-				parts = append(parts, "workspace_id = {:"+key+"}")
-				params[key] = wid
-			}
-			filter = strings.Join(parts, " || ")
-		} else {
-			filter = "owner_id = {:uid}"
-			params = dbx.Params{"uid": actor.ID}
+		if len(wsIDs) == 0 {
+			return []ToolDTO{}, nil
 		}
+		params = dbx.Params{}
+		parts := make([]string, 0, len(wsIDs))
+		for i, wid := range wsIDs {
+			key := "ws" + strconv.Itoa(i)
+			parts = append(parts, "workspace_id = {:"+key+"}")
+			params[key] = wid
+		}
+		filter = strings.Join(parts, " || ")
 	case actor.IsAdmin:
 		filter = ""
 	default:
 		wsIDs := s.svc.listMemberWorkspaceIDs(actor.ID)
-		params = dbx.Params{"uid": actor.ID}
-		parts := make([]string, 0, len(wsIDs)+2)
-		parts = append(parts, "visibility = 'public'", "owner_id = {:uid}")
+		parts := make([]string, 0, len(wsIDs)+1)
+		parts = append(parts, "visibility = 'public'")
+		if len(wsIDs) > 0 {
+			params = dbx.Params{}
+		}
 		for i, wid := range wsIDs {
 			key := "ws" + strconv.Itoa(i)
 			parts = append(parts, "workspace_id = {:"+key+"}")

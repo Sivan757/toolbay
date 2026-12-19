@@ -2,23 +2,16 @@ package auth
 
 import "testing"
 
-func TestActorIdentitySemantics(t *testing.T) {
-	suID := FormatSuperuserID("rec123")
-	if suID != "superuser:rec123" || !IsSuperuserID(suID) || HasUserProfileID(suID) {
-		t.Fatalf("unexpected superuser ID semantics for %q", suID)
+func TestActorScopeAndWorkspacePredicates(t *testing.T) {
+	admin := &Actor{ID: "u_42", Role: "admin", IsAdmin: true}
+	if !admin.AllowsWorkspace("ws_1") || !admin.AllowsSlug("demo") || !admin.HasScope("deploy") {
+		t.Fatalf("expected unrestricted actor permissions: %+v", admin)
 	}
-	su := &Actor{ID: suID, Role: "admin", IsAdmin: true}
-	if !su.IsSuperuser() || su.HasUserProfile() {
-		t.Fatalf("unexpected superuser actor flags: %+v", su)
+	scoped := &Actor{ID: "u_42", ViaToken: true, WorkspaceID: "ws_1", AllowedSlugs: []string{"demo"}, TokenScopes: []string{"data:read"}}
+	if !scoped.AllowsWorkspace("ws_1") || scoped.AllowsWorkspace("ws_2") {
+		t.Fatalf("unexpected workspace boundary enforcement: %+v", scoped)
 	}
-
-	reg := &Actor{ID: "usr_abc123", Role: "user", IsAdmin: false}
-	if reg.IsSuperuser() || !reg.HasUserProfile() {
-		t.Fatalf("unexpected regular actor flags: %+v", reg)
-	}
-
-	var nilActor *Actor
-	if nilActor.IsSuperuser() || nilActor.HasUserProfile() || HasUserProfileID("   ") {
-		t.Fatalf("nil or blank actor should not report superuser or profile")
+	if !scoped.AllowsSlug("demo") || scoped.AllowsSlug("other") || scoped.HasScope("deploy") || !scoped.HasScope("data:read") {
+		t.Fatalf("unexpected slug/scope enforcement: %+v", scoped)
 	}
 }

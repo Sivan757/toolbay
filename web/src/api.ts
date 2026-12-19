@@ -863,6 +863,18 @@ export const api = {
       body: JSON.stringify(patch),
     }),
 
+  updateWorkspaceQuota: (
+    workspaceIdOrSlug: string,
+    patch: { max_tools?: number; max_versions?: number; max_blob_bytes?: number }
+  ) =>
+    req<{ workspace: WorkspaceDTO }>(
+      `/api/toolbay/admin/workspaces/${encodeURIComponent(workspaceIdOrSlug)}/quota`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      }
+    ),
+
   getAdminSystem: () => req<SystemHealthStats>('/api/toolbay/admin/system'),
 
   runAdminGC: (minAgeMinutes?: number) => {

@@ -201,7 +201,7 @@ func (s *WorkspaceService) ensureOfficialWorkspaceLocked() (*core.Record, error)
 // owner membership row, and default_workspace_id persisted on tb_user_profiles.
 func (s *WorkspaceService) EnsurePersonalWorkspace(userID, displayName string) (*core.Record, error) {
 	uid := strings.TrimSpace(userID)
-	if !auth.HasUserProfileID(uid) {
+	if uid == "" || strings.HasPrefix(uid, "superuser:") {
 		return s.EnsureOfficialWorkspace()
 	}
 	s.wsMu.Lock()
@@ -377,7 +377,7 @@ func (s *WorkspaceService) BackfillWorkspaces() error {
 	if profiles, pErr := s.app.FindRecordsByFilter(schema.ColUserProfiles, "", "", 10000, 0); pErr == nil {
 		for _, p := range profiles {
 			uid := strings.TrimSpace(p.GetString("user_id"))
-			if !auth.HasUserProfileID(uid) {
+			if uid == "" || strings.HasPrefix(uid, "superuser:") {
 				continue
 			}
 			users[uid] = userSeed{
@@ -410,7 +410,7 @@ func (s *WorkspaceService) BackfillWorkspaces() error {
 	}
 	for _, t := range allTools {
 		oid := strings.TrimSpace(t.GetString("owner_id"))
-		if !auth.HasUserProfileID(oid) {
+		if oid == "" || strings.HasPrefix(oid, "superuser:") {
 			continue
 		}
 		if _, exists := users[oid]; !exists {
@@ -445,7 +445,7 @@ func (s *WorkspaceService) BackfillWorkspaces() error {
 		}
 		oid := strings.TrimSpace(t.GetString("owner_id"))
 		targetWSID := officialWS.Id
-		if auth.HasUserProfileID(oid) {
+		if oid != "" && !strings.HasPrefix(oid, "superuser:") {
 			if wsID, ok := personalWSByUser[oid]; ok && wsID != "" {
 				targetWSID = wsID
 			} else if ws, wsErr := s.EnsurePersonalWorkspace(oid, t.GetString("owner_name")); wsErr == nil && ws != nil {
@@ -536,8 +536,8 @@ func (s *WorkspaceService) CanManageWorkspace(actor *auth.Actor, workspaceID str
 	return err == nil && workspaceRoleRank(role) >= workspaceRoleRank(WorkspaceRoleAdmin)
 }
 
-// CanViewTool reports whether actor (possibly nil for guests) can view a tool,
-// incorporating Workspace membership (`viewer` and above) per ADR-0002 §2.2.
+// CanViewTool reports whether actor (possibly nil for guests) can view a tool.
+// In v2.0, Workspace membership (`viewer` and above) and Platform Admin are the sole RBAC authorities.
 func (s *WorkspaceService) CanViewTool(actor *auth.Actor, toolRec *core.Record) bool {
 	if toolRec == nil {
 		return false
@@ -558,18 +558,15 @@ func (s *WorkspaceService) CanViewTool(actor *auth.Actor, toolRec *core.Record) 
 	if actor.IsAdmin {
 		return true
 	}
-	if wsID != "" {
-		if role, err := s.WorkspaceRole(actor, wsID); err == nil && role != "" {
-			return true
-		}
+	if wsID == "" {
 		return false
 	}
-	ownerID := toolRec.GetString("owner_id")
-	return ownerID != "" && ownerID == actor.ID
+	role, err := s.WorkspaceRole(actor, wsID)
+	return err == nil && role != ""
 }
 
-// CanManageTool reports whether actor can update/publish/manage a tool,
-// incorporating Workspace RBAC (`owner`/`admin`/`developer`) per ADR-0002 §2.2.
+// CanManageTool reports whether actor can update/publish/manage a tool.
+// In v2.0, Workspace RBAC (`owner`/`admin`/`developer`) and Platform Admin are the sole authorities.
 func (s *WorkspaceService) CanManageTool(actor *auth.Actor, toolRec *core.Record) bool {
 	if actor == nil || toolRec == nil {
 		return false
@@ -584,16 +581,15 @@ func (s *WorkspaceService) CanManageTool(actor *auth.Actor, toolRec *core.Record
 	if actor.IsAdmin {
 		return true
 	}
-	if wsID != "" {
-		role, err := s.WorkspaceRole(actor, wsID)
-		return err == nil && workspaceRoleRank(role) >= workspaceRoleRank(WorkspaceRoleDeveloper)
+	if wsID == "" {
+		return false
 	}
-	ownerID := toolRec.GetString("owner_id")
-	return ownerID != "" && ownerID == actor.ID
+	role, err := s.WorkspaceRole(actor, wsID)
+	return err == nil && workspaceRoleRank(role) >= workspaceRoleRank(WorkspaceRoleDeveloper)
 }
 
 // CanDeleteTool reports whether actor can delete a tool or transition it to sunsetting/offline
-// per ADR-0002 §2.2: platform_admin / WS owner / WS admin always; WS developer only if owner_id == actor.ID.
+// per v2.0 Workspace RBAC: platform_admin / WS owner / WS admin always; WS developer only if created_by == actor.ID.
 func (s *WorkspaceService) CanDeleteTool(actor *auth.Actor, toolRec *core.Record) bool {
 	if actor == nil || toolRec == nil {
 		return false
@@ -608,22 +604,25 @@ func (s *WorkspaceService) CanDeleteTool(actor *auth.Actor, toolRec *core.Record
 	if actor.IsAdmin {
 		return true
 	}
-	ownerID := toolRec.GetString("owner_id")
-	if wsID != "" {
-		role, err := s.WorkspaceRole(actor, wsID)
-		if err != nil {
-			return false
-		}
-		switch role {
-		case WorkspaceRoleOwner, WorkspaceRoleAdmin:
-			return true
-		case WorkspaceRoleDeveloper:
-			return ownerID != "" && ownerID == actor.ID
-		default:
-			return false
-		}
+	if wsID == "" {
+		return false
 	}
-	return ownerID != "" && ownerID == actor.ID
+	role, err := s.WorkspaceRole(actor, wsID)
+	if err != nil {
+		return false
+	}
+	switch role {
+	case WorkspaceRoleOwner, WorkspaceRoleAdmin:
+		return true
+	case WorkspaceRoleDeveloper:
+		creator := strings.TrimSpace(toolRec.GetString("created_by"))
+		if creator == "" {
+			creator = strings.TrimSpace(toolRec.GetString("owner_id"))
+		}
+		return creator != "" && creator == actor.ID
+	default:
+		return false
+	}
 }
 
 // FindWorkspaceRecord resolves a workspace by either PocketBase record ID or slug.
@@ -650,7 +649,7 @@ func (s *WorkspaceService) ResolveActorDefaultWorkspaceID(actor *auth.Actor) str
 	if strings.TrimSpace(actor.WorkspaceID) != "" {
 		return strings.TrimSpace(actor.WorkspaceID)
 	}
-	if strings.TrimSpace(actor.ID) == "" || actor.IsSuperuser() {
+	if strings.TrimSpace(actor.ID) == "" {
 		if ws, err := s.EnsureOfficialWorkspace(); err == nil && ws != nil {
 			return ws.Id
 		}
@@ -670,7 +669,7 @@ func (s *WorkspaceService) ListWorkspaces(actor *auth.Actor, includeAll bool) ([
 	}
 
 	// Ensure personal workspace exists for regular users and official workspace exists for admins.
-	if actor.HasUserProfile() {
+	if strings.TrimSpace(actor.ID) != "" {
 		_, _ = s.EnsurePersonalWorkspace(actor.ID, actor.Name)
 	}
 	var officialWS *core.Record
@@ -1171,8 +1170,6 @@ func (s *WorkspaceService) memberRecordToDTO(m *core.Record) WorkspaceMemberDTO 
 			dto.Name = dto.Handle
 		} else if dto.Email != "" {
 			dto.Name = strings.Split(dto.Email, "@")[0]
-		} else if auth.IsSuperuserID(uid) {
-			dto.Name = "系统管理员"
 		} else {
 			dto.Name = uid
 		}

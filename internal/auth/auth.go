@@ -22,28 +22,9 @@ import (
 	"github.com/Sivan757/toolbay/internal/token"
 )
 
-// SuperuserIDPrefix namespaces PocketBase _superusers record IDs so they never collide with regular user IDs.
-const SuperuserIDPrefix = "superuser:"
-
 var handleRegex = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,31}$`)
 
-// FormatSuperuserID returns the canonical prefixed actor ID for a PocketBase superuser record ID.
-func FormatSuperuserID(recordID string) string {
-	return SuperuserIDPrefix + strings.TrimSpace(recordID)
-}
-
-// IsSuperuserID reports whether userID represents a PocketBase bootstrap/system superuser.
-func IsSuperuserID(userID string) bool {
-	return strings.HasPrefix(strings.TrimSpace(userID), SuperuserIDPrefix)
-}
-
-// HasUserProfileID reports whether userID belongs to a regular platform user backed by tb_user_profiles and a personal workspace.
-func HasUserProfileID(userID string) bool {
-	uid := strings.TrimSpace(userID)
-	return uid != "" && !IsSuperuserID(uid)
-}
-
-// Actor represents an authenticated ToolBay user or superuser.
+// Actor represents an authenticated ToolBay platform user (unified under `users` + `tb_user_profiles`).
 type Actor struct {
 	ID           string   `json:"id"`
 	Email        string   `json:"email"`
@@ -56,16 +37,6 @@ type Actor struct {
 	TokenScopes  []string `json:"token_scopes,omitempty"`
 	AllowedSlugs []string `json:"allowed_slugs,omitempty"`
 	WorkspaceID  string   `json:"workspace_id,omitempty"`
-}
-
-// IsSuperuser reports whether the actor is a PocketBase system superuser (as opposed to a regular user promoted to platform admin).
-func (a *Actor) IsSuperuser() bool {
-	return a != nil && IsSuperuserID(a.ID)
-}
-
-// HasUserProfile reports whether the actor is backed by tb_user_profiles and eligible for a personal workspace.
-func (a *Actor) HasUserProfile() bool {
-	return a != nil && HasUserProfileID(a.ID)
 }
 
 // IsScopedToken reports whether the actor authenticated with an API token restricted to specific slugs.
@@ -301,11 +272,12 @@ func (p *Provider) Register(ctx context.Context, in RegisterInput) (*AuthResult,
 	}
 	return &AuthResult{
 		Token: tok,
-		User:  actorFromLocalRecord(rec, false),
+		User:  actorFromLocalRecord(rec),
 	}, nil
 }
 
-// Login authenticates via remote PocketBase `users`, falling back to local `_superusers` (or local `users`).
+// Login authenticates standard platform users via remote PocketBase `users` or local `users`.
+// PocketBase `_superusers` is reserved strictly for low-level DB maintenance (`/_/`) and cannot sign in to Studio.
 func (p *Provider) Login(ctx context.Context, identity, password string) (*AuthResult, error) {
 	id := strings.TrimSpace(identity)
 	if id == "" || password == "" {
@@ -329,13 +301,6 @@ func (p *Provider) Login(ctx context.Context, identity, password string) (*AuthR
 			return res, nil
 		}
 
-		// Local superuser fallback so bootstrap admin@toolbay.local still works seamlessly.
-		if p.app != nil {
-			if localRes, localErr := p.loginLocalCollection(core.CollectionNameSuperusers, id, password, true); localErr == nil {
-				return localRes, nil
-			}
-		}
-
 		if err != nil {
 			return nil, fmt.Errorf("认证服务请求失败: %w", err)
 		}
@@ -345,10 +310,7 @@ func (p *Provider) Login(ctx context.Context, identity, password string) (*AuthR
 	if p.app == nil {
 		return nil, errors.New("local PocketBase app is unavailable")
 	}
-	if res, err := p.loginLocalCollection("users", id, password, false); err == nil {
-		return res, nil
-	}
-	if res, err := p.loginLocalCollection(core.CollectionNameSuperusers, id, password, true); err == nil {
+	if res, err := p.loginLocalCollection("users", id, password); err == nil {
 		return res, nil
 	}
 	return nil, errors.New("邮箱或密码错误")
@@ -361,17 +323,15 @@ func (p *Provider) VerifyJWT(ctx context.Context, rawToken string) (*Actor, erro
 		return nil, errors.New("missing token")
 	}
 
-	// 1. Check local PocketBase token (superuser or local user).
+	// 1. Check local PocketBase `users` token (_superusers tokens are rejected on Studio/API surfaces).
 	if p.app != nil {
 		if rec, err := p.app.FindAuthRecordByToken(tok, core.TokenTypeAuth); err == nil && rec != nil {
-			isSU := rec.Collection().Name == core.CollectionNameSuperusers
-			a := actorFromLocalRecord(rec, isSU)
-			if !isSU {
-				enriched, enrichErr := p.enrichActorFromProfile(a)
-				if enrichErr != nil {
-					return nil, enrichErr
-				}
-				a = enriched
+			if rec.Collection().Name == core.CollectionNameSuperusers {
+				return nil, errors.New("superuser tokens are restricted to PocketBase DB admin")
+			}
+			a, enrichErr := p.enrichActorFromProfile(actorFromLocalRecord(rec))
+			if enrichErr != nil {
+				return nil, enrichErr
 			}
 			return &a, nil
 		}
@@ -441,7 +401,7 @@ func (p *Provider) VerifyJWT(ctx context.Context, rawToken string) (*Actor, erro
 }
 
 func (p *Provider) enrichActorFromProfile(base Actor) (Actor, error) {
-	if p == nil || p.app == nil || !base.HasUserProfile() {
+	if p == nil || p.app == nil || strings.TrimSpace(base.ID) == "" {
 		return base, nil
 	}
 	prof, err := p.app.FindFirstRecordByFilter(
@@ -467,25 +427,24 @@ func (p *Provider) enrichActorFromProfile(base Actor) (Actor, error) {
 	if v := strings.TrimSpace(prof.GetString("avatar_url")); v != "" {
 		base.Avatar = v
 	}
-	if pr := strings.ToLower(strings.TrimSpace(prof.GetString("platform_role"))); pr != "" {
+	if prof.GetBool("is_platform_admin") || strings.EqualFold(strings.TrimSpace(prof.GetString("platform_role")), "admin") {
+		base.Role = "admin"
+		base.IsAdmin = true
+	} else if pr := strings.ToLower(strings.TrimSpace(prof.GetString("platform_role"))); pr != "" {
 		base.Role = pr
-		base.IsAdmin = pr == "admin"
+		base.IsAdmin = false
 	}
 	return base, nil
 }
 
-func (p *Provider) loginLocalCollection(colName, email, password string, isSuperuser bool) (*AuthResult, error) {
+func (p *Provider) loginLocalCollection(colName, email, password string) (*AuthResult, error) {
 	rec, err := p.app.FindAuthRecordByEmail(colName, email)
 	if err != nil || rec == nil || !rec.ValidatePassword(password) {
 		return nil, errors.New("invalid credentials")
 	}
-	actor := actorFromLocalRecord(rec, isSuperuser)
-	if !isSuperuser {
-		enriched, enrichErr := p.enrichActorFromProfile(actor)
-		if enrichErr != nil {
-			return nil, enrichErr
-		}
-		actor = enriched
+	actor, enrichErr := p.enrichActorFromProfile(actorFromLocalRecord(rec))
+	if enrichErr != nil {
+		return nil, enrichErr
 	}
 	tok, err := rec.NewAuthToken()
 	if err != nil {
@@ -497,16 +456,7 @@ func (p *Provider) loginLocalCollection(colName, email, password string, isSuper
 	}, nil
 }
 
-func actorFromLocalRecord(rec *core.Record, isSuperuser bool) Actor {
-	if isSuperuser {
-		return Actor{
-			ID:      FormatSuperuserID(rec.Id),
-			Email:   rec.Email(),
-			Name:    "系统管理员",
-			Role:    "admin",
-			IsAdmin: true,
-		}
-	}
+func actorFromLocalRecord(rec *core.Record) Actor {
 	name := strings.TrimSpace(rec.GetString("name"))
 	if name == "" {
 		name = strings.Split(rec.Email(), "@")[0]

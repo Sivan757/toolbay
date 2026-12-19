@@ -266,7 +266,7 @@ func (s *WorkspaceService) ValidateAPIToken(raw string) (*auth.Actor, error) {
 	if ownerID == "" {
 		// Legacy bootstrap tokens without owner_id default to admin.
 		ownerRole = "admin"
-	} else if auth.HasUserProfileID(ownerID) {
+	} else {
 		if prof, pErr := s.app.FindFirstRecordByFilter(schema.ColUserProfiles, "user_id = {:uid}", dbx.Params{"uid": ownerID}); pErr == nil && prof != nil {
 			if strings.EqualFold(strings.TrimSpace(prof.GetString("status")), "suspended") {
 				return nil, fmt.Errorf("%w: account suspended", ErrUnauthorized)
@@ -279,12 +279,14 @@ func (s *WorkspaceService) ValidateAPIToken(raw string) (*auth.Actor, error) {
 			}
 			ownerHandle = strings.TrimSpace(prof.GetString("handle"))
 			ownerAvatar = strings.TrimSpace(prof.GetString("avatar_url"))
-			if pr := strings.ToLower(strings.TrimSpace(prof.GetString("platform_role"))); pr != "" {
+			if prof.GetBool("is_platform_admin") || strings.EqualFold(strings.TrimSpace(prof.GetString("platform_role")), "admin") {
+				ownerRole = "admin"
+			} else if pr := strings.ToLower(strings.TrimSpace(prof.GetString("platform_role"))); pr != "" {
 				ownerRole = pr
 			}
 		}
 	}
-	isAdmin := ownerRole == "admin" || auth.IsSuperuserID(ownerID)
+	isAdmin := ownerRole == "admin"
 	return &auth.Actor{
 		ID:           ownerID,
 		Email:        ownerEmail,

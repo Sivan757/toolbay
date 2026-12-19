@@ -2887,3 +2887,18 @@ test('toolbay pull supports single-HTML, multi-file ZIP extraction, --version, -
   assert.match(helpRes.stdout, /toolbay pull <slug>/);
   assert.ok(requests.some((r) => r.url === '/api/toolbay/tools/meal/bundle?format=zip'));
 });
+
+test('CLI ws quota updates workspace max_tools, max_versions, and max_blob_bytes', async (t) => {
+  const { requests, runCLI } = await withMockCLI(t, (req, res) => {
+    if (req.method === 'PATCH' && req.url === '/api/toolbay/admin/workspaces/zealwon/quota') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ workspace: { id: 'ws_1', slug: 'zealwon', ...req.json } }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  const r = await runCLI(['ws', 'quota', 'zealwon', '--max-tools', '20', '--max-versions', '10', '--max-blob-bytes', '52428800', '--json']);
+  assert.equal(r.code, 0, r.stderr);
+  const hit = requests.find((x) => x.method === 'PATCH' && x.url === '/api/toolbay/admin/workspaces/zealwon/quota');
+  assert.deepEqual(hit.json, { max_tools: 20, max_versions: 10, max_blob_bytes: 52428800 });
+});

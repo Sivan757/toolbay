@@ -19,6 +19,9 @@ export interface WorkspaceDTO {
   kind: WorkspaceKind;
   owner_user_id: string;
   is_system: boolean;
+  max_tools?: number;
+  max_versions?: number;
+  max_blob_bytes?: number;
   my_role?: WorkspaceRole;
   member_count?: number;
   tool_count?: number;
@@ -287,9 +290,11 @@ export interface PublicConfig {
 }
 
 export interface QuotaSummary {
+  workspace_id?: string;
   used_tools: number;
   max_tools: number;
   max_versions: number;
+  max_blob_bytes?: number;
   is_unlimited: boolean;
 }
 

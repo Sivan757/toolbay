@@ -113,6 +113,19 @@ func registerManagementAdminRoutes(
 		return e.JSON(http.StatusOK, map[string]any{"item": item})
 	})
 
+	adminGroup.PATCH("/workspaces/{id}/quota", func(e *core.RequestEvent) error {
+		wsRef := e.Request.PathValue("id")
+		var in service.UpdateWorkspaceQuotaInput
+		if err := json.NewDecoder(io.LimitReader(e.Request.Body, 16*1024)).Decode(&in); err != nil {
+			return e.BadRequestError("invalid JSON payload", err)
+		}
+		ws, err := svc.UpdateWorkspaceQuota(wsRef, in)
+		if err != nil {
+			return handleServiceError(e, err, "workspace not found")
+		}
+		return e.JSON(http.StatusOK, map[string]any{"workspace": ws})
+	})
+
 	adminGroup.GET("/system", func(e *core.RequestEvent) error {
 		stats, err := svc.GetSystemHealthStats()
 		if err != nil {

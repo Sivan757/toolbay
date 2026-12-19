@@ -63,6 +63,7 @@ Usage:
   toolbay ws|workspaces create --slug <slug> --name <name> [--desc <text>] [--json]
   toolbay ws|workspaces show <ws-slug> [--json]
   toolbay ws|workspaces update <ws-slug> [--name <name>] [--desc <text>] [--json]
+  toolbay ws|workspaces quota <ws-slug> [--max-tools <n>] [--max-versions <n>] [--max-blob-bytes <n>] [--json]
   toolbay ws|workspaces rm <ws-slug> [--json]
   toolbay ws|workspaces members <ws-slug> [--json]
   toolbay ws|workspaces member add <ws-slug> (--email <email>|--user-id <id>) --role <owner|admin|developer|viewer> [--json]

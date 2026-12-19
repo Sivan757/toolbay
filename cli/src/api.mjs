@@ -647,6 +647,13 @@ export class ToolBayClient {
     });
   }
 
+  updateWorkspaceQuota(idOrSlug, patch) {
+    return this.request(`/api/toolbay/admin/workspaces/${encodeURIComponent(idOrSlug)}/quota`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  }
+
   listWorkspaceMembers(idOrSlug) {
     return this.request(`/api/toolbay/workspaces/${encodeURIComponent(idOrSlug)}/members`);
   }

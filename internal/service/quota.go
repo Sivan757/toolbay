@@ -199,7 +199,7 @@ func (s *IdentityQuotaService) UpdateRuntimeSettings(in UpdateRuntimeSettingsInp
 
 // EnsureUserProfile upserts a tb_user_profiles record for an actor and records invite attribution once.
 func (s *IdentityQuotaService) EnsureUserProfile(actor *auth.Actor, invitedByCode string) (*core.Record, error) {
-	if !actor.HasUserProfile() {
+	if actor == nil || strings.TrimSpace(actor.ID) == "" {
 		return nil, nil
 	}
 	uid := strings.TrimSpace(actor.ID)

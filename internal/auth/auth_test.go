@@ -172,3 +172,49 @@ func TestStudioSessionJWTVerificationAndProfileEnrichment(t *testing.T) {
 		t.Fatal("unscoped token must allow any workspace")
 	}
 }
+
+func TestV2SuperuserRejectedAndStandardAdminUserWorks(t *testing.T) {
+	dir := t.TempDir()
+	app := pocketbase.NewWithConfig(pocketbase.Config{DefaultDataDir: dir})
+	if err := app.Bootstrap(); err != nil {
+		t.Fatalf("bootstrap: %v", err)
+	}
+	t.Cleanup(func() { _ = app.ResetBootstrapState() })
+
+	cfg := &config.Config{
+		DataDir:       dir,
+		AdminEmail:    "admin@toolbay.local",
+		AdminPassword: "test-password-123",
+		Secret:        "0123456789abcdef0123456789abcdef",
+	}
+	if err := schema.EnsureSchema(app, cfg); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+	p := NewProvider(app, "")
+
+	// 1. Standard bootstrapped admin user signs in cleanly as a regular `users` principal with IsAdmin=true.
+	loginRes, err := p.Login(context.Background(), cfg.AdminEmail, cfg.AdminPassword)
+	if err != nil {
+		t.Fatalf("standard admin login: %v", err)
+	}
+	if !loginRes.User.IsAdmin || loginRes.User.Role != "admin" || loginRes.User.ID == "" {
+		t.Fatalf("expected standard admin actor, got %+v", loginRes.User)
+	}
+	verified, err := p.VerifyJWT(context.Background(), loginRes.Token)
+	if err != nil || !verified.IsAdmin || verified.ID != loginRes.User.ID {
+		t.Fatalf("VerifyJWT standard admin: actor=%+v err=%v", verified, err)
+	}
+
+	// 2. PocketBase _superusers token MUST be rejected by Studio auth.Provider.
+	suRec, err := app.FindAuthRecordByEmail(core.CollectionNameSuperusers, cfg.AdminEmail)
+	if err != nil || suRec == nil {
+		t.Fatalf("find _superusers record: %v", err)
+	}
+	suTok, err := suRec.NewAuthToken()
+	if err != nil {
+		t.Fatalf("new superuser token: %v", err)
+	}
+	if _, err := p.VerifyJWT(context.Background(), suTok); err == nil {
+		t.Fatal("expected PocketBase _superusers JWT to be rejected on Studio auth.Provider")
+	}
+}

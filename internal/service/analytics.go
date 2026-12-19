@@ -1067,9 +1067,8 @@ func (s *OpsWebhookService) GetConsoleOverviewWithWorkspace(actor *auth.Actor, d
 	} else {
 		wsIDs := s.svc.listMemberWorkspaceIDs(actor.ID)
 		if len(wsIDs) > 0 {
-			params := dbx.Params{"uid": actor.ID}
-			parts := make([]string, 0, len(wsIDs)+1)
-			parts = append(parts, "owner_id = {:uid}")
+			params := dbx.Params{}
+			parts := make([]string, 0, len(wsIDs))
 			for i, wid := range wsIDs {
 				key := fmt.Sprintf("ws%d", i)
 				parts = append(parts, "workspace_id = {:"+key+"}")
@@ -1077,7 +1076,7 @@ func (s *OpsWebhookService) GetConsoleOverviewWithWorkspace(actor *auth.Actor, d
 			}
 			records, err = s.app.FindRecordsByFilter(schema.ColTools, strings.Join(parts, " || "), "-updated", 200, 0, params)
 		} else {
-			records, err = s.app.FindRecordsByFilter(schema.ColTools, "owner_id = {:uid}", "-updated", 200, 0, dbx.Params{"uid": actor.ID})
+			records = nil
 		}
 	}
 	if err != nil {

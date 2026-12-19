@@ -188,8 +188,39 @@ async function handle_ws({ cmd, positionals, flags, cfg, server }) {
     }
   }
 
+  if (sub === 'quota' && positionals[2]) {
+    const wsTarget = positionals[2];
+    const patch = {};
+    if (flags['max-tools'] !== undefined) {
+      const n = Number(flags['max-tools']);
+      if (!Number.isInteger(n) || n < -1) throw new Error('--max-tools must be an integer >= -1');
+      patch.max_tools = n;
+    }
+    if (flags['max-versions'] !== undefined) {
+      const n = Number(flags['max-versions']);
+      if (!Number.isInteger(n) || n < -1) throw new Error('--max-versions must be an integer >= -1');
+      patch.max_versions = n;
+    }
+    if (flags['max-blob-bytes'] !== undefined) {
+      const n = Number(flags['max-blob-bytes']);
+      if (!Number.isInteger(n) || n < 0) throw new Error('--max-blob-bytes must be an integer >= 0');
+      patch.max_blob_bytes = n;
+    }
+    if (Object.keys(patch).length === 0) {
+      throw new Error('Usage: toolbay ws quota <ws-id-or-slug> [--max-tools <n>] [--max-versions <n>] [--max-blob-bytes <n>] [--json]');
+    }
+    const res = await client.updateWorkspaceQuota(wsTarget, patch);
+    if (flags.json) {
+      outJSON(res);
+      return;
+    }
+    const w = res.workspace || res;
+    console.log(`已更新工作空间配额 (${w.slug || wsTarget})：max_tools=${w.max_tools ?? 0}, max_versions=${w.max_versions ?? 0}, max_blob_bytes=${w.max_blob_bytes ?? 0}`);
+    return;
+  }
+
   throw new Error(
-    'Usage:\n  toolbay ws ls [--all] [--json]\n  toolbay ws create --slug <slug> --name <name> [--desc <text>] [--json]\n  toolbay ws show <ws-slug> [--json]\n  toolbay ws update <ws-slug> [--name <name>] [--desc <text>] [--json]\n  toolbay ws rm <ws-slug> [--json]\n  toolbay ws members <ws-slug> [--json]\n  toolbay ws member add <ws-slug> (--email <email>|--user-id <id>) --role <owner|admin|developer|viewer> [--json]\n  toolbay ws member role <ws-slug> <user-id> --role <owner|admin|developer|viewer> [--json]\n  toolbay ws member rm <ws-slug> <user-id> [--json]'
+    'Usage:\n  toolbay ws ls [--all] [--json]\n  toolbay ws create --slug <slug> --name <name> [--desc <text>] [--json]\n  toolbay ws show <ws-slug> [--json]\n  toolbay ws update <ws-slug> [--name <name>] [--desc <text>] [--json]\n  toolbay ws quota <ws-slug> [--max-tools <n>] [--max-versions <n>] [--max-blob-bytes <n>] [--json]\n  toolbay ws rm <ws-slug> [--json]\n  toolbay ws members <ws-slug> [--json]\n  toolbay ws member add <ws-slug> (--email <email>|--user-id <id>) --role <owner|admin|developer|viewer> [--json]\n  toolbay ws member role <ws-slug> <user-id> --role <owner|admin|developer|viewer> [--json]\n  toolbay ws member rm <ws-slug> <user-id> [--json]'
   );
 }
 
