@@ -503,14 +503,14 @@ func MigrateWorkspaceSingleTrackAndQuotas(app core.App) error {
 				}
 				maxTools := prof.GetInt("max_tools")
 				maxVersions := prof.GetInt("max_versions")
-				if maxTools > 0 || maxVersions > 0 {
+				if maxTools != 0 || maxVersions != 0 {
 					if pws, wErr := ensurePersonalWS(prof.GetString("user_id"), prof.GetString("name")); wErr == nil && pws != nil && !pws.GetBool("is_system") {
 						wsDirty := false
-						if maxTools > 0 && pws.GetInt("max_tools") == 0 {
+						if maxTools != 0 && pws.GetInt("max_tools") == 0 {
 							pws.Set("max_tools", maxTools)
 							wsDirty = true
 						}
-						if maxVersions > 0 && pws.GetInt("max_versions") == 0 {
+						if maxVersions != 0 && pws.GetInt("max_versions") == 0 {
 							pws.Set("max_versions", maxVersions)
 							wsDirty = true
 						}
@@ -706,31 +706,58 @@ func MigrateToolIDForeignKeys(app core.App) error {
 		}
 	}
 
-	// Backfill tb_api_tokens.allowed_tool_ids from allowed_slugs.
+	// Backfill tb_api_tokens.allowed_tool_ids from allowed_slugs and upgrade legacy "publish" scope to "deploy".
 	if tokens, err := app.FindRecordsByFilter(ColAPITokens, "", "", 10000, 0); err == nil {
 		for _, tok := range tokens {
+			dirty := false
+			var scopes []string
+			_ = tok.UnmarshalJSONField("scopes", &scopes)
+			if len(scopes) > 0 {
+				hasDeploy := false
+				hasPublish := false
+				nextScopes := make([]string, 0, len(scopes))
+				for _, sc := range scopes {
+					norm := strings.ToLower(strings.TrimSpace(sc))
+					if norm == "deploy" {
+						hasDeploy = true
+						nextScopes = append(nextScopes, sc)
+					} else if norm == "publish" {
+						hasPublish = true
+					} else {
+						nextScopes = append(nextScopes, sc)
+					}
+				}
+				if hasPublish {
+					if !hasDeploy {
+						nextScopes = append([]string{"deploy"}, nextScopes...)
+					}
+					tok.Set("scopes", nextScopes)
+					dirty = true
+				}
+			}
 			var slugs []string
 			_ = tok.UnmarshalJSONField("allowed_slugs", &slugs)
-			if len(slugs) == 0 {
-				continue
-			}
-			var existingIDs []string
-			_ = tok.UnmarshalJSONField("allowed_tool_ids", &existingIDs)
-			if len(existingIDs) > 0 {
-				continue
-			}
-			ids := make([]string, 0, len(slugs))
-			seen := make(map[string]struct{}, len(slugs))
-			for _, raw := range slugs {
-				if tid, ok := slugToID[strings.ToLower(strings.TrimSpace(raw))]; ok {
-					if _, dup := seen[tid]; !dup {
-						seen[tid] = struct{}{}
-						ids = append(ids, tid)
+			if len(slugs) > 0 {
+				var existingIDs []string
+				_ = tok.UnmarshalJSONField("allowed_tool_ids", &existingIDs)
+				if len(existingIDs) == 0 {
+					ids := make([]string, 0, len(slugs))
+					seen := make(map[string]struct{}, len(slugs))
+					for _, raw := range slugs {
+						if tid, ok := slugToID[strings.ToLower(strings.TrimSpace(raw))]; ok {
+							if _, dup := seen[tid]; !dup {
+								seen[tid] = struct{}{}
+								ids = append(ids, tid)
+							}
+						}
+					}
+					if len(ids) > 0 {
+						tok.Set("allowed_tool_ids", ids)
+						dirty = true
 					}
 				}
 			}
-			if len(ids) > 0 {
-				tok.Set("allowed_tool_ids", ids)
+			if dirty {
 				_ = app.Save(tok)
 			}
 		}

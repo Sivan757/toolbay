@@ -240,6 +240,17 @@ func TestV2WorkspaceSingleTrackMigrationAndAdminBootstrap(t *testing.T) {
 	if err := app.Save(legacyProf); err != nil {
 		t.Fatalf("save legacy profile: %v", err)
 	}
+	unlimitedProf := core.NewRecord(profCol)
+	unlimitedProf.Set("user_id", "usr_legacy_unlimited")
+	unlimitedProf.Set("email", "unlimited@example.com")
+	unlimitedProf.Set("name", "Unlimited User")
+	unlimitedProf.Set("platform_role", "user")
+	unlimitedProf.Set("status", "active")
+	unlimitedProf.Set("max_tools", -1)
+	unlimitedProf.Set("max_versions", 10)
+	if err := app.Save(unlimitedProf); err != nil {
+		t.Fatalf("save unlimited legacy profile: %v", err)
+	}
 	toolsCol := core.NewBaseCollection(ColTools)
 	toolsCol.Fields.Add(
 		&core.TextField{Name: "slug", Required: true, Max: 80},
@@ -280,6 +291,10 @@ func TestV2WorkspaceSingleTrackMigrationAndAdminBootstrap(t *testing.T) {
 	pws, err := app.FindFirstRecordByFilter(ColWorkspaces, "owner_user_id = 'usr_legacy_1' && kind = 'personal'", nil)
 	if err != nil || pws == nil || pws.GetInt("max_tools") != 7 || pws.GetInt("max_versions") != 9 {
 		t.Fatalf("expected migrated personal workspace quotas (7, 9), got ws=%v err=%v", pws, err)
+	}
+	upws, err := app.FindFirstRecordByFilter(ColWorkspaces, "owner_user_id = 'usr_legacy_unlimited' && kind = 'personal'", nil)
+	if err != nil || upws == nil || upws.GetInt("max_tools") != -1 || upws.GetInt("max_versions") != 10 {
+		t.Fatalf("expected migrated unlimited personal workspace quotas (-1, 10), got ws=%v err=%v", upws, err)
 	}
 
 	// 2. Verify orphan tool got created_by backfilled, workspace_id assigned, and tb_tools.workspace_id is now Required=true.
@@ -362,7 +377,7 @@ func TestV2ToolIDForeignKeysMigrationBackfillsAllChildTablesAndTokens(t *testing
 	apRec := seedLegacy(ColAnalyticsProps, map[string]any{"tool_slug": "rename-target", "version": 1, "day": "2026-12-20", "event_name": "click", "props_hash": "ph1", "props": map[string]any{"btn": "go"}, "count": 2})
 	bpRec := seedLegacy(ColBlobPackages, map[string]any{"tool_slug": "rename-target", "package_id": "pkg1", "owner_id": "u1"})
 	brRec := seedLegacy(ColBlobReleases, map[string]any{"tool_slug": "rename-target", "package_id": "pkg1", "version": "1.0.0", "filename": "a.zip", "sha256": "deadbeef", "mime": "application/zip", "owner_id": "u1"})
-	tokRec := seedLegacy(ColAPITokens, map[string]any{"name": "ci", "token_hash": "hash_v10_test", "token_prefix": "tb_test", "allowed_slugs": []string{"rename-target"}})
+	tokRec := seedLegacy(ColAPITokens, map[string]any{"name": "ci", "token_hash": "hash_v10_test", "token_prefix": "tb_test", "scopes": []string{"publish", "read", "data"}, "allowed_slugs": []string{"rename-target"}})
 
 	if err := MigrateToolIDForeignKeys(app); err != nil {
 		t.Fatalf("MigrateToolIDForeignKeys: %v", err)
@@ -392,6 +407,11 @@ func TestV2ToolIDForeignKeysMigrationBackfillsAllChildTablesAndTokens(t *testing
 	_ = reloadedTok.UnmarshalJSONField("allowed_tool_ids", &allowedIDs)
 	if len(allowedIDs) != 1 || allowedIDs[0] != toolRec.Id {
 		t.Fatalf("expected allowed_tool_ids=[%s], got %+v", toolRec.Id, allowedIDs)
+	}
+	var scopes []string
+	_ = reloadedTok.UnmarshalJSONField("scopes", &scopes)
+	if len(scopes) != 3 || scopes[0] != "deploy" || scopes[1] != "read" || scopes[2] != "data" {
+		t.Fatalf("expected legacy publish scope upgraded to deploy, got %+v", scopes)
 	}
 
 	if _, err := app.FindCollectionByNameOrId(ColSlugRedirects); err != nil {
