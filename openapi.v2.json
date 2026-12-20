@@ -1188,6 +1188,30 @@
           "source"
         ]
       }
+    },
+    "/api/v2/workspaces/{id}/storage": {
+      "get": {
+        "operationId": "getWorkspaceStorage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Get workspace storage usage, quotas, app breakdown, and resource bindings",
+        "tags": [
+          "workspaces"
+        ]
+      }
     }
   },
   "servers": [
