@@ -93,3 +93,39 @@ func TestScanSecurityWarnings(t *testing.T) {
 		}
 	}
 }
+
+func TestTopNavigationFalsePositivesAndPositives(t *testing.T) {
+	safeCases := []string{
+		`if (window.top === window.self) { init(); }`,
+		`const inFrame = window.top !== window.self;`,
+		`if (window.self === window.top) return;`,
+		`if (window.self !== window.top) showBanner();`,
+		`const standalone = (window.top == window.self);`,
+		`const framed = window.top != self;`,
+		`const same = self === window.top;`,
+	}
+	for _, code := range safeCases {
+		warnings := ScanSecurityWarnings(map[string][]byte{"app.js": []byte(code)})
+		if len(warnings) != 0 {
+			t.Fatalf("expected no warnings for safe frame check %q, got %+v", code, warnings)
+		}
+	}
+
+	flaggedCases := []string{
+		`top.location = 'https://evil.example';`,
+		`top.location.href = 'https://evil.example';`,
+		`parent.location = 'https://evil.example';`,
+		`window.parent.location.replace('https://evil.example');`,
+		`window.top.location = 'https://evil.example';`,
+		`window.top.postMessage({ ok: true }, '*');`,
+		`if (window.top === window.self) { window.top.postMessage('hi', '*'); }`,
+		`if (window.self === window.top.location) { go(); }`,
+		`const x = window.top.document;`,
+	}
+	for _, code := range flaggedCases {
+		warnings := ScanSecurityWarnings(map[string][]byte{"app.js": []byte(code)})
+		if len(warnings) != 1 || warnings[0].Code != "top_navigation" {
+			t.Fatalf("expected top_navigation warning for %q, got %+v", code, warnings)
+		}
+	}
+}

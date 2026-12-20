@@ -23,9 +23,38 @@ var (
 	passwordInputRe      = regexp.MustCompile(`(?i)(?:<input\b[^>]*\btype\s*=\s*["']?password\b|(?:\.type\s*=|setAttribute\s*\(\s*["']type["']\s*,)\s*["']password["'])`)
 	externalFormActionRe = regexp.MustCompile(`(?i)<form\b[^>]*\baction\s*=\s*["']?\s*(?:https?:|//)`)
 	cookieAccessRe       = regexp.MustCompile(`\bdocument\.cookie\b`)
-	topNavigationRe      = regexp.MustCompile(`\b(?:window\.top|top\.location|parent\.location)\b`)
+	topNavDirectRe       = regexp.MustCompile(`\b(?:top\.location|parent\.location)\b`)
+	windowTopRe          = regexp.MustCompile(`\bwindow\.top\b`)
+	safeFrameCompareRe   = regexp.MustCompile(`\b(?:window\.top\s*(?:===?|!==?)\s*(?:window\.)?self|(?:window\.)?self\s*(?:===?|!==?)\s*window\.top)\b`)
 	dynamicEvalRe        = regexp.MustCompile(`\b(?:eval\s*\(|new\s+Function\s*\()`)
 )
+
+// hasTopNavigation reports whether data references top/parent navigation or window.top
+// beyond harmless frame-context equality checks (e.g. window.top === window.self).
+func hasTopNavigation(data []byte) bool {
+	if topNavDirectRe.Match(data) {
+		return true
+	}
+	if !windowTopRe.Match(data) {
+		return false
+	}
+	locs := safeFrameCompareRe.FindAllIndex(data, -1)
+	if len(locs) == 0 {
+		return true
+	}
+	cleaned := append([]byte(nil), data...)
+	for _, loc := range locs {
+		start, end := loc[0], loc[1]
+		// Do not strip chained property accesses like foo.window.top === self or window.self === window.top.location.
+		if (start > 0 && data[start-1] == '.') || (end < len(data) && data[end] == '.') {
+			continue
+		}
+		for i := start; i < end; i++ {
+			cleaned[i] = ' '
+		}
+	}
+	return windowTopRe.Match(cleaned)
+}
 
 // ScanSecurityWarnings scans bundle text files for risky patterns such as credential forms or top navigation.
 func ScanSecurityWarnings(files map[string][]byte) []SecurityWarning {
@@ -40,37 +69,37 @@ func ScanSecurityWarnings(files map[string][]byte) []SecurityWarning {
 		code     string
 		severity string
 		message  string
-		re       *regexp.Regexp
+		match    func([]byte) bool
 	}{
 		{
 			code:     "password_input",
 			severity: "high",
 			message:  "检测到密码输入框，请勿收集用户账号密码等敏感凭据",
-			re:       passwordInputRe,
+			match:    passwordInputRe.Match,
 		},
 		{
 			code:     "external_form_action",
 			severity: "high",
 			message:  "检测到指向外部域名的表单提交地址（form action），运行时将被 CSP 拦截",
-			re:       externalFormActionRe,
+			match:    externalFormActionRe.Match,
 		},
 		{
 			code:     "cookie_access",
 			severity: "medium",
 			message:  "检测到读取或写入 document.cookie 的代码",
-			re:       cookieAccessRe,
+			match:    cookieAccessRe.Match,
 		},
 		{
 			code:     "top_navigation",
 			severity: "medium",
 			message:  "检测到尝试访问或跳转顶层窗口（top/parent）的代码",
-			re:       topNavigationRe,
+			match:    hasTopNavigation,
 		},
 		{
 			code:     "dynamic_eval",
 			severity: "medium",
 			message:  "检测到动态代码执行（eval / new Function），建议改用静态逻辑",
-			re:       dynamicEvalRe,
+			match:    dynamicEvalRe.Match,
 		},
 	}
 
@@ -79,7 +108,7 @@ func ScanSecurityWarnings(files map[string][]byte) []SecurityWarning {
 			continue
 		}
 		for _, rule := range rules {
-			if rule.re.Match(data) {
+			if rule.match(data) {
 				k := dedupeKey{code: rule.code, file: name}
 				if _, ok := seen[k]; ok {
 					continue

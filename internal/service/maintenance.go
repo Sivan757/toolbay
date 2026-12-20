@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/pocketbase/dbx"
+	"github.com/pocketbase/pocketbase/tools/types"
 	"github.com/Sivan757/toolbay/internal/cas"
 	"github.com/Sivan757/toolbay/internal/config"
 	"github.com/Sivan757/toolbay/internal/schema"
@@ -19,6 +20,8 @@ const (
 	analyticsFlushInterval = 5 * time.Second
 	casGCInterval          = 6 * time.Hour
 	casGCMinAge            = 15 * time.Minute
+	auxLogsRetention       = 7 * 24 * time.Hour
+	auxLogsMaxRows         = 10000
 )
 
 // CASGCReport records the timestamp and outcome of a CAS garbage collection run.
@@ -218,7 +221,48 @@ func (s *OpsWebhookService) CreateDBBackupSnapshot(destPath string) error {
 	return nil
 }
 
-// StartBackgroundWorkers launches periodic analytics flush (5s) and CAS orphan GC (6h).
+// PruneAuxLogs removes auxiliary.db _logs entries older than retention (defaults to 7 days)
+// and caps remaining entries to the most recent maxRows (defaults to 10,000 rows).
+func (s *OpsWebhookService) PruneAuxLogs(retention time.Duration, maxRows int) (int64, error) {
+	if s == nil || s.app == nil {
+		return 0, errors.New("app is not initialized")
+	}
+	auxDB := s.app.AuxDB()
+	if auxDB == nil {
+		return 0, errors.New("auxiliary database is not initialized")
+	}
+	if retention <= 0 {
+		retention = auxLogsRetention
+	}
+	if maxRows <= 0 {
+		maxRows = auxLogsMaxRows
+	}
+
+	cutoff := time.Now().UTC().Add(-retention).Format(types.DefaultDateLayout)
+	resAge, err := auxDB.NewQuery("DELETE FROM _logs WHERE created < {:cutoff}").
+		Bind(dbx.Params{"cutoff": cutoff}).
+		Execute()
+	if err != nil {
+		return 0, err
+	}
+	var deleted int64
+	if n, nErr := resAge.RowsAffected(); nErr == nil {
+		deleted += n
+	}
+
+	resCap, err := auxDB.NewQuery(
+		"DELETE FROM _logs WHERE rowid NOT IN (SELECT rowid FROM _logs ORDER BY created DESC, rowid DESC LIMIT {:maxRows})",
+	).Bind(dbx.Params{"maxRows": maxRows}).Execute()
+	if err != nil {
+		return deleted, err
+	}
+	if n, nErr := resCap.RowsAffected(); nErr == nil {
+		deleted += n
+	}
+	return deleted, nil
+}
+
+// StartBackgroundWorkers launches periodic analytics flush (5s), CAS orphan GC (6h), and aux _logs pruning (6h).
 func (s *OpsWebhookService) StartBackgroundWorkers(ctx context.Context) {
 	s.workerMu.Lock()
 	if s.workerCancel != nil {
@@ -253,6 +297,11 @@ func (s *OpsWebhookService) StartBackgroundWorkers(ctx context.Context) {
 					log.Printf("toolbay CAS GC error: %v", err)
 				} else if res.Deleted > 0 {
 					log.Printf("toolbay CAS GC reclaimed %d bytes (%d blobs)", res.ReclaimedBytes, res.Deleted)
+				}
+				if pruned, err := s.PruneAuxLogs(auxLogsRetention, auxLogsMaxRows); err != nil {
+					log.Printf("toolbay aux _logs prune error: %v", err)
+				} else if pruned > 0 {
+					log.Printf("toolbay aux _logs pruned %d rows", pruned)
 				}
 			}
 		}

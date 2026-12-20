@@ -139,6 +139,9 @@ func BuildPlatformOpenAPIv2(origin, version string) map[string]any {
 			"patch":  op("updateWorkspace", "Update workspace metadata", "workspaces", []map[string]any{pathParam("id")}, true),
 			"delete": op("deleteWorkspace", "Delete team workspace", "workspaces", []map[string]any{pathParam("id")}, false),
 		},
+		"/api/v2/workspaces/{id}/storage": map[string]any{
+			"get": op("getWorkspaceStorage", "Get workspace storage usage, quotas, app breakdown, and resource bindings", "workspaces", []map[string]any{pathParam("id")}, false),
+		},
 		"/api/toolbay/admin/workspaces/{id}/quota": map[string]any{
 			"patch": op("updateWorkspaceQuota", "Update workspace quota overrides (Platform Admin)", "admin", []map[string]any{pathParam("id")}, true),
 		},

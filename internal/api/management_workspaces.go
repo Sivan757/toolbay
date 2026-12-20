@@ -12,8 +12,23 @@ import (
 
 func registerManagementWorkspaceRoutes(
 	authGroup *router.RouterGroup[*core.RequestEvent],
+	v2WorkspacesGroup *router.RouterGroup[*core.RequestEvent],
 	svc *service.Service,
 ) {
+	if v2WorkspacesGroup != nil {
+		v2WorkspacesGroup.GET("/{idOrSlug}/storage", func(e *core.RequestEvent) error {
+			actor := ActorFromEvent(e)
+			if actor == nil || (!actor.HasScope("read") && !actor.HasScope("data:read") && !actor.HasScope("deploy")) {
+				return e.ForbiddenError("当前 API Token 缺少读取权限", nil)
+			}
+			idOrSlug := e.Request.PathValue("idOrSlug")
+			summary, err := svc.GetWorkspaceStorage(idOrSlug, actor)
+			if err != nil {
+				return handleServiceError(e, err, "workspace not found")
+			}
+			return e.JSON(http.StatusOK, summary)
+		})
+	}
 	authGroup.GET("/workspaces", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
 		if actor == nil || (!actor.HasScope("read") && !actor.HasScope("data:read") && !actor.HasScope("deploy")) {

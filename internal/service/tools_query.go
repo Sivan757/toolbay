@@ -427,6 +427,7 @@ type slugVersionPair struct {
 type activeVersionMeta struct {
 	externalURLs     []string
 	securityWarnings []scanner.SecurityWarning
+	thumbnailHash    string
 }
 
 type batchToolStats struct {
@@ -552,6 +553,10 @@ func projectToolDTO(rec *core.Record, canManage bool, includeOwnerEmail bool, st
 
 	if activeVer > 0 {
 		if meta, ok := stats.activeMeta[slug]; ok {
+			if meta.thumbnailHash != "" {
+				dto.HasCurrentThumbnail = true
+				dto.ThumbnailVersion = activeVer
+			}
 			dto.ExternalURLCount = len(meta.externalURLs)
 			dto.SecurityWarningCount = len(meta.securityWarnings)
 			if canManage {
@@ -617,6 +622,7 @@ func (s *CatalogService) queryActiveVersionMetaBatch(pairs []slugVersionPair) ma
 		ToolSlug         string `db:"tool_slug"`
 		ExternalURLs     string `db:"external_urls"`
 		SecurityWarnings string `db:"security_warnings"`
+		ThumbnailHash    string `db:"thumbnail_hash"`
 	}
 
 	for start := 0; start < len(pairs); start += batchQuerySlugChunk {
@@ -637,7 +643,7 @@ func (s *CatalogService) queryActiveVersionMetaBatch(pairs []slugVersionPair) ma
 		}
 
 		qSQL := fmt.Sprintf(
-			"SELECT tool_slug, COALESCE(external_urls, '') AS external_urls, COALESCE(security_warnings, '') AS security_warnings FROM %s WHERE %s",
+			"SELECT tool_slug, COALESCE(external_urls, '') AS external_urls, COALESCE(security_warnings, '') AS security_warnings, COALESCE(thumbnail_hash, '') AS thumbnail_hash FROM %s WHERE %s",
 			schema.ColVersions,
 			strings.Join(conds, " OR "),
 		)
@@ -653,6 +659,7 @@ func (s *CatalogService) queryActiveVersionMetaBatch(pairs []slugVersionPair) ma
 			if r.SecurityWarnings != "" {
 				_ = json.Unmarshal([]byte(r.SecurityWarnings), &meta.securityWarnings)
 			}
+			meta.thumbnailHash = strings.TrimSpace(r.ThumbnailHash)
 			out[r.ToolSlug] = meta
 		}
 	}

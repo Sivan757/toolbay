@@ -66,6 +66,8 @@ type ToolDTO struct {
 	OGImageTag           string                    `json:"og_image_tag,omitempty"`
 	HasCustomThumbnail   bool                      `json:"has_custom_thumbnail"`
 	ThumbnailTag         string                    `json:"thumbnail_tag,omitempty"`
+	HasCurrentThumbnail  bool                      `json:"has_current_thumbnail"`
+	ThumbnailVersion     int                       `json:"thumbnail_version,omitempty"`
 	LifecycleStatus      string                    `json:"lifecycle_status"`
 	SunsetAt             string                    `json:"sunset_at,omitempty"`
 	SunsetNotice         string                    `json:"sunset_notice,omitempty"`
@@ -371,7 +373,9 @@ func (s *CatalogService) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, 
 		if err != nil {
 			return nil, nil, err
 		}
-		thumbHash, err = s.cas.PutBytes(in.ThumbnailBytes)
+		thumbData, optMime := optimizeThumbnailImage(in.ThumbnailBytes, thumbMime)
+		thumbMime = optMime
+		thumbHash, err = s.cas.PutBytes(thumbData)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -960,11 +964,12 @@ func (s *CatalogService) SetToolThumbnail(slug string, version int, data []byte,
 	if err != nil {
 		return nil, err
 	}
-	h, err := s.cas.PutBytes(data)
+	optData, optMime := optimizeThumbnailImage(data, mimeType)
+	h, err := s.cas.PutBytes(optData)
 	if err != nil {
 		return nil, err
 	}
-	return s.applyToolThumbnail(toolRec, version, h, mimeType, actor)
+	return s.applyToolThumbnail(toolRec, version, h, optMime, actor)
 }
 
 // ClearToolThumbnail clears the cached card thumbnail for a tool (and target/active version).
