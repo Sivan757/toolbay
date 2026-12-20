@@ -1,5 +1,5 @@
 import React from 'react';
-import { Download, HardDrive, KeyRound, MessageSquare, RefreshCw, Shield, ShieldCheck, Sparkles, Users } from 'lucide-react';
+import { ArrowUpRight, Download, HardDrive, KeyRound, MessageSquare, RefreshCw, Shield, ShieldCheck, Sparkles, Users } from 'lucide-react';
 import { AdminOIDCPanel } from './AdminOIDCPanel';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ConnectionsPanel } from './ConnectionsPanel';
@@ -55,21 +55,29 @@ export const AdminPanelView: React.FC = () => {
             value={sectionTab}
             onChange={setSectionTab}
             options={[
-              { value: 'overview', label: '运维与准入', icon: <HardDrive className="h-3.5 w-3.5" /> },
-              { value: 'oidc', label: 'OIDC / SSO 登录', icon: <KeyRound className="h-3.5 w-3.5" /> },
+              { value: 'overview', label: '运维', icon: <HardDrive className="h-3.5 w-3.5" /> },
+              { value: 'oidc', label: '登录', icon: <KeyRound className="h-3.5 w-3.5" /> },
               {
                 value: 'connections',
-                label: '平台通知通道',
+                label: '通知',
                 icon: <MessageSquare className="h-3.5 w-3.5" />,
               },
               {
                 value: 'workspaces_users',
-                label: `空间 (${allWorkspaces.length}) 与用户 (${users.length})`,
+                label: `空间与用户 (${allWorkspaces.length}/${users.length})`,
                 icon: <Users className="h-3.5 w-3.5" />,
               },
             ]}
           />
         </div>
+        <a
+          href="/_/"
+          target="_blank"
+          rel="noreferrer"
+          className="t-sm inline-flex shrink-0 items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
+        >
+          底层数据 <ArrowUpRight className="h-3.5 w-3.5" />
+        </a>
       </div>
 
       {sectionTab === 'oidc' && <AdminOIDCPanel />}

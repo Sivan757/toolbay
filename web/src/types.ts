@@ -388,6 +388,8 @@ export interface ToolItem {
   has_custom_og_image?: boolean;
   og_image_tag?: string;
   has_custom_thumbnail?: boolean;
+  has_current_thumbnail?: boolean;
+  thumbnail_version?: number;
   thumbnail_tag?: string;
   pinned?: boolean;
   lifecycle_status?: ToolLifecycleStatus;
@@ -676,4 +678,79 @@ export interface AppAPISpecResponse {
   tool: string;
   api_spec: AppAPISpec | null;
   raw: string;
+}
+
+export interface WorkspaceStorageTotals {
+  cas_bytes: number;
+  kv_bytes: number;
+  rows_bytes: number;
+  blob_bytes: number;
+  thumbnail_bytes: number;
+  total_bytes: number;
+  tool_count: number;
+  version_count: number;
+  row_count: number;
+  kv_count: number;
+  blob_count: number;
+}
+
+export interface WorkspaceStorageQuotas {
+  max_tools: number;
+  max_versions: number;
+  max_blob_bytes: number;
+  is_unlimited: boolean;
+  tools_limit_reached: boolean;
+  write_pause_hint: boolean;
+  readonly_app_count: number;
+}
+
+export interface WorkspaceStorageAppItem {
+  slug: string;
+  tool_id: string;
+  name: string;
+  active_version: number;
+  version_count: number;
+  cas_bytes: number;
+  kv_bytes: number;
+  rows_bytes: number;
+  blob_bytes: number;
+  thumbnail_bytes: number;
+  total_bytes: number;
+  has_current_thumbnail: boolean;
+  data_readonly: boolean;
+  kv_readonly: boolean;
+}
+
+export interface WorkspaceStorageTokenBinding {
+  id: string;
+  name: string;
+  token_prefix: string;
+  scopes: string[];
+  allowed_slugs: string[];
+  last_used_at: string;
+}
+
+export interface WorkspaceStorageNotifyBinding {
+  id: string;
+  name: string;
+  tool_slug: string;
+  trigger_type: NotifyTriggerType;
+  enabled: boolean;
+  last_status: 'ok' | 'error' | 'skipped' | '';
+  connection_name: string;
+}
+
+export interface WorkspaceStorageBindings {
+  api_tokens: WorkspaceStorageTokenBinding[];
+  notify_rules: WorkspaceStorageNotifyBinding[];
+}
+
+export interface WorkspaceStorageResponse {
+  workspace_id: string;
+  workspace_slug: string;
+  workspace_name: string;
+  totals: WorkspaceStorageTotals;
+  quotas: WorkspaceStorageQuotas;
+  apps: WorkspaceStorageAppItem[];
+  bindings: WorkspaceStorageBindings;
 }

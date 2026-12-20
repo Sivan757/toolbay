@@ -22,8 +22,8 @@ export const ConsoleAppsAndInboxSection: React.FC<{ ctrl: CreatorConsoleViewCont
               <div className="flex flex-wrap items-center gap-2.5">
                 <h2 className="t-heading">
                   {showAllWorkspacesTools || !activeWorkspace
-                    ? `全部可管理微应用 (${filteredTools.length})`
-                    : `${activeWorkspace.name} · 微应用 (${filteredTools.length})`}
+                    ? `全部应用 (${filteredTools.length})`
+                    : `应用 (${filteredTools.length})`}
                 </h2>
                 {activeWorkspace && workspaces.length > 1 && (
                   <button
@@ -31,7 +31,7 @@ export const ConsoleAppsAndInboxSection: React.FC<{ ctrl: CreatorConsoleViewCont
                     onClick={() => setShowAllWorkspacesTools((v) => !v)}
                     className="t-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 font-medium text-[var(--ink-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
                   >
-                    {showAllWorkspacesTools ? '仅看当前空间' : '查看全部空间'}
+                    {showAllWorkspacesTools ? '仅当前空间' : '全部空间'}
                   </button>
                 )}
               </div>
@@ -42,8 +42,8 @@ export const ConsoleAppsAndInboxSection: React.FC<{ ctrl: CreatorConsoleViewCont
                 onChange={setFilter}
                 options={[
                   { value: 'all', label: '全部' },
-                  { value: 'feedback', label: '有待处理反馈' },
-                  { value: 'passcode', label: '口令保护' },
+                  { value: 'feedback', label: '待反馈' },
+                  { value: 'passcode', label: '口令' },
                 ]}
               />
             </div>
@@ -236,7 +236,7 @@ export const ConsoleAppsAndInboxSection: React.FC<{ ctrl: CreatorConsoleViewCont
           {/* Recent Open Feedback Inbox */}
           <section className="min-w-0 space-y-4">
             <div className="flex items-center justify-between gap-3">
-              <h2 className="t-heading">最新待处理反馈 ({recentFeedback.length})</h2>
+              <h2 className="t-heading">待处理反馈 ({recentFeedback.length})</h2>
             </div>
 
             {recentFeedback.length === 0 ? (

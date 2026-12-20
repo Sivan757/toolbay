@@ -19,14 +19,14 @@ export const ConnectionsPanel: React.FC<ConnectionsPanelProps> = (props) => {
               <MessageSquare className="h-4 w-4 text-[var(--ok)]" />
               <span>
                 {mode === 'platform_admin'
-                  ? `平台共享通知通道 (${filteredConnections.length})`
-                  : `可复用通知通道 (${filteredConnections.length})`}
+                  ? `平台通知 (${filteredConnections.length})`
+                  : `通知 (${filteredConnections.length})`}
               </span>
             </h2>
             <p className="t-sm mt-1 text-[var(--ink-secondary)]">
               {mode === 'platform_admin'
-                ? '平台级通道由管理员统一维护，全站开发者可直接绑定到各自微应用的定时或事件通知规则，无需接触底层 Webhook 密钥。'
-                : '一次配置飞书群机器人或通用 Webhook，跨多个微应用复用；支持按个人、工作空间与平台共享三级作用域隔离凭据。'}
+                ? '全站可复用的平台级通知通道，开发者无需接触底层密钥。'
+                : '一次配置飞书或 Webhook，按个人、空间与平台复用。'}
             </p>
           </div>
 
@@ -46,7 +46,7 @@ export const ConnectionsPanel: React.FC<ConnectionsPanelProps> = (props) => {
               className="t-sm inline-flex items-center gap-1.5 rounded-lg bg-[var(--ink-primary)] px-3.5 py-1.5 font-medium text-white transition-opacity ease-studio hover:opacity-90"
             >
               <Plus className="h-4 w-4" />
-              新建通知通道
+              新建通道
             </button>
           </div>
         </div>
@@ -60,18 +60,18 @@ export const ConnectionsPanel: React.FC<ConnectionsPanelProps> = (props) => {
                 value={scopeFilter}
                 onChange={setScopeFilter}
                 options={[
-                  { value: 'all', label: `全部可见 (${connections.length})` },
+                  { value: 'all', label: `全部 (${connections.length})` },
                   {
                     value: 'user',
                     label: `个人 (${connections.filter((c) => c.scope === 'user').length})`,
                   },
                   {
                     value: 'workspace',
-                    label: `工作空间 (${connections.filter((c) => c.scope === 'workspace').length})`,
+                    label: `空间 (${connections.filter((c) => c.scope === 'workspace').length})`,
                   },
                   {
                     value: 'platform',
-                    label: `平台共享 (${connections.filter((c) => c.scope === 'platform').length})`,
+                    label: `平台 (${connections.filter((c) => c.scope === 'platform').length})`,
                   },
                 ]}
               />

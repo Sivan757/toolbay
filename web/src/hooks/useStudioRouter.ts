@@ -2,15 +2,26 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { StudioWorkspaceTab } from '../types';
 
 export type AppView = 'gallery' | 'console' | 'mcp' | 'detail' | 'terms' | 'privacy';
-export type StudioConsoleTab = 'apps' | 'tokens' | 'connections' | 'workspace_settings' | 'admin';
+export type StudioConsoleTab =
+  | 'apps'
+  | 'storage'
+  | 'tokens'
+  | 'connections'
+  | 'workspace_settings'
+  | 'admin';
 
-const VALID_CONSOLE_TABS = new Set<StudioConsoleTab>([
-  'apps',
-  'tokens',
-  'connections',
-  'workspace_settings',
-  'admin',
-]);
+const CONSOLE_TAB_ALIASES: Record<string, StudioConsoleTab> = {
+  apps: 'apps',
+  overview: 'apps',
+  storage: 'storage',
+  tokens: 'tokens',
+  connections: 'connections',
+  notifications: 'connections',
+  workspace_settings: 'workspace_settings',
+  workspace: 'workspace_settings',
+  members: 'workspace_settings',
+  admin: 'admin',
+};
 
 const VALID_WORKSPACE_TABS = new Set<StudioWorkspaceTab>([
   'preview',
@@ -68,10 +79,10 @@ export function parseStudioLocation(pathname: string, search = ''): ParsedStudio
   }
 
   if (cleanPath === '/console' || cleanPath.startsWith('/console/') || params.get('view') === 'console') {
-    const rawSeg = cleanPath.startsWith('/console/') ? cleanPath.slice('/console/'.length) : '';
-    const tab = VALID_CONSOLE_TABS.has(rawSeg as StudioConsoleTab)
-      ? (rawSeg as StudioConsoleTab)
-      : 'apps';
+    const rawSeg = cleanPath.startsWith('/console/')
+      ? cleanPath.slice('/console/'.length).split('/')[0]
+      : '';
+    const tab = CONSOLE_TAB_ALIASES[rawSeg] ?? 'apps';
     return { view: 'console', consoleTab: tab, selectedSlug: '', detailTab: 'preview' };
   }
 

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, ChevronDown, Download, Loader2, Plus, Search } from 'lucide-react';
+import { ChevronDown, Download, Loader2, LogOut, Plus, Search, Shield } from 'lucide-react';
 import type { AppView, StudioConsoleTab } from '../hooks/useStudioRouter';
 import { usePWAInstall } from '../pwa';
 import type { UserActor, WorkspaceDTO } from '../types';
@@ -21,7 +21,6 @@ interface StudioHeaderProps {
   onOpenCmd: () => void;
   onOpenAuth: () => void;
   onOpenPublish: () => void;
-  onSelectMine: () => void;
   onLogout: () => void;
   onPrefetch: (target: 'console' | 'mcp' | 'cmd' | 'auth' | 'publish') => void;
 }
@@ -39,7 +38,6 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
   onOpenCmd,
   onOpenAuth,
   onOpenPublish,
-  onSelectMine,
   onLogout,
   onPrefetch,
 }) => {
@@ -58,7 +56,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
   const activeNavTab: 'gallery' | 'console' | 'mcp' =
     view === 'console' ? 'console' : view === 'mcp' ? 'mcp' : 'gallery';
   const navOptions: { value: 'gallery' | 'console' | 'mcp'; label: string }[] = [
-    { value: 'gallery', label: '工具' },
+    { value: 'gallery', label: '广场' },
     ...(isLoggedIn ? [{ value: 'console' as const, label: '工作台' }] : []),
     { value: 'mcp', label: 'AI 接入' },
   ];
@@ -120,16 +118,6 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
               }}
               options={navOptions}
             />
-            {isAdmin && (
-              <a
-                href="/_/"
-                target="_blank"
-                rel="noreferrer"
-                className="t-sm inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:text-[var(--ink-primary)]"
-              >
-                底层数据 <ArrowUpRight className="h-3.5 w-3.5" />
-              </a>
-            )}
           </nav>
         </div>
 
@@ -216,6 +204,8 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
                   type="button"
                   onClick={() => setUserMenuOpen((v) => !v)}
                   aria-label="用户菜单"
+                  aria-haspopup="menu"
+                  aria-expanded={userMenuOpen}
                   className="t-sm inline-flex items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]"
                 >
                   {user.avatar && !avatarFailed ? (
@@ -260,11 +250,11 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
                         </div>
                       </div>
                       <div className="t-sm mt-2 flex flex-wrap items-center gap-1.5 text-[var(--ink-secondary)]">
-                        <span className="rounded-md bg-[var(--bg-subtle)] px-2 py-0.2">
-                          {user.is_admin ? '平台管理员' : '开发者'}
+                        <span className="rounded-md bg-[var(--bg-subtle)] px-2 py-0.5">
+                          {user.is_admin ? '管理员' : '开发者'}
                         </span>
                         {activeWorkspace && (
-                          <span className="truncate rounded-md bg-[var(--accent-soft)] px-2 py-0.2 text-[var(--accent)]">
+                          <span className="max-w-full truncate rounded-md bg-[var(--accent-soft)] px-2 py-0.5 text-[var(--accent)]">
                             {activeWorkspace.name}
                           </span>
                         )}
@@ -272,53 +262,6 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
                     </div>
 
                     <div className="space-y-0.5 pt-1.5">
-                      <button
-                        type="button"
-                        onMouseEnter={() => onPrefetch('console')}
-                        onClick={() => {
-                          setUserMenuOpen(false);
-                          if (onOpenConsoleTab) onOpenConsoleTab('apps');
-                          else onNavigate('console');
-                        }}
-                        className="t-sm flex w-full items-center rounded-lg px-3 py-2 text-left font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
-                      >
-                        开发者工作台
-                      </button>
-                      <button
-                        type="button"
-                        onMouseEnter={() => onPrefetch('console')}
-                        onClick={() => {
-                          setUserMenuOpen(false);
-                          if (onOpenConsoleTab) onOpenConsoleTab('tokens');
-                          else onNavigate('console');
-                        }}
-                        className="t-sm flex w-full items-center rounded-lg px-3 py-2 text-left text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
-                      >
-                        凭证与 API 令牌
-                      </button>
-                      <button
-                        type="button"
-                        onMouseEnter={() => onPrefetch('console')}
-                        onClick={() => {
-                          setUserMenuOpen(false);
-                          if (onOpenConsoleTab) onOpenConsoleTab('connections');
-                          else onNavigate('console');
-                        }}
-                        className="t-sm flex w-full items-center rounded-lg px-3 py-2 text-left text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
-                      >
-                        通知通道 (飞书 / Webhook)
-                      </button>
-                      <button
-                        type="button"
-                        onMouseEnter={() => onPrefetch('console')}
-                        onClick={() => {
-                          setUserMenuOpen(false);
-                          onOpenWorkspaceSettings();
-                        }}
-                        className="t-sm flex w-full items-center rounded-lg px-3 py-2 text-left text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
-                      >
-                        工作空间与成员
-                      </button>
                       {isAdmin && (
                         <button
                           type="button"
@@ -328,41 +271,22 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
                             if (onOpenConsoleTab) onOpenConsoleTab('admin');
                             else onNavigate('console');
                           }}
-                          className="t-sm flex w-full items-center rounded-lg px-3 py-2 text-left font-medium text-[var(--accent)] transition-colors ease-studio hover:bg-[var(--accent-soft)]"
+                          className="t-sm flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left font-medium text-[var(--accent)] transition-colors ease-studio hover:bg-[var(--accent-soft)]"
                         >
-                          平台管理 (OIDC / 全局通道)
+                          <Shield className="h-4 w-4" />
+                          <span>管理后台</span>
                         </button>
                       )}
                       <button
                         type="button"
                         onClick={() => {
                           setUserMenuOpen(false);
-                          onSelectMine();
-                        }}
-                        className="t-sm flex w-full items-center rounded-lg px-3 py-2 text-left text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
-                      >
-                        我创建的工具
-                      </button>
-                      <button
-                        type="button"
-                        onMouseEnter={() => onPrefetch('mcp')}
-                        onClick={() => {
-                          setUserMenuOpen(false);
-                          onNavigate('mcp');
-                        }}
-                        className="t-sm flex w-full items-center rounded-lg px-3 py-2 text-left text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
-                      >
-                        AI 接入与授权
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setUserMenuOpen(false);
                           onLogout();
                         }}
-                        className="t-sm flex w-full items-center rounded-lg px-3 py-2 text-left text-[var(--danger)] transition-colors ease-studio hover:bg-[var(--danger)]/5"
+                        className="t-sm flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[var(--danger)] transition-colors ease-studio hover:bg-[var(--danger)]/6"
                       >
-                        退出登录
+                        <LogOut className="h-4 w-4" />
+                        <span>退出登录</span>
                       </button>
                     </div>
                   </div>

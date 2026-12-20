@@ -1,10 +1,10 @@
 import React from 'react';
-import { Archive, Clock, Image as ImageIcon, RotateCcw, ShieldCheck, Trash2, Upload } from 'lucide-react';
+import { Archive, Camera, Clock, Image as ImageIcon, RotateCcw, ShieldCheck, Trash2, Upload } from 'lucide-react';
 import { buildToolThumbnailURL } from '../../api';
 import type { ToolSettingsPanelController } from './useToolSettingsPanelController';
 
 export const ToolSettingsSidebar: React.FC<{ ctrl: ToolSettingsPanelController }> = ({ ctrl }) => {
-  const { slug, tool, isAdmin, thumbUploading, thumbDeleting, privateThumbPreview, ogUploading, ogDeleting, lifecycleSaving, sunsetPanelOpen, setSunsetPanelOpen, graceDays, setGraceDays, sunsetNotice, setSunsetNotice, redirectUrl, setRedirectUrl, sunsetAllowRemix, setSunsetAllowRemix, setConfirmDeleteOpen, setDeleteForce, lifecycleStatus, sunsetDate, handleSetLifecycle, handleStartSunset, effectiveThumbTag, handleUploadThumbnail, handleDeleteThumbnail, handleUploadOGImage, handleDeleteOGImage } = ctrl;
+  const { slug, tool, isAdmin, onOpenPreview, thumbUploading, thumbDeleting, privateThumbPreview, ogUploading, ogDeleting, lifecycleSaving, sunsetPanelOpen, setSunsetPanelOpen, graceDays, setGraceDays, sunsetNotice, setSunsetNotice, redirectUrl, setRedirectUrl, sunsetAllowRemix, setSunsetAllowRemix, setConfirmDeleteOpen, setDeleteForce, lifecycleStatus, sunsetDate, handleSetLifecycle, handleStartSunset, effectiveThumbTag, handleUploadThumbnail, handleDeleteThumbnail, handleUploadOGImage, handleDeleteOGImage } = ctrl;
   return (
     <>
       <div className="space-y-4">
@@ -64,6 +64,16 @@ export const ToolSettingsSidebar: React.FC<{ ctrl: ToolSettingsPanelController }
                 className="sr-only"
               />
             </label>
+            {onOpenPreview && !tool.has_passcode && (
+              <button
+                type="button"
+                onClick={onOpenPreview}
+                className="t-sm inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]"
+              >
+                <Camera className="h-4 w-4 text-[var(--ink-secondary)]" />
+                重截预览图
+              </button>
+            )}
             {tool.has_custom_thumbnail && (
               <button
                 type="button"

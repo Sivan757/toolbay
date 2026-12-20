@@ -8,10 +8,11 @@ export interface ToolSettingsPanelProps {
   tool: ToolItem;
   isAdmin?: boolean;
   onToolUpdated: (tool: ToolItem, refreshPreview?: boolean) => void;
+  onOpenPreview?: () => void;
   onDeleted: () => void;
 }
 
-export function useToolSettingsPanelController({ slug, tool, isAdmin = false, onToolUpdated, onDeleted }: ToolSettingsPanelProps) {
+export function useToolSettingsPanelController({ slug, tool, isAdmin = false, onToolUpdated, onOpenPreview, onDeleted }: ToolSettingsPanelProps) {
 
   const { notify } = useToast();
 
@@ -298,6 +299,7 @@ export function useToolSettingsPanelController({ slug, tool, isAdmin = false, on
     tool,
     isAdmin,
     onToolUpdated,
+    onOpenPreview,
     onDeleted,
     notify,
     editName,

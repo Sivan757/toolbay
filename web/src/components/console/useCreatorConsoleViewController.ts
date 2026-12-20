@@ -4,7 +4,13 @@ import { buildFeedbackAIPrompt } from '../../feedbackHelpers';
 import type { ConsoleOverview, FeedbackItem, PublicConfig, StudioWorkspaceTab, UserActor, WorkspaceDTO } from '../../types';
 import { useToast } from '../Toast';
 
-export type ConsoleTab = 'apps' | 'tokens' | 'connections' | 'workspace_settings' | 'admin';
+export type ConsoleTab =
+  | 'apps'
+  | 'storage'
+  | 'tokens'
+  | 'connections'
+  | 'workspace_settings'
+  | 'admin';
 
 export interface CreatorConsoleViewProps {
   config: PublicConfig | null;

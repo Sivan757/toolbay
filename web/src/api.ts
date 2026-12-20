@@ -40,6 +40,7 @@ import type {
   WorkspaceDTO,
   WorkspaceMemberDTO,
   WorkspaceRole,
+  WorkspaceStorageResponse,
 } from './types';
 
 export class ApiError extends Error {
@@ -514,6 +515,11 @@ export const api = {
     if (workspace) params.set('workspace_id', workspace);
     return req<ConsoleOverview>(`/api/toolbay/console/overview?${params.toString()}`);
   },
+
+  getWorkspaceStorage: (workspaceIdOrSlug: string) =>
+    req<WorkspaceStorageResponse>(
+      `/api/v2/workspaces/${encodeURIComponent(workspaceIdOrSlug)}/storage`
+    ),
 
   getToolAnalytics: (
     slug: string,

@@ -262,10 +262,6 @@ function StudioShell() {
           setDroppedFile(null);
           setPublishTarget(null);
         }}
-        onSelectMine={() => {
-          router.navigateToView('gallery');
-          void handleScopeChange('mine');
-        }}
         onLogout={() => void handleLogout()}
         onPrefetch={handlePrefetch}
       />

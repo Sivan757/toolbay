@@ -1,19 +1,5 @@
 import React, { Suspense, lazy, useState } from 'react';
-import {
-  ArrowLeft,
-  BarChart3,
-  Bell,
-  Bot,
-  Building2,
-  Code2,
-  Eye,
-  GitBranch,
-  MessageSquare,
-  Monitor,
-  Plus,
-  RefreshCw,
-  Smartphone,
-} from 'lucide-react';
+import { ArrowLeft, BarChart3, Bell, Bot, Building2, Camera, Code2, Eye, GitBranch, MessageSquare, Monitor, Plus, RefreshCw, Smartphone } from 'lucide-react';
 
 import { SpringTabs } from './motion';
 import type { ToolLifecycleStatus } from '../types';
@@ -96,6 +82,8 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
     viewingHistorical,
     pinnedUrl,
     previewUrl,
+    previewIframeRef,
+    thumbCapture,
     handleActivate,
     handleDownloadVersion,
   } = ctrl;
@@ -252,6 +240,19 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
                 >
                   <RefreshCw className="h-4 w-4" />
                 </button>
+                {canManage && !viewingHistorical && !sourceSplitMode && !tool.has_passcode && (
+                  <button
+                    type="button"
+                    disabled={thumbCapture.capturing}
+                    onClick={thumbCapture.captureNow}
+                    title="重截预览图"
+                    aria-label="重截预览图"
+                    className="t-sm inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)] disabled:opacity-50"
+                  >
+                    <Camera className="h-4 w-4" />
+                    <span className="hidden lg:inline">{thumbCapture.capturing ? '截取中' : '重截预览图'}</span>
+                  </button>
+                )}
               </>
             )}
 
@@ -448,9 +449,11 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
           }`}
         >
           <iframe
+            ref={previewIframeRef}
             key={`${previewUrl}-${iframeKey}`}
             src={previewUrl}
             title={tool.name}
+            onLoad={thumbCapture.handleIframeLoad}
             sandbox="allow-scripts allow-forms allow-downloads allow-popups allow-modals"
             className={
               viewport === 'mobile'
@@ -572,6 +575,10 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
                 if (refreshPreview) {
                   setIframeKey((k) => k + 1);
                 }
+              }}
+              onOpenPreview={() => {
+                setPreviewVersion(tool.active_version);
+                setTab('preview');
               }}
               onDeleted={onDeleted}
             />

@@ -6,12 +6,12 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { useToast } from './Toast';
 
 const TOKEN_SCOPE_OPTIONS = [
-  { value: 'deploy', label: 'deploy · 发布与切换版本' },
-  { value: 'read', label: 'read · 读取应用与契约' },
-  { value: 'data:read', label: 'data:read · 读取数据表与 KV' },
-  { value: 'data:write', label: 'data:write · 写入数据表与 KV' },
-  { value: 'analytics:read', label: 'analytics:read · 读取流量统计' },
-  { value: 'delete', label: 'delete · 删除与下线操作' },
+  { value: 'deploy', desc: '发布' },
+  { value: 'read', desc: '读取' },
+  { value: 'data:read', desc: '读数据' },
+  { value: 'data:write', desc: '写数据' },
+  { value: 'analytics:read', desc: '统计' },
+  { value: 'delete', desc: '删除' },
 ] as const;
 
 interface TokensPanelProps {
@@ -154,11 +154,10 @@ export const TokensPanel: React.FC<TokensPanelProps> = ({ activeWorkspace, works
           <div>
             <h2 className="t-heading flex items-center gap-2">
               <KeyRound className="h-4 w-4 text-[var(--accent)]" />
-              创建受限 API 令牌（支持工作空间、单应用与最小权限隔离）
+              创建令牌
             </h2>
             <p className="t-sm mt-1 text-[var(--ink-secondary)]">
-              适用于 CI/CD 自动部署、Cursor/Claude Per-App MCP 接入与脚本自动化；本地 CLI 交互推荐直接使用{' '}
-              <span className="t-mono">toolbay login</span> 浏览器授权。
+              按空间、应用与权限隔离。本地交互推荐 <span className="t-mono">toolbay login</span>。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -167,21 +166,21 @@ export const TokensPanel: React.FC<TokensPanelProps> = ({ activeWorkspace, works
               onClick={() => applyPreset('workspace_ci')}
               className="t-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 font-medium text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
             >
-              预设：当前空间 CI 发布
+              CI 发布
             </button>
             <button
               type="button"
               onClick={() => applyPreset('app_data')}
               className="t-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 font-medium text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
             >
-              预设：MCP 数据读写
+              MCP 读写
             </button>
             <button
               type="button"
               onClick={() => applyPreset('full')}
               className="t-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 font-medium text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
             >
-              预设：全权限令牌
+              全权限
             </button>
           </div>
         </div>
@@ -190,30 +189,30 @@ export const TokensPanel: React.FC<TokensPanelProps> = ({ activeWorkspace, works
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <div>
               <label className="t-sm mb-1.5 block font-medium text-[var(--ink-primary)]">
-                令牌名称
+                名称
               </label>
               <input
                 required
                 value={tokenName}
                 onChange={(e) => setTokenName(e.target.value)}
-                placeholder="例如：github-actions-deploy"
+                placeholder="github-actions"
                 className="t-body w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 focus:border-[var(--accent)] focus:bg-[var(--bg-surface)] focus:outline-none"
               />
             </div>
 
             <div>
               <label className="t-sm mb-1.5 block font-medium text-[var(--ink-primary)]">
-                工作空间边界（可选）
+                空间
               </label>
               <select
                 value={workspaceId}
                 onChange={(e) => setWorkspaceId(e.target.value)}
                 className="t-body w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 focus:border-[var(--accent)] focus:bg-[var(--bg-surface)] focus:outline-none"
               >
-                <option value="">不限定空间（访问我可管理的全部空间）</option>
+                <option value="">全部空间</option>
                 {workspaces.map((ws) => (
                   <option key={ws.id} value={ws.id}>
-                    仅限空间：{ws.name} ({ws.slug})
+                    {ws.name} ({ws.slug})
                   </option>
                 ))}
               </select>
@@ -221,12 +220,12 @@ export const TokensPanel: React.FC<TokensPanelProps> = ({ activeWorkspace, works
 
             <div>
               <label className="t-sm mb-1.5 block font-medium text-[var(--ink-primary)]">
-                限定应用 Slug（可选，多个逗号分隔）
+                限定应用
               </label>
               <input
                 value={slugsRaw}
                 onChange={(e) => setSlugsRaw(e.target.value)}
-                placeholder="留空不限应用，如 meal, kanban"
+                placeholder="留空不限，如 meal, kanban"
                 className="t-body t-mono w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 focus:border-[var(--accent)] focus:bg-[var(--bg-surface)] focus:outline-none"
               />
             </div>
@@ -234,7 +233,7 @@ export const TokensPanel: React.FC<TokensPanelProps> = ({ activeWorkspace, works
 
           {candidateTools.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="t-sm text-[var(--ink-muted)]">快速点选应用：</span>
+              <span className="t-sm text-[var(--ink-muted)]">应用：</span>
               {candidateTools.slice(0, 10).map((t) => {
                 const active = parsedSlugs.includes(t.slug);
                 return (
@@ -257,7 +256,7 @@ export const TokensPanel: React.FC<TokensPanelProps> = ({ activeWorkspace, works
 
           <div>
             <div className="t-sm mb-2 font-medium text-[var(--ink-primary)]">
-              权限范围（不勾选则默认授予全部权限）
+              权限 <span className="font-normal text-[var(--ink-muted)]">（留空即全权限）</span>
             </div>
             <div className="flex flex-wrap gap-2">
               {TOKEN_SCOPE_OPTIONS.map((opt) => {
@@ -265,7 +264,7 @@ export const TokensPanel: React.FC<TokensPanelProps> = ({ activeWorkspace, works
                 return (
                   <label
                     key={opt.value}
-                    className={`t-sm inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 transition-colors ease-studio ${
+                    className={`t-sm inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 transition-colors ease-studio ${
                       checked
                         ? 'border-[var(--accent)] bg-[var(--accent-soft)] font-medium text-[var(--accent)]'
                         : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]'
@@ -276,7 +275,8 @@ export const TokensPanel: React.FC<TokensPanelProps> = ({ activeWorkspace, works
                       checked={checked}
                       onChange={() => toggleScope(opt.value)}
                     />
-                    <span className="t-mono">{opt.label}</span>
+                    <span className="t-mono">{opt.value}</span>
+                    <span className="text-[var(--ink-muted)]">{opt.desc}</span>
                   </label>
                 );
               })}
@@ -290,7 +290,7 @@ export const TokensPanel: React.FC<TokensPanelProps> = ({ activeWorkspace, works
               className="t-sm inline-flex items-center gap-1.5 rounded-lg bg-[var(--ink-primary)] px-4 py-2 font-medium text-white transition-opacity ease-studio hover:opacity-90 disabled:opacity-45"
             >
               <Plus className="h-4 w-4" />
-              {creating ? '生成中...' : '生成 API 令牌'}
+              {creating ? '生成中...' : '生成令牌'}
             </button>
           </div>
         </form>
@@ -338,10 +338,7 @@ export const TokensPanel: React.FC<TokensPanelProps> = ({ activeWorkspace, works
       <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="t-heading">已授权 CLI 设备与 API 令牌 ({tokens.length})</h2>
-            <p className="t-sm mt-0.5 text-[var(--ink-secondary)]">
-              包含通过浏览器 OAuth2 登录的本地 CLI 设备，以及上方手动签发的受限自动化令牌
-            </p>
+            <h2 className="t-heading">已授权设备与令牌 ({tokens.length})</h2>
           </div>
           <button
             type="button"

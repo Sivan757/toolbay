@@ -5,6 +5,7 @@ import {
   Bot,
   Building2,
   Check,
+  HardDrive,
   KeyRound,
   Layers,
   LogIn,
@@ -95,8 +96,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         {
           id: 'nav-console-apps',
           section: '快捷操作与导航',
-          title: '打开开发者工作台 · 应用与数据',
-          keywords: 'console overview apps 工作台 总览 反馈 流量',
+          title: '工作台 · 应用',
+          keywords: 'console overview apps 工作台 应用 总览 反馈 流量',
           icon: <Layers className="h-4 w-4 text-[var(--ink-secondary)]" />,
           onRun: () => {
             onClose();
@@ -104,9 +105,20 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           },
         },
         {
+          id: 'nav-console-storage',
+          section: '快捷操作与导航',
+          title: '工作台 · 存储',
+          keywords: 'storage quota cas blob kv 存储 配额 空间 占用',
+          icon: <HardDrive className="h-4 w-4 text-[var(--ink-secondary)]" />,
+          onRun: () => {
+            onClose();
+            onOpenConsoleTab('storage');
+          },
+        },
+        {
           id: 'nav-console-tokens',
           section: '快捷操作与导航',
-          title: '管理凭证与受限 API 令牌',
+          title: '工作台 · 令牌',
           keywords: 'token api key cli oauth 令牌 凭证 密钥 授权',
           icon: <KeyRound className="h-4 w-4 text-[var(--ink-secondary)]" />,
           onRun: () => {
@@ -117,7 +129,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         {
           id: 'nav-console-connections',
           section: '快捷操作与导航',
-          title: '管理通知通道（飞书群机器人 / Webhook）',
+          title: '工作台 · 通知',
           keywords: 'connections feishu webhook 飞书 通知 通道',
           icon: <Bell className="h-4 w-4 text-[var(--ink-secondary)]" />,
           onRun: () => {
@@ -128,7 +140,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         {
           id: 'nav-console-workspace',
           section: '快捷操作与导航',
-          title: '工作空间与团队成员设置',
+          title: '工作台 · 成员',
           keywords: 'workspace members team 空间 团队 成员 权限',
           icon: <Users className="h-4 w-4 text-[var(--ink-secondary)]" />,
           onRun: () => {
@@ -142,7 +154,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         items.push({
           id: 'nav-console-admin',
           section: '快捷操作与导航',
-          title: '打开平台管理中心（OIDC / 全局配额 / CAS 运维）',
+          title: '管理后台',
           keywords: 'admin oidc quota cas 管理员 平台 运维 配额',
           icon: <Shield className="h-4 w-4 text-[var(--accent)]" />,
           onRun: () => {
@@ -281,6 +293,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       className="tb-animate-fade-in fixed inset-0 z-[95] flex items-start justify-center bg-black/25 px-4 pt-[12vh] backdrop-blur-[2px]"
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="快速跳转命令面板"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={handleKeyDown}
         className="tb-animate-dialog-in w-full max-w-xl overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl"

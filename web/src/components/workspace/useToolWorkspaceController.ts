@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, buildPreviewURL, buildToolURL } from '../../api';
+import { useAutoThumbnailCapture } from '../useAutoThumbnailCapture';
 import { useToast } from '../Toast';
 import type { PublicConfig, StudioWorkspaceTab, ToolItem, VersionItem } from '../../types';
 
@@ -92,6 +93,7 @@ export function useToolWorkspaceController({
   const [openFeedbackCount, setOpenFeedbackCount] = useState<number>(0);
   const [viewport, setViewport] = useState<'desktop' | 'mobile'>('desktop');
   const [iframeKey, setIframeKey] = useState(0);
+  const previewIframeRef = useRef<HTMLIFrameElement | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [downloadingVersion, setDownloadingVersion] = useState<number | null>(null);
@@ -155,6 +157,24 @@ export function useToolWorkspaceController({
       previewToken
     );
   }, [tool, previewVersion, viewingHistorical, config, slug, previewToken]);
+
+  const handleManualCaptureResult = useCallback(
+    (ok: boolean, message: string) => {
+      notify(message, ok ? 'success' : 'info');
+    },
+    [notify]
+  );
+
+  const thumbCapture = useAutoThumbnailCapture({
+    iframeRef: previewIframeRef,
+    tool,
+    previewUrl,
+    isLoggedIn,
+    canManage,
+    enabled: tab === 'preview' && !viewingHistorical,
+    onCaptured: (nextTool) => setTool(nextTool),
+    onManualResult: handleManualCaptureResult,
+  });
 
   const handleActivate = async (v: number) => {
     try {
@@ -227,6 +247,8 @@ export function useToolWorkspaceController({
     viewingHistorical,
     pinnedUrl,
     previewUrl,
+    previewIframeRef,
+    thumbCapture,
     handleActivate,
     handleDownloadVersion,
   };

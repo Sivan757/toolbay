@@ -317,10 +317,10 @@ export const WorkspaceSettingsView: React.FC<WorkspaceSettingsViewProps> = ({
           <div className="min-w-0">
             <h2 className="t-heading flex items-center gap-2">
               <Users className="h-4 w-4 text-[var(--ink-secondary)]" />
-              <span>空间成员与权限 ({members.length})</span>
+              <span>成员 ({members.length})</span>
             </h2>
             <p className="t-sm mt-1 text-[var(--ink-secondary)]">
-              所有者管理全部权限；管理员可增删成员与管理空间通知通道；开发者可发布微应用并配置通知规则；只读成员仅可查看应用与投递日志
+              所有者管理全部 · 管理员管理成员与通道 · 开发者发布与配置 · 只读仅查看
             </p>
           </div>
           <button
