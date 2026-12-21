@@ -52,6 +52,8 @@ var (
 		"action.executed":  {},
 		"feedback.created": {},
 		"tool.published":   {},
+		"job.succeeded":    {},
+		"job.failed":       {},
 		"*":                {},
 	}
 

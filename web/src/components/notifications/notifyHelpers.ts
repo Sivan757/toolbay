@@ -34,6 +34,8 @@ export const EVENT_OPTIONS = [
   { value: 'action.executed', label: '执行应用动作 (action.executed)' },
   { value: 'feedback.created', label: '收到新反馈 (feedback.created)' },
   { value: 'tool.published', label: '发布新版本 (tool.published)' },
+  { value: 'job.succeeded', label: '定时脚本成功 (job.succeeded)' },
+  { value: 'job.failed', label: '定时脚本失败 (job.failed)' },
   { value: '*', label: '全部事件 (*)' },
 ] as const;
 

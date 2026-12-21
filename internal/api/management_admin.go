@@ -23,12 +23,17 @@ func registerManagementAdminRoutes(
 ) {
 	adminGroup.GET("/settings", func(e *core.RequestEvent) error {
 		settings := svc.GetRuntimeSettings()
+		privHosts := settings.JobsPrivateHostAllowlist
+		if privHosts == nil {
+			privHosts = []string{}
+		}
 		return e.JSON(http.StatusOK, map[string]any{
-			"require_invite":       settings.RequireInvite,
-			"default_max_tools":    settings.DefaultMaxTools,
-			"default_max_versions": settings.DefaultMaxVersions,
-			"turnstile_enabled":    antiSpam.TurnstileEnabled(),
-			"turnstile_site_key":   antiSpam.TurnstileSiteKey(),
+			"require_invite":              settings.RequireInvite,
+			"default_max_tools":           settings.DefaultMaxTools,
+			"default_max_versions":        settings.DefaultMaxVersions,
+			"jobs_private_host_allowlist": privHosts,
+			"turnstile_enabled":           antiSpam.TurnstileEnabled(),
+			"turnstile_site_key":          antiSpam.TurnstileSiteKey(),
 		})
 	})
 
@@ -41,12 +46,17 @@ func registerManagementAdminRoutes(
 		if err != nil {
 			return e.BadRequestError(err.Error(), err)
 		}
+		privHosts := settings.JobsPrivateHostAllowlist
+		if privHosts == nil {
+			privHosts = []string{}
+		}
 		return e.JSON(http.StatusOK, map[string]any{
-			"require_invite":       settings.RequireInvite,
-			"default_max_tools":    settings.DefaultMaxTools,
-			"default_max_versions": settings.DefaultMaxVersions,
-			"turnstile_enabled":    antiSpam.TurnstileEnabled(),
-			"turnstile_site_key":   antiSpam.TurnstileSiteKey(),
+			"require_invite":              settings.RequireInvite,
+			"default_max_tools":           settings.DefaultMaxTools,
+			"default_max_versions":        settings.DefaultMaxVersions,
+			"jobs_private_host_allowlist": privHosts,
+			"turnstile_enabled":           antiSpam.TurnstileEnabled(),
+			"turnstile_site_key":          antiSpam.TurnstileSiteKey(),
 		})
 	})
 

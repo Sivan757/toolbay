@@ -65,6 +65,12 @@ var topicSpecs = []TopicSpec{
 		When:  "Exposing toolbay.api.json actions, OpenAPI 3.1, /mcp/{slug}, filtered queries, 409 locks, or webhooks",
 	},
 	{
+		ID:    "jobs",
+		File:  "references/jobs.md",
+		Title: "Sandboxed Scheduled Jobs (Wasm/QuickJS)",
+		When:  "Registering, testing, or managing sandboxed scheduled JS sync scripts with hard memory limits, allowed_hosts, secrets, and toolbay job CLI",
+	},
+	{
 		ID:    "ops-lifecycle-stack",
 		File:  "references/ops-lifecycle-stack.md",
 		Title: "Operations, Lifecycle, Feedback Loop & Self-Hosting",

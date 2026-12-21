@@ -780,6 +780,57 @@ export class ToolBayClient {
     );
   }
 
+  listJobs(slug) {
+    return this.request(`/api/toolbay/tools/${encodeURIComponent(slug)}/jobs`);
+  }
+
+  getJob(slug, id) {
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/jobs/${encodeURIComponent(id)}`
+    );
+  }
+
+  createJob(slug, payload) {
+    return this.request(`/api/toolbay/tools/${encodeURIComponent(slug)}/jobs`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  updateJob(slug, id, patch) {
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/jobs/${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      }
+    );
+  }
+
+  deleteJob(slug, id) {
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/jobs/${encodeURIComponent(id)}`,
+      { method: 'DELETE' }
+    );
+  }
+
+  runJob(slug, id, dryRun = false) {
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/jobs/${encodeURIComponent(id)}/run`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ dry_run: Boolean(dryRun) }),
+      }
+    );
+  }
+
+  listJobRuns(slug, id, limit = 20) {
+    const qs = Number.isInteger(limit) && limit > 0 ? `?limit=${encodeURIComponent(limit)}` : '';
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/jobs/${encodeURIComponent(id)}/runs${qs}`
+    );
+  }
+
   getAdminSystem() {
     return this.request('/api/toolbay/admin/system');
   }

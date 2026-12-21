@@ -80,7 +80,7 @@ func TestSkillReferenceAndManifestEndpoints(t *testing.T) {
 	if err := json.Unmarshal(recMan.Body.Bytes(), &manifest); err != nil {
 		t.Fatalf("decode manifest.json: %v", err)
 	}
-	if !manifest.Bootstrap || manifest.Version != config.AppVersion || len(manifest.Topics) != 4 {
+	if !manifest.Bootstrap || manifest.Version != config.AppVersion || len(manifest.Topics) != 5 {
 		t.Fatalf("unexpected manifest payload: %+v", manifest)
 	}
 	if manifest.EntryURL != "https://custom.toolbay.test/skills/toolbay/SKILL.md" {

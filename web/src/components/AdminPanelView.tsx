@@ -11,7 +11,7 @@ import { AdminWorkspacesUsersSection } from './admin/AdminWorkspacesUsersSection
 
 export const AdminPanelView: React.FC = () => {
   const ctrl = useAdminPanelViewController();
-  const { sectionTab, setSectionTab, loading, error, systemStats, refreshingSystem, gcConfirmOpen, setGcConfirmOpen, runningGC, downloadingBackup, settings, requireInvite, setRequireInvite, defaultMaxTools, setDefaultMaxTools, defaultMaxVersions, setDefaultMaxVersions, savingSettings, deleteTarget, setDeleteTarget, deletingInvite, allWorkspaces, users, loadAll, refreshSystemStats, handleRunGC, handleDownloadBackup, handleSaveSettings, handleDeleteInvite } = ctrl;
+  const { sectionTab, setSectionTab, loading, error, systemStats, refreshingSystem, gcConfirmOpen, setGcConfirmOpen, runningGC, downloadingBackup, settings, requireInvite, setRequireInvite, defaultMaxTools, setDefaultMaxTools, defaultMaxVersions, setDefaultMaxVersions, jobsPrivateHosts, setJobsPrivateHosts, savingSettings, deleteTarget, setDeleteTarget, deletingInvite, allWorkspaces, users, loadAll, refreshSystemStats, handleRunGC, handleDownloadBackup, handleSaveSettings, handleDeleteInvite } = ctrl;
   if (loading) {
     return (
       <div className="mt-6 space-y-6">
@@ -275,6 +275,22 @@ export const AdminPanelView: React.FC = () => {
                 超出后自动清理最旧的非线上版本（-1 表示不限）
               </p>
             </div>
+          </div>
+
+          <div>
+            <label className="t-sm mb-1.5 block font-medium text-[var(--ink-primary)]">
+              定时脚本内网主机白名单（动态生效，无需重启）
+            </label>
+            <input
+              type="text"
+              value={jobsPrivateHosts}
+              onChange={(e) => setJobsPrivateHosts(e.target.value)}
+              placeholder="例如：zealwon.internal, meal.corp.local（逗号分隔精确域名，留空拦截全部内网地址）"
+              className="t-sm t-mono w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
+            />
+            <p className="t-sm mt-1 text-[var(--ink-muted)]">
+              公网 HTTPS 域名在各任务里声明即可直接访问；此处仅用于放行需要访问公司内网/私网 IP 的精确主机名。
+            </p>
           </div>
 
           <div className="flex items-center justify-end">

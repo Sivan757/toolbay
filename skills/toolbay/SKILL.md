@@ -42,6 +42,7 @@ Return `sandbox_url` directly to the user.
 | `install-and-auth` | Install, OAuth2/OIDC/Feishu login, upgrade, tokens | [install-and-auth.md](references/install-and-auth.md) | `https://toolbay.kapukapu.cn/skills/toolbay/references/install-and-auth.md`<br>`toolbay skill show install-and-auth` |
 | `sdk-and-app` | Stacks, `toolbay.json`, `window.ToolBay`, Wasm/COOP-COEP, quotas, SEO, thumbnails | [sdk-and-app.md](references/sdk-and-app.md) | `https://toolbay.kapukapu.cn/skills/toolbay/references/sdk-and-app.md`<br>`toolbay skill show sdk-and-app` |
 | `api-mcp-webhooks` | `toolbay.api.json`, OpenAPI 3.1, `/mcp/{slug}`, `conn` + `notify`, HMAC `generic_webhook` | [api-mcp-webhooks.md](references/api-mcp-webhooks.md) | `https://toolbay.kapukapu.cn/skills/toolbay/references/api-mcp-webhooks.md`<br>`toolbay skill show api-mcp-webhooks` |
+| `jobs` | Sandboxed Wasm/QuickJS scheduled sync scripts (`ctx.*`), `allowed_hosts`, secrets, `toolbay job` | [jobs.md](references/jobs.md) | `https://toolbay.kapukapu.cn/skills/toolbay/references/jobs.md`<br>`toolbay skill show jobs` |
 | `ops-lifecycle-stack` | Workspaces, `ws storage`/quotas, ACLs, `data query`, feedback, sunset, `admin`, `stack` | [ops-lifecycle-stack.md](references/ops-lifecycle-stack.md) | `https://toolbay.kapukapu.cn/skills/toolbay/references/ops-lifecycle-stack.md`<br>`toolbay skill show ops-lifecycle-stack` |
 
 ## 4. Truncation Guard

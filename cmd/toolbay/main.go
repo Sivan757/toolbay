@@ -20,6 +20,7 @@ import (
 	"github.com/Sivan757/toolbay/internal/cas"
 	"github.com/Sivan757/toolbay/internal/config"
 	"github.com/Sivan757/toolbay/internal/events"
+	"github.com/Sivan757/toolbay/internal/jobs"
 	"github.com/Sivan757/toolbay/internal/mcp"
 	"github.com/Sivan757/toolbay/internal/notify"
 	"github.com/Sivan757/toolbay/internal/schema"
@@ -65,6 +66,7 @@ func main() {
 	var (
 		sandboxSrv *http.Server
 		notifySvc  *notify.Service
+		jobsSvc    *jobs.Service
 	)
 
 	app.OnBootstrap().BindFunc(func(e *core.BootstrapEvent) error {
@@ -96,13 +98,31 @@ func main() {
 			Access:               svc,
 			ToolURLBuilder:       urlResolver.ToolURL,
 		})
+		jobsSvc = jobs.NewService(app, jobs.ServiceOptions{
+			Secret:               cfg.Secret,
+			Enabled:              cfg.JobsEnabled,
+			MinIntervalMinutes:   cfg.JobsMinIntervalMinutes,
+			MaxConcurrent:        cfg.JobsMaxConcurrent,
+			MaxMemoryMB:          cfg.JobsMaxMemoryMB,
+			MaxTimeoutSeconds:    cfg.JobsMaxTimeoutSeconds,
+			MaxPerTool:           cfg.JobsMaxPerTool,
+			TickInterval:                 time.Duration(cfg.JobsTickSeconds) * time.Second,
+			PrivateHostAllowlistProvider: svc.GetJobsPrivateHostAllowlist,
+			Access:                       svc,
+			Data:                 svc,
+			EventEmitter:         svc.PublishDomainEvent,
+		})
 		svc.EventBus().Subscribe(func(ev events.Event) {
 			notifySvc.EmitEvent(ev.ToolID, ev.ToolSlug, ev.Name, ev.Data)
 		})
-		svc.SetToolDeleteHook(notifySvc.DeleteToolNotifications)
+		svc.SetToolDeleteHook(func(toolID string) {
+			notifySvc.DeleteToolNotifications(toolID)
+			jobsSvc.DeleteToolJobs(toolID)
+		})
 
 		api.RegisterManagementRoutes(se.Router, svc, authProvider, signer, cfg)
 		api.RegisterNotificationRoutes(se.Router, notifySvc, authProvider, svc)
+		api.RegisterJobsRoutes(se.Router, jobsSvc, authProvider, svc)
 		api.RegisterStudioSEORoutes(se.Router, svc, cfg)
 		mcp.RegisterMCPRoutes(se.Router, svc, authProvider, cfg)
 
@@ -187,11 +207,17 @@ func main() {
 		if notifySvc != nil {
 			notifySvc.Start(context.Background())
 		}
+		if jobsSvc != nil {
+			jobsSvc.Start(context.Background())
+		}
 
 		return se.Next()
 	})
 
 	app.OnTerminate().BindFunc(func(te *core.TerminateEvent) error {
+		if jobsSvc != nil {
+			jobsSvc.Stop()
+		}
 		if notifySvc != nil {
 			notifySvc.Stop()
 		}

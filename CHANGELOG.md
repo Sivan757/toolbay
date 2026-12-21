@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [Unreleased]
+
+### English
+
+#### Added
+- **Sandboxed Scheduled Jobs (`wazero` + QuickJS WebAssembly)**:
+  - Added pure-Go, zero-CGO `internal/jobs` runtime executing user JavaScript sync scripts inside fresh `wazero` + embedded MIT-licensed `qjs.wasm` instances with hard Wasm linear memory page caps (`32 MiB` default, `<= 64 MiB` total at `2` concurrency), hard context-cancellation timeouts (`60s` default / `120s` max), and zero WASI filesystem, environment, or OS process access.
+  - Added `tb_jobs` and `tb_job_runs` collections (`internal/schema/schema_jobs.go`, migration v14), AES-256-GCM encrypted secrets with automatic log redaction, minimum cron interval validation (`>= 15m`), per-job overlap mutex, `30s` manual run cooldown, app-style `allowed_hosts` outbound HTTP allowlist with `netguard` SSRF protection and per-run ephemeral `CookieJar`, and live DB-backed admin `jobs_private_host_allowlist` setting (`tb_settings` + `PATCH /api/toolbay/admin/settings` + Admin UI).
+  - Added `job.succeeded` / `job.failed` domain events in `internal/notify/service.go`, cascade deletion hooks, lifecycle read-only guards, `/api/toolbay/tools/{slug}/jobs...` REST endpoints (`internal/api/management_jobs.go`), Studio `ToolJobsPanel.tsx` tab (with one-click host extraction and Pinhaofan sync template), `toolbay job|jobs` CLI commands (`toolbay-cli@0.13.0`), and a dedicated `skills/toolbay/references/jobs.md` skill reference.
+
+### 中文
+
+#### 新增
+- **平台级受控定时脚本（`wazero` + QuickJS WebAssembly）**：
+  - 新增纯 Go 零 CGO 的 `internal/jobs` 执行引擎，在每次独立创建的 `wazero` + 内嵌 MIT 许可 `qjs.wasm` 实例中运行用户 JavaScript 同步脚本；通过 Wasm 线性内存页硬上限（默认 `32 MiB`，全局并发 `2` 锁死峰值 `<= 64 MiB`）与 `WithCloseOnContextDone` 超时硬中断（默认 `60s`、上限 `120s`）隔离异常脚本，彻底不挂载文件系统、环境变量或进程执行权限。
+  - 新增 `tb_jobs` 与 `tb_job_runs` 集合（`internal/schema/schema_jobs.go`，迁移 v14）、AES-256-GCM 密钥托管与日志自动脱敏、最小 Cron 间隔校验（`>= 15` 分钟）、同任务重入互斥、`30s` 手动试跑冷却、类 App 权限模式的 `allowed_hosts` 出站域名白名单（叠加 `netguard` SSRF 防护、每跳重定向复核与按次隔离 `CookieJar`）以及后台动态可配的 `jobs_private_host_allowlist`（存储于 `tb_settings`，免重启实时生效）。
+  - 在 `internal/notify/service.go` 新增 `job.succeeded` / `job.failed` 通知事件，接入应用级联删除与只读生命周期跳过保护；新增 `/api/toolbay/tools/{slug}/jobs...` 管理接口、Studio「受控定时脚本」面板（支持一键提取脚本域名与拼好饭同步模板）、`toolbay job|jobs` CLI 命令（`toolbay-cli@0.13.0`）以及独立技能参考 `skills/toolbay/references/jobs.md`。
+
+---
+
 ## [0.11.1] - 2026-12-17
 
 ### English

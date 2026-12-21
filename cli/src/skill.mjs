@@ -32,6 +32,13 @@ export const SKILL_TOPICS = [
     aliases: ['api', 'mcp', 'webhook', 'webhooks', 'openapi', 'notify', 'notifications', 'conn', 'connections', 'cron'],
   },
   {
+    id: 'jobs',
+    file: 'references/jobs.md',
+    title: 'Sandboxed Scheduled Jobs (Wasm/QuickJS)',
+    when: 'Registering, testing, or managing sandboxed scheduled JS sync scripts with hard memory limits, allowed_hosts, secrets, and toolbay job CLI',
+    aliases: ['job', 'jobs', 'schedule', 'scheduler', 'quickjs', 'sync'],
+  },
+  {
     id: 'ops-lifecycle-stack',
     file: 'references/ops-lifecycle-stack.md',
     title: 'Workspaces, Storage, Lifecycle, Feedback Loop & Self-Hosting',

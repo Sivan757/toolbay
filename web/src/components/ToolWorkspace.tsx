@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useState } from 'react';
-import { ArrowLeft, BarChart3, Bell, Bot, Building2, Code2, Eye, GitBranch, MessageSquare, Monitor, Plus, RefreshCw, Smartphone } from 'lucide-react';
+import { ArrowLeft, BarChart3, Bell, Bot, Building2, Code2, Eye, GitBranch, MessageSquare, Monitor, Plus, RefreshCw, Smartphone, Terminal } from 'lucide-react';
 
 import { AppCapabilityBadges } from './AppCapabilityBadges';
 import { SpringTabs } from './motion';
@@ -14,6 +14,7 @@ const loadSharePopover = () => import('./SharePopover');
 const loadToolAnalyticsPanel = () => import('./ToolAnalyticsPanel');
 const loadToolFeedbackPanel = () => import('./ToolFeedbackPanel');
 const loadToolNotificationsPanel = () => import('./ToolNotificationsPanel');
+const loadToolJobsPanel = () => import('./ToolJobsPanel');
 const loadToolVersionsPanel = () => import('./ToolVersionsPanel');
 const loadToolSettingsPanel = () => import('./ToolSettingsPanel');
 const loadLiveSplitSourceEditor = () => import('./workspace/LiveSplitSourceEditor');
@@ -34,6 +35,9 @@ const ToolFeedbackPanel = lazy(() =>
 );
 const ToolNotificationsPanel = lazy(() =>
   loadToolNotificationsPanel().then((m) => ({ default: m.ToolNotificationsPanel }))
+);
+const ToolJobsPanel = lazy(() =>
+  loadToolJobsPanel().then((m) => ({ default: m.ToolJobsPanel }))
 );
 const ToolVersionsPanel = lazy(() =>
   loadToolVersionsPanel().then((m) => ({ default: m.ToolVersionsPanel }))
@@ -349,7 +353,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
                   <SpringTabs
                     layoutId="sub-automation"
                     size="sm"
-                    value={tab === 'notifications' ? 'notifications' : 'api'}
+                    value={tab === 'notifications' || tab === 'jobs' ? tab : 'api'}
                     onChange={(v) => setTab(v)}
                     options={[
                       {
@@ -361,8 +365,13 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
                       },
                       {
                         value: 'notifications',
-                        label: '消息推送与定时任务 (飞书 / Webhook)',
+                        label: '消息推送与提醒',
                         icon: <Bell className="h-3.5 w-3.5" />,
+                      },
+                      {
+                        value: 'jobs',
+                        label: '受控定时脚本',
+                        icon: <Terminal className="h-3.5 w-3.5" />,
                       },
                     ]}
                   />
@@ -533,6 +542,18 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
               tool={tool}
               config={config}
               onOpenConnections={onOpenConsoleConnections}
+            />
+          </Suspense>
+        </div>
+      )}
+
+      {tab === 'jobs' && canManage && (
+        <div key="tab-jobs" className="tb-animate-slide-up">
+          <Suspense fallback={<PanelSuspenseFallback label="正在加载受控定时脚本..." />}>
+            <ToolJobsPanel
+              slug={slug}
+              tool={tool}
+              onOpenNotifications={() => setTab('notifications')}
             />
           </Suspense>
         </div>

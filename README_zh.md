@@ -300,6 +300,15 @@ ToolBay 同时提供全局 Streamable HTTP MCP 端点 `/mcp`（覆盖读写与 A
 | `TOOLBAY_DISABLE_PASSWORD_LOGIN` | `false` | 设为 `true` 时前端隐藏普通邮箱密码表单，仅展示 OIDC 登录按钮。 |
 | `TOOLBAY_SESSION_TTL_HOURS` | `168` | Studio Session JWT 有效期（小时，默认 7 天）。 |
 | `TOOLBAY_NOTIFY_TICK_SECONDS` | `15` | 定时通知 Cron 调度轮询周期（秒，范围 `5..60`）。 |
+| `TOOLBAY_JOBS_ENABLED` | `true` | 是否启用平台级受控定时脚本（`wazero` + QuickJS WebAssembly 硬内存隔离）。 |
+| `TOOLBAY_JOBS_MIN_INTERVAL_MINUTES` | `15` | 定时脚本相邻触发的最小允许间隔（分钟）。 |
+| `TOOLBAY_JOBS_MAX_CONCURRENT` | `2` | 全局最大并发执行任务数（`1..8`）。 |
+| `TOOLBAY_JOBS_MAX_MEMORY_MB` | `32` | 单次执行 Wasm 线性内存硬上限（MiB，`16..256`）。 |
+| `TOOLBAY_JOBS_MAX_TIMEOUT_SECONDS` | `120` | 单次执行硬超时上限（秒，`10..300`，默认 `60`）。 |
+| `TOOLBAY_JOBS_MAX_PER_TOOL` | `3` | 单个微应用最多创建的定时脚本数（`1..20`）。 |
+| `TOOLBAY_JOBS_TICK_SECONDS` | `15` | 定时脚本 Cron 调度轮询间隔（秒，范围 `5..60`）。 |
+
+> 定时脚本的内网主机白名单（`jobs_private_host_allowlist`）直接在**「管理后台 → 平台设置」**动态维护（`PATCH /api/toolbay/admin/settings`），实时生效且无需重启服务。
 
 ---
 

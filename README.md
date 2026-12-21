@@ -300,6 +300,15 @@ All settings are configured via environment variables (see [`internal/config/con
 | `TOOLBAY_DISABLE_PASSWORD_LOGIN` | `false` | Hide standard email/password form in Studio UI and show only OIDC login buttons. |
 | `TOOLBAY_SESSION_TTL_HOURS` | `168` | Studio Session JWT lifetime in hours (default 7 days). |
 | `TOOLBAY_NOTIFY_TICK_SECONDS` | `15` | Cron notification scheduler polling interval in seconds (`5..60`). |
+| `TOOLBAY_JOBS_ENABLED` | `true` | Enable sandboxed scheduled JS jobs (`wazero` + QuickJS WebAssembly). |
+| `TOOLBAY_JOBS_MIN_INTERVAL_MINUTES` | `15` | Minimum allowed interval between consecutive cron triggers. |
+| `TOOLBAY_JOBS_MAX_CONCURRENT` | `2` | Maximum concurrent job executions across the server (`1..8`). |
+| `TOOLBAY_JOBS_MAX_MEMORY_MB` | `32` | Hard Wasm linear memory ceiling per job run in MiB (`16..256`). |
+| `TOOLBAY_JOBS_MAX_TIMEOUT_SECONDS` | `120` | Hard timeout ceiling per job run in seconds (`10..300`; default `60`). |
+| `TOOLBAY_JOBS_MAX_PER_TOOL` | `3` | Maximum scheduled jobs per micro-app (`1..20`). |
+| `TOOLBAY_JOBS_TICK_SECONDS` | `15` | Scheduled jobs cron polling interval in seconds (`5..60`). |
+
+> Intranet host allowlisting for scheduled jobs (`jobs_private_host_allowlist`) is managed dynamically in **Admin Panel → Platform Settings** (`PATCH /api/toolbay/admin/settings`) without restarting the server.
 
 ---
 

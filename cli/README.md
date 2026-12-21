@@ -141,6 +141,16 @@ toolbay notify test meal <rule-id> --json
 toolbay notify logs meal --rule <rule-id> --limit 20 --json
 toolbay notify toggle meal <rule-id> --disable --json
 toolbay notify rm meal <rule-id> --json
+
+# Sandboxed scheduled JS jobs (Wazero + QuickJS WebAssembly, hard memory & time caps)
+toolbay job ls meal --json
+toolbay job add meal --name "Sync Lunch Orders" --cron "0 15 * * 0,1,3" --tz Asia/Shanghai \
+  --script ./sync_lunch.js --allow-host zealwon.example.com --secret "zealwon_code=<secret>" --json
+toolbay job run meal <job-id> --dry-run --json
+toolbay job logs meal <job-id> --limit 20 --json
+toolbay job update meal <job-id> --allow-host zealwon.example.com --del-secret old_key --json
+toolbay job toggle meal <job-id> --disable --json
+toolbay job rm meal <job-id> --json
 ```
 
 ## Workspaces, Storage, Quotas, Tokens, Blobs & Admin

@@ -30,6 +30,7 @@ const VALID_WORKSPACE_TABS = new Set<StudioWorkspaceTab>([
   'data',
   'api',
   'notifications',
+  'jobs',
   'versions',
   'settings',
 ]);

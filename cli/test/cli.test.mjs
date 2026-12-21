@@ -2033,7 +2033,7 @@ test('CLI skill show/list, whoami version check, and upgrade --dry-run work clea
   const listRes = await runCLI(['skill', 'list', '--offline', '--json']);
   assert.equal(listRes.code, 0, listRes.stderr);
   const manifest = JSON.parse(listRes.stdout);
-  assert.equal(manifest.topics.length, 4);
+  assert.equal(manifest.topics.length, 5);
 
   const whoamiRes = await runCLI(['whoami', '--json']);
   assert.equal(whoamiRes.code, 0, whoamiRes.stderr);
@@ -3215,4 +3215,127 @@ test('toolbay share --cross-origin-isolated and toolbay ws storage match v2 cont
   assert.match(helpRes.stdout, /toolbay init <slug>/);
   assert.match(helpRes.stdout, /toolbay ws\|workspaces storage <ws-slug>/);
   assert.match(helpRes.stdout, /--cross-origin-isolated true\|false/);
+  assert.match(helpRes.stdout, /toolbay job\|jobs ls <slug>/);
+});
+
+test('CLI job ls/add/update/toggle/run/logs/rm and jobs skill topic', async (t) => {
+  const { requests, runCLI } = await withMockCLI(t, (req, res) => {
+    if (req.method === 'GET' && req.url === '/api/toolbay/tools/meal/jobs') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          can_manage: true,
+          items: [
+            {
+              id: 'job_1',
+              name: 'Sync Lunch',
+              enabled: true,
+              cron_expr: '0 15 * * 0,1,3',
+              timezone: 'Asia/Shanghai',
+              last_status: 'ok',
+            },
+          ],
+        })
+      );
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/toolbay/tools/meal/jobs') {
+      res.writeHead(201, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ job: { id: 'job_1', name: req.json.name, next_run_at: '2026-12-23T07:00:00Z' } }));
+      return;
+    }
+    if (req.method === 'PATCH' && req.url === '/api/toolbay/tools/meal/jobs/job_1') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ job: { id: 'job_1', name: req.json.name || 'Sync Lunch', enabled: req.json.enabled ?? true } }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/toolbay/tools/meal/jobs/job_1/run') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          run: {
+            id: 'run_1',
+            status: 'success',
+            dry_run: Boolean(req.json.dry_run),
+            duration_ms: 120,
+            memory_peak_kb: 4096,
+            http_requests: 3,
+            logs: '[15:00:00] [INFO] ok\n',
+            result_json: { ok: ['Alice'] },
+          },
+        })
+      );
+      return;
+    }
+    if (req.method === 'GET' && req.url.startsWith('/api/toolbay/tools/meal/jobs/job_1/runs')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          items: [
+            {
+              id: 'run_1',
+              status: 'success',
+              trigger_source: 'manual',
+              dry_run: true,
+              duration_ms: 120,
+              memory_peak_kb: 4096,
+              http_requests: 3,
+              created: '2026-12-21T07:00:00Z',
+            },
+          ],
+        })
+      );
+      return;
+    }
+    if (req.method === 'DELETE' && req.url === '/api/toolbay/tools/meal/jobs/job_1') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ deleted: true }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  const addRes = await runCLI([
+    'job', 'add', 'meal',
+    '--name', 'Sync Lunch',
+    '--cron', '0 15 * * 0,1,3',
+    '--tz', 'Asia/Shanghai',
+    '--code', 'return { ok: true };',
+    '--allow-host', 'zealwon.example.com',
+    '--secret', 'zealwon_code=s3cr3t',
+    '--json',
+  ]);
+  assert.equal(addRes.code, 0, addRes.stderr);
+  const postReq = requests.find((r) => r.method === 'POST' && r.url.endsWith('/jobs'));
+  assert.deepEqual(postReq.json.allowed_hosts, ['zealwon.example.com']);
+  assert.deepEqual(postReq.json.secrets, { zealwon_code: 's3cr3t' });
+
+  const lsRes = await runCLI(['job', 'ls', 'meal']);
+  assert.equal(lsRes.code, 0, lsRes.stderr);
+  assert.match(lsRes.stdout, /Sync Lunch/);
+
+  const updRes = await runCLI(['job', 'update', 'meal', 'job_1', '--allow-host', 'none', '--del-secret', 'old', '--json']);
+  assert.equal(updRes.code, 0, updRes.stderr);
+  const patchReq = requests.find((r) => r.method === 'PATCH' && r.url.endsWith('/jobs/job_1'));
+  assert.deepEqual(patchReq.json.allowed_hosts, []);
+  assert.deepEqual(patchReq.json.delete_secrets, ['old']);
+
+  const runRes = await runCLI(['job', 'run', 'meal', 'job_1', '--dry-run', '--json']);
+  assert.equal(runRes.code, 0, runRes.stderr);
+  assert.equal(JSON.parse(runRes.stdout).run.dry_run, true);
+
+  const logsRes = await runCLI(['job', 'logs', 'meal', 'job_1', '--limit', '10']);
+  assert.equal(logsRes.code, 0, logsRes.stderr);
+  assert.match(logsRes.stdout, /manual\/dry/);
+
+  const toggleRes = await runCLI(['job', 'toggle', 'meal', 'job_1', '--disable', '--json']);
+  assert.equal(toggleRes.code, 0, toggleRes.stderr);
+
+  const rmRes = await runCLI(['job', 'rm', 'meal', 'job_1', '--json']);
+  assert.equal(rmRes.code, 0, rmRes.stderr);
+  assert.equal(JSON.parse(rmRes.stdout).deleted, true);
+
+  const skillRes = await runCLI(['skill', 'show', 'jobs', '--offline']);
+  assert.equal(skillRes.code, 0, skillRes.stderr);
+  assert.match(skillRes.stdout, /Sandboxed Scheduled Jobs/);
 });

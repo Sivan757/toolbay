@@ -35,6 +35,9 @@ const (
 
 	// MigrationVersionVisitorGrants creates the tb_visitor_grants collection for remembered sandbox visitor consents.
 	MigrationVersionVisitorGrants = 13
+
+	// MigrationVersionScheduledJobs creates tb_jobs and tb_job_runs for sandboxed scheduled jobs.
+	MigrationVersionScheduledJobs = 14
 )
 
 // Migration defines a versioned, idempotent schema or data migration step.

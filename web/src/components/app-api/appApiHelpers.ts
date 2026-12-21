@@ -14,6 +14,8 @@ export const WEBHOOK_EVENT_OPTIONS = [
   { value: 'kv.updated', label: 'kv.updated' },
   { value: 'action.executed', label: 'action.executed' },
   { value: 'feedback.created', label: 'feedback.created' },
+  { value: 'job.succeeded', label: 'job.succeeded' },
+  { value: 'job.failed', label: 'job.failed' },
   { value: '*', label: '*（全部事件）' },
 ] as const;
 

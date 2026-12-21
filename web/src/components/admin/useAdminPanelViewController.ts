@@ -57,6 +57,7 @@ export function useAdminPanelViewController() {
   const [requireInvite, setRequireInvite] = useState(false);
   const [defaultMaxTools, setDefaultMaxTools] = useState('10');
   const [defaultMaxVersions, setDefaultMaxVersions] = useState('10');
+  const [jobsPrivateHosts, setJobsPrivateHosts] = useState('');
   const [savingSettings, setSavingSettings] = useState(false);
 
   // Section 2: Invites
@@ -103,6 +104,7 @@ export function useAdminPanelViewController() {
       setRequireInvite(settingsRes.require_invite);
       setDefaultMaxTools(String(settingsRes.default_max_tools));
       setDefaultMaxVersions(String(settingsRes.default_max_versions));
+      setJobsPrivateHosts((settingsRes.jobs_private_host_allowlist || []).join(', '));
       setInvites(invitesRes.items || []);
       const userItems = usersRes.items || [];
       setUsers(userItems);
@@ -181,15 +183,21 @@ export function useAdminPanelViewController() {
 
     setSavingSettings(true);
     try {
+      const parsedPrivateHosts = jobsPrivateHosts
+        .split(/[,\n]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
       const updated = await api.updateAdminSettings({
         require_invite: requireInvite,
         default_max_tools: Math.trunc(parsedMaxTools),
         default_max_versions: Math.trunc(parsedMaxVersions),
+        jobs_private_host_allowlist: parsedPrivateHosts,
       });
       setSettings(updated);
       setRequireInvite(updated.require_invite);
       setDefaultMaxTools(String(updated.default_max_tools));
       setDefaultMaxVersions(String(updated.default_max_versions));
+      setJobsPrivateHosts((updated.jobs_private_host_allowlist || []).join(', '));
       // Refresh user effective limits after global default changes
       const usersRes = await api.listAdminUsers();
       const userItems = usersRes.items || [];
@@ -328,6 +336,8 @@ export function useAdminPanelViewController() {
     setDefaultMaxTools,
     defaultMaxVersions,
     setDefaultMaxVersions,
+    jobsPrivateHosts,
+    setJobsPrivateHosts,
     savingSettings,
     setSavingSettings,
     invites,

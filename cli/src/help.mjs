@@ -98,6 +98,17 @@ Usage:
   toolbay notify logs <slug> [--rule <rule-id>] [--limit <n>] [--json]
   toolbay notify rm <slug> <rule-id> [--json]
 
+  toolbay job|jobs ls <slug> [--json]
+  toolbay job|jobs add <slug> --name <name> --cron "<5-field>" (--script <file|-> | --code "<js>")
+                       [--tz Asia/Shanghai] [--allow-host <h1,h2>] [--secret K=V]
+                       [--timeout <sec>] [--memory <mb>] [--max-http <n>] [--desc <text>] [--disable] [--json]
+  toolbay job|jobs update <slug> <job-id> [--name <name>] [--cron "<5-field>"] [--script <file|->]
+                          [--allow-host <h1,h2|none>] [--secret K=V] [--del-secret K] [--enable|--disable] [--json]
+  toolbay job|jobs toggle <slug> <job-id> (--enable|--disable|--enabled true|false) [--json]
+  toolbay job|jobs run <slug> <job-id> [--dry-run] [--json]
+  toolbay job|jobs logs <slug> <job-id> [--limit <n>] [--json]
+  toolbay job|jobs rm <slug> <job-id> [--json]
+
   toolbay token ls [--json]
   toolbay token create [--name "..."] [--slug <slug>] [--scope <s1,s2>] [--json]
   toolbay token revoke <id> [--json]

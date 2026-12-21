@@ -46,6 +46,11 @@ import type {
   WorkspaceMemberDTO,
   WorkspaceRole,
   WorkspaceStorageResponse,
+  JobCapabilities,
+  JobDTO,
+  JobRunDTO,
+  CreateJobInput,
+  UpdateJobInput,
 } from './types';
 
 export class ApiError extends Error {
@@ -881,6 +886,7 @@ export const api = {
     require_invite?: boolean;
     default_max_tools?: number;
     default_max_versions?: number;
+    jobs_private_host_allowlist?: string[];
   }) =>
     req<AdminSettings>('/api/toolbay/admin/settings', {
       method: 'PATCH',
@@ -949,6 +955,51 @@ export const api = {
       }
     );
   },
+
+  getJobsCapabilities: (slug: string) =>
+    req<{ capabilities: JobCapabilities }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/jobs/capabilities`
+    ),
+
+  listJobs: (slug: string) =>
+    req<{ items: JobDTO[]; can_manage: boolean; capabilities: JobCapabilities }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/jobs`
+    ),
+
+  createJob: (slug: string, payload: CreateJobInput) =>
+    req<{ job: JobDTO }>(`/api/toolbay/tools/${encodeURIComponent(slug)}/jobs`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateJob: (slug: string, jobId: string, payload: UpdateJobInput) =>
+    req<{ job: JobDTO }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/jobs/${encodeURIComponent(jobId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  deleteJob: (slug: string, jobId: string) =>
+    req<{ deleted: boolean }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/jobs/${encodeURIComponent(jobId)}`,
+      { method: 'DELETE' }
+    ),
+
+  runJob: (slug: string, jobId: string, dryRun = false) =>
+    req<{ run: JobRunDTO }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/jobs/${encodeURIComponent(jobId)}/run`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ dry_run: dryRun }),
+      }
+    ),
+
+  listJobRuns: (slug: string, jobId: string, limit = 20) =>
+    req<{ items: JobRunDTO[] }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/jobs/${encodeURIComponent(jobId)}/runs?limit=${encodeURIComponent(limit)}`
+    ),
 
   downloadAdminBackup: async (): Promise<{ blob: Blob; filename: string }> => {
     const jwt = getStoredJWT();

@@ -83,6 +83,9 @@ func EnsureSchema(app core.App, cfg *config.Config) error {
 	if err := EnsureNotificationSchema(app); err != nil {
 		return err
 	}
+	if err := EnsureJobsSchema(app); err != nil {
+		return err
+	}
 	if _, err := RunMigrations(app, BuiltinSchemaMigrations()); err != nil {
 		return err
 	}
@@ -101,6 +104,9 @@ func EnsureSchema(app core.App, cfg *config.Config) error {
 		return err
 	}
 	if _, err := RunOnce(app, MigrationVersionNormalizeCategories, "20261221_v2_normalize_tool_categories", MigrateNormalizeCategories); err != nil {
+		return err
+	}
+	if _, err := RunOnce(app, MigrationVersionScheduledJobs, "20261221_v2_scheduled_jobs", EnsureJobsSchema); err != nil {
 		return err
 	}
 	if _, err := RunOnce(app, MigrationVersionVisitorGrants, "20261221_v2_visitor_grants", MigrateVisitorGrants); err != nil {

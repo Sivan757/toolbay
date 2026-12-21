@@ -91,9 +91,16 @@ type Config struct {
 	OIDCAdminEmails       []string
 	OIDCAdminRoles        []string
 	OIDCProvidersJSON     string
-	DisablePasswordLogin  bool
-	SessionTTLHours       int
-	NotifyTickSeconds     int
+	DisablePasswordLogin     bool
+	SessionTTLHours          int
+	NotifyTickSeconds        int
+	JobsEnabled              bool
+	JobsMinIntervalMinutes   int
+	JobsMaxConcurrent        int
+	JobsMaxMemoryMB          int
+	JobsMaxTimeoutSeconds    int
+	JobsMaxPerTool         int
+	JobsTickSeconds        int
 }
 
 // Load reads configuration from environment variables and ensures persistent secret setup.
@@ -161,9 +168,16 @@ func Load() (*Config, error) {
 		OIDCAdminEmails:       ParseCSVList(os.Getenv("TOOLBAY_OIDC_ADMIN_EMAILS"), true),
 		OIDCAdminRoles:        ParseCSVList(os.Getenv("TOOLBAY_OIDC_ADMIN_ROLES"), false),
 		OIDCProvidersJSON:     strings.TrimSpace(os.Getenv("TOOLBAY_OIDC_PROVIDERS_JSON")),
-		DisablePasswordLogin:  envBool("TOOLBAY_DISABLE_PASSWORD_LOGIN", false),
-		SessionTTLHours:       envInt("TOOLBAY_SESSION_TTL_HOURS", 168),
-		NotifyTickSeconds:     clampInt(envInt("TOOLBAY_NOTIFY_TICK_SECONDS", 15), 5, 60),
+		DisablePasswordLogin:     envBool("TOOLBAY_DISABLE_PASSWORD_LOGIN", false),
+		SessionTTLHours:          envInt("TOOLBAY_SESSION_TTL_HOURS", 168),
+		NotifyTickSeconds:        clampInt(envInt("TOOLBAY_NOTIFY_TICK_SECONDS", 15), 5, 60),
+		JobsEnabled:              envBool("TOOLBAY_JOBS_ENABLED", true),
+		JobsMinIntervalMinutes:   clampInt(envInt("TOOLBAY_JOBS_MIN_INTERVAL_MINUTES", 15), 1, 1440),
+		JobsMaxConcurrent:        clampInt(envInt("TOOLBAY_JOBS_MAX_CONCURRENT", 2), 1, 8),
+		JobsMaxMemoryMB:          clampInt(envInt("TOOLBAY_JOBS_MAX_MEMORY_MB", 32), 16, 256),
+		JobsMaxTimeoutSeconds:    clampInt(envInt("TOOLBAY_JOBS_MAX_TIMEOUT_SECONDS", 120), 10, 300),
+		JobsMaxPerTool:         clampInt(envInt("TOOLBAY_JOBS_MAX_PER_TOOL", 3), 1, 20),
+		JobsTickSeconds:        clampInt(envInt("TOOLBAY_JOBS_TICK_SECONDS", 15), 5, 60),
 	}, nil
 }
 

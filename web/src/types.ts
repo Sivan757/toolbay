@@ -5,6 +5,7 @@ export type StudioWorkspaceTab =
   | 'data'
   | 'api'
   | 'notifications'
+  | 'jobs'
   | 'versions'
   | 'settings';
 
@@ -366,6 +367,7 @@ export interface AdminSettings {
   require_invite: boolean;
   default_max_tools: number;
   default_max_versions: number;
+  jobs_private_host_allowlist?: string[];
   turnstile_enabled: boolean;
   turnstile_site_key: string;
 }
@@ -811,4 +813,99 @@ export interface WorkspaceStorageResponse {
   quotas: WorkspaceStorageQuotas;
   apps: WorkspaceStorageAppItem[];
   bindings: WorkspaceStorageBindings;
+}
+
+export type JobLastStatus = 'ok' | 'error' | 'timeout' | 'oom' | 'skipped' | '';
+export type JobRunStatus = 'running' | 'success' | 'failed' | 'timeout' | 'oom' | 'skipped';
+
+export interface JobCapabilities {
+  enabled: boolean;
+  min_interval_minutes: number;
+  max_concurrent: number;
+  max_memory_mb: number;
+  default_timeout_seconds: number;
+  max_timeout_seconds: number;
+  max_per_tool: number;
+  max_allowed_hosts: number;
+  max_secrets_per_job: number;
+  max_script_bytes: number;
+  max_http_requests: number;
+  manual_run_cooldown_seconds: number;
+  has_private_allowlist: boolean;
+  private_host_allowlist?: string[];
+}
+
+export interface JobDTO {
+  id: string;
+  tool_id: string;
+  tool_slug: string;
+  workspace_id?: string;
+  name: string;
+  description: string;
+  enabled: boolean;
+  cron_expr: string;
+  timezone: string;
+  script: string;
+  script_sha256?: string;
+  allowed_hosts: string[];
+  secrets_preview: string[];
+  timeout_seconds: number;
+  memory_limit_mb: number;
+  max_http_requests: number;
+  created_by: string;
+  updated_by: string;
+  last_run_at?: string;
+  next_run_at?: string;
+  last_status?: JobLastStatus;
+  last_error?: string;
+  last_duration_ms: number;
+  created: string;
+  updated: string;
+}
+
+export interface JobRunDTO {
+  id: string;
+  job_id: string;
+  tool_id: string;
+  tool_slug: string;
+  trigger_source: 'cron' | 'manual';
+  dry_run: boolean;
+  status: JobRunStatus;
+  duration_ms: number;
+  memory_peak_kb: number;
+  http_requests: number;
+  logs: string;
+  result_json?: unknown;
+  error?: string;
+  triggered_by?: string;
+  created: string;
+}
+
+export interface CreateJobInput {
+  name: string;
+  description?: string;
+  enabled?: boolean;
+  cron_expr: string;
+  timezone?: string;
+  script: string;
+  allowed_hosts?: string[];
+  secrets?: Record<string, string>;
+  timeout_seconds?: number;
+  memory_limit_mb?: number;
+  max_http_requests?: number;
+}
+
+export interface UpdateJobInput {
+  name?: string;
+  description?: string;
+  enabled?: boolean;
+  cron_expr?: string;
+  timezone?: string;
+  script?: string;
+  allowed_hosts?: string[];
+  secrets?: Record<string, string>;
+  delete_secrets?: string[];
+  timeout_seconds?: number;
+  memory_limit_mb?: number;
+  max_http_requests?: number;
 }

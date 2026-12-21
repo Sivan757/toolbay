@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"math/big"
 	"regexp"
+	"net/url"
+	"sort"
 	"strings"
 	"time"
 
@@ -43,18 +45,20 @@ type UpdateWorkspaceQuotaInput struct {
 	MaxBlobBytes *int64 `json:"max_blob_bytes"`
 }
 
-// RuntimeSettings holds dynamically editable global quota and invite policy settings.
+// RuntimeSettings holds dynamically editable global quota, invite policy, and jobs network settings.
 type RuntimeSettings struct {
-	RequireInvite      bool `json:"require_invite"`
-	DefaultMaxTools    int  `json:"default_max_tools"`
-	DefaultMaxVersions int  `json:"default_max_versions"`
+	RequireInvite            bool     `json:"require_invite"`
+	DefaultMaxTools          int      `json:"default_max_tools"`
+	DefaultMaxVersions       int      `json:"default_max_versions"`
+	JobsPrivateHostAllowlist []string `json:"jobs_private_host_allowlist,omitempty"`
 }
 
 // UpdateRuntimeSettingsInput captures partial updates to global runtime settings.
 type UpdateRuntimeSettingsInput struct {
-	RequireInvite      *bool `json:"require_invite"`
-	DefaultMaxTools    *int  `json:"default_max_tools"`
-	DefaultMaxVersions *int  `json:"default_max_versions"`
+	RequireInvite            *bool     `json:"require_invite"`
+	DefaultMaxTools          *int      `json:"default_max_tools"`
+	DefaultMaxVersions       *int      `json:"default_max_versions"`
+	JobsPrivateHostAllowlist *[]string `json:"jobs_private_host_allowlist"`
 }
 
 // InviteCodeUser represents a user who registered with a specific invite code.
@@ -150,7 +154,61 @@ func (s *IdentityQuotaService) GetRuntimeSettings() RuntimeSettings {
 	if stored.DefaultMaxVersions < 0 {
 		stored.DefaultMaxVersions = 0
 	}
+	if stored.JobsPrivateHostAllowlist == nil {
+		stored.JobsPrivateHostAllowlist = []string{}
+	}
 	return stored
+}
+
+// GetJobsPrivateHostAllowlist returns the live admin-configured intranet host allowlist for scheduled jobs.
+func (s *IdentityQuotaService) GetJobsPrivateHostAllowlist() []string {
+	hosts := s.GetRuntimeSettings().JobsPrivateHostAllowlist
+	if len(hosts) == 0 {
+		return nil
+	}
+	out := make([]string, len(hosts))
+	copy(out, hosts)
+	return out
+}
+
+func normalizeJobsPrivateHosts(raw []string) ([]string, error) {
+	seen := make(map[string]struct{}, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		h := strings.ToLower(strings.TrimSpace(item))
+		if h == "" {
+			continue
+		}
+		if strings.Contains(h, "://") {
+			u, err := url.Parse(h)
+			if err != nil || u.Hostname() == "" {
+				return nil, fmt.Errorf("%w: invalid jobs_private_host_allowlist entry %q", ErrValidation, item)
+			}
+			h = strings.ToLower(u.Hostname())
+		} else {
+			h = strings.TrimRight(h, "/")
+			if strings.ContainsAny(h, "/?#\\ \t") {
+				return nil, fmt.Errorf("%w: jobs_private_host_allowlist entry %q must be a bare hostname", ErrValidation, item)
+			}
+			if u, err := url.Parse("https://" + h); err == nil && u.Hostname() != "" {
+				h = strings.ToLower(u.Hostname())
+			}
+		}
+		if h == "" || strings.Contains(h, "*") {
+			return nil, fmt.Errorf("%w: jobs_private_host_allowlist entry %q cannot use wildcards", ErrValidation, item)
+		}
+		h = strings.TrimRight(h, ".")
+		if _, dup := seen[h]; dup {
+			continue
+		}
+		seen[h] = struct{}{}
+		out = append(out, h)
+	}
+	if len(out) > 50 {
+		return nil, fmt.Errorf("%w: jobs_private_host_allowlist cannot exceed 50 entries", ErrValidation)
+	}
+	sort.Strings(out)
+	return out, nil
 }
 
 // UpdateRuntimeSettings persists updated global runtime settings into tb_settings.
@@ -171,6 +229,13 @@ func (s *IdentityQuotaService) UpdateRuntimeSettings(in UpdateRuntimeSettingsInp
 	}
 	if in.DefaultMaxVersions != nil {
 		cur.DefaultMaxVersions = *in.DefaultMaxVersions
+	}
+	if in.JobsPrivateHostAllowlist != nil {
+		normHosts, hErr := normalizeJobsPrivateHosts(*in.JobsPrivateHostAllowlist)
+		if hErr != nil {
+			return RuntimeSettings{}, hErr
+		}
+		cur.JobsPrivateHostAllowlist = normHosts
 	}
 
 	rec, err := s.app.FindFirstRecordByFilter(

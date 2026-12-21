@@ -19,6 +19,7 @@ export function tabToPillar(tab: WorkspaceTab): WorkspacePillar {
       return 'insights';
     case 'api':
     case 'notifications':
+    case 'jobs':
       return 'automation';
     case 'settings':
       return 'settings';

@@ -4,6 +4,7 @@ import { settingsCommands } from './settings.mjs';
 import { telemetryCommands } from './telemetry.mjs';
 import { dataCommands } from './data.mjs';
 import { integrationsCommands } from './integrations.mjs';
+import { jobsCommands } from './jobs.mjs';
 import { workspacesCommands } from './workspaces.mjs';
 import { platformCommands } from './platform.mjs';
 import { initCommands } from './init.mjs';
@@ -16,6 +17,7 @@ export const COMMAND_HANDLERS = Object.freeze({
   ...telemetryCommands,
   ...dataCommands,
   ...integrationsCommands,
+  ...jobsCommands,
   ...workspacesCommands,
   ...platformCommands,
 });
