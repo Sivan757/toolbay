@@ -266,6 +266,22 @@
           "content": {
             "application/json": {
               "schema": {
+                "properties": {
+                  "allow_external_cdn": {
+                    "default": false,
+                    "description": "Allow loading external CDN assets in CSP.",
+                    "type": "boolean"
+                  },
+                  "cross_origin_isolated": {
+                    "default": false,
+                    "description": "Emit Cross-Origin-Opener-Policy: same-origin and Cross-Origin-Embedder-Policy: require-corp for multithreaded WebAssembly (SharedArrayBuffer).",
+                    "type": "boolean"
+                  },
+                  "strict_csp": {
+                    "description": "Enable strict Content-Security-Policy enforcement.",
+                    "type": "boolean"
+                  }
+                },
                 "type": "object"
               }
             }
@@ -352,6 +368,22 @@
           "content": {
             "application/json": {
               "schema": {
+                "properties": {
+                  "allow_external_cdn": {
+                    "default": false,
+                    "description": "Allow loading external CDN assets in CSP.",
+                    "type": "boolean"
+                  },
+                  "cross_origin_isolated": {
+                    "default": false,
+                    "description": "Emit Cross-Origin-Opener-Policy: same-origin and Cross-Origin-Embedder-Policy: require-corp for multithreaded WebAssembly (SharedArrayBuffer).",
+                    "type": "boolean"
+                  },
+                  "strict_csp": {
+                    "description": "Enable strict Content-Security-Policy enforcement.",
+                    "type": "boolean"
+                  }
+                },
                 "type": "object"
               }
             }
