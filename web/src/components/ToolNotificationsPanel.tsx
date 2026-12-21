@@ -83,7 +83,7 @@ export const ToolNotificationsPanel: React.FC<ToolNotificationsPanelProps> = (pr
               当前微应用尚未配置通知规则
             </p>
             <p className="t-sm mx-auto mt-1.5 max-w-md text-[var(--ink-secondary)]">
-              你可以设置定时 Cron 提醒（支持 IANA 时区与 KV 动态星期过滤）或数据变更事件推送，并附带直达微应用的跳转按钮。
+              你可以设置按时区执行的定时提醒或数据变化推送，并附带直达微应用的跳转按钮。
             </p>
             <button
               type="button"

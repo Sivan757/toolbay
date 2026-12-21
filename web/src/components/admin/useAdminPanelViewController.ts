@@ -136,13 +136,13 @@ export function useAdminPanelViewController() {
       const res = await api.runAdminGC();
       setGcConfirmOpen(false);
       notify(
-        `清理完成：扫描 ${res.scanned ?? 0} 个对象，清理 ${res.deleted ?? 0} 个孤立对象，释放 ${formatBytes(res.reclaimed_bytes)}`,
+        `清理完成：扫描 ${res.scanned ?? 0} 个文件，清理 ${res.deleted ?? 0} 个未使用文件，释放 ${formatBytes(res.reclaimed_bytes)}`,
         'success'
       );
       const next = await api.getAdminSystem().catch(() => null);
       if (next) setSystemStats(next);
     } catch (err) {
-      notify(err instanceof Error ? err.message : '清理孤立存储失败', 'error');
+      notify(err instanceof Error ? err.message : '清理冗余文件失败', 'error');
     } finally {
       setRunningGC(false);
     }

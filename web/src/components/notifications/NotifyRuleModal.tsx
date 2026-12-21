@@ -50,7 +50,7 @@ export const NotifyRuleModal: React.FC<{ ctrl: ToolNotificationsPanelController 
                     required
                     value={form.name}
                     onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
-                    placeholder="例如：拼好饭点餐提醒"
+                    placeholder="例如：每日任务提醒"
                     className="t-sm w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:bg-[var(--bg-surface)] focus:outline-none"
                   />
                 </div>
@@ -133,7 +133,7 @@ export const NotifyRuleModal: React.FC<{ ctrl: ToolNotificationsPanelController 
                       </div>
                       <div>
                         <label className="t-sm mb-1 block font-medium text-[var(--ink-primary)]">
-                          时区 (IANA Timezone)
+                          时区
                         </label>
                         <input
                           required
@@ -231,7 +231,7 @@ export const NotifyRuleModal: React.FC<{ ctrl: ToolNotificationsPanelController 
                   <input
                     value={form.title}
                     onChange={(e) => setForm((prev) => ({ ...prev, title: e.target.value }))}
-                    placeholder="例如：拼好饭提醒 · {{now.weekday}}"
+                    placeholder="例如：每日提醒 · {{now.weekday}}"
                     className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
                   />
                 </div>

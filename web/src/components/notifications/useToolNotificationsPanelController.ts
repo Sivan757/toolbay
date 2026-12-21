@@ -152,7 +152,7 @@ export function useToolNotificationsPanelController({ slug, tool, config, onOpen
         return;
       }
       if (!form.timezone.trim()) {
-        setFormError('请填写有效 IANA 时区，例如 Asia/Shanghai');
+        setFormError('请填写有效时区，例如 Asia/Shanghai');
         return;
       }
     } else if (form.events.length === 0) {

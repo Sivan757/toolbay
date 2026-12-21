@@ -144,9 +144,9 @@ export const ToolSettingsPanel: React.FC<ToolSettingsPanelProps> = (props) => {
             }`}
           >
             <span>
-              严格 CSP 防外泄（阻止脚本访问外部接口）
+              限制脚本访问外部接口
               {!isAdmin && (
-                <span className="t-sm ml-1.5 text-[var(--ink-muted)]">· 仅管理员可修改</span>
+                <span className="t-sm ml-1.5 text-[var(--ink-muted)]">· 仅管理员</span>
               )}
             </span>
             <input
@@ -157,7 +157,7 @@ export const ToolSettingsPanel: React.FC<ToolSettingsPanelProps> = (props) => {
             />
           </label>
           <label className="t-body flex items-center justify-between gap-4">
-            <span>允许加载 HTTPS 外部静态脚本与样式</span>
+            <span>允许加载外部脚本与样式</span>
             <input
               type="checkbox"
               checked={editCDN}
@@ -166,7 +166,7 @@ export const ToolSettingsPanel: React.FC<ToolSettingsPanelProps> = (props) => {
           </label>
           <div className="space-y-1">
             <label className="t-body flex items-center justify-between gap-4">
-              <span>多线程性能模式（WebAssembly）</span>
+              <span>多线程计算模式</span>
               <input
                 type="checkbox"
                 checked={editCrossOriginIsolated}
@@ -174,11 +174,11 @@ export const ToolSettingsPanel: React.FC<ToolSettingsPanelProps> = (props) => {
               />
             </label>
             <p className="t-sm text-[var(--ink-muted)]">
-              开启后会下发 COOP/COEP 跨源隔离响应头以启用高性能多线程计算；若影响内嵌预览或部分外部资源加载，建议改为独立标签页打开。
+              开启后支持高性能多线程应用，但可能影响内嵌预览或部分外部资源加载，建议改为独立标签页打开。
             </p>
           </div>
           <label className="t-body flex items-center justify-between gap-4">
-            <span>只读归档模式（锁定线上数据禁止写入）</span>
+            <span>只读模式（暂停数据写入）</span>
             <input
               type="checkbox"
               checked={editReadOnly}
@@ -186,7 +186,7 @@ export const ToolSettingsPanel: React.FC<ToolSettingsPanelProps> = (props) => {
             />
           </label>
           <label className="t-body flex items-center justify-between gap-4">
-            <span>公开访问时 KV 设为只读（访客只读，仅作者管理台或授权令牌可更新）</span>
+            <span>访客只读配置数据（仅作者或授权令牌可修改）</span>
             <input
               type="checkbox"
               checked={editKVReadOnly}
@@ -194,7 +194,7 @@ export const ToolSettingsPanel: React.FC<ToolSettingsPanelProps> = (props) => {
             />
           </label>
           <label className="t-body flex items-center justify-between gap-4">
-            <span>允许其他用户复刻此应用源码（默认关闭，仅公开或退场阶段可复刻）</span>
+            <span>允许其他用户复刻此应用</span>
             <input
               type="checkbox"
               checked={editAllowRemix}
@@ -202,7 +202,7 @@ export const ToolSettingsPanel: React.FC<ToolSettingsPanelProps> = (props) => {
             />
           </label>
           <label className="t-body flex items-center justify-between gap-4">
-            <span>允许搜索引擎收录（仅对公开、无访问密码且正常运行中的应用生效）</span>
+            <span>允许搜索引擎收录（仅公开且未设口令的应用生效）</span>
             <input
               type="checkbox"
               checked={editAllowIndex}
@@ -210,7 +210,7 @@ export const ToolSettingsPanel: React.FC<ToolSettingsPanelProps> = (props) => {
             />
           </label>
           <label className="t-body flex items-center justify-between gap-4">
-            <span>允许 GitHub 公开仓库元数据缓存代理（仅放行 api.github.com/repos/* 只读查询）</span>
+            <span>允许读取 GitHub 公开仓库信息</span>
             <input
               type="checkbox"
               checked={editProxyAllowGitHub}
@@ -219,7 +219,7 @@ export const ToolSettingsPanel: React.FC<ToolSettingsPanelProps> = (props) => {
           </label>
           {isAdmin && (
             <label className="t-body flex items-center justify-between gap-4">
-              <span>置顶到微应用广场首位（管理员）</span>
+              <span>置顶到广场</span>
               <input
                 type="checkbox"
                 checked={editPinned}

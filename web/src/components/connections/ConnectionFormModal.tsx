@@ -24,7 +24,7 @@ export const ConnectionFormModal: React.FC<{ ctrl: ConnectionsPanelController }>
                   {editing ? `编辑通知通道：${editing.name}` : '新建通知通道'}
                 </h3>
                 <p className="t-sm mt-1 text-[var(--ink-secondary)]">
-                  敏感 Webhook 地址与签名密钥经 AES-256-GCM 加密存储，列表仅展示脱敏摘要
+                  地址与密钥加密保存，列表仅显示隐藏后的摘要
                 </p>
               </div>
               <button
@@ -54,7 +54,7 @@ export const ConnectionFormModal: React.FC<{ ctrl: ConnectionsPanelController }>
                       className="t-sm w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:bg-[var(--bg-surface)] focus:outline-none"
                     >
                       <option value="feishu_webhook">飞书群自定义机器人 (Webhook)</option>
-                      <option value="generic_webhook">通用 Webhook (JSON + HMAC)</option>
+                      <option value="generic_webhook">通用 Webhook (JSON)</option>
                       <option value="feishu_app_bot" disabled>
                         飞书自建应用机器人（即将支持）
                       </option>
@@ -129,7 +129,7 @@ export const ConnectionFormModal: React.FC<{ ctrl: ConnectionsPanelController }>
                     required
                     value={form.name}
                     onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
-                    placeholder="例如：拼好饭飞书群机器人"
+                    placeholder="例如：团队提醒机器人"
                     className="t-sm w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:bg-[var(--bg-surface)] focus:outline-none"
                   />
                 </div>
@@ -142,7 +142,7 @@ export const ConnectionFormModal: React.FC<{ ctrl: ConnectionsPanelController }>
                     onChange={(e) =>
                       setForm((prev) => ({ ...prev, description: e.target.value }))
                     }
-                    placeholder="例如：午饭点餐群定时提醒"
+                    placeholder="例如：项目群日常通知"
                     className="t-sm w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:bg-[var(--bg-surface)] focus:outline-none"
                   />
                 </div>
@@ -223,7 +223,7 @@ export const ConnectionFormModal: React.FC<{ ctrl: ConnectionsPanelController }>
                       <ol className="t-sm mt-2 list-decimal space-y-1 pl-5 text-[var(--ink-secondary)]">
                         <li>打开目标飞书群 → 右上角「设置」→「群机器人」→「添加机器人」→ 选择「自定义机器人」。</li>
                         <li>复制生成的 <span className="t-mono">https://open.feishu.cn/open-apis/bot/v2/hook/...</span> 地址粘贴到上方。</li>
-                        <li>（推荐）在机器人安全设置中勾选「签名校验」并复制密钥填入，ToolBay 将自动完成飞书 v2 HMAC-SHA256 签名并支持交互卡片、直达按钮与 @所有人。</li>
+                        <li>（推荐）在机器人安全设置中开启「签名校验」并复制密钥填入，即可支持卡片消息、直达按钮与 @所有人。</li>
                       </ol>
                     )}
                   </div>
@@ -251,7 +251,7 @@ export const ConnectionFormModal: React.FC<{ ctrl: ConnectionsPanelController }>
                       className="t-sm t-mono w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
                     />
                     <p className="t-sm mt-1 text-[var(--ink-muted)]">
-                      受默认 SSRF 防护保护（默认禁止内网/环回地址及 3xx 重定向）
+                      仅支持公网地址，不支持内网地址或自动跳转
                     </p>
                   </div>
 
@@ -291,7 +291,7 @@ export const ConnectionFormModal: React.FC<{ ctrl: ConnectionsPanelController }>
 
                   <div>
                     <label className="t-sm mb-1 block font-medium text-[var(--ink-primary)]">
-                      载荷模式（Payload Mode）
+                      消息格式
                     </label>
                     <select
                       value={form.generic_payload_mode}
@@ -303,8 +303,8 @@ export const ConnectionFormModal: React.FC<{ ctrl: ConnectionsPanelController }>
                       }
                       className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
                     >
-                      <option value="rendered">rendered — 渲染后的标题与正文 JSON</option>
-                      <option value="raw_event">raw_event — 原始领域事件 JSON 直通（兼容旧版 Webhook 验签）</option>
+                      <option value="rendered">标题与正文 JSON（rendered）</option>
+                      <option value="raw_event">原始事件 JSON（raw_event）</option>
                     </select>
                   </div>
 

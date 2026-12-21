@@ -101,7 +101,7 @@ export const ConnectionsPanel: React.FC<ConnectionsPanelProps> = (props) => {
               当前范围下还没有通知通道
             </p>
             <p className="t-sm mx-auto mt-1.5 max-w-md text-[var(--ink-secondary)]">
-              添加飞书群自定义机器人或通用 Webhook 后，即可在任意微应用的「通知」页绑定定时提醒（如拼好饭点餐提醒）或数据事件推送。
+              添加飞书群自定义机器人或通用 Webhook 后，即可在任意微应用的「通知」页绑定定时提醒（如每日提醒）或数据事件推送。
             </p>
             <button
               type="button"

@@ -27,7 +27,7 @@ import {
   JOB_LAST_STATUS_META,
   JOB_RUN_STATUS_META,
   JOB_TIMEZONES,
-  PINHAOFAN_SYNC_TEMPLATE,
+  EXTERNAL_SYNC_TEMPLATE,
   extractCandidateHostsFromScript,
   formatJobTime,
   formatMemoryMB,
@@ -63,7 +63,7 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
   const [formName, setFormName] = useState('');
   const [formDesc, setFormDesc] = useState('');
   const [formEnabled, setFormEnabled] = useState(true);
-  const [formCron, setFormCron] = useState('0 15 * * 0,1,3');
+  const [formCron, setFormCron] = useState('0 9 * * *');
   const [formTz, setFormTz] = useState('Asia/Shanghai');
   const [formHosts, setFormHosts] = useState('');
   const [formScript, setFormScript] = useState(DEFAULT_JOB_TEMPLATE);
@@ -105,10 +105,10 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
 
   const openCreate = () => {
     setEditingJob(null);
-    setFormName(`${tool.name} 定时同步`);
+    setFormName(`${tool.name} 定时任务`);
     setFormDesc('');
     setFormEnabled(true);
-    setFormCron('0 15 * * 0,1,3');
+    setFormCron('0 9 * * *');
     setFormTz('Asia/Shanghai');
     setFormHosts('');
     setFormScript(DEFAULT_JOB_TEMPLATE);
@@ -153,7 +153,7 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
       .filter(Boolean);
     const merged = Array.from(new Set([...existing, ...found]));
     setFormHosts(merged.join(', '));
-    notify(`已提取 ${found.length} 个域名到白名单`, 'success');
+    notify(`已添加 ${found.length} 个域名`, 'success');
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -292,16 +292,16 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
           <div className="min-w-0">
             <h2 className="t-heading flex items-center gap-2">
               <Terminal className="h-4 w-4 text-[var(--cobalt)]" />
-              <span>受控定时脚本 ({jobs.length} / {maxPerTool})</span>
+              <span>定时脚本 ({jobs.length} / {maxPerTool})</span>
             </h2>
             <p className="t-sm mt-1 text-[var(--ink-secondary)]">
-              在独立 WebAssembly（QuickJS）沙箱内按 Cron 定时运行 JS 同步脚本，硬内存上限隔离，默认仅可访问本应用数据与声明的外部域名。
+              按计划自动运行 JS 脚本，用于读写当前应用数据或调用已声明的外部接口。
             </p>
             {caps && (
               <div className="mt-2.5 flex flex-wrap items-center gap-2">
                 <span className="t-sm inline-flex items-center gap-1 rounded-full bg-[var(--bg-canvas)] px-2.5 py-0.5 text-[var(--ink-secondary)] border border-[var(--border-hairline)]">
                   <ShieldCheck className="h-3.5 w-3.5 text-[var(--ok)]" />
-                  单任务 ≤ {caps.max_memory_mb} MB 内存 · 并发 ≤ {caps.max_concurrent} · 间隔 ≥ {caps.min_interval_minutes} 分钟
+                  单次 ≤ {caps.max_memory_mb} MB · 并发 ≤ {caps.max_concurrent} · 间隔 ≥ {caps.min_interval_minutes} 分钟
                 </span>
                 {onOpenNotifications && (
                   <button
@@ -310,7 +310,7 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
                     className="t-sm inline-flex items-center gap-1 text-[var(--cobalt)] hover:underline"
                   >
                     <Bell className="h-3.5 w-3.5" />
-                    可配合「job.failed / kv.updated」发飞书告警
+                    配置运行结果通知
                   </button>
                 )}
               </div>
@@ -343,7 +343,7 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
         {!loading && caps && !caps.enabled && (
           <div className="mt-4 flex items-center gap-2 rounded-xl border border-[var(--amber)]/35 bg-[var(--amber-soft)] px-4 py-3 text-[var(--ink-primary)] t-sm">
             <AlertCircle className="h-4 w-4 shrink-0 text-[var(--warn)]" />
-            <span>平台管理员当前已关闭定时脚本执行功能（TOOLBAY_JOBS_ENABLED=false）。</span>
+            <span>平台当前未启用定时脚本功能。</span>
           </div>
         )}
 
@@ -364,9 +364,9 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
           <div className="t-sm py-10 text-center text-[var(--ink-muted)]">正在加载定时脚本...</div>
         ) : jobs.length === 0 ? (
           <div className="mt-5 rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)] px-5 py-12 text-center">
-            <p className="t-body font-medium text-[var(--ink-primary)]">尚未创建受控定时脚本</p>
+            <p className="t-body font-medium text-[var(--ink-primary)]">尚未创建定时脚本</p>
             <p className="t-sm mx-auto mt-1.5 max-w-md text-[var(--ink-secondary)]">
-              适合把轻量的外部订餐同步、接口汇总、数据清洗直接托管进微应用，无需单独维护服务器或担心脚本撑爆内存。
+              支持定时汇总应用数据、调用外部接口或更新运行状态。
             </p>
             {canManage && (
               <button
@@ -428,7 +428,7 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
                       <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                         {job.allowed_hosts.length === 0 ? (
                           <span className="t-sm rounded-md bg-[var(--bg-canvas)] border border-[var(--border-hairline)] px-2 py-0.5 text-[var(--ink-muted)]">
-                            纯本地数据模式（无外网权限）
+                            纯本地数据（不访问外部网络）
                           </span>
                         ) : (
                           job.allowed_hosts.map((h) => (
@@ -540,7 +540,7 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
           <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-xl sm:p-6">
             <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-3">
               <h3 className="t-heading">
-                {editingJob ? `编辑定时脚本：${editingJob.name}` : '新建受控定时脚本'}
+                {editingJob ? `编辑定时脚本：${editingJob.name}` : '新建定时脚本'}
               </h3>
               <button
                 type="button"
@@ -559,7 +559,7 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
                     required
                     value={formName}
                     onChange={(e) => setFormName(e.target.value)}
-                    placeholder="例如：拼好饭同步至厨鲜餐厅"
+                    placeholder="例如：每日数据同步"
                     className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--cobalt)] focus:outline-none"
                   />
                 </label>
@@ -583,7 +583,7 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
                     required
                     value={formCron}
                     onChange={(e) => setFormCron(e.target.value)}
-                    placeholder="0 15 * * 0,1,3"
+                    placeholder="0 9 * * *"
                     className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-[var(--ink-primary)] focus:border-[var(--cobalt)] focus:outline-none"
                   />
                 </label>
@@ -644,11 +644,11 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
                 <input
                   value={formHosts}
                   onChange={(e) => setFormHosts(e.target.value)}
-                  placeholder="例如：zealwon.example.com"
+                  placeholder="例如：api.example.com"
                   className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 font-mono text-[var(--ink-primary)] focus:border-[var(--cobalt)] focus:outline-none"
                 />
                 <p className="t-sm text-[var(--ink-muted)]">
-                  类似手机 App 权限：默认拦截本机与内网地址，管理员可在「管理后台 → 平台设置」动态放行指定内网主机。
+                  默认仅支持公网域名；如需访问内网地址，请在「管理后台 → 平台设置」中添加。
                   {caps?.private_host_allowlist && caps.private_host_allowlist.length > 0 && (
                     <span> 当前已放行：{caps.private_host_allowlist.join(', ')}</span>
                   )}
@@ -660,7 +660,7 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
                 <div className="flex items-center justify-between">
                   <span className="t-sm font-medium text-[var(--ink-primary)] flex items-center gap-1.5">
                     <KeyRound className="h-3.5 w-3.5 text-[var(--warn)]" />
-                    加密密钥（通过 <code className="font-mono">ctx.secret(&apos;key&apos;)</code> 读取，日志自动脱敏）
+                    加密密钥（通过 <code className="font-mono">ctx.secret(&apos;key&apos;)</code> 读取，日志自动隐藏）
                   </span>
                   <button
                     type="button"
@@ -675,7 +675,7 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
                   </button>
                 </div>
                 {formSecrets.length === 0 ? (
-                  <p className="t-sm text-[var(--ink-muted)]">无密钥（验证码、API Key 等请放此处，不要硬编码进脚本）</p>
+                  <p className="t-sm text-[var(--ink-muted)]">暂无密钥。请将口令或 API Key 填写在此处，不要直接写入脚本。</p>
                 ) : (
                   <div className="space-y-2">
                     {formSecrets.map((row, idx) => (
@@ -688,7 +688,7 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
                               prev.map((r, i) => (i === idx ? { ...r, key: e.target.value } : r))
                             )
                           }
-                          placeholder="密钥名，如 zealwon_code"
+                          placeholder="密钥名，如 api_token"
                           className="t-sm flex-1 min-w-[140px] rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono text-[var(--ink-primary)] disabled:opacity-70"
                         />
                         <input
@@ -723,14 +723,14 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
               {/* Script Editor */}
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="t-sm font-medium text-[var(--ink-primary)]">JavaScript 同步脚本</span>
+                  <span className="t-sm font-medium text-[var(--ink-primary)]">JavaScript 脚本</span>
                   <div className="flex flex-wrap items-center gap-2.5">
                     <button
                       type="button"
-                      onClick={() => setFormScript(PINHAOFAN_SYNC_TEMPLATE)}
+                      onClick={() => setFormScript(EXTERNAL_SYNC_TEMPLATE)}
                       className="t-sm text-[var(--cobalt)] hover:underline"
                     >
-                      填入拼好饭同步模板
+                      填入外部同步模板
                     </button>
                     <button
                       type="button"
@@ -769,7 +769,7 @@ ctx.log       -> info(...) / warn(...) / error(...)`}
                   onClick={() => setShowAdvanced((v) => !v)}
                   className="t-sm font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
                 >
-                  {showAdvanced ? '▾ 收起高级资源上限（可选）' : '▸ 高级资源上限（默认安全值，一般无需修改）'}
+                  {showAdvanced ? '▾ 收起高级选项' : '▸ 高级选项（可选）'}
                 </button>
                 {showAdvanced && (
                   <div className="mt-3 grid gap-3 sm:grid-cols-3">
@@ -919,7 +919,7 @@ ctx.log       -> info(...) / warn(...) / error(...)`}
                       </div>
                     )}
                     <div className="space-y-1">
-                      <div className="t-sm font-medium text-[var(--ink-primary)]">脱敏日志</div>
+                      <div className="t-sm font-medium text-[var(--ink-primary)]">运行日志</div>
                       <pre className="t-sm min-h-[120px] overflow-x-auto rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 font-mono text-[var(--ink-secondary)] whitespace-pre-wrap break-all">
                         {activeRun.logs || '（无日志输出）'}
                       </pre>

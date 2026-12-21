@@ -225,7 +225,7 @@ export const TokensPanel: React.FC<TokensPanelProps> = ({ activeWorkspace, works
               <input
                 value={slugsRaw}
                 onChange={(e) => setSlugsRaw(e.target.value)}
-                placeholder="留空不限，如 meal, kanban"
+                placeholder="留空不限，如 demo, kanban"
                 className="t-body t-mono w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 focus:border-[var(--accent)] focus:bg-[var(--bg-surface)] focus:outline-none"
               />
             </div>

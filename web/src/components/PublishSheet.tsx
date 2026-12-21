@@ -370,7 +370,7 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="例如：团队午餐拼单助手"
+                placeholder="例如：活动报名表"
                 className="t-body w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
               />
             </div>
@@ -421,7 +421,7 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
                       disabled={Boolean(existingTool)}
                       value={slug}
                       onChange={(e) => setSlug(e.target.value.toLowerCase())}
-                      placeholder="team-lunch"
+                      placeholder="my-app"
                       pattern="^[a-z0-9][a-z0-9-]{1,79}$"
                       className="t-sm t-mono w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 disabled:bg-[var(--bg-subtle)]"
                     />
@@ -525,7 +525,7 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
                       checked={allowIndex}
                       onChange={(e) => setAllowIndex(e.target.checked)}
                     />
-                    <span>允许搜索引擎收录公开页面（SEO Sitemap）</span>
+                    <span>允许搜索引擎收录</span>
                   </label>
                   <label
                     className={`t-sm flex items-center gap-2 ${
@@ -539,8 +539,8 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
                       onChange={(e) => setStrictCSP(e.target.checked)}
                     />
                     <span>
-                      启用严格内网 CSP（禁止脚本向外部域名发送数据）
-                      {!isAdmin && ' · 仅管理员可调整'}
+                      限制脚本访问外部接口
+                      {!isAdmin && ' · 仅管理员'}
                     </span>
                   </label>
                   <label className="t-sm flex items-center gap-2 text-[var(--ink-primary)]">
@@ -549,7 +549,7 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
                       checked={allowExternalCDN}
                       onChange={(e) => setAllowExternalCDN(e.target.checked)}
                     />
-                    <span>允许加载 HTTPS 外部静态脚本与样式库</span>
+                    <span>允许加载外部脚本与样式</span>
                   </label>
                 </div>
               </div>

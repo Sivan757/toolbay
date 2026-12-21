@@ -76,7 +76,7 @@ export const AdminPanelView: React.FC = () => {
           rel="noreferrer"
           className="t-sm inline-flex shrink-0 items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
         >
-          底层数据 <ArrowUpRight className="h-3.5 w-3.5" />
+          高级数据 <ArrowUpRight className="h-3.5 w-3.5" />
         </a>
       </div>
 
@@ -97,7 +97,7 @@ export const AdminPanelView: React.FC = () => {
               <span>系统存储与维护</span>
             </h2>
             <p className="t-sm mt-1 text-[var(--ink-secondary)]">
-              查看平台运行状态与存储空间占用，并执行孤立资源清理或数据库备份下载
+              查看平台运行状态与存储空间占用，并执行冗余文件清理或数据库备份下载
             </p>
           </div>
           <button
@@ -165,7 +165,7 @@ export const AdminPanelView: React.FC = () => {
                   className="t-sm inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2 font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] disabled:opacity-50"
                 >
                   <Sparkles className="h-4 w-4 text-[var(--coral)]" />
-                  {runningGC ? '清理中...' : '清理孤立存储'}
+                  {runningGC ? '清理中...' : '清理冗余文件'}
                 </button>
 
                 <button
@@ -211,7 +211,7 @@ export const AdminPanelView: React.FC = () => {
           ) : (
             <span className="t-sm inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent)]/25 bg-[var(--accent-soft)] px-3 py-1.5 font-medium text-[var(--accent)]">
               <Shield className="h-4 w-4 shrink-0" />
-              自托管 PoW 防刷运行中
+              内置人机验证运行中
             </span>
           )}
         </div>
@@ -279,17 +279,17 @@ export const AdminPanelView: React.FC = () => {
 
           <div>
             <label className="t-sm mb-1.5 block font-medium text-[var(--ink-primary)]">
-              定时脚本内网主机白名单（动态生效，无需重启）
+              定时脚本允许访问的内网域名
             </label>
             <input
               type="text"
               value={jobsPrivateHosts}
               onChange={(e) => setJobsPrivateHosts(e.target.value)}
-              placeholder="例如：zealwon.internal, meal.corp.local（逗号分隔精确域名，留空拦截全部内网地址）"
+              placeholder="例如：api.internal, sync.corp.local（逗号分隔）"
               className="t-sm t-mono w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
             />
             <p className="t-sm mt-1 text-[var(--ink-muted)]">
-              公网 HTTPS 域名在各任务里声明即可直接访问；此处仅用于放行需要访问公司内网/私网 IP 的精确主机名。
+              公网域名由各任务自行配置；此处仅用于放行需要访问的内网地址，保存后立即生效。
             </p>
           </div>
 
@@ -329,8 +329,8 @@ export const AdminPanelView: React.FC = () => {
 
       <ConfirmDialog
         open={gcConfirmOpen}
-        title="清理孤立存储"
-        description="将扫描并清理不再被任何应用版本引用的静态资源对象，以释放磁盘空间。当前在线应用与历史版本文件均不受影响，是否继续？"
+        title="清理冗余文件"
+        description="将扫描并清理不再被任何应用版本引用的历史文件，以释放磁盘空间。当前在线应用与历史版本均不受影响，是否继续？"
         confirmLabel="确认清理"
         loading={runningGC}
         onCancel={() => setGcConfirmOpen(false)}

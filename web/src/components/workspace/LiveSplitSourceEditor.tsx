@@ -263,7 +263,7 @@ export const LiveSplitSourceEditor: React.FC<LiveSplitSourceEditorProps> = ({
           {/* Code editing surface */}
           {loadingFile ? (
             <div className="t-sm flex flex-1 items-center justify-center text-[var(--ink-muted)]">
-              正在读取 CAS 源码...
+              正在加载源码...
             </div>
           ) : selectedPath ? (
             <textarea

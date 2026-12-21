@@ -370,7 +370,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
                       },
                       {
                         value: 'jobs',
-                        label: '受控定时脚本',
+                        label: '定时脚本',
                         icon: <Terminal className="h-3.5 w-3.5" />,
                       },
                     ]}
@@ -549,7 +549,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
 
       {tab === 'jobs' && canManage && (
         <div key="tab-jobs" className="tb-animate-slide-up">
-          <Suspense fallback={<PanelSuspenseFallback label="正在加载受控定时脚本..." />}>
+          <Suspense fallback={<PanelSuspenseFallback label="正在加载定时脚本..." />}>
             <ToolJobsPanel
               slug={slug}
               tool={tool}

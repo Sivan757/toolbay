@@ -115,7 +115,7 @@ export const AdminOIDCPanel: React.FC = () => {
                           {item.enabled ? '已启用' : '已停用'}
                         </span>
                         <span className="t-sm rounded-md border border-[var(--border-hairline)] px-2 py-0.5 text-[var(--ink-muted)]">
-                          {item.source === 'env' ? '环境变量引导' : '控制台配置'}
+                          {item.source === 'env' ? '系统配置' : '控制台配置'}
                         </span>
                       </div>
 

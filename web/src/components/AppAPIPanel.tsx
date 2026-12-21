@@ -15,7 +15,7 @@ export const AppAPIPanel: React.FC<AppAPIPanelProps> = (props) => {
         <h2 className="t-heading">接口契约与自动化</h2>
         <p className="t-body mt-1 text-[var(--ink-secondary)]">
           为{toolName ? `「${toolName}」` : '当前微应用'}暴露 Per-App MCP 工具集与 OpenAPI 3.1
-          接口；事件推送与定时提醒已统一收敛至「消息推送与定时任务」（支持 HMAC 原始事件 Webhook 与飞书卡片）。
+          接口；事件推送与定时提醒可在「消息推送与提醒」中统一配置。
         </p>
       </div>
 
@@ -362,7 +362,7 @@ export const AppAPIPanel: React.FC<AppAPIPanelProps> = (props) => {
           <div>
             <h3 className="t-heading">事件 Webhook 与定时消息推送</h3>
             <p className="t-sm mt-0.5 text-[var(--ink-secondary)]">
-              已统一整合至通知引擎：支持工作空间共享通道、原始事件 JSON（raw_event）+ HMAC-SHA256 验签及飞书群机器人卡片。
+              支持共享通知通道、签名 Webhook 与飞书群卡片。
             </p>
           </div>
           <button
@@ -370,7 +370,7 @@ export const AppAPIPanel: React.FC<AppAPIPanelProps> = (props) => {
             onClick={props.onOpenNotifications}
             className="t-sm shrink-0 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2 font-medium text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-subtle)]"
           >
-            前往消息推送与定时任务
+            前往消息推送与提醒
           </button>
         </section>
       )}

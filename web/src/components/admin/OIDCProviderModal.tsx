@@ -24,7 +24,7 @@ export const OIDCProviderModal: React.FC<{ ctrl: AdminOIDCPanelController }> = (
                   {editing ? `编辑登录源：${editing.name}` : '新增 OAuth2 / OIDC 登录源'}
                 </h3>
                 <p className="t-sm mt-1 text-[var(--ink-secondary)]">
-                  凭据使用 AES-256-GCM 加密存储，编辑时留空 Client Secret 将保留原密文
+                  凭据加密保存，编辑时留空密钥将保持不变
                 </p>
               </div>
               <button
