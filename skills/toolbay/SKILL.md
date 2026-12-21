@@ -39,12 +39,10 @@ Return `sandbox_url` directly to the user.
 
 | Topic | When to Read | Local | Online / CLI |
 |---|---|---|---|
-| `install-and-auth` | Install, OAuth2/OIDC/Feishu login, upgrade, tokens | [install-and-auth.md](references/install-and-auth.md) | `toolbay skill show install-and-auth` |
-| `sdk-and-app` | Stacks, `toolbay.json`, `window.ToolBay`, Wasm/COOP-COEP, quotas, SEO, thumbnails | [sdk-and-app.md](references/sdk-and-app.md) | `toolbay skill show sdk-and-app` |
-| `api-mcp-webhooks` | `toolbay.api.json`, OpenAPI 3.1, `/mcp/{slug}`, `conn` + `notify`, HMAC `generic_webhook` | [api-mcp-webhooks.md](references/api-mcp-webhooks.md) | `toolbay skill show api-mcp-webhooks` |
-| `ops-lifecycle-stack` | Workspaces, `ws storage`/quotas, ACLs, `data query`, feedback, sunset, `admin`, `stack` | [ops-lifecycle-stack.md](references/ops-lifecycle-stack.md) | `toolbay skill show ops-lifecycle-stack` |
-
-Online base: `https://toolbay.kapukapu.cn/skills/toolbay/references/<topic>.md`
+| `install-and-auth` | Install, OAuth2/OIDC/Feishu login, upgrade, tokens | [install-and-auth.md](references/install-and-auth.md) | `https://toolbay.kapukapu.cn/skills/toolbay/references/install-and-auth.md`<br>`toolbay skill show install-and-auth` |
+| `sdk-and-app` | Stacks, `toolbay.json`, `window.ToolBay`, Wasm/COOP-COEP, quotas, SEO, thumbnails | [sdk-and-app.md](references/sdk-and-app.md) | `https://toolbay.kapukapu.cn/skills/toolbay/references/sdk-and-app.md`<br>`toolbay skill show sdk-and-app` |
+| `api-mcp-webhooks` | `toolbay.api.json`, OpenAPI 3.1, `/mcp/{slug}`, `conn` + `notify`, HMAC `generic_webhook` | [api-mcp-webhooks.md](references/api-mcp-webhooks.md) | `https://toolbay.kapukapu.cn/skills/toolbay/references/api-mcp-webhooks.md`<br>`toolbay skill show api-mcp-webhooks` |
+| `ops-lifecycle-stack` | Workspaces, `ws storage`/quotas, ACLs, `data query`, feedback, sunset, `admin`, `stack` | [ops-lifecycle-stack.md](references/ops-lifecycle-stack.md) | `https://toolbay.kapukapu.cn/skills/toolbay/references/ops-lifecycle-stack.md`<br>`toolbay skill show ops-lifecycle-stack` |
 
 ## 4. Truncation Guard
 
