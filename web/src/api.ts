@@ -819,7 +819,8 @@ export const api = {
       }
     ),
 
-  listTokens: () => req<{ items: APITokenItem[] }>('/api/toolbay/tokens'),
+  listTokens: (all = false) =>
+    req<{ items: APITokenItem[] }>(`/api/toolbay/tokens${all ? '?all=true' : ''}`),
   createToken: (
     name: string,
     opts?: { scopes?: string[]; slug?: string; allowedSlugs?: string[]; workspaceId?: string }

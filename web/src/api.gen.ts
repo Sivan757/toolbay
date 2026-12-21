@@ -97,7 +97,7 @@ export function createGeneratedApiClient(request: GeneratedRequester) {
     listAppKV: <T = unknown>(params: { slug: string | number }) => request<T>(`/api/v2/apps/${encodeURIComponent(String(params.slug))}/kv`, { method: "GET" }),
     listConnections: <T = unknown>(query?: { scope?: string; workspace_id?: string }) => request<T>("/api/toolbay/connections" + buildQuery(query), { method: "GET" }),
     listPublicTools: <T = unknown>() => request<T>("/api/toolbay/public/tools", { method: "GET" }),
-    listTokens: <T = unknown>() => request<T>("/api/toolbay/tokens", { method: "GET" }),
+    listTokens: <T = unknown>(query?: { all?: boolean }) => request<T>("/api/toolbay/tokens" + buildQuery(query), { method: "GET" }),
     listTools: <T = unknown>(query?: { scope?: string; workspace_id?: string }) => request<T>("/api/toolbay/tools" + buildQuery(query), { method: "GET" }),
     listToolVersions: <T = unknown>(params: { slug: string | number }) => request<T>(`/api/toolbay/tools/${encodeURIComponent(String(params.slug))}/versions`, { method: "GET" }),
     listVersionFiles: <T = unknown>(params: { slug: string | number; version: string | number }) => request<T>(`/api/v2/tools/${encodeURIComponent(String(params.slug))}/versions/${encodeURIComponent(String(params.version))}/files`, { method: "GET" }),

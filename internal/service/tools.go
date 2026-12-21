@@ -111,10 +111,42 @@ type VersionDTO struct {
 	SecurityWarnings  []scanner.SecurityWarning `json:"security_warnings"`
 	HasThumbnail      bool                      `json:"has_thumbnail"`
 	ThumbnailTag      string                    `json:"thumbnail_tag,omitempty"`
+	PublishedByID     string                    `json:"published_by_id,omitempty"`
+	PublishedByName   string                    `json:"published_by_name,omitempty"`
+	PublishedVia      string                    `json:"published_via,omitempty"`
 	ViewsTotal        int                       `json:"views_total,omitempty"`
 	OpenFeedbackCount int                       `json:"open_feedback_count,omitempty"`
 	IsActive          bool                      `json:"is_active"`
 	Created           string                    `json:"created"`
+}
+
+func setVersionPublisher(verRec *core.Record, actor *auth.Actor) {
+	if verRec == nil {
+		return
+	}
+	if actor == nil {
+		verRec.Set("published_by_name", "系统")
+		verRec.Set("published_via", "seed")
+		return
+	}
+	verRec.Set("published_by_id", strings.TrimSpace(actor.ID))
+	name := strings.TrimSpace(actor.Name)
+	if name == "" {
+		name = strings.TrimSpace(actor.Email)
+	}
+	if name == "" {
+		name = strings.TrimSpace(actor.ID)
+	}
+	verRec.Set("published_by_name", name)
+	via := "web"
+	if actor.ViaToken {
+		if tn := strings.TrimSpace(actor.TokenName); tn != "" {
+			via = tn
+		} else {
+			via = "token"
+		}
+	}
+	verRec.Set("published_via", via)
 }
 
 // PublishInput captures HTML or ZIP publish parameters.
@@ -626,6 +658,7 @@ func (s *CatalogService) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, 
 		verRec.Set("thumbnail_hash", thumbHash)
 		verRec.Set("thumbnail_mime", thumbMime)
 	}
+	setVersionPublisher(verRec, actor)
 	if err := s.app.Save(verRec); err != nil {
 		return nil, nil, err
 	}

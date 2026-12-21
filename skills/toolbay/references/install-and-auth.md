@@ -49,7 +49,8 @@ toolbay skill list --json
 Use minimal-scope tokens restricted to specific apps instead of account-wide credentials:
 
 ```bash
-toolbay token ls --json
+toolbay token ls --json          # caller's own tokens only (even for admins)
+toolbay token ls --all --json    # platform admins only: audit all users' tokens
 toolbay token create --name "ci-market" --slug plugin-market --scope deploy,data:read --json
 toolbay token revoke <id> --json
 ```

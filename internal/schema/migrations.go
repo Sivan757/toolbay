@@ -38,6 +38,9 @@ const (
 
 	// MigrationVersionScheduledJobs creates tb_jobs and tb_job_runs for sandboxed scheduled jobs.
 	MigrationVersionScheduledJobs = 14
+
+	// MigrationVersionVersionPublisher adds published_by_id, published_by_name, and published_via to tb_versions.
+	MigrationVersionVersionPublisher = 15
 )
 
 // Migration defines a versioned, idempotent schema or data migration step.
@@ -985,6 +988,31 @@ func migrateWorkspacesIndexes(app core.App) error {
 	}
 	if existing.GetIndex("idx_tb_workspaces_owner") == "" {
 		existing.AddIndex("idx_tb_workspaces_owner", false, "owner_user_id", "")
+		changed = true
+	}
+	if changed {
+		return app.Save(existing)
+	}
+	return nil
+}
+
+// MigrateVersionPublisherFields idempotently adds published_by_id, published_by_name, and published_via to tb_versions.
+func MigrateVersionPublisherFields(app core.App) error {
+	existing, err := app.FindCollectionByNameOrId(ColVersions)
+	if err != nil {
+		return nil
+	}
+	changed := false
+	if existing.Fields.GetByName("published_by_id") == nil {
+		existing.Fields.Add(&core.TextField{Name: "published_by_id", Max: 80})
+		changed = true
+	}
+	if existing.Fields.GetByName("published_by_name") == nil {
+		existing.Fields.Add(&core.TextField{Name: "published_by_name", Max: 160})
+		changed = true
+	}
+	if existing.Fields.GetByName("published_via") == nil {
+		existing.Fields.Add(&core.TextField{Name: "published_via", Max: 120})
 		changed = true
 	}
 	if changed {

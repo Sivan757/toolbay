@@ -498,13 +498,17 @@ func registerManagementAuthRoutes(
 		return e.JSON(http.StatusOK, resp)
 	})
 
-	// Personal API Tokens management (scoped per user; admins see all)
+	// Personal API Tokens management (defaults to caller's own tokens; platform admins can pass ?all=true)
 	authGroup.GET("/tokens", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
 		if actor == nil || actor.IsScopedToken() || strings.TrimSpace(actor.WorkspaceID) != "" {
 			return e.ForbiddenError("受限 API Token 无权查看或管理 API Token", nil)
 		}
-		items, err := svc.ListAPITokens(actor)
+		includeAll := parseOptBool(e.Request.URL.Query().Get("all"), false)
+		if includeAll && !actor.IsAdmin {
+			includeAll = false
+		}
+		items, err := svc.ListAPITokensWithOptions(actor, includeAll)
 		if err != nil {
 			return handleServiceError(e, err, "failed to list tokens")
 		}

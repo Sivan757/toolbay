@@ -30,6 +30,7 @@ type APITokenDTO struct {
 	TokenPrefix  string   `json:"token_prefix"`
 	OwnerID      string   `json:"owner_id,omitempty"`
 	OwnerName    string   `json:"owner_name,omitempty"`
+	OwnerEmail   string   `json:"owner_email,omitempty"`
 	Scopes       []string `json:"scopes"`
 	AllowedSlugs []string `json:"allowed_slugs"`
 	WorkspaceID  string   `json:"workspace_id,omitempty"`
@@ -43,8 +44,15 @@ type CreateAPITokenResult struct {
 	RawToken string      `json:"raw_token"`
 }
 
-// ListAPITokens lists API tokens visible to actor (admins see all, users see their own).
+// ListAPITokens lists API tokens owned by actor.
 func (s *WorkspaceService) ListAPITokens(actor *auth.Actor) ([]APITokenDTO, error) {
+	return s.ListAPITokensWithOptions(actor, false)
+}
+
+// ListAPITokensWithOptions lists API tokens visible to actor.
+// By default it returns only tokens owned by actor (even for platform admins).
+// When includeAll is true and actor is a platform admin, it returns tokens across all users.
+func (s *WorkspaceService) ListAPITokensWithOptions(actor *auth.Actor, includeAll bool) ([]APITokenDTO, error) {
 	if actor == nil || actor.IsScopedToken() || strings.TrimSpace(actor.WorkspaceID) != "" {
 		return nil, ErrForbidden
 	}
@@ -52,7 +60,7 @@ func (s *WorkspaceService) ListAPITokens(actor *auth.Actor) ([]APITokenDTO, erro
 		records []*core.Record
 		err     error
 	)
-	if actor.IsAdmin {
+	if includeAll && actor.IsAdmin {
 		records, err = s.app.FindRecordsByFilter(schema.ColAPITokens, "", "-created", 200, 0)
 	} else {
 		records, err = s.app.FindRecordsByFilter(schema.ColAPITokens, "owner_id = {:uid}", "-created", 200, 0, dbx.Params{"uid": actor.ID})
@@ -60,6 +68,7 @@ func (s *WorkspaceService) ListAPITokens(actor *auth.Actor) ([]APITokenDTO, erro
 	if err != nil {
 		return nil, err
 	}
+	ownerProfiles := s.loadUserProfileLabels(records)
 	out := make([]APITokenDTO, 0, len(records))
 	for _, r := range records {
 		var scopes []string
@@ -72,12 +81,24 @@ func (s *WorkspaceService) ListAPITokens(actor *auth.Actor) ([]APITokenDTO, erro
 		if allowedSlugs == nil {
 			allowedSlugs = []string{}
 		}
+		ownerID := strings.TrimSpace(r.GetString("owner_id"))
+		ownerName := strings.TrimSpace(r.GetString("owner_name"))
+		ownerEmail := strings.TrimSpace(r.GetString("owner_email"))
+		if p, ok := ownerProfiles[ownerID]; ok {
+			if p.name != "" {
+				ownerName = p.name
+			}
+			if p.email != "" {
+				ownerEmail = p.email
+			}
+		}
 		out = append(out, APITokenDTO{
 			ID:           r.Id,
 			Name:         r.GetString("name"),
 			TokenPrefix:  r.GetString("token_prefix"),
-			OwnerID:      r.GetString("owner_id"),
-			OwnerName:    r.GetString("owner_name"),
+			OwnerID:      ownerID,
+			OwnerName:    ownerName,
+			OwnerEmail:   ownerEmail,
 			Scopes:       scopes,
 			AllowedSlugs: allowedSlugs,
 			WorkspaceID:  strings.TrimSpace(r.GetString("workspace_id")),
@@ -86,6 +107,71 @@ func (s *WorkspaceService) ListAPITokens(actor *auth.Actor) ([]APITokenDTO, erro
 		})
 	}
 	return out, nil
+}
+
+type userProfileLabel struct {
+	name  string
+	email string
+}
+
+func (s *WorkspaceService) loadUserProfileLabels(records []*core.Record) map[string]userProfileLabel {
+	out := make(map[string]userProfileLabel)
+	ids := make([]any, 0, len(records))
+	seen := make(map[string]struct{}, len(records))
+	for _, r := range records {
+		uid := strings.TrimSpace(r.GetString("owner_id"))
+		if uid == "" || strings.HasPrefix(uid, "superuser:") {
+			continue
+		}
+		if _, dup := seen[uid]; dup {
+			continue
+		}
+		seen[uid] = struct{}{}
+		ids = append(ids, uid)
+	}
+	if len(ids) == 0 {
+		return out
+	}
+	profiles, err := s.app.FindRecordsByFilter(
+		schema.ColUserProfiles,
+		"user_id IN ("+strings.TrimSuffix(strings.Repeat("{:u},", len(ids)), ",")+")",
+		"",
+		len(ids),
+		0,
+		buildInParams("u", ids),
+	)
+	if err != nil {
+		// Fallback gracefully with individual lookup on environments where placeholder repeat differs.
+		for _, idAny := range ids {
+			uid, _ := idAny.(string)
+			if prof, pErr := s.app.FindFirstRecordByFilter(schema.ColUserProfiles, "user_id = {:uid}", dbx.Params{"uid": uid}); pErr == nil && prof != nil {
+				out[uid] = userProfileLabel{
+					name:  strings.TrimSpace(prof.GetString("name")),
+					email: strings.TrimSpace(prof.GetString("email")),
+				}
+			}
+		}
+		return out
+	}
+	for _, prof := range profiles {
+		uid := strings.TrimSpace(prof.GetString("user_id"))
+		if uid == "" {
+			continue
+		}
+		out[uid] = userProfileLabel{
+			name:  strings.TrimSpace(prof.GetString("name")),
+			email: strings.TrimSpace(prof.GetString("email")),
+		}
+	}
+	return out
+}
+
+func buildInParams(prefix string, values []any) dbx.Params {
+	params := dbx.Params{}
+	for i, v := range values {
+		params[fmt.Sprintf("%s%d", prefix, i)] = v
+	}
+	return params
 }
 
 // CreateAPIToken generates and persists a hashed API token bound to actor.
@@ -317,6 +403,7 @@ func (s *WorkspaceService) ValidateAPIToken(raw string) (*auth.Actor, error) {
 		Role:         ownerRole,
 		IsAdmin:      isAdmin,
 		ViaToken:     true,
+		TokenName:    strings.TrimSpace(rec.GetString("name")),
 		TokenScopes:  scopes,
 		AllowedSlugs: allowedSlugs,
 		WorkspaceID:  strings.TrimSpace(rec.GetString("workspace_id")),

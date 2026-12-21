@@ -1,10 +1,15 @@
-import React from 'react';
-import { Building2, RefreshCw, ShieldCheck, User, Users } from 'lucide-react';
+import React, { useMemo } from 'react';
+import { Building2, KeyRound, RefreshCw, ShieldCheck, Trash2, User, Users } from 'lucide-react';
+import { ConfirmDialog } from '../ConfirmDialog';
 import type { AdminPanelViewController } from './useAdminPanelViewController';
 import { formatDateTime } from './useAdminPanelViewController';
 
 export const AdminWorkspacesUsersSection: React.FC<{ ctrl: AdminPanelViewController }> = ({ ctrl }) => {
-  const { sectionTab, allWorkspaces, users, userDrafts, setUserDrafts, savingUserId, loadAll, handleSaveUserQuota } = ctrl;
+  const { sectionTab, allWorkspaces, users, userDrafts, setUserDrafts, savingUserId, allTokens, revokeTokenTarget, setRevokeTokenTarget, revokingToken, handleRevokeAdminToken, loadAll, handleSaveUserQuota } = ctrl;
+  const workspaceMap = useMemo(
+    () => new Map(allWorkspaces.map((ws) => [ws.id, ws])),
+    [allWorkspaces]
+  );
   return (
     <>
       {sectionTab === 'workspaces_users' && (
@@ -216,6 +221,113 @@ export const AdminWorkspacesUsersSection: React.FC<{ ctrl: AdminPanelViewControl
           </div>
         )}
       </section>
+
+      {/* Section 4: Platform-Wide API Tokens Audit */}
+      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
+          <div className="min-w-0">
+            <h2 className="t-heading flex items-center gap-2">
+              <KeyRound className="h-4 w-4 text-[var(--accent)]" />
+              <span>全平台 API 令牌审计 ({allTokens.length})</span>
+            </h2>
+            <p className="t-sm mt-1 text-[var(--ink-secondary)]">
+              查看全站所有用户的 CLI 设备授权与 API 令牌；工作台「令牌」页仅展示当前账号自己的凭证。
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadAll()}
+            className="t-sm inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 font-medium text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
+          >
+            <RefreshCw className="h-3.5 w-3.5" /> 刷新
+          </button>
+        </div>
+
+        {allTokens.length === 0 ? (
+          <div className="mt-4 rounded-xl border border-dashed border-[var(--border-strong)] px-4 py-10 text-center">
+            <p className="t-body text-[var(--ink-secondary)]">暂无已授权的 API 令牌</p>
+          </div>
+        ) : (
+          <div className="mt-4 divide-y divide-[var(--border-hairline)]">
+            {allTokens.map((tok) => {
+              const boundWs = tok.workspace_id ? workspaceMap.get(tok.workspace_id) : undefined;
+              const ownerLabel = tok.owner_name || tok.owner_id || '系统';
+              return (
+                <div key={tok.id} className="flex flex-wrap items-center justify-between gap-3 py-3.5">
+                  <div className="min-w-0 space-y-1.5">
+                    <div className="t-sm flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-[var(--ink-primary)]">{tok.name}</span>
+                      <span className="t-mono rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[var(--ink-muted)]">
+                        {tok.token_prefix}
+                      </span>
+                      <span className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-0.5 font-medium text-[var(--ink-primary)]">
+                        <User className="h-3.5 w-3.5 text-[var(--accent)]" />
+                        {ownerLabel}
+                        {tok.owner_email ? ` (${tok.owner_email})` : ''}
+                      </span>
+                      {tok.workspace_id && (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-0.5 font-medium text-[var(--ink-secondary)]">
+                          <Building2 className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
+                          空间: {boundWs ? boundWs.name : tok.workspace_id}
+                        </span>
+                      )}
+                      {tok.allowed_slugs?.map((slug) => (
+                        <span
+                          key={slug}
+                          className="t-mono rounded-md bg-[var(--accent-soft)] px-2 py-0.5 font-medium text-[var(--accent)]"
+                        >
+                          应用: {slug}
+                        </span>
+                      ))}
+                      <span className="t-num text-[var(--ink-muted)]">
+                        最近使用：{tok.last_used_at ? formatDateTime(tok.last_used_at) : '尚未使用'}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {tok.scopes && tok.scopes.length > 0 ? (
+                        tok.scopes.map((scope) => (
+                          <span
+                            key={scope}
+                            className="t-sm t-mono rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[var(--ink-secondary)]"
+                          >
+                            {scope}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="t-sm rounded-md bg-[var(--bg-subtle)] px-2 py-0.5 text-[var(--ink-secondary)]">
+                          全部权限
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setRevokeTokenTarget(tok)}
+                    className="t-sm inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium text-[var(--danger)] transition-colors hover:bg-[var(--danger)]/8"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> 吊销
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      <ConfirmDialog
+        open={Boolean(revokeTokenTarget)}
+        title="吊销 API 令牌"
+        description={
+          revokeTokenTarget
+            ? `确定吊销「${revokeTokenTarget.owner_name || revokeTokenTarget.owner_id || '系统'}」的令牌「${revokeTokenTarget.name}」吗？吊销后对方对应的 CLI 或自动化脚本将立即失效。`
+            : ''
+        }
+        confirmLabel="确认吊销"
+        danger
+        loading={revokingToken}
+        onCancel={() => setRevokeTokenTarget(null)}
+        onConfirm={() => void handleRevokeAdminToken()}
+      />
         </>
       )}
     </>

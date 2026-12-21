@@ -12,6 +12,14 @@ interface ToolVersionsPanelProps {
   downloadingVersion?: number | null;
 }
 
+function formatPublishVia(via?: string): string {
+  if (!via) return '';
+  if (via === 'web') return '网页端';
+  if (via === 'seed') return '系统内置';
+  if (via === 'token') return 'API 令牌';
+  return via;
+}
+
 export const ToolVersionsPanel: React.FC<ToolVersionsPanelProps> = ({
   versions,
   onPublishNewVersion,
@@ -88,7 +96,15 @@ export const ToolVersionsPanel: React.FC<ToolVersionsPanelProps> = ({
                   </span>
                 </p>
               )}
-              <div className="t-sm t-num text-[var(--ink-muted)]">{v.created}</div>
+              <div className="t-sm t-num flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[var(--ink-muted)]">
+                <span>{v.created}</span>
+                {v.published_by_name && (
+                  <span>
+                    发布人：{v.published_by_name}
+                    {v.published_via ? ` · ${formatPublishVia(v.published_via)}` : ''}
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="flex shrink-0 items-center gap-2">

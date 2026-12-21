@@ -821,6 +821,9 @@ func recordToVersionDTO(rec *core.Record, activeVersion int, includeManifest boo
 		ExternalURLs:     urls,
 		SecurityWarnings: warnings,
 		IsActive:         rec.GetInt("version") == activeVersion,
+		PublishedByID:    strings.TrimSpace(rec.GetString("published_by_id")),
+		PublishedByName:  strings.TrimSpace(rec.GetString("published_by_name")),
+		PublishedVia:     strings.TrimSpace(rec.GetString("published_via")),
 		Created:          rec.GetDateTime("created").String(),
 	}
 	if thumbHash := strings.TrimSpace(rec.GetString("thumbnail_hash")); thumbHash != "" {

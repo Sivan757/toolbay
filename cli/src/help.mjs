@@ -109,7 +109,7 @@ Usage:
   toolbay job|jobs logs <slug> <job-id> [--limit <n>] [--json]
   toolbay job|jobs rm <slug> <job-id> [--json]
 
-  toolbay token ls [--json]
+  toolbay token ls [--all] [--json]
   toolbay token create [--name "..."] [--slug <slug>] [--scope <s1,s2>] [--json]
   toolbay token revoke <id> [--json]
 

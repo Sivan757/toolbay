@@ -112,6 +112,9 @@ func EnsureSchema(app core.App, cfg *config.Config) error {
 	if _, err := RunOnce(app, MigrationVersionVisitorGrants, "20261221_v2_visitor_grants", MigrateVisitorGrants); err != nil {
 		return err
 	}
+	if _, err := RunOnce(app, MigrationVersionVersionPublisher, "20261221_v2_version_publisher_attribution", MigrateVersionPublisherFields); err != nil {
+		return err
+	}
 	if cfg.AuthPBURL == "" {
 		if err := ensureLocalUsersRegistration(app); err != nil {
 			return err
@@ -293,6 +296,9 @@ func ensureVersionsCollection(app core.App, toolsCollectionID string) error {
 		&core.JSONField{Name: "security_warnings", MaxSize: 256 * 1024},
 		&core.TextField{Name: "thumbnail_hash", Max: 128},
 		&core.TextField{Name: "thumbnail_mime", Max: 64},
+		&core.TextField{Name: "published_by_id", Max: 80},
+		&core.TextField{Name: "published_by_name", Max: 160},
+		&core.TextField{Name: "published_via", Max: 120},
 		&core.AutodateField{Name: "created", OnCreate: true},
 	)
 	col.AddIndex("idx_tb_versions_slug_ver", true, "tool_slug, version", "")

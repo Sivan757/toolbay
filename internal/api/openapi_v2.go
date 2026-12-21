@@ -208,7 +208,7 @@ func BuildPlatformOpenAPIv2(origin, version string) map[string]any {
 			"post": op("createConnection", "Create reusable notification connection (feishu_webhook / generic_webhook with raw_event)", "notifications", nil, true),
 		},
 		"/api/toolbay/tokens": map[string]any{
-			"get":  op("listTokens", "List API tokens", "tokens", nil, false),
+			"get":  op("listTokens", "List API tokens", "tokens", []map[string]any{queryParam("all", "boolean")}, false),
 			"post": op("createToken", "Create scoped API token", "tokens", nil, true),
 		},
 	}

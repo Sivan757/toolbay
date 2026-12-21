@@ -236,7 +236,10 @@ async function handle_versions({ cmd, positionals, flags, cfg, server }) {
     return;
   }
   for (const v of res.versions || []) {
-    console.log(`v${v.version}${v.is_active ? ' *' : ''}  ${v.created}  ${v.changelog || ''}`);
+    const pubInfo = v.published_by_name
+      ? `  by=${v.published_by_name}${v.published_via ? `(${v.published_via})` : ''}`
+      : '';
+    console.log(`v${v.version}${v.is_active ? ' *' : ''}  ${v.created}${pubInfo}  ${v.changelog || ''}`);
   }
   return;
 }

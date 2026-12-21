@@ -169,6 +169,7 @@ toolbay ws member role zealwon <user-id> --role admin --json
 toolbay ws member rm zealwon <user-id> --json
 
 toolbay token ls --json
+toolbay token ls --all --json   # 平台管理员查看全站用户令牌
 toolbay token create --name "ci-market" --slug plugin-market --scope deploy,data:read --json
 toolbay token revoke <id> --json
 

@@ -3,6 +3,7 @@ import { Building2, Check, Copy, KeyRound, Plus, RefreshCw, Terminal, Trash2 } f
 import { api } from '../api';
 import type { APITokenItem, ToolItem, WorkspaceDTO } from '../types';
 import { ConfirmDialog } from './ConfirmDialog';
+import { SpringTabs } from './motion';
 import { useToast } from './Toast';
 
 const TOKEN_SCOPE_OPTIONS = [
@@ -32,6 +33,7 @@ export const TokensPanel: React.FC<TokensPanelProps> = ({ activeWorkspace, works
   const [createdRawToken, setCreatedRawToken] = useState('');
   const [copiedId, setCopiedId] = useState('');
   const [revokeTarget, setRevokeTarget] = useState<APITokenItem | null>(null);
+  const [listFilter, setListFilter] = useState<'all' | 'workspace'>('all');
 
   const workspaceMap = useMemo(
     () => new Map(workspaces.map((ws) => [ws.id, ws])),
@@ -141,6 +143,18 @@ export const TokensPanel: React.FC<TokensPanelProps> = ({ activeWorkspace, works
       setCreating(false);
     }
   };
+
+  const workspaceTokenCount = useMemo(
+    () => (activeWorkspace ? tokens.filter((t) => t.workspace_id === activeWorkspace.id).length : 0),
+    [tokens, activeWorkspace]
+  );
+
+  const displayedTokens = useMemo(() => {
+    if (listFilter === 'workspace' && activeWorkspace) {
+      return tokens.filter((t) => t.workspace_id === activeWorkspace.id);
+    }
+    return tokens;
+  }, [tokens, listFilter, activeWorkspace]);
 
   const envSnippet = createdRawToken
     ? `export TOOLBAY_SERVER="${window.location.origin}"\nexport TOOLBAY_TOKEN="${createdRawToken}"`
@@ -338,28 +352,51 @@ export const TokensPanel: React.FC<TokensPanelProps> = ({ activeWorkspace, works
       <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="t-heading">已授权设备与令牌 ({tokens.length})</h2>
+            <h2 className="t-heading">已授权设备与令牌 ({displayedTokens.length})</h2>
+            <p className="t-sm mt-1 text-[var(--ink-secondary)]">
+              仅展示当前账号名下的设备授权与 API 令牌
+            </p>
           </div>
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => void loadData()}
-            className="t-sm inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] disabled:opacity-50"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            刷新
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {activeWorkspace && (
+              <SpringTabs
+                layoutId="tokens-list-filter"
+                size="sm"
+                value={listFilter}
+                onChange={setListFilter}
+                options={[
+                  { value: 'all', label: `全部 (${tokens.length})` },
+                  { value: 'workspace', label: `当前空间 (${workspaceTokenCount})` },
+                ]}
+              />
+            )}
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => void loadData()}
+              className="t-sm inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              刷新
+            </button>
+          </div>
         </div>
 
         {loading ? (
           <div className="t-sm py-10 text-center text-[var(--ink-muted)]">正在读取授权令牌...</div>
-        ) : tokens.length === 0 ? (
+        ) : displayedTokens.length === 0 ? (
           <div className="t-sm mt-4 rounded-xl border border-dashed border-[var(--border-hairline)] bg-[var(--bg-canvas)] py-10 text-center text-[var(--ink-muted)]">
-            暂无已授权的设备或 API 令牌；可在上方生成令牌，或在终端运行 <span className="t-mono">toolbay login</span>。
+            {listFilter === 'workspace' && activeWorkspace
+              ? '当前空间暂无专属绑定令牌，可在上方创建或切换查看全部。'
+              : (
+                <>
+                  暂无已授权的设备或 API 令牌；可在上方生成令牌，或在终端运行 <span className="t-mono">toolbay login</span>。
+                </>
+              )}
           </div>
         ) : (
           <div className="mt-4 divide-y divide-[var(--border-hairline)]">
-            {tokens.map((t) => {
+            {displayedTokens.map((t) => {
               const boundWs = t.workspace_id ? workspaceMap.get(t.workspace_id) : undefined;
               return (
                 <div key={t.id} className="flex flex-wrap items-center justify-between gap-3 py-3.5">

@@ -371,6 +371,7 @@ func (s *CatalogService) RemixTool(sourceSlug string, in RemixInput, actor *auth
 		newVerRec.Set("thumbnail_hash", srcThumbHash)
 		newVerRec.Set("thumbnail_mime", srcThumbMime)
 	}
+	setVersionPublisher(newVerRec, actor)
 	if err := s.app.Save(newVerRec); err != nil {
 		_ = s.app.Delete(newToolRec)
 		return nil, nil, err

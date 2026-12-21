@@ -34,6 +34,7 @@ type Actor struct {
 	Role         string   `json:"role"`
 	IsAdmin      bool     `json:"is_admin"`
 	ViaToken     bool     `json:"via_token,omitempty"`
+	TokenName    string   `json:"-"`
 	TokenScopes  []string `json:"token_scopes,omitempty"`
 	AllowedSlugs []string `json:"allowed_slugs,omitempty"`
 	WorkspaceID  string   `json:"workspace_id,omitempty"`

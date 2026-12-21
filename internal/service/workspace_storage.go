@@ -63,6 +63,8 @@ type WorkspaceBindingTokenDTO struct {
 	ID           string   `json:"id"`
 	Name         string   `json:"name"`
 	TokenPrefix  string   `json:"token_prefix"`
+	OwnerID      string   `json:"owner_id,omitempty"`
+	OwnerName    string   `json:"owner_name,omitempty"`
 	Scopes       []string `json:"scopes"`
 	AllowedSlugs []string `json:"allowed_slugs"`
 	LastUsedAt   string   `json:"last_used_at"`
@@ -477,6 +479,7 @@ func (s *WorkspaceService) collectWorkspaceBindingTokens(wsID string, slugSet ma
 		return out
 	}
 
+	ownerProfiles := s.loadUserProfileLabels(records)
 	for _, r := range records {
 		tokWS := strings.TrimSpace(r.GetString("workspace_id"))
 		var allowedSlugs []string
@@ -501,10 +504,17 @@ func (s *WorkspaceService) collectWorkspaceBindingTokens(wsID string, slugSet ma
 		if scopes == nil {
 			scopes = []string{}
 		}
+		ownerID := strings.TrimSpace(r.GetString("owner_id"))
+		ownerName := strings.TrimSpace(r.GetString("owner_name"))
+		if p, ok := ownerProfiles[ownerID]; ok && p.name != "" {
+			ownerName = p.name
+		}
 		out = append(out, WorkspaceBindingTokenDTO{
 			ID:           r.Id,
 			Name:         r.GetString("name"),
 			TokenPrefix:  r.GetString("token_prefix"),
+			OwnerID:      ownerID,
+			OwnerName:    ownerName,
 			Scopes:       scopes,
 			AllowedSlugs: allowedSlugs,
 			LastUsedAt:   r.GetString("last_used_at"),

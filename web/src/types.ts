@@ -492,6 +492,9 @@ export interface VersionItem {
   security_warnings: SecurityWarning[];
   has_thumbnail?: boolean;
   thumbnail_tag?: string;
+  published_by_id?: string;
+  published_by_name?: string;
+  published_via?: string;
   views_total?: number;
   open_feedback_count?: number;
   is_active: boolean;
@@ -640,6 +643,7 @@ export interface APITokenItem {
   token_prefix: string;
   owner_id?: string;
   owner_name?: string;
+  owner_email?: string;
   scopes: string[];
   allowed_slugs?: string[];
   workspace_id?: string;
@@ -785,6 +789,8 @@ export interface WorkspaceStorageTokenBinding {
   id: string;
   name: string;
   token_prefix: string;
+  owner_id?: string;
+  owner_name?: string;
   scopes: string[];
   allowed_slugs: string[];
   last_used_at: string;

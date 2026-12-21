@@ -560,8 +560,8 @@ export class ToolBayClient {
     );
   }
 
-  listTokens() {
-    return this.request('/api/toolbay/tokens');
+  listTokens({ all = false } = {}) {
+    return this.request(`/api/toolbay/tokens${all ? '?all=true' : ''}`);
   }
 
   createToken({ name, scopes, slug, allowedSlugs } = {}) {

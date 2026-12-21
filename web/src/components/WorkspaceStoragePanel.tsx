@@ -432,6 +432,11 @@ export const WorkspaceStoragePanel: React.FC<WorkspaceStoragePanelProps> = ({
                           <span className="t-mono rounded bg-[var(--bg-surface)] px-1.5 py-0.5 text-[var(--ink-muted)]">
                             {tok.token_prefix}
                           </span>
+                          {tok.owner_name && (
+                            <span className="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 text-[var(--ink-secondary)]">
+                              {tok.owner_name}
+                            </span>
+                          )}
                           {tok.allowed_slugs.length > 0 && (
                             <span className="t-mono rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[var(--accent)]">
                               {tok.allowed_slugs.join(', ')}

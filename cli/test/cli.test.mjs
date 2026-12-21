@@ -1217,18 +1217,48 @@ test('CLI stats supports --event, --group-by, --limit and prints breakdown & ava
 
 test('CLI token ls, create --slug --scope, and revoke', async (t) => {
   const { requests, runCLI } = await withMockCLI(t, (req, res) => {
-    if (req.method === 'GET' && req.url === '/api/toolbay/tokens') {
+    if (req.method === 'GET' && (req.url === '/api/toolbay/tokens' || req.url === '/api/toolbay/tokens?all=true')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      const items = [
+        {
+          id: 'tok_1',
+          name: 'ci-market',
+          token_prefix: 'tb_abc',
+          owner_id: 'u_self',
+          owner_name: 'Sivan',
+          scopes: ['deploy', 'data:read'],
+          allowed_slugs: ['market'],
+          last_used_at: '2026-12-10T01:00:00Z',
+        },
+      ];
+      if (req.url.includes('all=true')) {
+        items.push({
+          id: 'tok_other',
+          name: 'CLI · peer',
+          token_prefix: 'tb_oth',
+          owner_id: 'u_peer',
+          owner_name: 'Peer',
+          scopes: ['deploy', 'read'],
+          allowed_slugs: [],
+          last_used_at: '2026-12-21T01:00:00Z',
+        });
+      }
+      res.end(JSON.stringify({ items }));
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/api/toolbay/tools/market') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({
-          items: [
+          tool: { slug: 'market', name: 'Market', active_version: 2 },
+          versions: [
             {
-              id: 'tok_1',
-              name: 'ci-market',
-              token_prefix: 'tb_abc',
-              scopes: ['deploy', 'data:read'],
-              allowed_slugs: ['market'],
-              last_used_at: '2026-12-10T01:00:00Z',
+              version: 2,
+              is_active: true,
+              created: '2026-12-21T10:00:00Z',
+              changelog: 'cli deploy',
+              published_by_name: 'Peer',
+              published_via: 'CLI · peer',
             },
           ],
         })
@@ -1263,6 +1293,15 @@ test('CLI token ls, create --slug --scope, and revoke', async (t) => {
   const lsRes = await runCLI(['token', 'ls']);
   assert.equal(lsRes.code, 0, lsRes.stderr);
   assert.match(lsRes.stdout, /tok_1\s+tb_abc\s+ci-market\s+\[deploy,data:read\]\s+slugs=market/);
+  assert.doesNotMatch(lsRes.stdout, /tok_other/);
+
+  const lsAllRes = await runCLI(['token', 'ls', '--all']);
+  assert.equal(lsAllRes.code, 0, lsAllRes.stderr);
+  assert.match(lsAllRes.stdout, /tok_other\s+tb_oth\s+CLI · peer.*owner=Peer/);
+
+  const verRes = await runCLI(['versions', 'market']);
+  assert.equal(verRes.code, 0, verRes.stderr);
+  assert.match(verRes.stdout, /v2 \*.*by=Peer\(CLI · peer\)\s+cli deploy/);
 
   const createRes = await runCLI(['token', 'create', '--slug', 'market', '--scope', 'deploy,data:read']);
   assert.equal(createRes.code, 0, createRes.stderr);

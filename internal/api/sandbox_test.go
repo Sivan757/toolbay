@@ -2941,3 +2941,174 @@ func TestManagementThumbnailUploadCachingAndPrivacy(t *testing.T) {
 		t.Fatalf("expected 404 for non-owner on passcode tool thumbnail, got %d", recLockOther.Code)
 	}
 }
+
+func TestAPITokenListIsolationAndVersionPublisher(t *testing.T) {
+	_, authProvider, _, mux, _ := makeAPITestEnv(t)
+
+	doJSON := func(method, path, token string, body any) *httptest.ResponseRecorder {
+		var r io.Reader
+		if body != nil {
+			b, _ := json.Marshal(body)
+			r = bytes.NewReader(b)
+		}
+		req := httptest.NewRequest(method, path, r)
+		req.Header.Set("Content-Type", "application/json")
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	adminLogin, err := authProvider.Login(t.Context(), "admin@toolbay.local", "test-password-123")
+	if err != nil {
+		t.Fatalf("admin login: %v", err)
+	}
+	userA, err := authProvider.Register(t.Context(), auth.RegisterInput{
+		Email:           "alice-tok@example.com",
+		Password:        "password123",
+		PasswordConfirm: "password123",
+		Name:            "AliceTok",
+	})
+	if err != nil {
+		t.Fatalf("register alice: %v", err)
+	}
+
+	// Mint one token for admin and one for alice
+	recAdminMint := doJSON(http.MethodPost, "/api/toolbay/tokens", adminLogin.Token, map[string]any{
+		"name": "Admin Laptop",
+	})
+	if recAdminMint.Code != http.StatusCreated {
+		t.Fatalf("admin mint token: %d %s", recAdminMint.Code, recAdminMint.Body.String())
+	}
+	recAliceMint := doJSON(http.MethodPost, "/api/toolbay/tokens", userA.Token, map[string]any{
+		"name": "Alice CLI",
+	})
+	if recAliceMint.Code != http.StatusCreated {
+		t.Fatalf("alice mint token: %d %s", recAliceMint.Code, recAliceMint.Body.String())
+	}
+	var aliceMint service.CreateAPITokenResult
+	_ = json.Unmarshal(recAliceMint.Body.Bytes(), &aliceMint)
+
+	// 1. Default GET /api/toolbay/tokens for admin returns ONLY admin's own tokens
+	recAdminOwn := doJSON(http.MethodGet, "/api/toolbay/tokens", adminLogin.Token, nil)
+	if recAdminOwn.Code != http.StatusOK {
+		t.Fatalf("admin list own tokens: %d %s", recAdminOwn.Code, recAdminOwn.Body.String())
+	}
+	var adminOwnList struct {
+		Items []service.APITokenDTO `json:"items"`
+	}
+	_ = json.Unmarshal(recAdminOwn.Body.Bytes(), &adminOwnList)
+	for _, tok := range adminOwnList.Items {
+		if tok.OwnerID == userA.User.ID {
+			t.Fatalf("expected default admin token list to exclude Alice's token, got %+v", tok)
+		}
+	}
+
+	// 2. Admin ?all=true returns both admin's and Alice's tokens with owner_name and owner_email
+	recAdminAll := doJSON(http.MethodGet, "/api/toolbay/tokens?all=true", adminLogin.Token, nil)
+	if recAdminAll.Code != http.StatusOK {
+		t.Fatalf("admin list all tokens: %d %s", recAdminAll.Code, recAdminAll.Body.String())
+	}
+	var adminAllList struct {
+		Items []service.APITokenDTO `json:"items"`
+	}
+	_ = json.Unmarshal(recAdminAll.Body.Bytes(), &adminAllList)
+	foundAlice := false
+	for _, tok := range adminAllList.Items {
+		if tok.OwnerID == userA.User.ID && tok.Name == "Alice CLI" {
+			foundAlice = true
+			if tok.OwnerName != "AliceTok" || tok.OwnerEmail != "alice-tok@example.com" {
+				t.Fatalf("unexpected enriched owner fields: %+v", tok)
+			}
+		}
+	}
+	if !foundAlice {
+		t.Fatalf("expected admin ?all=true to include Alice's token, got %+v", adminAllList.Items)
+	}
+
+	// 3. Non-admin ?all=true STILL only sees their own tokens
+	recAliceAll := doJSON(http.MethodGet, "/api/toolbay/tokens?all=true", userA.Token, nil)
+	if recAliceAll.Code != http.StatusOK {
+		t.Fatalf("alice list all tokens: %d %s", recAliceAll.Code, recAliceAll.Body.String())
+	}
+	var aliceAllList struct {
+		Items []service.APITokenDTO `json:"items"`
+	}
+	_ = json.Unmarshal(recAliceAll.Body.Bytes(), &aliceAllList)
+	if len(aliceAllList.Items) != 1 || aliceAllList.Items[0].OwnerID != userA.User.ID {
+		t.Fatalf("expected non-admin ?all=true to return only own token, got %+v", aliceAllList.Items)
+	}
+
+	// 4. Publish v1 via browser JWT -> published_via == "web"
+	recPubWeb := doJSON(http.MethodPost, "/api/toolbay/tools/publish", userA.Token, map[string]any{
+		"slug":        "pub-attr-app",
+		"name":        "Publisher App",
+		"visibility":  "public",
+		"allow_remix": true,
+		"html":        "<html><body>v1</body></html>",
+	})
+	if recPubWeb.Code != http.StatusCreated {
+		t.Fatalf("publish v1 via web: %d %s", recPubWeb.Code, recPubWeb.Body.String())
+	}
+
+	// 5. Publish v2 via API token -> published_via == "Alice CLI"
+	recPubTok := doJSON(http.MethodPost, "/api/toolbay/tools/publish", aliceMint.RawToken, map[string]any{
+		"slug": "pub-attr-app",
+		"html": "<html><body>v2</body></html>",
+	})
+	if recPubTok.Code != http.StatusCreated {
+		t.Fatalf("publish v2 via token: %d %s", recPubTok.Code, recPubTok.Body.String())
+	}
+
+	// 6. Hot-edit v3 via browser JWT -> published_via == "web"
+	recHot := doJSON(http.MethodPost, "/api/v2/tools/pub-attr-app/versions/2/files", userA.Token, map[string]any{
+		"files": map[string]string{
+			"index.html": "<html><body>v3</body></html>",
+		},
+		"changelog": "hot edit v3",
+	})
+	if recHot.Code != http.StatusCreated {
+		t.Fatalf("hot edit v3: %d %s", recHot.Code, recHot.Body.String())
+	}
+
+	// Verify versions metadata
+	recGet := doJSON(http.MethodGet, "/api/toolbay/tools/pub-attr-app", userA.Token, nil)
+	if recGet.Code != http.StatusOK {
+		t.Fatalf("get pub-attr-app: %d %s", recGet.Code, recGet.Body.String())
+	}
+	var detail struct {
+		Versions []service.VersionDTO `json:"versions"`
+	}
+	_ = json.Unmarshal(recGet.Body.Bytes(), &detail)
+	byVer := map[int]service.VersionDTO{}
+	for _, v := range detail.Versions {
+		byVer[v.Version] = v
+	}
+	if byVer[1].PublishedByID != userA.User.ID || byVer[1].PublishedByName != "AliceTok" || byVer[1].PublishedVia != "web" {
+		t.Fatalf("unexpected v1 publisher: %+v", byVer[1])
+	}
+	if byVer[2].PublishedByID != userA.User.ID || byVer[2].PublishedByName != "AliceTok" || byVer[2].PublishedVia != "Alice CLI" {
+		t.Fatalf("unexpected v2 publisher: %+v", byVer[2])
+	}
+	if byVer[3].PublishedByID != userA.User.ID || byVer[3].PublishedByName != "AliceTok" || byVer[3].PublishedVia != "web" {
+		t.Fatalf("unexpected v3 publisher: %+v", byVer[3])
+	}
+
+	// 7. Remix via admin JWT -> published_via == "web"
+	recRemix := doJSON(http.MethodPost, "/api/toolbay/tools/pub-attr-app/remix", adminLogin.Token, map[string]any{
+		"new_slug": "pub-attr-remix",
+	})
+	if recRemix.Code != http.StatusCreated {
+		t.Fatalf("remix: %d %s", recRemix.Code, recRemix.Body.String())
+	}
+	recRemixGet := doJSON(http.MethodGet, "/api/toolbay/tools/pub-attr-remix", adminLogin.Token, nil)
+	var remixDetail struct {
+		Versions []service.VersionDTO `json:"versions"`
+	}
+	_ = json.Unmarshal(recRemixGet.Body.Bytes(), &remixDetail)
+	if len(remixDetail.Versions) != 1 || remixDetail.Versions[0].PublishedByID != adminLogin.User.ID || remixDetail.Versions[0].PublishedVia != "web" {
+		t.Fatalf("unexpected remix publisher: %+v", remixDetail.Versions)
+	}
+}

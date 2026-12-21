@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 
 import { api } from '../../api';
-import type { AdminSettings, AdminUserProfile, InviteCodeItem, SystemHealthStats, WorkspaceDTO } from '../../types';
+import type { AdminSettings, AdminUserProfile, APITokenItem, InviteCodeItem, SystemHealthStats, WorkspaceDTO } from '../../types';
 import { useToast } from '../Toast';
 
 export function formatDateTime(value?: string): string {
@@ -77,6 +77,11 @@ export function useAdminPanelViewController() {
   const [userDrafts, setUserDrafts] = useState<Record<string, UserDraft>>({});
   const [savingUserId, setSavingUserId] = useState('');
 
+  // Section 4: Global API Tokens Audit
+  const [allTokens, setAllTokens] = useState<APITokenItem[]>([]);
+  const [revokeTokenTarget, setRevokeTokenTarget] = useState<APITokenItem | null>(null);
+  const [revokingToken, setRevokingToken] = useState(false);
+
   const syncUserDrafts = (list: AdminUserProfile[]) => {
     const next: Record<string, UserDraft> = {};
     for (const u of list) {
@@ -93,12 +98,13 @@ export function useAdminPanelViewController() {
     setLoading(true);
     setError('');
     try {
-      const [settingsRes, invitesRes, usersRes, systemRes, wsRes] = await Promise.all([
+      const [settingsRes, invitesRes, usersRes, systemRes, wsRes, tokensRes] = await Promise.all([
         api.getAdminSettings(),
         api.listAdminInvites(),
         api.listAdminUsers(),
         api.getAdminSystem().catch(() => null),
         api.listWorkspaces(true).catch(() => ({ items: [] as WorkspaceDTO[] })),
+        api.listTokens(true).catch(() => ({ items: [] as APITokenItem[] })),
       ]);
       setSettings(settingsRes);
       setRequireInvite(settingsRes.require_invite);
@@ -111,6 +117,7 @@ export function useAdminPanelViewController() {
       syncUserDrafts(userItems);
       setSystemStats(systemRes);
       setAllWorkspaces(wsRes.items || []);
+      setAllTokens(tokensRes.items || []);
     } catch (err) {
       setError(err instanceof Error ? err.message : '加载管理面板失败');
     } finally {
@@ -310,6 +317,21 @@ export function useAdminPanelViewController() {
     }
   };
 
+  const handleRevokeAdminToken = async () => {
+    if (!revokeTokenTarget) return;
+    setRevokingToken(true);
+    try {
+      await api.deleteToken(revokeTokenTarget.id);
+      setAllTokens((prev) => prev.filter((t) => t.id !== revokeTokenTarget.id));
+      setRevokeTokenTarget(null);
+      notify('已吊销该 API 令牌', 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '吊销令牌失败', 'error');
+    } finally {
+      setRevokingToken(false);
+    }
+  };
+
   return {
     notify,
     sectionTab,
@@ -366,6 +388,11 @@ export function useAdminPanelViewController() {
     setUserDrafts,
     savingUserId,
     setSavingUserId,
+    allTokens,
+    revokeTokenTarget,
+    setRevokeTokenTarget,
+    revokingToken,
+    handleRevokeAdminToken,
     syncUserDrafts,
     loadAll,
     refreshSystemStats,

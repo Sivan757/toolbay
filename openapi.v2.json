@@ -357,6 +357,16 @@
     "/api/toolbay/tokens": {
       "get": {
         "operationId": "listTokens",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "all",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK"

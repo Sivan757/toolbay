@@ -93,7 +93,7 @@ export function createGeneratedCLIMethods(requestFn) {
     listAppKV(params) { return requestFn(`/api/v2/apps/${encodeURIComponent(String(params.slug))}/kv`, { method: "GET" }); },
     listConnections(query) { return requestFn("/api/toolbay/connections" + buildQuery(query), { method: "GET" }); },
     listPublicTools() { return requestFn("/api/toolbay/public/tools", { method: "GET" }); },
-    listTokens() { return requestFn("/api/toolbay/tokens", { method: "GET" }); },
+    listTokens(query) { return requestFn("/api/toolbay/tokens" + buildQuery(query), { method: "GET" }); },
     listTools(query) { return requestFn("/api/toolbay/tools" + buildQuery(query), { method: "GET" }); },
     listToolVersions(params) { return requestFn(`/api/toolbay/tools/${encodeURIComponent(String(params.slug))}/versions`, { method: "GET" }); },
     listVersionFiles(params) { return requestFn(`/api/v2/tools/${encodeURIComponent(String(params.slug))}/versions/${encodeURIComponent(String(params.version))}/files`, { method: "GET" }); },

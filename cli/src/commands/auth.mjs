@@ -79,7 +79,7 @@ async function handle_token({ cmd, positionals, flags, cfg, server }) {
   const sub = positionals[1];
   const client = new ToolBayClient(server, cfg.token);
   if (sub === 'ls') {
-    const res = await client.listTokens();
+    const res = await client.listTokens({ all: Boolean(flags.all) });
     if (flags.json) {
       outJSON(res);
       return;
@@ -96,8 +96,12 @@ async function handle_token({ cmd, positionals, flags, cfg, server }) {
         : Array.isArray(tok.allowed_slugs) && tok.allowed_slugs.length > 0
           ? ` slugs=${tok.allowed_slugs.join(',')}`
           : '';
+      const ownerInfo =
+        flags.all && (tok.owner_name || tok.owner_id)
+          ? `  owner=${tok.owner_name || tok.owner_id}`
+          : '';
       const lastUsed = tok.last_used_at ? `  最近使用: ${tok.last_used_at}` : '';
-      console.log(`${tok.id}  ${tok.token_prefix || '-'}  ${tok.name}  [${scopes}]${slugInfo}${lastUsed}`);
+      console.log(`${tok.id}  ${tok.token_prefix || '-'}  ${tok.name}  [${scopes}]${slugInfo}${ownerInfo}${lastUsed}`);
     }
     return;
   }
