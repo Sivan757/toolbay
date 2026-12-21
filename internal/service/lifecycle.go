@@ -338,6 +338,7 @@ func (s *CatalogService) RemixTool(sourceSlug string, in RemixInput, actor *auth
 	newToolRec.Set("lifecycle_status", LifecycleActive)
 	newToolRec.Set("strict_csp", true)
 	newToolRec.Set("allow_external_cdn", sourceRec.GetBool("allow_external_cdn"))
+	newToolRec.Set("cross_origin_isolated", sourceRec.GetBool("cross_origin_isolated"))
 	newToolRec.Set("data_readonly", false)
 	newToolRec.Set("pinned", false)
 	newToolRec.Set("seo_noindex", false)

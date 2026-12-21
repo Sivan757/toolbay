@@ -26,6 +26,9 @@ const (
 
 	// MigrationVersionToolIDForeignKeys adds immutable tool_id foreign keys and composite indexes across all child tables, adds allowed_tool_ids, and creates tb_slug_redirects.
 	MigrationVersionToolIDForeignKeys = 10
+
+	// MigrationVersionCrossOriginIsolated adds the opt-in cross_origin_isolated boolean field on tb_tools.
+	MigrationVersionCrossOriginIsolated = 11
 )
 
 // Migration defines a versioned, idempotent schema or data migration step.
@@ -763,6 +766,19 @@ func MigrateToolIDForeignKeys(app core.App) error {
 		}
 	}
 	return nil
+}
+
+// MigrateToolsCrossOriginIsolated adds the opt-in cross_origin_isolated boolean field to tb_tools.
+func MigrateToolsCrossOriginIsolated(app core.App) error {
+	existing, err := app.FindCollectionByNameOrId(ColTools)
+	if err != nil {
+		return err
+	}
+	if existing.Fields.GetByName("cross_origin_isolated") != nil {
+		return nil
+	}
+	existing.Fields.Add(&core.BoolField{Name: "cross_origin_isolated"})
+	return app.Save(existing)
 }
 
 func migrateVersionsCollectionFields(app core.App) error {

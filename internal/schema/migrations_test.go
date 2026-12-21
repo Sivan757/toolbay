@@ -418,3 +418,46 @@ func TestV2ToolIDForeignKeysMigrationBackfillsAllChildTablesAndTokens(t *testing
 		t.Fatalf("expected tb_slug_redirects collection to exist: %v", err)
 	}
 }
+
+func TestV2CrossOriginIsolatedMigrationIdempotent(t *testing.T) {
+	app := pocketbase.NewWithConfig(pocketbase.Config{DefaultDataDir: t.TempDir()})
+	if err := app.Bootstrap(); err != nil {
+		t.Fatalf("bootstrap: %v", err)
+	}
+	t.Cleanup(func() { _ = app.ResetBootstrapState() })
+
+	// Seed a tb_tools collection without cross_origin_isolated.
+	toolsCol := core.NewBaseCollection(ColTools)
+	toolsCol.Fields.Add(
+		&core.TextField{Name: "slug", Required: true, Max: 80},
+		&core.TextField{Name: "name", Required: true, Max: 120},
+		&core.TextField{Name: "workspace_id", Max: 80},
+		&core.SelectField{Name: "visibility", Values: []string{"public", "private"}, MaxSelect: 1, Required: true},
+	)
+	if err := app.Save(toolsCol); err != nil {
+		t.Fatalf("save legacy tb_tools: %v", err)
+	}
+
+	cfg := &config.Config{
+		AdminEmail:    "admin@toolbay.local",
+		AdminPassword: "password123456",
+		Secret:        "0123456789abcdef0123456789abcdef",
+	}
+	if err := EnsureSchema(app, cfg); err != nil {
+		t.Fatalf("EnsureSchema: %v", err)
+	}
+
+	upgraded, err := app.FindCollectionByNameOrId(ColTools)
+	if err != nil {
+		t.Fatalf("find tb_tools: %v", err)
+	}
+	f, ok := upgraded.Fields.GetByName("cross_origin_isolated").(*core.BoolField)
+	if !ok || f == nil {
+		t.Fatalf("expected BoolField cross_origin_isolated on tb_tools after migration")
+	}
+
+	// Second call must be idempotent.
+	if err := MigrateToolsCrossOriginIsolated(app); err != nil {
+		t.Fatalf("second MigrateToolsCrossOriginIsolated: %v", err)
+	}
+}

@@ -219,6 +219,10 @@ func (h *sandboxHandler) serveTool(w http.ResponseWriter, r *http.Request, slug,
 		toolRec.GetBool("allow_external_cdn"),
 		selfOrigin,
 	))
+	if toolRec.GetBool("cross_origin_isolated") {
+		w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
+		w.Header().Set("Cross-Origin-Embedder-Policy", "require-corp")
+	}
 
 	if isHTML {
 		w.Header().Set("Cache-Control", "no-store")
@@ -248,6 +252,8 @@ func (h *sandboxHandler) serveTool(w http.ResponseWriter, r *http.Request, slug,
 		w.Header().Set("Service-Worker-Allowed", toolPWAScope(normSlug, wildcardMode))
 	} else if version > 0 {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	} else if isLongCacheStaticAsset(targetFile, ext) {
+		w.Header().Set("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800")
 	} else {
 		w.Header().Set("Cache-Control", "public, max-age=300")
 	}
@@ -257,10 +263,15 @@ func (h *sandboxHandler) serveTool(w http.ResponseWriter, r *http.Request, slug,
 	}
 
 	ctype := mime.TypeByExtension(ext)
-	if ext == ".webmanifest" {
+	switch ext {
+	case ".wasm":
+		ctype = "application/wasm"
+	case ".webmanifest":
 		ctype = "application/manifest+json; charset=utf-8"
-	} else if targetFile == "sw.js" {
-		ctype = "application/javascript; charset=utf-8"
+	default:
+		if targetFile == "sw.js" {
+			ctype = "application/javascript; charset=utf-8"
+		}
 	}
 	if ctype == "" {
 		ctype = http.DetectContentType(rawBytes)
@@ -353,6 +364,37 @@ func injectSDKContext(html []byte, selfOrigin, studioURL, canonicalURL string, t
 		return buf.Bytes()
 	}
 	return append([]byte(snippet), html...)
+}
+
+func isLongCacheStaticAsset(targetFile, ext string) bool {
+	if ext == ".wasm" {
+		return true
+	}
+	if !strings.HasPrefix(targetFile, "assets/") {
+		return false
+	}
+	base := path.Base(targetFile)
+	stem := strings.TrimSuffix(base, path.Ext(base))
+	sep := strings.LastIndexAny(stem, "-.")
+	if sep < 0 {
+		return false
+	}
+	hash := stem[sep+1:]
+	if len(hash) < 8 {
+		return false
+	}
+	hasDigitOrUpper := false
+	for i := 0; i < len(hash); i++ {
+		c := hash[i]
+		switch {
+		case c >= '0' && c <= '9', c >= 'A' && c <= 'Z':
+			hasDigitOrUpper = true
+		case (c >= 'a' && c <= 'z') || c == '_' || c == '-':
+		default:
+			return false
+		}
+	}
+	return hasDigitOrUpper
 }
 
 func dailyVisitorHash(slug string, r *http.Request) string {

@@ -59,6 +59,7 @@ type ToolDTO struct {
 	Pinned               bool                      `json:"pinned"`
 	StrictCSP            bool                      `json:"strict_csp"`
 	AllowExternalCDN     bool                      `json:"allow_external_cdn"`
+	CrossOriginIsolated  bool                      `json:"cross_origin_isolated"`
 	DataReadOnly         bool                      `json:"data_readonly"`
 	KVReadOnly           bool                      `json:"kv_readonly"`
 	TableACL             map[string]string         `json:"table_acl,omitempty"`
@@ -67,7 +68,7 @@ type ToolDTO struct {
 	HasCustomThumbnail   bool                      `json:"has_custom_thumbnail"`
 	ThumbnailTag         string                    `json:"thumbnail_tag,omitempty"`
 	HasCurrentThumbnail  bool                      `json:"has_current_thumbnail"`
-	ThumbnailVersion     int                       `json:"thumbnail_version,omitempty"`
+	ThumbnailVersion     int                       `json:"thumbnail_version,omitzero"`
 	LifecycleStatus      string                    `json:"lifecycle_status"`
 	SunsetAt             string                    `json:"sunset_at,omitempty"`
 	SunsetNotice         string                    `json:"sunset_notice,omitempty"`
@@ -128,9 +129,10 @@ type PublishInput struct {
 	WorkspaceSlug      string
 	Passcode           *string
 	Pinned           *bool
-	StrictCSP        *bool
-	AllowExternalCDN *bool
-	AllowRemix       *bool
+	StrictCSP           *bool
+	AllowExternalCDN    *bool
+	CrossOriginIsolated *bool
+	AllowRemix          *bool
 	AllowIndex       *bool
 	KVReadOnly       *bool
 	TableACL         map[string]string
@@ -153,9 +155,10 @@ type UpdateToolInput struct {
 	Visibility       *string           `json:"visibility"`
 	Passcode         *string           `json:"passcode"`
 	Pinned           *bool             `json:"pinned"`
-	StrictCSP        *bool             `json:"strict_csp"`
-	AllowExternalCDN *bool             `json:"allow_external_cdn"`
-	DataReadOnly     *bool             `json:"data_readonly"`
+	StrictCSP           *bool             `json:"strict_csp"`
+	AllowExternalCDN    *bool             `json:"allow_external_cdn"`
+	CrossOriginIsolated *bool             `json:"cross_origin_isolated"`
+	DataReadOnly        *bool             `json:"data_readonly"`
 	KVReadOnly       *bool             `json:"kv_readonly"`
 	TableACL         map[string]string `json:"table_acl"`
 	AllowRemix       *bool             `json:"allow_remix"`
@@ -490,6 +493,11 @@ func (s *CatalogService) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, 
 			allowCDN = *in.AllowExternalCDN
 		}
 		toolRec.Set("allow_external_cdn", allowCDN)
+		crossOriginIsolated := false
+		if in.CrossOriginIsolated != nil {
+			crossOriginIsolated = *in.CrossOriginIsolated
+		}
+		toolRec.Set("cross_origin_isolated", crossOriginIsolated)
 		toolRec.Set("data_readonly", false)
 		kvRO := false
 		if in.KVReadOnly != nil {
@@ -562,6 +570,9 @@ func (s *CatalogService) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, 
 		}
 		if in.AllowExternalCDN != nil {
 			toolRec.Set("allow_external_cdn", *in.AllowExternalCDN)
+		}
+		if in.CrossOriginIsolated != nil {
+			toolRec.Set("cross_origin_isolated", *in.CrossOriginIsolated)
 		}
 		if in.AllowRemix != nil {
 			toolRec.Set("allow_remix", *in.AllowRemix)
@@ -731,6 +742,9 @@ func (s *CatalogService) UpdateTool(slug string, in UpdateToolInput, actor *auth
 	}
 	if in.AllowExternalCDN != nil {
 		toolRec.Set("allow_external_cdn", *in.AllowExternalCDN)
+	}
+	if in.CrossOriginIsolated != nil {
+		toolRec.Set("cross_origin_isolated", *in.CrossOriginIsolated)
 	}
 	if in.DataReadOnly != nil {
 		toolRec.Set("data_readonly", *in.DataReadOnly)

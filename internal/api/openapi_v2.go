@@ -53,6 +53,38 @@ func BuildPlatformOpenAPIv2(origin, version string) map[string]any {
 		return map[string]any{"name": name, "in": "query", "required": false, "schema": map[string]any{"type": typ}}
 	}
 
+	toolToggleProps := map[string]any{
+		"strict_csp": map[string]any{
+			"type":        "boolean",
+			"description": "Enable strict Content-Security-Policy enforcement.",
+		},
+		"allow_external_cdn": map[string]any{
+			"type":        "boolean",
+			"default":     false,
+			"description": "Allow loading external CDN assets in CSP.",
+		},
+		"cross_origin_isolated": map[string]any{
+			"type":        "boolean",
+			"default":     false,
+			"description": "Emit Cross-Origin-Opener-Policy: same-origin and Cross-Origin-Embedder-Policy: require-corp for multithreaded WebAssembly (SharedArrayBuffer).",
+		},
+	}
+	opWithProps := func(id, summary, tag string, params []map[string]any, props map[string]any) map[string]any {
+		m := op(id, summary, tag, params, true)
+		m["requestBody"] = map[string]any{
+			"required": true,
+			"content": map[string]any{
+				"application/json": map[string]any{
+					"schema": map[string]any{
+						"type":       "object",
+						"properties": props,
+					},
+				},
+			},
+		}
+		return m
+	}
+
 	paths := map[string]any{
 		"/api/toolbay/health": map[string]any{
 			"get": op("getHealth", "Health check", "public", nil, false),
@@ -76,11 +108,11 @@ func BuildPlatformOpenAPIv2(origin, version string) map[string]any {
 			"get": op("listTools", "List accessible tools", "tools", []map[string]any{queryParam("scope", "string"), queryParam("workspace_id", "string")}, false),
 		},
 		"/api/toolbay/tools/publish": map[string]any{
-			"post": op("publishTool", "Publish a new micro-app or version", "tools", nil, true),
+			"post": opWithProps("publishTool", "Publish a new micro-app or version", "tools", nil, toolToggleProps),
 		},
 		"/api/toolbay/tools/{slug}": map[string]any{
 			"get":    op("getTool", "Get micro-app detail", "tools", []map[string]any{pathParam("slug")}, false),
-			"patch":  op("updateTool", "Update micro-app settings", "tools", []map[string]any{pathParam("slug")}, true),
+			"patch":  opWithProps("updateTool", "Update micro-app settings", "tools", []map[string]any{pathParam("slug")}, toolToggleProps),
 			"delete": op("deleteTool", "Delete micro-app", "tools", []map[string]any{pathParam("slug"), queryParam("force", "boolean")}, false),
 		},
 		"/api/toolbay/tools/{slug}/rename": map[string]any{

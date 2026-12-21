@@ -1,6 +1,7 @@
 package service
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -274,5 +275,223 @@ func TestPruneAuxLogs(t *testing.T) {
 	}
 	if oldestKept != "rec-3" {
 		t.Fatalf("expected oldest kept log to be rec-3, got %s", oldestKept)
+	}
+}
+
+func makeTestZipBytes(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for name, body := range files {
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatalf("zip create %s: %v", name, err)
+		}
+		if _, err := w.Write([]byte(body)); err != nil {
+			t.Fatalf("zip write %s: %v", name, err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatalf("zip close: %v", err)
+	}
+	return buf.Bytes()
+}
+
+func TestWorkspaceStoragePhysicalCASAndThumbnailDedup(t *testing.T) {
+	svc := newTestService(t)
+	app := svc.App()
+	owner := &auth.Actor{ID: "ws-dedup-owner", Email: "ws-dedup@example.com", Name: "DedupOwner"}
+	_, _ = svc.EnsureUserProfile(owner, "")
+
+	ws, err := svc.CreateWorkspace(CreateWorkspaceInput{Slug: "dedup-ws", Name: "Dedup WS"}, owner)
+	if err != nil {
+		t.Fatalf("CreateWorkspace: %v", err)
+	}
+
+	sharedJS := string(bytes.Repeat([]byte("S"), 4000))
+	indexV1 := "<html><body>v1</body></html>"
+	indexV2 := "<html><body>v2-updated</body></html>"
+	indexB := "<html><body>app-b</body></html>"
+	thumbPNG := makeTestPNG(t, 100, 60)
+
+	// App A v1: indexV1 + sharedJS + thumbPNG
+	if _, _, err := svc.Publish(PublishInput{
+		Slug:           "dedup-a",
+		Name:           "Dedup A",
+		Visibility:     "public",
+		WorkspaceID:    ws.ID,
+		ThumbnailBytes: thumbPNG,
+		ZIPBytes: makeTestZipBytes(t, map[string]string{
+			"index.html": indexV1,
+			"vendor.js":  sharedJS,
+		}),
+		Activate: true,
+	}, owner); err != nil {
+		t.Fatalf("publish dedup-a v1: %v", err)
+	}
+
+	// App A v2: indexV2 + identical sharedJS (must NOT double count sharedJS)
+	if _, _, err := svc.Publish(PublishInput{
+		Slug:        "dedup-a",
+		Name:        "Dedup A",
+		Visibility:  "public",
+		WorkspaceID: ws.ID,
+		ZIPBytes: makeTestZipBytes(t, map[string]string{
+			"index.html": indexV2,
+			"vendor.js":  sharedJS,
+		}),
+		Activate: true,
+	}, owner); err != nil {
+		t.Fatalf("publish dedup-a v2: %v", err)
+	}
+
+	// App B v1: indexB + identical sharedJS + identical thumbPNG
+	if _, _, err := svc.Publish(PublishInput{
+		Slug:           "dedup-b",
+		Name:           "Dedup B",
+		Visibility:     "public",
+		WorkspaceID:    ws.ID,
+		ThumbnailBytes: thumbPNG,
+		ZIPBytes: makeTestZipBytes(t, map[string]string{
+			"index.html": indexB,
+			"vendor.js":  sharedJS,
+		}),
+		Activate: true,
+	}, owner); err != nil {
+		t.Fatalf("publish dedup-b v1: %v", err)
+	}
+
+	// App C: corrupt/empty manifest fallback uses total_bytes
+	if _, _, err := svc.Publish(PublishInput{
+		Slug:        "dedup-c",
+		Name:        "Dedup C",
+		Visibility:  "private",
+		WorkspaceID: ws.ID,
+		HTMLBytes:   []byte("<html><body>fallback</body></html>"),
+		Activate:    true,
+	}, owner); err != nil {
+		t.Fatalf("publish dedup-c: %v", err)
+	}
+	verC, err := app.FindFirstRecordByFilter(schema.ColVersions, "tool_slug = 'dedup-c' && version = 1", nil)
+	if err != nil {
+		t.Fatalf("find dedup-c v1: %v", err)
+	}
+	verC.Set("manifest", map[string]any{})
+	verC.Set("total_bytes", 1234)
+	if err := app.Save(verC); err != nil {
+		t.Fatalf("save dedup-c empty manifest: %v", err)
+	}
+
+	sum, err := svc.GetWorkspaceStorage(ws.ID, owner)
+	if err != nil {
+		t.Fatalf("GetWorkspaceStorage: %v", err)
+	}
+	bySlug := make(map[string]WorkspaceStorageAppDTO, len(sum.Apps))
+	for _, a := range sum.Apps {
+		bySlug[a.Slug] = a
+	}
+
+	wantAppACAS := int64(len(indexV1) + len(indexV2) + len(sharedJS))
+	wantAppBCAS := int64(len(indexB) + len(sharedJS))
+	wantAppCCAS := int64(1234)
+	wantTotalCAS := int64(len(indexV1)+len(indexV2)+len(indexB)+len(sharedJS)) + wantAppCCAS
+	wantThumb := int64(len(thumbPNG))
+
+	if bySlug["dedup-a"].CASBytes != wantAppACAS {
+		t.Fatalf("dedup-a cas_bytes = %d, want %d (shared vendor.js must be deduped across versions)", bySlug["dedup-a"].CASBytes, wantAppACAS)
+	}
+	if bySlug["dedup-b"].CASBytes != wantAppBCAS {
+		t.Fatalf("dedup-b cas_bytes = %d, want %d", bySlug["dedup-b"].CASBytes, wantAppBCAS)
+	}
+	if bySlug["dedup-c"].CASBytes != wantAppCCAS {
+		t.Fatalf("dedup-c cas_bytes = %d, want %d (empty manifest fallback)", bySlug["dedup-c"].CASBytes, wantAppCCAS)
+	}
+	if sum.Totals.CASBytes != wantTotalCAS {
+		t.Fatalf("totals.cas_bytes = %d, want %d (shared vendor.js must be deduped workspace-wide)", sum.Totals.CASBytes, wantTotalCAS)
+	}
+	if sum.Totals.ThumbnailBytes != wantThumb {
+		t.Fatalf("totals.thumbnail_bytes = %d, want %d (shared thumbnail must be deduped workspace-wide)", sum.Totals.ThumbnailBytes, wantThumb)
+	}
+	if sum.Totals.TotalBytes != sum.Totals.CASBytes+sum.Totals.KVBytes+sum.Totals.RowsBytes+sum.Totals.BlobBytes+sum.Totals.ThumbnailBytes {
+		t.Fatalf("totals.total_bytes mismatch: %+v", sum.Totals)
+	}
+}
+
+func TestToolDTOThumbnailVersionOmissionAndCrossOriginIsolated(t *testing.T) {
+	svc := newTestService(t)
+	owner := &auth.Actor{ID: "coi-owner", Email: "coi-owner@example.com", Name: "COIOwner"}
+	_, _ = svc.EnsureUserProfile(owner, "")
+
+	thumbPNG := makeTestPNG(t, 80, 60)
+	v1, _, err := svc.Publish(PublishInput{
+		Slug:           "dto-check-app",
+		Name:           "DTO Check",
+		Visibility:     "public",
+		ThumbnailBytes: thumbPNG,
+		HTMLBytes:      []byte("<html><body>v1</body></html>"),
+		Activate:       true,
+	}, owner)
+	if err != nil {
+		t.Fatalf("publish v1: %v", err)
+	}
+	if v1.CrossOriginIsolated {
+		t.Fatal("expected cross_origin_isolated default false")
+	}
+	rawV1, err := json.Marshal(v1)
+	if err != nil {
+		t.Fatalf("marshal v1: %v", err)
+	}
+	var mapV1 map[string]any
+	_ = json.Unmarshal(rawV1, &mapV1)
+	if mapV1["has_current_thumbnail"] != true || mapV1["thumbnail_version"] != float64(1) {
+		t.Fatalf("expected thumbnail_version=1 in JSON when has_current_thumbnail=true, got %s", rawV1)
+	}
+
+	// Publish v2 without thumbnail -> thumbnail_version must be omitted from JSON.
+	v2, _, err := svc.Publish(PublishInput{
+		Slug:       "dto-check-app",
+		Name:       "DTO Check",
+		Visibility: "public",
+		HTMLBytes:  []byte("<html><body>v2</body></html>"),
+		Activate:   true,
+	}, owner)
+	if err != nil {
+		t.Fatalf("publish v2: %v", err)
+	}
+	rawV2, err := json.Marshal(v2)
+	if err != nil {
+		t.Fatalf("marshal v2: %v", err)
+	}
+	var mapV2 map[string]any
+	_ = json.Unmarshal(rawV2, &mapV2)
+	if mapV2["has_current_thumbnail"] != false {
+		t.Fatalf("expected has_current_thumbnail=false, got %s", rawV2)
+	}
+	if _, exists := mapV2["thumbnail_version"]; exists {
+		t.Fatalf("expected thumbnail_version to be omitted from JSON when has_current_thumbnail=false, got %s", rawV2)
+	}
+
+	// Toggle cross_origin_isolated on and verify remix preserves it.
+	coiTrue := true
+	allowRemix := true
+	updated, err := svc.UpdateTool("dto-check-app", UpdateToolInput{
+		CrossOriginIsolated: &coiTrue,
+		AllowRemix:          &allowRemix,
+	}, owner)
+	if err != nil {
+		t.Fatalf("UpdateTool: %v", err)
+	}
+	if !updated.CrossOriginIsolated {
+		t.Fatal("expected CrossOriginIsolated=true after UpdateTool")
+	}
+	remixed, _, err := svc.RemixTool("dto-check-app", RemixInput{
+		NewSlug:    "dto-check-remix",
+		Visibility: "public",
+	}, owner)
+	if err != nil {
+		t.Fatalf("RemixTool: %v", err)
+	}
+	if !remixed.CrossOriginIsolated {
+		t.Fatal("expected remix to preserve cross_origin_isolated=true")
 	}
 }

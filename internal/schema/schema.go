@@ -96,6 +96,9 @@ func EnsureSchema(app core.App, cfg *config.Config) error {
 	if _, err := RunOnce(app, MigrationVersionToolIDForeignKeys, "20261220_v2_tool_id_foreign_keys_and_slug_redirects", MigrateToolIDForeignKeys); err != nil {
 		return err
 	}
+	if _, err := RunOnce(app, MigrationVersionCrossOriginIsolated, "20261221_v2_tools_cross_origin_isolated", MigrateToolsCrossOriginIsolated); err != nil {
+		return err
+	}
 	if cfg.AuthPBURL == "" {
 		if err := ensureLocalUsersRegistration(app); err != nil {
 			return err
@@ -218,6 +221,7 @@ func ensureToolsCollection(app core.App) (*core.Collection, error) {
 		&core.SelectField{Name: "visibility", Values: []string{"public", "private"}, MaxSelect: 1, Required: true},
 		&core.BoolField{Name: "strict_csp"},
 		&core.BoolField{Name: "allow_external_cdn"},
+		&core.BoolField{Name: "cross_origin_isolated"},
 		&core.BoolField{Name: "data_readonly"},
 		&core.BoolField{Name: "pinned"},
 		&core.SelectField{Name: "lifecycle_status", Values: []string{"active", "archived", "sunsetting", "offline"}, MaxSelect: 1},

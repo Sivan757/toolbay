@@ -568,6 +568,10 @@ func parsePublishRequest(r *http.Request) (*service.PublishInput, error) {
 			b := parseOptBool(v, false)
 			in.AllowExternalCDN = &b
 		}
+		if v := strings.TrimSpace(r.FormValue("cross_origin_isolated")); v != "" {
+			b := parseOptBool(v, false)
+			in.CrossOriginIsolated = &b
+		}
 		if v := strings.TrimSpace(r.FormValue("allow_remix")); v != "" {
 			b := parseOptBool(v, false)
 			in.AllowRemix = &b
@@ -666,9 +670,10 @@ func parsePublishRequest(r *http.Request) (*service.PublishInput, error) {
 		WorkspaceID      string            `json:"workspace_id"`
 		WorkspaceSlug    string            `json:"workspace_slug"`
 		Passcode         *string           `json:"passcode"`
-		StrictCSP        *bool             `json:"strict_csp"`
-		AllowExternalCDN *bool             `json:"allow_external_cdn"`
-		AllowRemix       *bool             `json:"allow_remix"`
+		StrictCSP           *bool             `json:"strict_csp"`
+		AllowExternalCDN    *bool             `json:"allow_external_cdn"`
+		CrossOriginIsolated *bool             `json:"cross_origin_isolated"`
+		AllowRemix          *bool             `json:"allow_remix"`
 		AllowIndex       *bool             `json:"allow_index"`
 		KVReadOnly       *bool             `json:"kv_readonly"`
 		TableACL         map[string]string `json:"table_acl"`
@@ -704,9 +709,10 @@ func parsePublishRequest(r *http.Request) (*service.PublishInput, error) {
 		WorkspaceID:        body.WorkspaceID,
 		WorkspaceSlug:      body.WorkspaceSlug,
 		Passcode:           body.Passcode,
-		StrictCSP:          body.StrictCSP,
-		AllowExternalCDN:   body.AllowExternalCDN,
-		AllowRemix:         body.AllowRemix,
+		StrictCSP:           body.StrictCSP,
+		AllowExternalCDN:    body.AllowExternalCDN,
+		CrossOriginIsolated: body.CrossOriginIsolated,
+		AllowRemix:          body.AllowRemix,
 		AllowIndex:         body.AllowIndex,
 		KVReadOnly:         body.KVReadOnly,
 		TableACL:           body.TableACL,

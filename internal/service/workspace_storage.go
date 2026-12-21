@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/Sivan757/toolbay/internal/auth"
+	"github.com/Sivan757/toolbay/internal/cas"
 	"github.com/Sivan757/toolbay/internal/schema"
 )
 
@@ -122,6 +124,10 @@ func (s *WorkspaceService) GetWorkspaceStorage(idOrSlug string, actor *auth.Acto
 	slugs := make([]string, 0, len(toolRecs))
 	slugSet := make(map[string]struct{}, len(toolRecs))
 	activeVerBySlug := make(map[string]int, len(toolRecs))
+	appCASHashes := make(map[string]map[string]struct{}, len(toolRecs))
+	wsCASHashes := make(map[string]struct{})
+	fallbackCASBySlug := make(map[string]int64, len(toolRecs))
+	var fallbackCASTotal int64
 	appThumbHashes := make(map[string]map[string]struct{}, len(toolRecs))
 	wsThumbHashes := make(map[string]struct{})
 	for _, rec := range toolRecs {
@@ -129,6 +135,7 @@ func (s *WorkspaceService) GetWorkspaceStorage(idOrSlug string, actor *auth.Acto
 		slugs = append(slugs, slug)
 		slugSet[slug] = struct{}{}
 		activeVerBySlug[slug] = rec.GetInt("active_version")
+		appCASHashes[slug] = make(map[string]struct{})
 		hSet := make(map[string]struct{})
 		for _, field := range []string{"thumbnail_hash", "og_image_hash"} {
 			if h := strings.TrimSpace(rec.GetString(field)); h != "" {
@@ -139,7 +146,6 @@ func (s *WorkspaceService) GetWorkspaceStorage(idOrSlug string, actor *auth.Acto
 		appThumbHashes[slug] = hSet
 	}
 
-	casBySlug := make(map[string]int64, len(slugs))
 	verCountBySlug := make(map[string]int, len(slugs))
 	hasCurThumbBySlug := make(map[string]bool, len(slugs))
 	kvBytesBySlug := make(map[string]int64, len(slugs))
@@ -150,16 +156,34 @@ func (s *WorkspaceService) GetWorkspaceStorage(idOrSlug string, actor *auth.Acto
 	blobCountBySlug := make(map[string]int, len(slugs))
 
 	if len(slugs) > 0 && s.app.DB() != nil {
-		s.collectVersionStorageBatch(slugs, activeVerBySlug, casBySlug, verCountBySlug, hasCurThumbBySlug, appThumbHashes, wsThumbHashes)
+		s.collectVersionStorageBatch(
+			slugs,
+			activeVerBySlug,
+			appCASHashes,
+			wsCASHashes,
+			fallbackCASBySlug,
+			&fallbackCASTotal,
+			verCountBySlug,
+			hasCurThumbBySlug,
+			appThumbHashes,
+			wsThumbHashes,
+		)
 		s.collectKVStorageBatch(slugs, kvBytesBySlug, kvCountBySlug)
 		s.collectRowsStorageBatch(slugs, rowsBytesBySlug, rowCountBySlug)
 		s.collectBlobStorageBatch(slugs, blobBytesBySlug, blobCountBySlug)
 	}
 
 	// Cache CAS file size lookups per hash so shared blobs are stat'd once.
-	hashSizeCache := make(map[string]int64, len(wsThumbHashes))
+	hashSizeCache := make(map[string]int64, len(wsCASHashes)+len(wsThumbHashes))
+	for h := range wsCASHashes {
+		if _, ok := hashSizeCache[h]; !ok {
+			hashSizeCache[h] = s.casBlobSize(h)
+		}
+	}
 	for h := range wsThumbHashes {
-		hashSizeCache[h] = s.casBlobSize(h)
+		if _, ok := hashSizeCache[h]; !ok {
+			hashSizeCache[h] = s.casBlobSize(h)
+		}
 	}
 
 	apps := make([]WorkspaceStorageAppDTO, 0, len(toolRecs))
@@ -173,7 +197,10 @@ func (s *WorkspaceService) GetWorkspaceStorage(idOrSlug string, actor *auth.Acto
 		for h := range appThumbHashes[slug] {
 			thumbBytes += hashSizeCache[h]
 		}
-		casBytes := casBySlug[slug]
+		casBytes := fallbackCASBySlug[slug]
+		for h := range appCASHashes[slug] {
+			casBytes += hashSizeCache[h]
+		}
 		kvBytes := kvBytesBySlug[slug]
 		rowsBytes := rowsBytesBySlug[slug]
 		blobBytes := blobBytesBySlug[slug]
@@ -201,17 +228,23 @@ func (s *WorkspaceService) GetWorkspaceStorage(idOrSlug string, actor *auth.Acto
 			KVReadOnly:          kvRO,
 		})
 
-		totals.CASBytes += casBytes
 		totals.KVBytes += kvBytes
 		totals.RowsBytes += rowsBytes
 		totals.BlobBytes += blobBytes
-		totals.ThumbnailBytes += thumbBytes
-		totals.TotalBytes += totalBytes
 		totals.VersionCount += verCountBySlug[slug]
 		totals.RowCount += rowCountBySlug[slug]
 		totals.KVCount += kvCountBySlug[slug]
 		totals.BlobCount += blobCountBySlug[slug]
 	}
+
+	totals.CASBytes = fallbackCASTotal
+	for h := range wsCASHashes {
+		totals.CASBytes += hashSizeCache[h]
+	}
+	for h := range wsThumbHashes {
+		totals.ThumbnailBytes += hashSizeCache[h]
+	}
+	totals.TotalBytes = totals.CASBytes + totals.KVBytes + totals.RowsBytes + totals.BlobBytes + totals.ThumbnailBytes
 
 	sort.Slice(apps, func(i, j int) bool {
 		if apps[i].TotalBytes != apps[j].TotalBytes {
@@ -277,44 +310,73 @@ func (s *WorkspaceService) casBlobSize(hash string) int64 {
 func (s *WorkspaceService) collectVersionStorageBatch(
 	slugs []string,
 	activeVerBySlug map[string]int,
-	casBySlug map[string]int64,
+	appCASHashes map[string]map[string]struct{},
+	wsCASHashes map[string]struct{},
+	fallbackCASBySlug map[string]int64,
+	fallbackCASTotal *int64,
 	verCountBySlug map[string]int,
 	hasCurThumbBySlug map[string]bool,
 	appThumbHashes map[string]map[string]struct{},
 	wsThumbHashes map[string]struct{},
 ) {
-	type verRow struct {
-		ToolSlug      string `db:"tool_slug"`
-		Version       int    `db:"version"`
-		TotalBytes    int64  `db:"total_bytes"`
-		ThumbnailHash string `db:"thumbnail_hash"`
-	}
 	for start := 0; start < len(slugs); start += batchQuerySlugChunk {
 		end := min(start+batchQuerySlugChunk, len(slugs))
 		inExpr, params := buildSlugInClause("s", slugs[start:end])
 		qSQL := fmt.Sprintf(
-			"SELECT tool_slug, version, COALESCE(total_bytes, 0) AS total_bytes, COALESCE(thumbnail_hash, '') AS thumbnail_hash FROM %s WHERE tool_slug IN (%s)",
+			"SELECT tool_slug, version, COALESCE(total_bytes, 0) AS total_bytes, COALESCE(manifest, '') AS manifest, COALESCE(thumbnail_hash, '') AS thumbnail_hash FROM %s WHERE tool_slug IN (%s)",
 			schema.ColVersions,
 			inExpr,
 		)
-		var rows []verRow
-		if err := s.app.DB().NewQuery(qSQL).Bind(params).All(&rows); err != nil {
+		rows, err := s.app.DB().NewQuery(qSQL).Bind(params).Rows()
+		if err != nil {
 			continue
 		}
-		for _, r := range rows {
-			casBySlug[r.ToolSlug] += r.TotalBytes
-			verCountBySlug[r.ToolSlug]++
-			th := strings.TrimSpace(r.ThumbnailHash)
+		for rows.Next() {
+			var (
+				toolSlug      string
+				version       int
+				totalBytes    int64
+				manifestRaw   string
+				thumbnailHash string
+			)
+			if scanErr := rows.Scan(&toolSlug, &version, &totalBytes, &manifestRaw, &thumbnailHash); scanErr != nil {
+				continue
+			}
+			verCountBySlug[toolSlug]++
+			var manifest map[string]cas.FileEntry
+			validHashes := 0
+			if trimmed := strings.TrimSpace(manifestRaw); trimmed != "" && json.Unmarshal([]byte(trimmed), &manifest) == nil && len(manifest) > 0 {
+				hSet := appCASHashes[toolSlug]
+				if hSet == nil {
+					hSet = make(map[string]struct{}, len(manifest))
+					appCASHashes[toolSlug] = hSet
+				}
+				for _, entry := range manifest {
+					h := strings.TrimSpace(entry.Hash)
+					if h == "" {
+						continue
+					}
+					hSet[h] = struct{}{}
+					wsCASHashes[h] = struct{}{}
+					validHashes++
+				}
+			}
+			if validHashes == 0 {
+				fallbackCASBySlug[toolSlug] += totalBytes
+				*fallbackCASTotal += totalBytes
+			}
+			th := strings.TrimSpace(thumbnailHash)
 			if th != "" {
-				if hSet, ok := appThumbHashes[r.ToolSlug]; ok {
+				if hSet, ok := appThumbHashes[toolSlug]; ok {
 					hSet[th] = struct{}{}
 				}
 				wsThumbHashes[th] = struct{}{}
-				if activeVerBySlug[r.ToolSlug] > 0 && r.Version == activeVerBySlug[r.ToolSlug] {
-					hasCurThumbBySlug[r.ToolSlug] = true
+				if activeVerBySlug[toolSlug] > 0 && version == activeVerBySlug[toolSlug] {
+					hasCurThumbBySlug[toolSlug] = true
 				}
 			}
 		}
+		_ = rows.Close()
 	}
 }
 
