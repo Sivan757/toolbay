@@ -2,599 +2,481 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="兔贝 ToolBay：把一句话灵感变成可分享的在线小工具。打开即用，自带云端保存，探索创意微应用与 AI 一句话上手指南。">
-  <title>兔贝 ToolBay · 一句话，把想法变成在线小工具</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0">
+  <meta name="theme-color" content="#FAF8F5">
+  <meta name="description" content="兔贝 ToolBay：写下一个想法，几秒变成能分享的在线小工具。打开即用，自带数据保存，支持独立私有部署。">
+  <title>兔贝 ToolBay · 把想法变成能分享的小工具</title>
+  <link rel="preload" as="image" href="/_sdk/logo.png" fetchpriority="high">
   <style>
-    :root {
-      --bg-cream: #FAF8F5; --bg-dot: #E4DFD5; --surface: #FFFFFF; --surface-soft: #F5F2EC;
-      --border: #E8E4DC; --border-strong: #D5CFC4;
-      --ink: #171615; --ink-2: #54514B; --ink-muted: #7A766E;
-      --cobalt: #2347E5; --cobalt-soft: #EEF2FF;
-      --coral: #F26430; --coral-soft: #FFF1EC;
-      --mint: #10B981; --mint-soft: #ECFDF5;
-      --violet: #7C5CFF; --violet-soft: #F3F0FF;
-      --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      --max-w: 1080px; --radius-xl: 24px; --radius-lg: 20px; --radius-md: 14px;
-      --shadow-card: 0 2px 10px rgba(23, 22, 21, 0.03), 0 12px 32px rgba(23, 22, 21, 0.04);
-      --shadow-lift: 0 8px 24px rgba(23, 22, 21, 0.07);
+    :root{
+      --bg:#FAF8F5;--dot:#E2DCD0;--sf:#FFF;--sf2:#F3EFE8;--sf3:#F7F4EE;
+      --bd:#E8E4DC;--bd2:#D4CEC2;--ink:#171615;--ink2:#54514B;--mut:#6E6A63;
+      --cb:#2347E5;--cb2:#1B39C4;--cbs:#EEF2FF;
+      --cr:#F26430;--crs:#FFF1EB;--cri:#C2410C;
+      --mt:#10B981;--mts:#ECFDF5;--mti:#047857;
+      --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif;
+      --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
+      --mw:1120px;--ease:cubic-bezier(.22,1,.36,1);
+      --sh1:0 1px 2px rgba(23,22,21,.04),0 4px 12px rgba(23,22,21,.03);
+      --sh2:0 2px 8px rgba(23,22,21,.03),0 18px 42px rgba(23,22,21,.06);
+      --sh3:0 10px 28px rgba(23,22,21,.08),0 2px 6px rgba(23,22,21,.04);
     }
-    *, *::before, *::after { box-sizing: border-box; }
-    html { font-size: 16px; overflow-x: clip; }
-    body { margin: 0; min-height: 100dvh; display: flex; flex-direction: column; font-family: var(--sans); font-size: 15px; line-height: 1.65; color: var(--ink); background-color: var(--bg-cream); background-image: radial-gradient(var(--bg-dot) 1.1px, transparent 1.1px); background-size: 24px 24px; -webkit-font-smoothing: antialiased; overflow-x: clip; }
-    a { color: inherit; text-decoration: none; }
-    button { font-family: inherit; }
-    :focus-visible { outline: 2px solid var(--cobalt); outline-offset: 2px; }
-    .container { width: 100%; max-width: var(--max-w); margin: 0 auto; padding: 0 24px; }
+    *,*::before,*::after{box-sizing:border-box}
+    html{font-size:16px;scroll-behavior:smooth;overflow-x:clip}
+    body{margin:0;min-height:100dvh;display:flex;flex-direction:column;font:15px/1.6 var(--sans);color:var(--ink);background:var(--bg) radial-gradient(var(--dot) 1.05px,transparent 1.05px) 0 0/24px 24px;-webkit-font-smoothing:antialiased;overflow-x:clip}
+    a{color:inherit;text-decoration:none}
+    button{font-family:inherit;cursor:pointer}
+    img{display:block;max-width:100%}
+    :focus-visible{outline:2px solid var(--cb);outline-offset:2px}
+    .wrap{width:100%;max-width:var(--mw);margin:0 auto;padding:0 24px}
+    .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
 
-    /* Topbar */
-    .topbar { position: sticky; top: 0; z-index: 40; background: rgba(250, 248, 245, 0.84); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-bottom: 1px solid rgba(232, 228, 220, 0.8); transition: background-color 0.18s ease, box-shadow 0.18s ease; }
-    .topbar.scrolled { background: rgba(250, 248, 245, 0.95); box-shadow: 0 4px 20px rgba(23, 22, 21, 0.04); }
-    .topbar-inner { width: 100%; max-width: var(--max-w); margin: 0 auto; padding: 12px 24px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px; }
-    .brand { display: inline-flex; align-items: center; gap: 10px; justify-self: start; min-width: 0; }
-    .brand-logo-img { display: block; flex-shrink: 0; border-radius: 9px; object-fit: contain; }
-    .brand-text { display: inline-flex; align-items: baseline; gap: 6px; white-space: nowrap; }
-    .brand-cn { font-size: 17px; font-weight: 800; letter-spacing: -0.02em; color: var(--ink); }
-    .brand-en { font-size: 13px; font-weight: 600; color: var(--ink-muted); }
+    .pill{display:inline-flex;align-items:center;justify-content:center;gap:7px;border-radius:999px;white-space:nowrap}
+    .tr{transition:transform .16s var(--ease),box-shadow .16s var(--ease),background-color .16s var(--ease),border-color .16s var(--ease),color .16s var(--ease)}
 
-    .tab-strip { display: inline-flex; align-items: center; gap: 4px; padding: 4px; border-radius: 999px; background: var(--surface-soft); border: 1px solid var(--border); justify-self: center; }
-    .tab-btn { border: none; background: transparent; color: var(--ink-2); padding: 7px 16px; border-radius: 999px; font-size: 14px; font-weight: 600; line-height: 1.2; white-space: nowrap; cursor: pointer; transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease; }
-    .tab-btn:hover { color: var(--ink); }
-    .tab-btn[aria-selected="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 2px 8px rgba(23, 22, 21, 0.08); }
+    .topbar{position:sticky;top:0;z-index:40;background:rgba(250,248,245,.86);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid rgba(232,228,220,.8)}
+    .topbar.scrolled{background:rgba(250,248,245,.96);box-shadow:0 4px 18px rgba(23,22,21,.04)}
+    .bar-in{max-width:var(--mw);margin:0 auto;padding:12px 24px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:16px}
+    .brand{justify-self:start;display:inline-flex;align-items:center;gap:10px;white-space:nowrap}
+    .brand img{width:30px;height:30px;border-radius:9px;object-fit:contain;flex-shrink:0}
+    .brand:hover img{transform:scale(1.06) rotate(-2deg)}
+    .b-cn{font-size:16.5px;font-weight:800;letter-spacing:-.02em}
+    .b-en{margin-left:6px;font-size:13px;font-weight:600;color:var(--mut)}
+    .nav{justify-self:center;gap:4px;padding:4px;background:rgba(243,239,232,.72);border:1px solid var(--bd)}
+    .nav a{padding:6px 15px;border-radius:999px;font-size:14px;font-weight:600;line-height:1.2;color:var(--ink2);white-space:nowrap}
+    .nav a:hover{background:var(--sf);color:var(--ink);box-shadow:0 1px 4px rgba(23,22,21,.06)}
+    .nav-r{justify-self:end;display:inline-flex}
+    .nav-cta{height:36px;padding:0 16px;background:var(--ink);color:#FFF;font-size:13.5px;font-weight:700}
+    .nav-cta:hover{background:var(--cb);transform:translateY(-1px);box-shadow:0 6px 16px rgba(35,71,229,.18)}
 
-    .nav-cta-wrap { justify-self: end; }
-    .nav-cta { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 16px; border-radius: 999px; font-size: 13.5px; font-weight: 700; white-space: nowrap; background: var(--ink); color: #FFFFFF; transition: background-color 0.16s ease, transform 0.16s ease; }
-    .nav-cta:hover { background: var(--cobalt); transform: translateY(-1px); }
+    main{flex:1}
+    .hero{padding:56px 0 46px}
+    .hero-g{display:grid;grid-template-columns:minmax(0,1.06fr) minmax(0,.94fr);align-items:center;gap:52px}
+    .hero-copy{max-width:540px}
+    .eyebrow{padding:6px 13px;margin-bottom:22px;background:var(--sf);border:1px solid var(--bd);box-shadow:var(--sh1);font-size:13px;font-weight:600;color:var(--ink2)}
+    .dot-live{width:7px;height:7px;border-radius:50%;background:var(--mt);box-shadow:0 0 0 3px rgba(16,185,129,.16);flex-shrink:0}
+    h1{margin:0;font-size:clamp(2.25rem,4.3vw,3.45rem);font-weight:800;line-height:1.15;letter-spacing:-.035em}
+    .hl{position:relative;display:inline-block;z-index:1}
+    .hl::after{content:"";position:absolute;left:-2px;right:-2px;bottom:.04em;height:.22em;border-radius:999px;background:linear-gradient(90deg,rgba(242,100,48,.3),rgba(242,100,48,.14));z-index:-1}
+    .hero-sub{margin:20px 0 0;max-width:470px;font-size:16.5px;line-height:1.7;color:var(--ink2)}
+    .ctas{margin-top:30px;display:flex;flex-wrap:wrap;gap:12px}
+    .btn{height:46px;padding:0 24px;font-size:15px;font-weight:700;border:1.5px solid var(--bd2);background:var(--sf);color:var(--ink);box-shadow:var(--sh1)}
+    .btn:hover{transform:translateY(-1.5px);box-shadow:var(--sh3);border-color:#C5BEB0}
+    .btn-p{background:var(--cb);border-color:var(--cb);color:#FFF;box-shadow:0 6px 20px rgba(35,71,229,.2)}
+    .btn-p:hover{background:var(--cb2);border-color:var(--cb2);box-shadow:0 10px 26px rgba(35,71,229,.26)}
+    .btn:hover .arr{transform:translateX(2px)}
+    .notes{margin-top:24px;display:flex;flex-wrap:wrap;gap:8px 18px;font-size:13.5px;font-weight:500;color:var(--mut)}
+    .notes span{display:inline-flex;align-items:center;gap:6px}
+    .notes i{width:5px;height:5px;border-radius:50%;display:inline-block}
+    .icb{background:var(--cb)}.icr{background:var(--cr)}.imt{background:var(--mt)}
 
-    /* Stage & Panel Transition */
-    main { flex: 1; display: flex; flex-direction: column; }
-    .tab-panel { width: 100%; }
-    .tab-panel[hidden] { display: none; }
-    .tab-panel.active { animation: panelEnter 160ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-    @keyframes panelEnter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+    .pv-wrap{position:relative;min-width:0}
+    .pv-aura{position:absolute;inset:-18px -12px -16px -16px;border-radius:36px;background:radial-gradient(circle at 18% 18%,rgba(35,71,229,.14),transparent 52%),radial-gradient(circle at 86% 84%,rgba(242,100,48,.14),transparent 50%),radial-gradient(circle at 75% 18%,rgba(16,185,129,.09),transparent 46%);filter:blur(18px);pointer-events:none}
+    .float-pill{position:absolute;top:-22px;right:16px;z-index:3;padding:5px 12px;background:var(--sf);border:1px solid var(--bd);box-shadow:var(--sh3);font-size:13px;font-weight:700;line-height:1.3;color:var(--mti);pointer-events:none}
+    .pv-card{position:relative;z-index:1;background:var(--sf);border:1px solid var(--bd2);border-radius:22px;box-shadow:var(--sh2);overflow:hidden}
+    .pv-card:hover{transform:translateY(-2px);box-shadow:0 4px 12px rgba(23,22,21,.04),0 24px 52px rgba(23,22,21,.08)}
+    .win-bar{display:flex;align-items:center;gap:10px;padding:13px 14px 12px;background:var(--sf3);border-bottom:1px solid var(--bd)}
+    .dots{display:inline-flex;gap:5px;flex-shrink:0}
+    .dots b{width:8px;height:8px;border-radius:50%;background:#DCD6CA}
+    .url-bar{flex:1;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:8px;height:32px;padding:0 5px 0 11px;border-radius:999px;background:var(--sf);border:1px solid var(--bd)}
+    .url-txt{display:inline-flex;align-items:center;gap:6px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:13px var(--mono);color:var(--ink2)}
+    .url-txt svg{width:13px;height:13px;color:var(--mt);flex-shrink:0}
+    .url-copy{flex-shrink:0;height:24px;padding:0 10px;border:1px solid var(--bd);background:var(--bg);color:var(--ink2);font-size:13px;font-weight:600;line-height:1}
+    .url-copy:hover,.copy-btn:hover,.chip:hover{border-color:rgba(35,71,229,.45);background:var(--cbs);color:var(--cb)}
+    .is-ok{border-color:rgba(16,185,129,.55)!important;background:var(--mts)!important;color:var(--mti)!important}
 
-    /* Tab 1: Hero + Whisper Strip */
-    .home-stage { padding: 48px 0 44px; display: flex; flex-direction: column; align-items: center; }
-    .hero-block { display: flex; flex-direction: column; align-items: center; text-align: center; max-width: 720px; margin: 0 auto; }
-    .logo-pedestal { position: relative; width: 76px; height: 76px; border-radius: 22px; background: var(--surface); border: 1.5px solid var(--border); box-shadow: 0 8px 28px rgba(23, 22, 21, 0.06); display: flex; align-items: center; justify-content: center; margin-bottom: 22px; transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1); }
-    .logo-pedestal::before { content: ""; position: absolute; inset: -12px; border-radius: 32px; background: radial-gradient(circle at 30% 30%, rgba(35, 71, 229, 0.16), transparent 62%), radial-gradient(circle at 75% 75%, rgba(242, 100, 48, 0.16), transparent 62%); filter: blur(12px); z-index: -1; pointer-events: none; }
-    .logo-pedestal:hover { transform: translateY(-2px) scale(1.02); }
-    .logo-pedestal img { width: 60px; height: 60px; border-radius: 14px; object-fit: contain; display: block; }
+    .mtabs{display:flex;gap:6px;padding:12px 16px 0}
+    .mtab{border:1px solid transparent;background:transparent;padding:5px 12px;border-radius:999px;font-size:13px;font-weight:600;color:var(--mut);white-space:nowrap}
+    .mtab:hover{color:var(--ink);background:var(--sf2)}
+    .mtab[aria-selected="true"]{color:var(--ink);background:var(--sf2);border-color:var(--bd)}
+    .mbody{padding:16px 18px 18px;min-height:248px;display:flex;flex-direction:column}
+    .scene{flex:1;display:flex;flex-direction:column}
+    .scene[hidden]{display:none}
+    .scene.anim-in{animation:scIn .18s var(--ease) both}
+    @keyframes scIn{from{opacity:.25;transform:translateY(4px)}to{opacity:1;transform:none}}
+    .sc-h{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:14px}
+    .sc-h h2{margin:0;font-size:17px;font-weight:800;letter-spacing:-.02em}
+    .sc-h p{margin:2px 0 0;font-size:13px;color:var(--mut)}
+    .cap{padding:4px 10px;font-size:13px;font-weight:600;line-height:1.25;flex-shrink:0}
+    .t-cb{background:var(--cbs);color:var(--cb)}.t-cr{background:var(--crs);color:var(--cri)}.t-mt{background:var(--mts);color:var(--mti)}
 
-    .hero-pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); color: var(--ink-2); font-size: 13px; font-weight: 600; margin-bottom: 22px; }
-    .hero-pill-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--mint); flex-shrink: 0; }
-    .hero-title { margin: 0; font-size: clamp(2rem, 4.4vw, 3.35rem); font-weight: 800; line-height: 1.18; letter-spacing: -0.03em; color: var(--ink); }
-    .hl-wrap { position: relative; display: inline-block; z-index: 1; }
-    .hl-underline { position: absolute; left: -3px; right: -3px; bottom: 2px; height: 12px; z-index: -1; pointer-events: none; }
-    .hero-sub { margin: 20px auto 0; max-width: 520px; font-size: 17px; line-height: 1.7; color: var(--ink-2); }
-    .hero-ctas { margin-top: 32px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 14px; }
-    .btn-pill { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 48px; padding: 0 26px; border-radius: 999px; font-size: 15px; font-weight: 700; cursor: pointer; border: 1.5px solid var(--border); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-card); transition: transform 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease, border-color 0.16s ease; }
-    .btn-pill:hover { transform: translateY(-2px); box-shadow: var(--shadow-lift); border-color: var(--border-strong); }
-    .btn-pill.primary { background: var(--cobalt); border-color: var(--cobalt); color: #FFFFFF; }
-    .btn-pill.primary:hover { background: #1B39C4; border-color: #1B39C4; }
+    .poll-list{display:flex;flex-direction:column;gap:9px}
+    .poll-opt{position:relative;overflow:hidden;width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 13px;border-radius:12px;text-align:left;background:var(--bg);border:1px solid var(--bd);color:var(--ink);font-size:14px;font-weight:600}
+    .poll-opt:hover{border-color:var(--bd2)}
+    .poll-opt.on{border-color:rgba(35,71,229,.48);background:#F8FAFF}
+    .p-fill{position:absolute;inset:0 auto 0 0;width:0;background:rgba(35,71,229,.09);transition:width .32s var(--ease);pointer-events:none}
+    .tc .p-fill{background:rgba(242,100,48,.11)}.tm .p-fill{background:rgba(16,185,129,.12)}
+    .p-l,.p-c{position:relative;z-index:1}
+    .p-l{display:inline-flex;align-items:center;gap:8px}
+    .p-r{width:16px;height:16px;border-radius:50%;border:1.5px solid var(--bd2);background:var(--sf);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+    .poll-opt.on .p-r{border-color:var(--cb);background:var(--cb)}
+    .poll-opt.on .p-r::after{content:"";width:6px;height:6px;border-radius:50%;background:#FFF}
+    .p-c{font-size:13px;font-weight:700;color:var(--ink2);font-variant-numeric:tabular-nums}
+    .sc-ft{margin-top:auto;padding-top:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;color:var(--mut)}
 
-    .whisper-grid { width: 100%; margin-top: 56px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
-    .whisper-card { background: rgba(255, 255, 255, 0.88); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 24px 22px; transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease; }
-    .whisper-card:hover { transform: translateY(-2px); border-color: var(--border-strong); box-shadow: var(--shadow-card); }
-    .whisper-icon { width: 36px; height: 36px; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center; font-size: 18px; margin-bottom: 14px; }
-    .whisper-icon.cobalt { background: var(--cobalt-soft); }
-    .whisper-icon.mint { background: var(--mint-soft); }
-    .whisper-icon.coral { background: var(--coral-soft); }
-    .whisper-card h2 { margin: 0 0 6px; font-size: 16px; font-weight: 700; color: var(--ink); }
-    .whisper-card p { margin: 0; font-size: 14px; line-height: 1.65; color: var(--ink-2); }
+    .l-box{padding:16px;border-radius:14px;background:linear-gradient(145deg,#FFFBF8,var(--crs));border:1px solid rgba(242,100,48,.18);text-align:center;margin-bottom:12px}
+    .l-box small{display:block;font-size:13px;font-weight:600;color:var(--cri)}
+    .l-pick{margin-top:4px;font-size:23px;font-weight:800;letter-spacing:-.02em;min-height:34px}
+    .dishes{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:14px}
+    .dish{padding:5px 11px;border-radius:999px;background:var(--bg);border:1px solid var(--bd);font-size:13px;font-weight:600;color:var(--ink2)}
+    .dish.on{background:var(--ink);border-color:var(--ink);color:#FFF}
+    .mbtn{height:36px;padding:0 16px;border:1px solid var(--bd2);background:var(--sf);color:var(--ink);font-size:13.5px;font-weight:700}
+    .mbtn:hover{border-color:var(--ink);transform:translateY(-1px)}
+    .mbtn.cr{background:var(--cr);border-color:var(--cr);color:#FFF}.mbtn.cr:hover{background:#DC5423;border-color:#DC5423}
+    .mbtn.cb{background:var(--cb);border-color:var(--cb);color:#FFF}.mbtn.cb:hover{background:var(--cb2);border-color:var(--cb2)}
 
-    /* Tab 2 & Tab 3 Shared Head */
-    .page-stage { padding: 48px 0 56px; }
-    .page-head { text-align: center; max-width: 600px; margin: 0 auto 38px; }
-    .page-title { margin: 0; font-size: clamp(1.7rem, 3.2vw, 2.35rem); font-weight: 800; letter-spacing: -0.025em; line-height: 1.22; color: var(--ink); }
-    .page-sub { margin: 12px 0 0; font-size: 15.5px; line-height: 1.65; color: var(--ink-2); }
+    .t-box{padding:18px 16px;border-radius:14px;background:linear-gradient(145deg,#F8FAFF,var(--cbs));border:1px solid rgba(35,71,229,.16);display:flex;flex-direction:column;align-items:center;gap:10px;margin-bottom:12px}
+    .t-num{font:700 40px/1.05 var(--mono);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+    .t-trk{width:100%;height:6px;border-radius:999px;background:rgba(35,71,229,.12);overflow:hidden}
+    .t-bar{height:100%;width:8%;border-radius:999px;background:var(--cb);transition:width .35s var(--ease)}
+    .t-act{display:flex;gap:8px}
+    .mk-ft{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px;background:var(--sf3);border-top:1px solid var(--bd);font-size:13px;color:var(--ink2);font-weight:600}
+    .mk-ft span:first-child{display:inline-flex;align-items:center;gap:7px}
+    .mk-ft img{width:18px;height:18px;border-radius:5px;object-fit:contain}
 
-    /* Tab 2: Portals & Examples */
-    .portals-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin-bottom: 24px; }
-    .portal-card { background: var(--surface); border: 1.5px solid var(--border); border-radius: var(--radius-xl); padding: 26px; box-shadow: var(--shadow-card); display: flex; flex-direction: column; justify-content: space-between; gap: 20px; transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease; }
-    .portal-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-lift); border-color: var(--border-strong); }
-    .portal-card.tint-cobalt { background: linear-gradient(145deg, #FFFFFF 55%, var(--cobalt-soft) 100%); }
-    .portal-card.tint-coral { background: linear-gradient(145deg, #FFFFFF 55%, var(--coral-soft) 100%); }
-    .portal-badge { display: inline-flex; align-items: center; padding: 4px 11px; border-radius: 999px; font-size: 12.5px; font-weight: 700; margin-bottom: 12px; width: fit-content; }
-    .portal-badge.cobalt { background: var(--cobalt-soft); color: var(--cobalt); }
-    .portal-badge.coral { background: var(--coral-soft); color: #C2410C; }
-    .portal-card h3 { margin: 0 0 8px; font-size: 19px; font-weight: 800; color: var(--ink); }
-    .portal-card p { margin: 0; font-size: 14.5px; line-height: 1.65; color: var(--ink-2); }
-    .portal-link { display: inline-flex; align-items: center; gap: 6px; width: fit-content; padding: 9px 18px; border-radius: 999px; font-size: 14px; font-weight: 700; background: var(--surface); border: 1.5px solid var(--border); color: var(--ink); transition: border-color 0.16s ease, background-color 0.16s ease, color 0.16s ease; }
-    .portal-link:hover { background: var(--ink); border-color: var(--ink); color: #FFFFFF; }
-    .portal-link.primary { background: var(--cobalt); border-color: var(--cobalt); color: #FFFFFF; }
-    .portal-link.primary:hover { background: #1B39C4; border-color: #1B39C4; }
+    .sec{padding:36px 0}
+    .sec-h{display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:10px 24px;margin-bottom:22px}
+    .sec-h h2{margin:0;font-size:clamp(1.45rem,2.5vw,1.85rem);font-weight:800;letter-spacing:-.025em;line-height:1.25}
+    .sec-h p{margin:0;font-size:15px;color:var(--mut)}
+    .g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+    .vcard{background:var(--sf);border:1px solid var(--bd);border-radius:20px;padding:26px 24px;display:flex;flex-direction:column;box-shadow:var(--sh1)}
+    .vcard:hover{transform:translateY(-2px);border-color:var(--bd2);box-shadow:0 10px 26px rgba(23,22,21,.05)}
+    .vico{width:40px;height:40px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;margin-bottom:16px}
+    .vico.t-cr{color:var(--cr)}
+    .vcard h3,.step h3{margin:0 0 8px;font-size:18px;font-weight:800;letter-spacing:-.015em}
+    .vcard p,.step p{margin:0;font-size:14.5px;line-height:1.68;color:var(--ink2)}
+    .vmeta{margin-top:auto;padding-top:16px;font-size:13px;font-weight:600;color:var(--mut)}
 
-    .examples-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
-    .example-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 24px; display: flex; flex-direction: column; justify-content: space-between; gap: 18px; transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease; }
-    .example-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-card); border-color: var(--border-strong); }
-    .example-card.accent-coral { background: linear-gradient(180deg, #FFFFFF 0%, #FFF9F6 100%); }
-    .example-card.accent-mint { background: linear-gradient(180deg, #FFFFFF 0%, #F6FEFA 100%); }
-    .example-card.accent-cobalt { background: linear-gradient(180deg, #FFFFFF 0%, #F7F9FF 100%); }
-    .example-card.accent-violet { background: linear-gradient(180deg, #FFFFFF 0%, #FAF8FF 100%); }
-    .example-title { margin: 0 0 8px; font-size: 17px; font-weight: 800; color: var(--ink); }
-    .example-desc { margin: 0; font-size: 14.5px; line-height: 1.65; color: var(--ink-2); }
-    .copy-pill { display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: fit-content; height: 36px; padding: 0 15px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--ink); font-size: 13.5px; font-weight: 600; cursor: pointer; transition: border-color 0.16s ease, background-color 0.16s ease, color 0.16s ease; }
-    .copy-pill:hover { border-color: var(--cobalt); color: var(--cobalt); background: var(--cobalt-soft); }
-    .copy-pill.copied { border-color: var(--mint); background: var(--mint-soft); color: #047857; }
+    .wf{background:var(--sf);border:1px solid var(--bd);border-radius:24px;padding:34px 32px;box-shadow:var(--sh1)}
+    .steps{gap:24px}
+    .step{position:relative;padding:20px 20px 18px;border-radius:14px;background:var(--bg);border:1px solid var(--bd)}
+    .step:not(:last-child)::after{content:"→";position:absolute;top:50%;right:-18px;transform:translateY(-50%);font-size:16px;font-weight:700;color:var(--bd2);pointer-events:none}
+    .snum{padding:3px 10px;font:700 13px/1.3 var(--mono);margin-bottom:12px}
+    .step h3{font-size:17px;margin-bottom:6px}
 
-    /* Tab 3: AI Guide */
-    .steps-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-bottom: 24px; }
-    .step-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 22px; }
-    .step-num { display: inline-flex; align-items: center; justify-content: center; padding: 3px 10px; border-radius: 999px; background: var(--cobalt-soft); color: var(--cobalt); font-family: var(--mono); font-size: 12.5px; font-weight: 700; margin-bottom: 10px; }
-    .step-card h3 { margin: 0 0 6px; font-size: 16px; font-weight: 800; color: var(--ink); }
-    .step-card p { margin: 0; font-size: 14px; line-height: 1.6; color: var(--ink-2); }
+    .qs{background:linear-gradient(135deg,#FFF 0%,#FFF 64%,#F4F7FF 100%);border:1.5px solid var(--bd);border-radius:24px;padding:30px 32px;box-shadow:var(--sh2)}
+    .qs-h{display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:16px;margin-bottom:18px}
+    .qs-h h2{margin:0 0 6px;font-size:20px;font-weight:800;letter-spacing:-.02em}
+    .qs-h p{margin:0;font-size:14.5px;color:var(--ink2)}
+    .seg{padding:3px;background:var(--sf2);border:1px solid var(--bd);gap:3px;flex-shrink:0}
+    .seg button{border:none;background:transparent;padding:6px 14px;border-radius:999px;font-size:13.5px;font-weight:600;color:var(--ink2);white-space:nowrap}
+    .seg button:hover{color:var(--ink)}
+    .seg button[aria-selected="true"]{background:var(--sf);color:var(--ink);box-shadow:0 1px 4px rgba(23,22,21,.08)}
+    .qs-box{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:15px 18px;border-radius:14px;background:var(--bg);border:1px solid var(--bd)}
+    .qs-txt{margin:0;flex:1;min-width:0;font-size:14px;line-height:1.65;overflow-wrap:anywhere;word-break:break-word}
+    .qs-txt.mono{font-family:var(--mono);font-size:13px}
+    .copy-btn{flex-shrink:0;height:38px;padding:0 16px;border:1px solid var(--bd2);background:var(--sf);color:var(--ink);font-size:13.5px;font-weight:700}
+    .qs-ft{margin-top:16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 16px}
+    .ideas{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+    .ideas span{font-size:13px;font-weight:600;color:var(--mut)}
+    .chip{height:30px;padding:0 12px;border:1px solid var(--bd);background:var(--sf);color:var(--ink2);font-size:13px;font-weight:600}
+    .qs-more{font-size:13.5px;font-weight:600;color:var(--cb);white-space:nowrap}
+    .qs-more:hover{text-decoration:underline;text-underline-offset:3px}
 
-    .guide-card { background: var(--surface); border: 1.5px solid var(--border); border-radius: var(--radius-xl); padding: 26px; box-shadow: var(--shadow-card); margin-bottom: 24px; }
-    .guide-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
-    .guide-head h3 { margin: 0; font-size: 18px; font-weight: 800; color: var(--ink); }
-    .seg-toggle { display: inline-flex; padding: 3px; border-radius: 999px; background: var(--surface-soft); border: 1px solid var(--border); gap: 3px; }
-    .seg-btn { border: none; background: transparent; color: var(--ink-2); padding: 6px 14px; border-radius: 999px; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; transition: background-color 0.15s ease, color 0.15s ease; }
-    .seg-btn[aria-selected="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 4px rgba(23, 22, 21, 0.08); }
-    .guide-box { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 18px; border-radius: var(--radius-md); background: var(--bg-cream); border: 1px solid var(--border); }
-    .guide-text { margin: 0; font-size: 14px; line-height: 1.65; color: var(--ink); word-break: break-word; overflow-wrap: anywhere; min-width: 0; flex: 1; }
-    .guide-text.is-mono { font-family: var(--mono); font-size: 13px; }
-    .guide-copy-btn { flex-shrink: 0; }
+    footer{margin-top:44px;border-top:1px solid var(--bd);background:rgba(250,248,245,.78)}
+    .ft-in{max-width:var(--mw);margin:0 auto;padding:24px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px 24px;font-size:13.5px;color:var(--mut)}
+    .ft-b{display:inline-flex;align-items:center;gap:9px;color:var(--ink2);font-weight:700}
+    .ft-b img{width:22px;height:22px;border-radius:6px;object-fit:contain}
+    .ft-n{font-weight:500;color:var(--mut)}
+    .ft-l{display:flex;flex-wrap:wrap;gap:8px 20px}
+    .ft-l a{color:var(--ink2);font-weight:500}
+    .ft-l a:hover{color:var(--cb)}
 
-    .templates-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-xl); padding: 24px 26px; }
-    .templates-title { margin: 0 0 14px; font-size: 16px; font-weight: 800; color: var(--ink); }
-    .template-list { display: flex; flex-direction: column; gap: 10px; }
-    .template-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 14px 16px; border-radius: var(--radius-md); background: var(--bg-cream); border: 1px solid var(--border); }
-    .template-info { min-width: 0; flex: 1; }
-    .template-label { display: inline-block; font-size: 12.5px; font-weight: 700; color: var(--cobalt); margin-bottom: 3px; }
-    .template-prompt { margin: 0; font-size: 14px; line-height: 1.55; color: var(--ink); }
-
-    /* Footer */
-    .footer { border-top: 1px solid var(--border); background: rgba(250, 248, 245, 0.72); }
-    .footer-inner { width: 100%; max-width: var(--max-w); margin: 0 auto; padding: 22px 24px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 20px; font-size: 13.5px; color: var(--ink-muted); }
-    .footer-brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; color: var(--ink-2); }
-    .footer-links { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px; }
-    .footer-links a { color: var(--ink-2); transition: color 0.15s ease; }
-    .footer-links a:hover { color: var(--cobalt); }
-
-    @media (max-width: 820px) {
-      .whisper-grid, .portals-grid, .examples-grid, .steps-row { grid-template-columns: 1fr; }
-      .topbar-inner { grid-template-columns: 1fr auto; padding: 10px 16px; gap: 10px; }
-      .tab-strip { grid-column: 1 / -1; order: 3; width: 100%; justify-content: center; }
-      .tab-btn { flex: 1; text-align: center; padding: 8px 10px; }
+    @media(prefers-reduced-motion:no-preference){
+      .float-pill{animation:bob 5.2s ease-in-out infinite}
+      @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
     }
-    @media (max-width: 560px) {
-      .container { padding: 0 16px; }
-      .brand-en { display: none; }
-      .home-stage { padding: 34px 0 36px; }
-      .hero-sub { font-size: 15.5px; }
-      .hero-ctas, .btn-pill { width: 100%; }
-      .whisper-grid { margin-top: 36px; gap: 12px; }
-      .page-stage { padding: 32px 0 42px; }
-      .guide-card, .templates-card, .portal-card { padding: 20px; }
-      .guide-box, .template-row { flex-direction: column; align-items: stretch; }
-      .guide-copy-btn, .template-row .copy-pill { width: 100%; }
-      .footer-inner { padding: 20px 16px; flex-direction: column; align-items: flex-start; }
+    @media(prefers-reduced-motion:reduce){
+      html{scroll-behavior:auto}
+      *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+    }
+    @media(max-width:960px){
+      .hero{padding:40px 0 36px}
+      .hero-g{grid-template-columns:1fr;gap:38px}
+      .hero-copy{max-width:640px}
+      .g3{grid-template-columns:1fr;gap:14px}
+      .step:not(:last-child)::after{display:none}
+    }
+    @media(max-width:720px){
+      .bar-in{display:flex;padding:10px 16px;gap:8px}
+      .nav{margin-left:auto;margin-right:4px;padding:2px;gap:2px;background:transparent;border-color:transparent}
+      .nav a{padding:6px 10px;font-size:13.5px}
+      .nav-cta{height:34px;padding:0 13px;font-size:13px}
+      .b-en{display:none}
+    }
+    @media(max-width:560px){
+      .wrap{padding:0 16px}
+      .hero{padding:28px 0 26px}
+      .eyebrow{margin-bottom:16px}
+      h1{font-size:2rem;line-height:1.2}
+      .hero-sub{margin-top:14px;font-size:15.5px}
+      .ctas{margin-top:22px}
+      .ctas .btn{flex:1;min-width:140px;padding:0 18px}
+      .notes{margin-top:18px;gap:6px 14px}
+      .float-pill,.dots,.ft-n{display:none}
+      .mbody{padding:14px 14px 16px;min-height:238px}
+      .mtabs{padding:10px 12px 0;gap:4px;overflow-x:auto;scrollbar-width:none}
+      .mtabs::-webkit-scrollbar{display:none}
+      .mtab{flex-shrink:0;padding:5px 10px}
+      .sec{padding:24px 0}
+      .wf,.qs{padding:22px 18px;border-radius:20px}
+      .vcard{padding:22px 20px}
+      .qs-box{flex-direction:column;align-items:stretch;gap:12px;padding:14px}
+      .copy-btn{width:100%}
+      footer{margin-top:28px}
+      .ft-in{padding:20px 16px;flex-direction:column;align-items:flex-start;gap:12px}
+    }
+    @media(max-width:390px){
+      .b-cn{font-size:15.5px}
+      .brand img{width:26px;height:26px;border-radius:8px}
+      .nav a{padding:5px 8px;font-size:13px}
+      .nav-cta{padding:0 11px}
     }
   </style>
 </head>
-<body>
-  <header class="topbar" id="topbar">
-    <div class="topbar-inner">
-      <a class="brand" href="#home" data-switch-tab="home" aria-label="兔贝 ToolBay 首页">
-        <img src="/_sdk/logo.png" alt="兔贝 ToolBay" width="30" height="30" class="brand-logo-img" />
-        <span class="brand-text">
-          <span class="brand-cn">兔贝</span>
-          <span class="brand-en">ToolBay</span>
-        </span>
+<body id="top">
+  <header class="topbar tr" id="topbar">
+    <div class="bar-in">
+      <a class="brand" href="#top" aria-label="兔贝 ToolBay 首页">
+        <img class="tr" src="/_sdk/logo.png" alt="兔贝 ToolBay" width="30" height="30" fetchpriority="high">
+        <span><span class="b-cn">兔贝</span><span class="b-en">ToolBay</span></span>
       </a>
-
-      <nav class="tab-strip" role="tablist" aria-label="主导航">
-        <button type="button" class="tab-btn" id="tab-home" role="tab" data-tab="home" aria-selected="true" aria-controls="panel-home">首页</button>
-        <button type="button" class="tab-btn" id="tab-examples" role="tab" data-tab="examples" aria-selected="false" aria-controls="panel-examples">创意示例</button>
-        <button type="button" class="tab-btn" id="tab-ai" role="tab" data-tab="ai" aria-selected="false" aria-controls="panel-ai">AI 指南</button>
+      <nav class="nav pill" aria-label="主导航">
+        <a class="tr" id="nav-gallery" href="/">广场</a>
+        <a class="tr" id="nav-console" href="/console">工作台</a>
       </nav>
-
-      <div class="nav-cta-wrap">
-        <a id="nav-studio-cta" class="nav-cta" href="/" target="_blank" rel="noopener noreferrer">进入广场 →</a>
-      </div>
+      <div class="nav-r"><a class="nav-cta pill tr" id="nav-publish" href="/console">开始发布</a></div>
     </div>
   </header>
 
   <main>
-    <!-- Tab 1: 首页 -->
-    <section class="tab-panel active" id="panel-home" role="tabpanel" aria-labelledby="tab-home">
-      <div class="container home-stage">
-        <div class="hero-block">
-          <div class="logo-pedestal">
-            <img src="/_sdk/logo.png" alt="兔贝 ToolBay" width="60" height="60" />
+    <section class="hero" aria-labelledby="hero-h">
+      <div class="wrap hero-g">
+        <div class="hero-copy">
+          <div class="eyebrow pill"><span class="dot-live" aria-hidden="true"></span><span>兔贝 ToolBay · 轻量化微应用工坊</span></div>
+          <h1 id="hero-h">写下一个想法，<br>立刻<span class="hl">上线小工具</span></h1>
+          <p class="hero-sub">自己写网页或让 AI 生成，几秒发布成专属链接，点开就能用；也支持独立私有部署。</p>
+          <div class="ctas">
+            <a class="btn btn-p pill tr" id="hero-publish" href="/console"><span>发布微应用</span><span class="arr tr" aria-hidden="true">→</span></a>
+            <a class="btn pill tr" id="hero-gallery" href="/">逛逛广场</a>
           </div>
-
-          <div class="hero-pill">
-            <span class="hero-pill-dot" aria-hidden="true"></span>
-            <span>兔贝 ToolBay · 轻量化微应用创意工坊</span>
-          </div>
-
-          <h1 class="hero-title">
-            一句话，把想法变成
-            <span class="hl-wrap">
-              在线小工具
-              <svg class="hl-underline" viewBox="0 0 220 14" fill="none" preserveAspectRatio="none" aria-hidden="true">
-                <path d="M3 10.5C58 4.2 146 3.2 217 9.5" stroke="#F26430" stroke-width="5" stroke-linecap="round" opacity="0.45"/>
-              </svg>
-            </span>
-          </h1>
-
-          <p class="hero-sub">告诉 AI 或拖入网页，立刻获得专属网址，发给朋友点开就能用。</p>
-
-          <div class="hero-ctas">
-            <a id="hero-studio-cta" class="btn-pill primary" href="/" target="_blank" rel="noopener noreferrer">进入兔贝广场 →</a>
-            <button type="button" class="btn-pill" id="hero-examples-btn" data-switch-tab="examples">看看创意示例</button>
+          <div class="notes" aria-label="核心特点">
+            <span><i class="icb" aria-hidden="true"></i>免装客户端</span>
+            <span><i class="icr" aria-hidden="true"></i>自带数据保存</span>
+            <span><i class="imt" aria-hidden="true"></i>可设访问口令</span>
           </div>
         </div>
 
-        <div class="whisper-grid">
-          <article class="whisper-card">
-            <div class="whisper-icon cobalt" aria-hidden="true">🔗</div>
-            <h2>专属网址，点开就用</h2>
-            <p>发进微信群或朋友圈，朋友点开直接用，不用下载安装。</p>
-          </article>
+        <div class="pv-wrap" aria-label="微应用在线效果预览">
+          <div class="pv-aura" aria-hidden="true"></div>
+          <div class="float-pill pill" aria-hidden="true"><span class="dot-live"></span><span>点开链接即用</span></div>
+          <div class="pv-card tr">
+            <div class="win-bar">
+              <div class="dots" aria-hidden="true"><b></b><b></b><b></b></div>
+              <div class="url-bar">
+                <span class="url-txt">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                  <span id="mock-url">vote.app.toolbay.local</span>
+                </span>
+                <button type="button" class="url-copy pill tr" id="mock-copy">复制</button>
+              </div>
+            </div>
+            <div class="mtabs" role="tablist" aria-label="示例微应用切换">
+              <button type="button" class="mtab tr" role="tab" id="mt-vote" data-sc="vote" aria-selected="true" aria-controls="sc-vote">聚会投票</button>
+              <button type="button" class="mtab tr" role="tab" id="mt-lunch" data-sc="lunch" aria-selected="false" aria-controls="sc-lunch">午饭摇号</button>
+              <button type="button" class="mtab tr" role="tab" id="mt-focus" data-sc="focus" aria-selected="false" aria-controls="sc-focus">专注计时</button>
+            </div>
+            <div class="mbody">
+              <div class="scene" id="sc-vote" role="tabpanel" aria-labelledby="mt-vote">
+                <div class="sc-h"><div><h2>周末聚会时间投票</h2><p>点一下试试，实时看到大家的选择</p></div><span class="cap pill t-cb">实时汇总</span></div>
+                <div class="poll-list">
+                  <button type="button" class="poll-opt on tr" data-pi="0"><span class="p-fill" style="width:58%"></span><span class="p-l"><span class="p-r" aria-hidden="true"></span>周六晚上 19:30</span><span class="p-c">7 票</span></button>
+                  <button type="button" class="poll-opt tc tr" data-pi="1"><span class="p-fill" style="width:25%"></span><span class="p-l"><span class="p-r" aria-hidden="true"></span>周日下午 14:00</span><span class="p-c">3 票</span></button>
+                  <button type="button" class="poll-opt tm tr" data-pi="2"><span class="p-fill" style="width:17%"></span><span class="p-l"><span class="p-r" aria-hidden="true"></span>周五下班后</span><span class="p-c">2 票</span></button>
+                </div>
+                <div class="sc-ft"><span id="poll-st">已选择 · 共 12 人参与</span><span>可导出名单</span></div>
+              </div>
+              <div class="scene" id="sc-lunch" role="tabpanel" aria-labelledby="mt-lunch" hidden>
+                <div class="sc-h"><div><h2>今天吃什么摇号机</h2><p>发到群里点一下，午饭不再纠结</p></div><span class="cap pill t-cr">打开即用</span></div>
+                <div class="l-box"><small>今日推荐</small><div class="l-pick" id="l-pick" aria-live="polite">酸汤肥牛饭</div></div>
+                <div class="dishes" id="dishes"><span class="dish on">酸汤肥牛饭</span><span class="dish">潮汕牛肉锅</span><span class="dish">鸡肉牛油果碗</span><span class="dish">猪脚饭配冰茶</span></div>
+                <div class="sc-ft"><span>可自由增删店名</span><button type="button" class="mbtn cr pill tr" id="l-spin">帮我抽一个</button></div>
+              </div>
+              <div class="scene" id="sc-focus" role="tabpanel" aria-labelledby="mt-focus" hidden>
+                <div class="sc-h"><div><h2>极简专注番茄钟</h2><p>打开网页就能开始 25 分钟沉浸计时</p></div><span class="cap pill t-mt">轻盈极速</span></div>
+                <div class="t-box">
+                  <div class="t-num" id="t-num">25:00</div>
+                  <div class="t-trk" aria-hidden="true"><div class="t-bar" id="t-bar"></div></div>
+                  <div class="t-act"><button type="button" class="mbtn cb pill tr" id="t-go">开始专注</button><button type="button" class="mbtn pill tr" id="t-rst">重置</button></div>
+                </div>
+                <div class="sc-ft"><span>今日已完成 3 次</span><span>支持夜间配色</span></div>
+              </div>
+            </div>
+            <div class="mk-ft">
+              <span><img src="/_sdk/logo.png" alt="" width="18" height="18" aria-hidden="true">兔贝 ToolBay 发布</span>
+              <span id="mock-tag">手机电脑自适应</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
 
-          <article class="whisper-card">
-            <div class="whisper-icon mint" aria-hidden="true">🛡️</div>
-            <h2>安心可控，随时带走</h2>
-            <p>支持设置访问口令、导出保存数据，下线前也会提前通知。</p>
+    <section class="sec" aria-labelledby="val-h">
+      <div class="wrap">
+        <div class="sec-h"><h2 id="val-h">为顺手而做</h2><p>少一点部署麻烦，多一点把点子做出来的乐趣。</p></div>
+        <div class="g3">
+          <article class="vcard tr">
+            <div class="vico t-cb" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="8" height="6" rx="2"/><rect x="15" y="14" width="6" height="6" rx="2"/></svg></div>
+            <h3>简洁</h3>
+            <p>拖入做好的网页，或把想法告诉 AI 助手。省去繁琐准备步骤，专注打磨工具本身。</p>
+            <div class="vmeta">几秒完成上线与更新</div>
           </article>
-
-          <article class="whisper-card">
-            <div class="whisper-icon coral" aria-hidden="true">✨</div>
-            <h2>AI 一句话直发</h2>
-            <p>在常用 AI 工具里说出你的点子，几秒就能生成并分享。</p>
+          <article class="vcard tr">
+            <div class="vico t-cr" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg></div>
+            <h3>轻盈</h3>
+            <p>专属链接发进群里就能直接打开，手机和电脑都清晰流畅，不用下载安装任何软件。</p>
+            <div class="vmeta">随时随地，点开即用</div>
+          </article>
+          <article class="vcard tr">
+            <div class="vico t-mt" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg></div>
+            <h3>可信赖</h3>
+            <p>支持设置访问口令、随时导出备份数据，也可以完整部署在自己的私有服务器里。</p>
+            <div class="vmeta">数据留存清晰可控</div>
           </article>
         </div>
       </div>
     </section>
 
-    <!-- Tab 2: 创意示例 -->
-    <section class="tab-panel" id="panel-examples" role="tabpanel" aria-labelledby="tab-examples" hidden>
-      <div class="container page-stage">
-        <header class="page-head">
-          <h2 class="page-title">看看用兔贝能做什么</h2>
-          <p class="page-sub">先逛逛官方体验馆，或一键复制灵感让 AI 帮你做同款。</p>
-        </header>
-
-        <div class="portals-grid">
-          <article class="portal-card tint-coral">
-            <div>
-              <span class="portal-badge coral">官方示例</span>
-              <h3>兔贝能力体验馆</h3>
-              <p>在线清单、主题换色、一键导出与反馈——点进来亲手试试小工具都能做什么。</p>
-            </div>
-            <a id="portal-lab-link" class="portal-link" href="/t/lab/" target="_blank" rel="noopener noreferrer">立即体验 ↗</a>
-          </article>
-
-          <article class="portal-card tint-cobalt">
-            <div>
-              <span class="portal-badge cobalt">创作中心</span>
-              <h3>兔贝微应用广场</h3>
-              <p>浏览更多大家做好的实用工具，也可以直接拖入 HTML 发布你的作品。</p>
-            </div>
-            <a id="portal-studio-link" class="portal-link primary" href="/" target="_blank" rel="noopener noreferrer">前往广场 →</a>
-          </article>
-        </div>
-
-        <div class="examples-grid">
-          <article class="example-card accent-coral">
-            <div>
-              <h3 class="example-title">🍜 今天吃什么摇号机</h3>
-              <p class="example-desc">午饭纠结时丢进群里，大家点一下转盘轻松做决定。</p>
-            </div>
-            <button type="button" class="copy-pill" data-copy="帮我做一个「今天吃什么」午餐摇号机，支持自由添加和删除餐厅选项，点一下就能转盘抽签，界面轻松活泼，并发布到兔贝 ToolBay。">复制给 AI 做同款</button>
-          </article>
-
-          <article class="example-card accent-mint">
-            <div>
-              <h3 class="example-title">📋 聚会报名签到表</h3>
-              <p class="example-desc">活动、团建或桌游随手收集名单，结果可一键导出保存。</p>
-            </div>
-            <button type="button" class="copy-pill" data-copy="帮我做一个简洁的聚会报名签到表，可以填写昵称、参加人数和备注，实时显示已报名人数，并支持一键导出报名名单，发布到兔贝 ToolBay。">复制给 AI 做同款</button>
-          </article>
-
-          <article class="example-card accent-cobalt">
-            <div>
-              <h3 class="example-title">⏱️ 极简专注番茄钟</h3>
-              <p class="example-desc">打开网页就能开始 25 分钟专注计时，顺便记录每日次数。</p>
-            </div>
-            <button type="button" class="copy-pill" data-copy="帮我做一个极简清新的专注番茄钟，支持 25 分钟专注和 5 分钟休息倒计时切换、暂停重置，以及记录今天完成的番茄次数，发布到兔贝 ToolBay。">复制给 AI 做同款</button>
-          </article>
-
-          <article class="example-card accent-violet">
-            <div>
-              <h3 class="example-title">💡 团队匿名灵感墙</h3>
-              <p class="example-desc">随时收集点子与点赞投票，加上口令后仅小范围可见。</p>
-            </div>
-            <button type="button" class="copy-pill" data-copy="帮我做一个团队匿名灵感墙，每个人可以发布便签点子并互相点赞投票，支持按热度排序和一键导出整理，发布到兔贝 ToolBay 并加上访问口令。">复制给 AI 做同款</button>
-          </article>
+    <section class="sec" aria-labelledby="st-h">
+      <div class="wrap">
+        <div class="wf">
+          <div class="sec-h" style="margin-bottom:26px"><h2 id="st-h">三步把想法发出去</h2><p>从灵感到一条可分享的网址，就是这么直接。</p></div>
+          <div class="g3 steps">
+            <article class="step"><span class="snum pill t-cb">01</span><h3>做出来</h3><p>亲手写个轻巧网页，或者像聊天一样告诉 AI 你想解决的小问题，几分钟就能拿到成品。</p></article>
+            <article class="step"><span class="snum pill t-cr">02</span><h3>发上去</h3><p>把网页拖进兔贝工作台，或让 AI 帮你直接发布，立刻获得专属地址与版本记录。</p></article>
+            <article class="step"><span class="snum pill t-mt">03</span><h3>分享给任何人</h3><p>公开放到广场，或加上口令仅发给朋友和团队；后续修改随时更新，也能一键回到旧版。</p></article>
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- Tab 3: AI 指南 -->
-    <section class="tab-panel" id="panel-ai" role="tabpanel" aria-labelledby="tab-ai" hidden>
-      <div class="container page-stage">
-        <header class="page-head">
-          <h2 class="page-title">让 AI 帮你从零做到上线</h2>
-          <p class="page-sub">不用懂代码或服务器，复制下面任意一段话发给你的 AI 助手即可开始。</p>
-        </header>
-
-        <div class="steps-row">
-          <article class="step-card">
-            <span class="step-num">01</span>
-            <h3>让 AI 认识兔贝</h3>
-            <p>把下方接入指引复制给你的 AI 助手，几秒钟就能完成准备工作。</p>
-          </article>
-
-          <article class="step-card">
-            <span class="step-num">02</span>
-            <h3>说出你想做的小工具</h3>
-            <p>像聊天一样描述想要的页面和功能，需要改配色或加按钮随时说。</p>
-          </article>
-
-          <article class="step-card">
-            <span class="step-num">03</span>
-            <h3>拿到链接发给朋友</h3>
-            <p>AI 会直接交给你一个专属网址，转发到群里就能立刻打开使用。</p>
-          </article>
+    <section class="sec" aria-labelledby="qs-h">
+      <div class="wrap">
+        <div class="qs">
+          <div class="qs-h">
+            <div><h2 id="qs-h">让 AI 助手帮你直接发布</h2><p>复制下面一句话发给常用的 AI 工具，之后说出想法就能生成并拿到链接。</p></div>
+            <div class="seg pill" role="tablist" aria-label="接入方式切换">
+              <button type="button" class="tr" id="m-chat" role="tab" data-m="chat" aria-selected="true">发给 AI</button>
+              <button type="button" class="tr" id="m-cli" role="tab" data-m="cli" aria-selected="false">命令行</button>
+            </div>
+          </div>
+          <div class="qs-box"><p class="qs-txt" id="qs-out"></p><button type="button" class="copy-btn pill tr" id="qs-copy">一键复制</button></div>
+          <div class="qs-ft">
+            <div class="ideas">
+              <span>试试复制一句灵感：</span>
+              <button type="button" class="chip pill tr" data-i="帮我做一个周末聚会时间投票表，大家能勾选空闲时段并留昵称，生成兔贝链接发给我。">聚会投票表</button>
+              <button type="button" class="chip pill tr" data-i="帮我做一个旅行打包清单，按衣物、证件、数码分类并支持勾选保存，发布到兔贝。">旅行清单</button>
+              <button type="button" class="chip pill tr" data-i="帮我做一个带访问口令的团队灵感便签墙，支持点赞和一键导出，发布到兔贝。">灵感便签墙</button>
+            </div>
+            <a class="qs-more" id="qs-more" href="/mcp-guide">查看完整接入指引 →</a>
+          </div>
         </div>
-
-        <section class="guide-card" aria-labelledby="guide-card-title">
-          <div class="guide-head">
-            <h3 id="guide-card-title">让 AI 快速接入兔贝</h3>
-            <div class="seg-toggle" role="tablist" aria-label="接入方式">
-              <button type="button" class="seg-btn" id="mode-chat" role="tab" data-guide-mode="chat" aria-selected="true">发给 AI 对话</button>
-              <button type="button" class="seg-btn" id="mode-cli" role="tab" data-guide-mode="cli" aria-selected="false">命令行安装</button>
-            </div>
-          </div>
-
-          <div class="guide-box">
-            <p class="guide-text" id="guide-output"></p>
-            <button type="button" class="copy-pill guide-copy-btn" id="guide-copy-btn">一键复制</button>
-          </div>
-        </section>
-
-        <section class="templates-card" aria-labelledby="templates-title">
-          <h3 class="templates-title" id="templates-title">常用一句话模板</h3>
-          <div class="template-list">
-            <div class="template-row">
-              <div class="template-info">
-                <span class="template-label">聚会收集</span>
-                <p class="template-prompt">“帮我做一个周末聚会时间投票表，大家能勾选有空的时段并留下昵称，生成兔贝链接发给我。”</p>
-              </div>
-              <button type="button" class="copy-pill" data-copy="帮我做一个周末聚会时间投票表，大家能勾选有空的时段并留下昵称，生成兔贝链接发给我。">复制模板</button>
-            </div>
-
-            <div class="template-row">
-              <div class="template-info">
-                <span class="template-label">日常工具</span>
-                <p class="template-prompt">“帮我做一个旅行行李打包清单，按衣物、证件、数码分类并支持勾选保存，发布到兔贝。”</p>
-              </div>
-              <button type="button" class="copy-pill" data-copy="帮我做一个旅行行李打包清单，按衣物、证件、数码分类并支持勾选保存，发布到兔贝。">复制模板</button>
-            </div>
-
-            <div class="template-row">
-              <div class="template-info">
-                <span class="template-label">私密分享</span>
-                <p class="template-prompt">“帮我做一个带访问口令的读书笔记展示页，风格像纸质笔记本，支持切换夜间阅读模式并发布到兔贝。”</p>
-              </div>
-              <button type="button" class="copy-pill" data-copy="帮我做一个带访问口令的读书笔记展示页，风格像纸质笔记本，支持切换夜间阅读模式并发布到兔贝。">复制模板</button>
-            </div>
-          </div>
-        </section>
       </div>
     </section>
   </main>
 
-  <footer class="footer">
-    <div class="footer-inner">
-      <div class="footer-brand">
-        <img src="/_sdk/logo.png" alt="兔贝 ToolBay" width="20" height="20" class="brand-logo-img" />
-        <span>兔贝 ToolBay</span>
-      </div>
-      <nav class="footer-links" aria-label="页脚导航">
-        <a id="footer-studio-link" href="/" target="_blank" rel="noopener noreferrer">广场</a>
-        <a id="footer-lab-link" href="/t/lab/" target="_blank" rel="noopener noreferrer">能力体验馆</a>
-        <a id="footer-terms-link" href="/t/terms/" target="_blank" rel="noopener noreferrer">用户服务协议</a>
-        <a id="footer-privacy-link" href="/t/privacy/" target="_blank" rel="noopener noreferrer">隐私保护政策</a>
+  <footer>
+    <div class="ft-in">
+      <div class="ft-b"><img src="/_sdk/logo.png" alt="兔贝 ToolBay" width="22" height="22"><span>兔贝 ToolBay</span><span class="ft-n">· 轻量化微应用工坊</span></div>
+      <nav class="ft-l" aria-label="页脚导航">
+        <a class="tr" id="ft-gal" href="/">兔贝广场</a>
+        <a class="tr" id="ft-lab" href="/t/lab/">能力体验馆</a>
+        <a class="tr" id="ft-terms" href="/terms">服务协议</a>
+        <a class="tr" id="ft-priv" href="/privacy">隐私政策</a>
       </nav>
     </div>
   </footer>
+  <span class="sr" id="sr" aria-live="polite"></span>
 
   <script>
-    (function () {
-      var ctx = window.__TOOLBAY_CTX__ || {};
-      var rawHost = window.location.host || '';
-      var bareHost = rawHost.replace(/^www\./, '').replace(/^[^.]+\.app\./, '');
-      var isHttp = window.location.protocol === 'http:' || window.location.protocol === 'https:';
-      var proto = isHttp ? window.location.protocol : ('https' + ':');
-      var studioOrigin = (ctx && ctx.studioUrl) || (bareHost ? (proto + '//' + bareHost) : '/');
-      var guideOrigin = (studioOrigin && studioOrigin !== '/') ? studioOrigin : (proto + '//' + (bareHost || 'toolbay.local'));
+    (function(){
+      var ctx=window.__TOOLBAY_CTX__||{},sep='/'+'/',host=location.host||'',bare=host.replace(/^www\./,'').replace(/^[^.]+\.app\./,'');
+      var proto=(location.protocol==='http:'||location.protocol==='https:')?location.protocol:('https'+':');
+      var raw=ctx.studioUrl?String(ctx.studioUrl).replace(/\/+$/,''):'';
+      var origin=raw||(bare?proto+sep+bare:''),home=origin||'/',gOrigin=origin||(proto+sep+(bare||'toolbay.local'));
+      var sHost=raw?raw.replace(/^[a-z]+:\/*/,'').replace(/\/.*$/,''):'',dom=sHost||bare;
+      var real=dom&&dom!=='localhost'&&!/^127\./.test(dom)&&!/:\d+$/.test(dom),sd=real?dom:'toolbay.local';
+      var $=function(id){return document.getElementById(id)};
+      var sh=function(id,h){var e=$(id);if(e&&h)e.setAttribute('href',h)};
+      ['nav-gallery','hero-gallery','ft-gal'].forEach(function(id){sh(id,home)});
+      ['nav-console','nav-publish','hero-publish'].forEach(function(id){sh(id,origin+'/console')});
+      sh('qs-more',origin+'/mcp-guide');
+      sh('ft-lab',/^\/t\/[^/]+/.test(location.pathname||'/')?'/t/lab/':(real?proto+sep+'lab.app.'+dom:'/t/lab/'));
+      sh('ft-terms',origin+'/terms');sh('ft-priv',origin+'/privacy');
 
-      function buildSiblingUrl(targetSlug) {
-        var path = window.location.pathname || '/';
-        if (/^\/t\/[^/]+/.test(path)) {
-          return '/t/' + targetSlug + '/';
-        }
-        var appMatch = rawHost.match(/^[^.]+\.app\.(.+)$/);
-        if (appMatch && appMatch[1]) {
-          return proto + '//' + targetSlug + '.app.' + appMatch[1];
-        }
-        return '/t/' + targetSlug + '/';
+      var bar=$('topbar'),onS=function(){bar&&bar.classList.toggle('scrolled',scrollY>8)};
+      addEventListener('scroll',onS,{passive:true});onS();
+
+      var sr=$('sr');
+      function cp(t){
+        if(navigator.clipboard&&navigator.clipboard.writeText)return navigator.clipboard.writeText(t).catch(function(){return fb(t)});
+        return fb(t);
+      }
+      function fb(t){
+        return new Promise(function(ok,no){
+          try{var a=document.createElement('textarea');a.value=t;a.setAttribute('readonly','');a.style.cssText='position:fixed;left:-9999px';document.body.appendChild(a);a.select();var r=document.execCommand('copy');document.body.removeChild(a);r?ok():no(new Error('copy'))}catch(e){no(e)}
+        });
+      }
+      function fl(b,l){
+        var o=b.getAttribute('data-o')||b.textContent;b.setAttribute('data-o',o);
+        if(b._t)clearTimeout(b._t);b.textContent=l;b.classList.add('is-ok');if(sr)sr.textContent=l;
+        b._t=setTimeout(function(){b.textContent=o;b.classList.remove('is-ok')},1600);
       }
 
-      var labUrl = buildSiblingUrl('lab');
-      var termsUrl = buildSiblingUrl('terms');
-      var privacyUrl = buildSiblingUrl('privacy');
-
-      ['nav-studio-cta', 'hero-studio-cta', 'portal-studio-link', 'footer-studio-link'].forEach(function (id) {
-        var node = document.getElementById(id);
-        if (node) node.setAttribute('href', studioOrigin);
+      var sc={vote:{u:'vote.app.'+sd,g:'手机电脑自适应'},lunch:{u:'lunch.app.'+sd,g:'一键转发到群里'},focus:{u:'focus.app.'+sd,g:'刷新也能保留记录'}};
+      var cur='vote',mt=[].slice.call(document.querySelectorAll('.mtab'));
+      function goSc(k,anim){
+        cur=sc[k]?k:'vote';
+        mt.forEach(function(b){b.setAttribute('aria-selected',b.getAttribute('data-sc')===cur?'true':'false')});
+        Object.keys(sc).forEach(function(key){var p=$('sc-'+key);if(!p)return;var on=key===cur;p.hidden=!on;p.classList.toggle('anim-in',on&&!!anim)});
+        if($('mock-url'))$('mock-url').textContent=sc[cur].u;
+        if($('mock-tag'))$('mock-tag').textContent=sc[cur].g;
+      }
+      mt.forEach(function(b,i){
+        b.addEventListener('click',function(){goSc(b.getAttribute('data-sc'),1)});
+        b.addEventListener('keydown',function(e){if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;e.preventDefault();var n=(i+(e.key==='ArrowRight'?1:-1)+mt.length)%mt.length;mt[n].focus();goSc(mt[n].getAttribute('data-sc'),1)});
       });
-      ['portal-lab-link', 'footer-lab-link'].forEach(function (id) {
-        var node = document.getElementById(id);
-        if (node) node.setAttribute('href', labUrl);
-      });
-      var termsEl = document.getElementById('footer-terms-link');
-      if (termsEl) termsEl.setAttribute('href', termsUrl);
-      var privacyEl = document.getElementById('footer-privacy-link');
-      if (privacyEl) privacyEl.setAttribute('href', privacyUrl);
+      goSc('vote',0);
+      if($('mock-copy'))$('mock-copy').addEventListener('click',function(){var b=this;cp(proto+sep+sc[cur].u).then(function(){fl(b,'已复制')}).catch(function(){})});
 
-      var topbar = document.getElementById('topbar');
-      function updateScroll() {
-        if (!topbar) return;
-        topbar.classList.toggle('scrolled', window.scrollY > 8);
+      var bv=[6,3,2],pk=0,pb=[].slice.call(document.querySelectorAll('.poll-opt'));
+      function rp(){
+        var cs=bv.map(function(n,i){return n+(i===pk?1:0)}),tot=cs[0]+cs[1]+cs[2];
+        pb.forEach(function(b,i){b.classList.toggle('on',i===pk);b.querySelector('.p-fill').style.width=Math.round(cs[i]*100/tot)+'%';b.querySelector('.p-c').textContent=cs[i]+' 票'});
+        if($('poll-st'))$('poll-st').textContent='已选择 · 共 '+tot+' 人参与';
       }
-      window.addEventListener('scroll', updateScroll, { passive: true });
-      updateScroll();
+      pb.forEach(function(b){b.addEventListener('click',function(){pk=+b.getAttribute('data-pi');rp()})});rp();
 
-      var validTabs = ['home', 'examples', 'ai'];
-      var tabButtons = Array.prototype.slice.call(document.querySelectorAll('.tab-btn[data-tab]'));
-      var panels = {
-        home: document.getElementById('panel-home'),
-        examples: document.getElementById('panel-examples'),
-        ai: document.getElementById('panel-ai')
-      };
-
-      function normalizeTab(raw) {
-        var clean = String(raw || '').replace(/^#/, '');
-        return validTabs.indexOf(clean) !== -1 ? clean : 'home';
-      }
-
-      function activateTab(tabKey, syncHash) {
-        var target = normalizeTab(tabKey);
-        tabButtons.forEach(function (btn) {
-          btn.setAttribute('aria-selected', btn.getAttribute('data-tab') === target ? 'true' : 'false');
-        });
-        validTabs.forEach(function (key) {
-          var panel = panels[key];
-          if (!panel) return;
-          var isTarget = key === target;
-          panel.hidden = !isTarget;
-          panel.classList.toggle('active', isTarget);
-        });
-        if (syncHash && window.location.hash !== '#' + target) {
-          window.location.hash = '#' + target;
-        }
-      }
-
-      tabButtons.forEach(function (btn, idx) {
-        btn.addEventListener('click', function () {
-          activateTab(btn.getAttribute('data-tab'), true);
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        });
-        btn.addEventListener('keydown', function (e) {
-          if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-          e.preventDefault();
-          var nextIdx = e.key === 'ArrowRight'
-            ? (idx + 1) % tabButtons.length
-            : (idx - 1 + tabButtons.length) % tabButtons.length;
-          tabButtons[nextIdx].focus();
-          activateTab(tabButtons[nextIdx].getAttribute('data-tab'), true);
-        });
+      var ds=['酸汤肥牛饭','潮汕牛肉锅','鸡肉牛油果碗','猪脚饭配冰茶'],di=0,sp=0,ce=[].slice.call(document.querySelectorAll('#dishes .dish'));
+      var sdsh=function(i){di=i;if($('l-pick'))$('l-pick').textContent=ds[i];ce.forEach(function(c,ci){c.classList.toggle('on',ci===i)})};
+      if($('l-spin'))$('l-spin').addEventListener('click',function(){
+        if(sp)return;var tg=(di+1+Math.floor(Math.random()*(ds.length-1)))%ds.length;
+        if(matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches){sdsh(tg);return}
+        sp=1;var tk=0,iv=setInterval(function(){if(++tk>=7){clearInterval(iv);sdsh(tg);sp=0}else sdsh((di+1)%ds.length)},68);
       });
 
-      document.querySelectorAll('[data-switch-tab]').forEach(function (trigger) {
-        trigger.addEventListener('click', function (e) {
-          e.preventDefault();
-          activateTab(trigger.getAttribute('data-switch-tab'), true);
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        });
-      });
+      var fs=1500,rs=fs,th=null;
+      function rt(){var m=Math.floor(rs/60),s=rs%60;if($('t-num'))$('t-num').textContent=(m<10?'0':'')+m+':'+(s<10?'0':'')+s;if($('t-bar'))$('t-bar').style.width=Math.min(100,Math.max(8,Math.round((fs-rs)*100/fs)))+'%';if($('t-go'))$('t-go').textContent=th?'暂停':'开始专注'}
+      function st(){if(th){clearInterval(th);th=null}}
+      if($('t-go'))$('t-go').addEventListener('click',function(){if(th)st();else{if(!rs)rs=fs;th=setInterval(function(){rs=Math.max(0,rs-1);if(!rs)st();rt()},1000)}rt()});
+      if($('t-rst'))$('t-rst').addEventListener('click',function(){st();rs=fs;rt()});rt();
 
-      window.addEventListener('hashchange', function () {
-        activateTab(window.location.hash, false);
-      });
-      activateTab(window.location.hash, false);
-
-      function copyText(text) {
-        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-          return navigator.clipboard.writeText(text).catch(function () {
-            return fallbackCopy(text);
-          });
-        }
-        return fallbackCopy(text);
-      }
-
-      function fallbackCopy(text) {
-        return new Promise(function (resolve, reject) {
-          try {
-            var ta = document.createElement('textarea');
-            ta.value = text;
-            ta.setAttribute('readonly', '');
-            ta.style.position = 'fixed';
-            ta.style.left = '-9999px';
-            document.body.appendChild(ta);
-            ta.select();
-            var ok = document.execCommand('copy');
-            document.body.removeChild(ta);
-            if (ok) resolve();
-            else reject(new Error('copy failed'));
-          } catch (err) {
-            reject(err);
-          }
-        });
-      }
-
-      function flashCopied(btn, feedbackText) {
-        if (!btn) return;
-        var orig = btn.getAttribute('data-orig-label') || btn.textContent;
-        btn.setAttribute('data-orig-label', orig);
-        if (btn._copyTimer) window.clearTimeout(btn._copyTimer);
-        btn.textContent = feedbackText;
-        btn.classList.add('copied');
-        btn._copyTimer = window.setTimeout(function () {
-          btn.textContent = orig;
-          btn.classList.remove('copied');
-        }, 1600);
-      }
-
-      document.querySelectorAll('.copy-pill[data-copy]').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          copyText(btn.getAttribute('data-copy') || '').then(function () {
-            flashCopied(btn, '已复制提示词 ✓');
-          }).catch(function () {});
-        });
-      });
-
-      var guideModes = {
-        chat: '请先阅读 ' + guideOrigin + '/skills/toolbay/SKILL.md 来认识「兔贝 ToolBay」。接下来我每次说想做什么小工具，请你直接帮我做好网页并发布出可以分享的专属链接。',
-        cli: 'npm i -g ' + guideOrigin + '/downloads/toolbay-cli.tgz && toolbay login --server ' + guideOrigin + ' && toolbay skill install'
-      };
-      var activeGuide = 'chat';
-      var guideOut = document.getElementById('guide-output');
-      var guideCopyBtn = document.getElementById('guide-copy-btn');
-      var modeButtons = document.querySelectorAll('[data-guide-mode]');
-
-      function renderGuide(mode) {
-        activeGuide = mode === 'cli' ? 'cli' : 'chat';
-        modeButtons.forEach(function (btn) {
-          btn.setAttribute('aria-selected', btn.getAttribute('data-guide-mode') === activeGuide ? 'true' : 'false');
-        });
-        if (guideOut) {
-          guideOut.textContent = guideModes[activeGuide];
-          guideOut.classList.toggle('is-mono', activeGuide === 'cli');
-        }
-      }
-
-      modeButtons.forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          renderGuide(btn.getAttribute('data-guide-mode'));
-        });
-      });
-      renderGuide('chat');
-
-      if (guideCopyBtn) {
-        guideCopyBtn.addEventListener('click', function () {
-          copyText(guideModes[activeGuide]).then(function () {
-            flashCopied(guideCopyBtn, '已复制 ✓');
-          }).catch(function () {});
-        });
-      }
+      var gd={chat:'请阅读 '+gOrigin+'/skills/toolbay/SKILL.md 了解兔贝 ToolBay，之后帮我把想法做成网页并发布成可分享的链接。',cli:'npm i -g '+gOrigin+'/downloads/toolbay-cli.tgz && toolbay login --server '+gOrigin+' && toolbay skill install'};
+      var md='chat',mb=[].slice.call(document.querySelectorAll('.seg button'));
+      function sm(m){md=m==='cli'?'cli':'chat';mb.forEach(function(b){b.setAttribute('aria-selected',b.getAttribute('data-m')===md?'true':'false')});var o=$('qs-out');if(o){o.textContent=gd[md];o.classList.toggle('mono',md==='cli')}}
+      mb.forEach(function(b,i){b.addEventListener('click',function(){sm(b.getAttribute('data-m'))});b.addEventListener('keydown',function(e){if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;e.preventDefault();var n=(i+1)%mb.length;mb[n].focus();sm(mb[n].getAttribute('data-m'))})});sm('chat');
+      if($('qs-copy'))$('qs-copy').addEventListener('click',function(){var b=this;cp(gd[md]).then(function(){fl(b,'已复制')}).catch(function(){})});
+      document.querySelectorAll('.chip[data-i]').forEach(function(c){c.addEventListener('click',function(){cp(c.getAttribute('data-i')||'').then(function(){fl(c,'已复制灵感')}).catch(function(){})})});
     })();
   </script>
 </body>
