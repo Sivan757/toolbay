@@ -218,3 +218,98 @@ func TestV2SuperuserRejectedAndStandardAdminUserWorks(t *testing.T) {
 		t.Fatal("expected PocketBase _superusers JWT to be rejected on Studio auth.Provider")
 	}
 }
+
+func TestInvalidateUserClearsCachedActorsAndProfileClearsFields(t *testing.T) {
+	dir := t.TempDir()
+	app := pocketbase.NewWithConfig(pocketbase.Config{DefaultDataDir: dir})
+	if err := app.Bootstrap(); err != nil {
+		t.Fatalf("bootstrap: %v", err)
+	}
+	t.Cleanup(func() { _ = app.ResetBootstrapState() })
+
+	cfg := &config.Config{
+		DataDir:       dir,
+		AdminEmail:    "admin@toolbay.local",
+		AdminPassword: "test-password-123",
+		Secret:        "0123456789abcdef0123456789abcdef",
+	}
+	if err := schema.EnsureSchema(app, cfg); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+
+	profCol, err := app.FindCollectionByNameOrId(schema.ColUserProfiles)
+	if err != nil {
+		t.Fatalf("find profiles col: %v", err)
+	}
+	profA := core.NewRecord(profCol)
+	profA.Set("user_id", "usr_cache_a")
+	profA.Set("name", "Alpha")
+	profA.Set("handle", "alpha_u")
+	profA.Set("avatar_url", "https://cdn.example.com/alpha.png")
+	profA.Set("platform_role", "user")
+	profA.Set("status", "active")
+	if err := app.Save(profA); err != nil {
+		t.Fatalf("save profA: %v", err)
+	}
+
+	signer := token.NewSigner(cfg.Secret)
+	p := NewProvider(app, "")
+	p.SetSessionSigner(signer)
+
+	jwtA, err := signer.IssueStudioSession(token.StudioSessionClaims{
+		UserID: "usr_cache_a",
+		Name:   "Alpha",
+		Handle: "alpha_u",
+		Avatar: "https://cdn.example.com/alpha.png",
+		Role:   "user",
+	}, time.Hour)
+	if err != nil {
+		t.Fatalf("issue jwtA: %v", err)
+	}
+	jwtB, err := signer.IssueStudioSession(token.StudioSessionClaims{
+		UserID: "usr_cache_b",
+		Name:   "Beta",
+		Role:   "user",
+	}, time.Hour)
+	if err != nil {
+		t.Fatalf("issue jwtB: %v", err)
+	}
+
+	// Prime cache for both users.
+	if _, err := p.VerifyJWT(context.Background(), jwtA); err != nil {
+		t.Fatalf("verify jwtA: %v", err)
+	}
+	if _, err := p.VerifyJWT(context.Background(), jwtB); err != nil {
+		t.Fatalf("verify jwtB: %v", err)
+	}
+
+	// Update profA (change name, clear handle & avatar_url).
+	profA.Set("name", "Alpha Renamed")
+	profA.Set("handle", "")
+	profA.Set("avatar_url", "")
+	if err := app.Save(profA); err != nil {
+		t.Fatalf("update profA: %v", err)
+	}
+
+	// Before invalidation, cached entry still holds old values.
+	cachedA, err := p.VerifyJWT(context.Background(), jwtA)
+	if err != nil || cachedA.Name != "Alpha" {
+		t.Fatalf("expected stale cached actor before invalidation, got %+v err=%v", cachedA, err)
+	}
+
+	// Invalidate user A only.
+	p.InvalidateUser("usr_cache_a")
+
+	freshA, err := p.VerifyJWT(context.Background(), jwtA)
+	if err != nil {
+		t.Fatalf("verify fresh jwtA: %v", err)
+	}
+	if freshA.Name != "Alpha Renamed" || freshA.Handle != "" || freshA.Avatar != "" {
+		t.Fatalf("expected updated name and cleared handle/avatar after InvalidateUser, got %+v", freshA)
+	}
+
+	// User B cache entry should remain intact.
+	if _, ok := p.getCached(jwtB); !ok {
+		t.Fatal("expected user B cache entry to stay intact after invalidating user A")
+	}
+}

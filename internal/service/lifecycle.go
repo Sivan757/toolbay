@@ -202,6 +202,7 @@ func (s *CatalogService) DeleteToolWithOptions(slug string, actor *auth.Actor, f
 		schema.ColFeedback,
 		schema.ColBlobPackages,
 		schema.ColBlobReleases,
+		schema.ColVisitorGrants,
 	} {
 		s.deleteRecordsByToolSlug(col, normSlug)
 		_, _ = s.app.DB().NewQuery("DELETE FROM " + col + " WHERE tool_id = {:tid}").Bind(dbx.Params{"tid": toolRec.Id}).Execute()

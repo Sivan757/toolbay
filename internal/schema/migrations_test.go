@@ -461,3 +461,63 @@ func TestV2CrossOriginIsolatedMigrationIdempotent(t *testing.T) {
 		t.Fatalf("second MigrateToolsCrossOriginIsolated: %v", err)
 	}
 }
+
+func TestV2VisitorGrantsMigrationIdempotent(t *testing.T) {
+	app := pocketbase.NewWithConfig(pocketbase.Config{DefaultDataDir: t.TempDir()})
+	if err := app.Bootstrap(); err != nil {
+		t.Fatalf("bootstrap: %v", err)
+	}
+	t.Cleanup(func() { _ = app.ResetBootstrapState() })
+
+	cfg := &config.Config{
+		AdminEmail:    "admin@toolbay.local",
+		AdminPassword: "password123456",
+		Secret:        "0123456789abcdef0123456789abcdef",
+	}
+	if err := EnsureSchema(app, cfg); err != nil {
+		t.Fatalf("EnsureSchema: %v", err)
+	}
+
+	applied, err := IsMigrationApplied(app, MigrationVersionVisitorGrants)
+	if err != nil || !applied {
+		t.Fatalf("expected migration v%d applied=%v err=%v", MigrationVersionVisitorGrants, applied, err)
+	}
+
+	col, err := app.FindCollectionByNameOrId(ColVisitorGrants)
+	if err != nil {
+		t.Fatalf("find %s: %v", ColVisitorGrants, err)
+	}
+	for _, fieldName := range []string{"user_id", "tool_id", "tool_slug", "scopes", "origin", "last_used_at"} {
+		if col.Fields.GetByName(fieldName) == nil {
+			t.Fatalf("missing field %q on %s", fieldName, ColVisitorGrants)
+		}
+	}
+	if col.GetIndex("idx_tb_visitor_grants_user_tool") == "" {
+		t.Fatalf("missing unique index idx_tb_visitor_grants_user_tool")
+	}
+	if col.GetIndex("idx_tb_visitor_grants_tool_id") == "" {
+		t.Fatalf("missing index idx_tb_visitor_grants_tool_id")
+	}
+
+	// Enforce unique (user_id, tool_id).
+	g1 := core.NewRecord(col)
+	g1.Set("user_id", "u_1")
+	g1.Set("tool_id", "t_1")
+	g1.Set("tool_slug", "app-one")
+	g1.Set("scopes", []string{"id"})
+	if err := app.Save(g1); err != nil {
+		t.Fatalf("save first grant: %v", err)
+	}
+	g2 := core.NewRecord(col)
+	g2.Set("user_id", "u_1")
+	g2.Set("tool_id", "t_1")
+	g2.Set("scopes", []string{"id", "profile"})
+	if err := app.Save(g2); err == nil {
+		t.Fatalf("expected unique constraint error for duplicate (user_id, tool_id)")
+	}
+
+	// Second migration call must be idempotent.
+	if err := MigrateVisitorGrants(app); err != nil {
+		t.Fatalf("second MigrateVisitorGrants: %v", err)
+	}
+}

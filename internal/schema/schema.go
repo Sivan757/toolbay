@@ -25,6 +25,7 @@ const (
 	ColBlobPackages      = "tb_blob_packages"
 	ColBlobReleases      = "tb_blob_releases"
 	ColSlugRedirects     = "tb_slug_redirects"
+	ColVisitorGrants     = "tb_visitor_grants"
 )
 
 // EnsureSchema creates the ToolBay collections and initial superuser idempotently.
@@ -100,6 +101,9 @@ func EnsureSchema(app core.App, cfg *config.Config) error {
 		return err
 	}
 	if _, err := RunOnce(app, MigrationVersionNormalizeCategories, "20261221_v2_normalize_tool_categories", MigrateNormalizeCategories); err != nil {
+		return err
+	}
+	if _, err := RunOnce(app, MigrationVersionVisitorGrants, "20261221_v2_visitor_grants", MigrateVisitorGrants); err != nil {
 		return err
 	}
 	if cfg.AuthPBURL == "" {
@@ -572,5 +576,37 @@ func ensureSlugRedirectsCollection(app core.App) error {
 	)
 	col.AddIndex("idx_tb_slug_redirects_old_slug", true, "old_slug", "")
 	col.AddIndex("idx_tb_slug_redirects_tool_id", false, "tool_id", "")
+	return app.Save(col)
+}
+
+func ensureVisitorGrantsCollection(app core.App) error {
+	if existing, err := app.FindCollectionByNameOrId(ColVisitorGrants); err == nil {
+		changed := false
+		if existing.GetIndex("idx_tb_visitor_grants_user_tool") == "" {
+			existing.AddIndex("idx_tb_visitor_grants_user_tool", true, "user_id, tool_id", "")
+			changed = true
+		}
+		if existing.GetIndex("idx_tb_visitor_grants_tool_id") == "" {
+			existing.AddIndex("idx_tb_visitor_grants_tool_id", false, "tool_id", "")
+			changed = true
+		}
+		if changed {
+			return app.Save(existing)
+		}
+		return nil
+	}
+	col := core.NewBaseCollection(ColVisitorGrants)
+	col.Fields.Add(
+		&core.TextField{Name: "user_id", Required: true, Max: 80},
+		&core.TextField{Name: "tool_id", Required: true, Max: 80},
+		&core.TextField{Name: "tool_slug", Max: 80},
+		&core.JSONField{Name: "scopes", MaxSize: 4096},
+		&core.TextField{Name: "origin", Max: 255},
+		&core.TextField{Name: "last_used_at", Max: 64},
+		&core.AutodateField{Name: "created", OnCreate: true},
+		&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
+	)
+	col.AddIndex("idx_tb_visitor_grants_user_tool", true, "user_id, tool_id", "")
+	col.AddIndex("idx_tb_visitor_grants_tool_id", false, "tool_id", "")
 	return app.Save(col)
 }

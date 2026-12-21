@@ -421,12 +421,10 @@ func (p *Provider) enrichActorFromProfile(base Actor) (Actor, error) {
 	if v := strings.TrimSpace(prof.GetString("email")); v != "" {
 		base.Email = v
 	}
-	if v := strings.TrimSpace(prof.GetString("handle")); v != "" {
-		base.Handle = v
-	}
-	if v := strings.TrimSpace(prof.GetString("avatar_url")); v != "" {
-		base.Avatar = v
-	}
+	// Treat tb_user_profiles as the canonical source for editable handle and avatar_url
+	// so clearing them via PATCH /api/toolbay/me is reflected immediately on Studio JWTs too.
+	base.Handle = strings.TrimSpace(prof.GetString("handle"))
+	base.Avatar = strings.TrimSpace(prof.GetString("avatar_url"))
 	if prof.GetBool("is_platform_admin") || strings.EqualFold(strings.TrimSpace(prof.GetString("platform_role")), "admin") {
 		base.Role = "admin"
 		base.IsAdmin = true
@@ -610,4 +608,22 @@ func (p *Provider) getCached(tok string) (Actor, bool) {
 		return Actor{}, false
 	}
 	return entry.actor, true
+}
+
+// InvalidateUser removes all cached Actor entries belonging to userID so profile updates take effect immediately.
+func (p *Provider) InvalidateUser(userID string) {
+	if p == nil {
+		return
+	}
+	uid := strings.TrimSpace(userID)
+	if uid == "" {
+		return
+	}
+	p.mu.Lock()
+	for k, entry := range p.cache {
+		if entry.actor.ID == uid {
+			delete(p.cache, k)
+		}
+	}
+	p.mu.Unlock()
 }

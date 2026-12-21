@@ -300,17 +300,80 @@ func registerManagementAuthRoutes(
 		})
 	})
 
+	authGroup.GET("/oauth/sandbox-info", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || actor.IsScopedToken() || strings.TrimSpace(actor.WorkspaceID) != "" {
+			return e.ForbiddenError("受限 API Token 无权查看应用授权信息", nil)
+		}
+		slug := strings.TrimSpace(e.Request.URL.Query().Get("slug"))
+		if slug == "" {
+			return e.BadRequestError("缺少应用标识 slug", nil)
+		}
+		toolRec, err := svc.FindToolRecord(slug)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return e.NotFoundError("应用不存在", err)
+			}
+			return e.InternalServerError("查询应用信息失败", err)
+		}
+		if service.EffectiveLifecycle(toolRec) == service.LifecycleOffline {
+			return e.JSON(http.StatusGone, map[string]string{"error": "此应用已下线"})
+		}
+		grant, err := svc.GetVisitorGrant(actor.ID, toolRec.Id)
+		if err != nil {
+			return e.InternalServerError("查询授权状态失败", err)
+		}
+		granted := grant != nil
+		grantedScopes := []string{}
+		if grant != nil {
+			grantedScopes = grant.Scopes
+		}
+		hasThumb, thumbTag := service.ToolThumbnailMeta(toolRec)
+		resp := map[string]any{
+			"slug":                 toolRec.GetString("slug"),
+			"tool_id":              toolRec.Id,
+			"tool_name":            toolRec.GetString("name"),
+			"description":          toolRec.GetString("description"),
+			"category":             toolRec.GetString("category"),
+			"owner_name":           toolRec.GetString("owner_name"),
+			"has_custom_thumbnail": hasThumb,
+			"granted":              granted,
+			"granted_scopes":       grantedScopes,
+			"user": service.VisitorIdentity{
+				ID:     actor.ID,
+				Name:   actor.Name,
+				Handle: actor.Handle,
+				Avatar: actor.Avatar,
+			},
+		}
+		if thumbTag != "" {
+			resp["thumbnail_tag"] = thumbTag
+		}
+		return e.JSON(http.StatusOK, resp)
+	})
+
 	authGroup.POST("/oauth/sandbox-authorize", func(e *core.RequestEvent) error {
 		actor := ActorFromEvent(e)
 		if actor == nil || actor.IsScopedToken() || strings.TrimSpace(actor.WorkspaceID) != "" {
 			return e.ForbiddenError("受限 API Token 无权进行沙盒访客授权", nil)
 		}
 		var body struct {
-			Slug   string `json:"slug"`
-			Origin string `json:"origin"`
+			Slug     string   `json:"slug"`
+			Origin   string   `json:"origin"`
+			Scopes   []string `json:"scopes"`
+			Remember *bool    `json:"remember"`
+			Silent   bool     `json:"silent"`
 		}
 		if err := json.NewDecoder(io.LimitReader(e.Request.Body, 16*1024)).Decode(&body); err != nil {
 			return e.BadRequestError("invalid JSON payload", err)
+		}
+		reqScopes, err := service.NormalizeVisitorScopes(body.Scopes)
+		if err != nil {
+			return handleServiceError(e, err, "invalid scopes")
+		}
+		remember := true
+		if body.Remember != nil {
+			remember = *body.Remember
 		}
 		toolRec, err := svc.FindToolRecord(body.Slug)
 		if err != nil {
@@ -329,7 +392,32 @@ func registerManagementAuthRoutes(
 		if signer == nil {
 			return e.InternalServerError("token signer is unavailable", nil)
 		}
-		code, err := signer.IssueVisitorCode(normSlug, actor.ID, actor.Name, actor.Handle, actor.Avatar, 2*time.Minute)
+
+		if body.Silent {
+			grant, gErr := svc.GetVisitorGrant(actor.ID, toolRec.Id)
+			if gErr != nil {
+				return e.InternalServerError("查询授权状态失败", gErr)
+			}
+			if grant == nil || !service.VisitorScopesCover(grant.Scopes, reqScopes) {
+				return e.JSON(http.StatusForbidden, map[string]any{
+					"error":            "consent_required",
+					"consent_required": true,
+				})
+			}
+			_ = svc.TouchVisitorGrant(actor.ID, toolRec.Id, normSlug, body.Origin)
+		} else if remember {
+			if _, uErr := svc.UpsertVisitorGrant(actor.ID, toolRec.Id, normSlug, reqScopes, body.Origin); uErr != nil {
+				return e.InternalServerError("保存授权记录失败", uErr)
+			}
+		}
+
+		visUser := service.VisitorIdentity{ID: actor.ID}
+		if service.VisitorScopesHas(reqScopes, service.VisitorScopeProfile) {
+			visUser.Name = actor.Name
+			visUser.Handle = actor.Handle
+			visUser.Avatar = actor.Avatar
+		}
+		code, err := signer.IssueVisitorCode(normSlug, visUser.ID, visUser.Name, visUser.Handle, visUser.Avatar, 2*time.Minute)
 		if err != nil {
 			return e.InternalServerError("failed to issue visitor auth code", err)
 		}
@@ -337,12 +425,53 @@ func registerManagementAuthRoutes(
 			"code":      code,
 			"slug":      normSlug,
 			"tool_name": toolRec.GetString("name"),
-			"user": service.VisitorIdentity{
-				ID:     actor.ID,
-				Name:   actor.Name,
-				Handle: actor.Handle,
-				Avatar: actor.Avatar,
-			},
+			"scopes":    reqScopes,
+			"user":      visUser,
+		})
+	})
+
+	authGroup.GET("/auth/grants", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || actor.IsScopedToken() || strings.TrimSpace(actor.WorkspaceID) != "" {
+			return e.ForbiddenError("受限 API Token 无权查看已授权应用", nil)
+		}
+		items, err := svc.ListVisitorGrants(actor.ID)
+		if err != nil {
+			return handleServiceError(e, err, "获取授权列表失败")
+		}
+		return e.JSON(http.StatusOK, map[string]any{"items": items})
+	})
+
+	authGroup.DELETE("/auth/grants/{slugOrToolId}", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || actor.IsScopedToken() || strings.TrimSpace(actor.WorkspaceID) != "" {
+			return e.ForbiddenError("受限 API Token 无权撤销应用授权", nil)
+		}
+		target := e.Request.PathValue("slugOrToolId")
+		if err := svc.RevokeVisitorGrant(actor.ID, target); err != nil {
+			return handleServiceError(e, err, "未找到对应的应用授权记录")
+		}
+		return e.JSON(http.StatusOK, map[string]bool{"revoked": true})
+	})
+
+	authGroup.PATCH("/me", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || actor.IsScopedToken() || strings.TrimSpace(actor.WorkspaceID) != "" {
+			return e.ForbiddenError("受限 API Token 无权修改个人资料", nil)
+		}
+		var body service.SelfProfileUpdateInput
+		if err := json.NewDecoder(io.LimitReader(e.Request.Body, 16*1024)).Decode(&body); err != nil {
+			return e.BadRequestError("请求格式不正确", err)
+		}
+		updated, err := svc.UpdateSelfProfile(actor, body)
+		if err != nil {
+			return handleServiceError(e, err, "个人资料不存在")
+		}
+		if authProvider != nil {
+			authProvider.InvalidateUser(actor.ID)
+		}
+		return e.JSON(http.StatusOK, map[string]any{
+			"user": updated,
 		})
 	})
 

@@ -32,6 +32,9 @@ const (
 
 	// MigrationVersionNormalizeCategories normalizes legacy tb_tools.category labels to the 5 canonical categories.
 	MigrationVersionNormalizeCategories = 12
+
+	// MigrationVersionVisitorGrants creates the tb_visitor_grants collection for remembered sandbox visitor consents.
+	MigrationVersionVisitorGrants = 13
 )
 
 // Migration defines a versioned, idempotent schema or data migration step.
@@ -810,6 +813,11 @@ func MigrateNormalizeCategories(app core.App) error {
 		}
 	}
 	return nil
+}
+
+// MigrateVisitorGrants idempotently ensures the tb_visitor_grants collection and its indexes exist.
+func MigrateVisitorGrants(app core.App) error {
+	return ensureVisitorGrantsCollection(app)
 }
 
 func migrateVersionsCollectionFields(app core.App) error {

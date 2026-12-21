@@ -101,6 +101,32 @@ func BuildPlatformOpenAPIv2(origin, version string) map[string]any {
 		"/api/toolbay/auth/me": map[string]any{
 			"get": op("getAuthMe", "Current authenticated actor", "auth", nil, false),
 		},
+		"/api/toolbay/me": map[string]any{
+			"get":   op("getMe", "Current authenticated actor profile, quota, and workspaces", "auth", nil, false),
+			"patch": opWithProps("updateMe", "Update current user's name, handle, and avatar_url", "auth", nil, map[string]any{
+				"name":       map[string]any{"type": "string", "minLength": 1, "maxLength": 40},
+				"handle":     map[string]any{"type": "string", "maxLength": 32},
+				"avatar_url": map[string]any{"type": "string", "maxLength": 500},
+			}),
+		},
+		"/api/toolbay/auth/grants": map[string]any{
+			"get": op("listVisitorGrants", "List micro-apps authorized by the current user", "auth", nil, false),
+		},
+		"/api/toolbay/auth/grants/{slugOrToolId}": map[string]any{
+			"delete": op("revokeVisitorGrant", "Revoke a remembered micro-app visitor grant", "auth", []map[string]any{pathParam("slugOrToolId")}, false),
+		},
+		"/api/toolbay/oauth/sandbox-info": map[string]any{
+			"get": op("getSandboxOAuthInfo", "Get micro-app metadata, existing visitor grant status, and public visitor profile preview", "auth", []map[string]any{queryParam("slug", "string")}, false),
+		},
+		"/api/toolbay/oauth/sandbox-authorize": map[string]any{
+			"post": opWithProps("authorizeSandboxVisitor", "Issue short-lived sandbox visitor auth code with optional scopes, remember, and silent flags", "auth", nil, map[string]any{
+				"slug":     map[string]any{"type": "string"},
+				"origin":   map[string]any{"type": "string"},
+				"scopes":   map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []string{"id", "profile"}}},
+				"remember": map[string]any{"type": "boolean", "default": true},
+				"silent":   map[string]any{"type": "boolean", "default": false},
+			}),
+		},
 		"/api/toolbay/console/overview": map[string]any{
 			"get": op("getConsoleOverview", "Creator console overview scoped by workspace_id", "console", []map[string]any{queryParam("days", "integer"), queryParam("workspace_id", "string")}, false),
 		},
