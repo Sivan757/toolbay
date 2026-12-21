@@ -1,9 +1,10 @@
 import React, { Suspense, lazy, useState } from 'react';
-import { ArrowLeft, BarChart3, Bell, Bot, Building2, Camera, Code2, Eye, GitBranch, Loader2, MessageSquare, Monitor, Plus, RefreshCw, Smartphone } from 'lucide-react';
+import { ArrowLeft, BarChart3, Bell, Bot, Building2, Code2, Eye, GitBranch, MessageSquare, Monitor, Plus, RefreshCw, Smartphone } from 'lucide-react';
 
 import { AppCapabilityBadges } from './AppCapabilityBadges';
 import { SpringTabs } from './motion';
 import type { ToolLifecycleStatus } from '../types';
+import { CaptureThumbnailButton } from './workspace/CaptureThumbnailButton';
 import { useToolWorkspaceController } from './workspace/useToolWorkspaceController';
 import type { ToolWorkspaceProps, WorkspacePillar } from './workspace/useToolWorkspaceController';
 
@@ -245,21 +246,10 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
                   <RefreshCw className="h-4 w-4" />
                 </button>
                 {canManage && !viewingHistorical && !sourceSplitMode && !tool.has_passcode && (
-                  <button
-                    type="button"
-                    disabled={thumbCapture.capturing}
+                  <CaptureThumbnailButton
+                    status={thumbCapture.status}
                     onClick={thumbCapture.captureNow}
-                    title={thumbCapture.capturing ? '正在截取预览图...' : '重截预览图'}
-                    aria-label="重截预览图"
-                    aria-busy={thumbCapture.capturing}
-                    className="shrink-0 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1.5 text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)] disabled:cursor-wait disabled:opacity-60"
-                  >
-                    {thumbCapture.capturing ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Camera className="h-4 w-4" />
-                    )}
-                  </button>
+                  />
                 )}
               </>
             )}

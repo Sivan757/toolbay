@@ -4,7 +4,25 @@ import type { ToolItem } from '../types';
 
 const CAPTURE_SETTLE_MS = 1200;
 const CAPTURE_TIMEOUT_MS = 8000;
+const MIN_MANUAL_SPINNER_MS = 320;
+const STATUS_RESET_SUCCESS_MS = 2500;
+const STATUS_RESET_ERROR_MS = 3200;
 const MAX_DATA_URL_LENGTH = 300_000;
+
+export type ThumbnailCaptureStatus = 'idle' | 'capturing' | 'success' | 'error';
+
+function formatCaptureFailureReason(reason?: CaptureThumbnailResponse['reason']): string {
+  switch (reason) {
+    case 'tainted':
+      return '页面含跨域图片，无法自动截取，请改用设置页手动上传';
+    case 'empty':
+      return '画面为空或尚未渲染完成，请稍后重试';
+    case 'unsupported':
+      return '当前浏览器不支持自动截取，请改用设置页手动上传';
+    default:
+      return '无法自动截取，请稍后重试或改用设置页手动上传';
+  }
+}
 
 interface CaptureThumbnailResponse {
   type: 'toolbay:capture-thumbnail-result';
@@ -75,6 +93,7 @@ export function useAutoThumbnailCapture({
   onManualResult,
 }: UseAutoThumbnailCaptureOptions) {
   const [capturing, setCapturing] = useState(false);
+  const [status, setStatus] = useState<ThumbnailCaptureStatus>('idle');
   const pendingRef = useRef<{
     requestId: string;
     expectedOrigin: string;
@@ -85,19 +104,61 @@ export function useAutoThumbnailCapture({
     cleanupListener: () => void;
   } | null>(null);
   const settleTimerRef = useRef<number | null>(null);
+  const statusTimerRef = useRef<number | null>(null);
+  const finishDelayTimerRef = useRef<number | null>(null);
+  const captureSeqRef = useRef(0);
+
+  const clearStatusTimers = useCallback(() => {
+    if (statusTimerRef.current !== null) {
+      window.clearTimeout(statusTimerRef.current);
+      statusTimerRef.current = null;
+    }
+    if (finishDelayTimerRef.current !== null) {
+      window.clearTimeout(finishDelayTimerRef.current);
+      finishDelayTimerRef.current = null;
+    }
+  }, []);
 
   const cancelPending = useCallback(() => {
+    captureSeqRef.current += 1;
     if (settleTimerRef.current !== null) {
       window.clearTimeout(settleTimerRef.current);
       settleTimerRef.current = null;
     }
+    clearStatusTimers();
     if (pendingRef.current) {
       window.clearTimeout(pendingRef.current.timer);
       pendingRef.current.cleanupListener();
       pendingRef.current = null;
     }
     setCapturing(false);
-  }, []);
+    setStatus('idle');
+  }, [clearStatusTimers]);
+
+  const showManualResult = useCallback(
+    (seq: number, startedAt: number, ok: boolean, message: string) => {
+      const apply = () => {
+        finishDelayTimerRef.current = null;
+        if (captureSeqRef.current !== seq) return;
+        setCapturing(false);
+        setStatus(ok ? 'success' : 'error');
+        onManualResult?.(ok, message);
+        statusTimerRef.current = window.setTimeout(() => {
+          statusTimerRef.current = null;
+          if (captureSeqRef.current !== seq) return;
+          setStatus('idle');
+        }, ok ? STATUS_RESET_SUCCESS_MS : STATUS_RESET_ERROR_MS);
+      };
+
+      const remaining = Math.max(0, MIN_MANUAL_SPINNER_MS - (Date.now() - startedAt));
+      if (remaining > 0) {
+        finishDelayTimerRef.current = window.setTimeout(apply, remaining);
+      } else {
+        apply();
+      }
+    },
+    [onManualResult]
+  );
 
   useEffect(() => {
     return () => cancelPending();
@@ -116,12 +177,19 @@ export function useAutoThumbnailCapture({
 
   const triggerCapture = useCallback(
     (manual: boolean) => {
-      if (!tool || !isLoggedIn || !canManage || !enabled) return;
+      if (!tool || !isLoggedIn || !canManage || !enabled) {
+        if (manual) onManualResult?.(false, '当前状态无法截取预览图，请刷新后重试');
+        return;
+      }
       const iframe = iframeRef.current;
       const targetWindow = iframe?.contentWindow;
       const targetOrigin = resolveOrigin(previewUrl);
       if (!iframe || !targetWindow || !targetOrigin) {
-        if (manual) onManualResult?.(false, '预览未就绪，请稍后再试');
+        if (manual) {
+          cancelPending();
+          const seq = captureSeqRef.current;
+          showManualResult(seq, Date.now() - MIN_MANUAL_SPINNER_MS, false, '预览未就绪，请稍后再试');
+        }
         return;
       }
 
@@ -134,12 +202,17 @@ export function useAutoThumbnailCapture({
       }
 
       cancelPending();
+      const seq = captureSeqRef.current;
+      const startedAt = Date.now();
 
-      const requestId = `tb-cap-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const requestId = `tb-cap-${startedAt}-${Math.random().toString(36).slice(2, 8)}`;
       const slug = tool.slug;
       const version = tool.active_version;
 
-      if (manual) setCapturing(true);
+      if (manual) {
+        setCapturing(true);
+        setStatus('capturing');
+      }
 
       const handleCaptureResult = async (data: CaptureThumbnailResponse | null) => {
         if (
@@ -158,9 +231,10 @@ export function useAutoThumbnailCapture({
         pendingRef.current = null;
 
         if (!data.ok || !data.dataUrl) {
-          setCapturing(false);
           if (manual) {
-            onManualResult?.(false, '无法自动截取，请改用设置页手动上传');
+            showManualResult(seq, startedAt, false, formatCaptureFailureReason(data.reason));
+          } else {
+            setCapturing(false);
           }
           return;
         }
@@ -169,22 +243,32 @@ export function useAutoThumbnailCapture({
         const ext = mime === 'image/jpeg' ? 'jpg' : 'webp';
         const file = dataUrlToFile(data.dataUrl, mime, `${slug}-v${version}.${ext}`);
         if (!file) {
-          setCapturing(false);
           if (manual) {
-            onManualResult?.(false, '截图数据无效，请改用手动上传');
+            showManualResult(seq, startedAt, false, '截图数据无效，请改用设置页手动上传');
+          } else {
+            setCapturing(false);
           }
           return;
         }
 
         try {
           const res = await api.uploadToolThumbnail(slug, file, version);
+          if (captureSeqRef.current !== seq) return;
           attemptedCaptureKeys.add(captureKey);
           onCaptured(res.tool);
-          if (manual) onManualResult?.(true, '预览图已更新');
-        } catch {
-          if (manual) onManualResult?.(false, '上传预览图失败，请稍后重试');
-        } finally {
-          setCapturing(false);
+          if (manual) {
+            showManualResult(seq, startedAt, true, '预览图已更新');
+          } else {
+            setCapturing(false);
+          }
+        } catch (err) {
+          if (captureSeqRef.current !== seq) return;
+          if (manual) {
+            const detail = err instanceof Error && err.message.trim() ? err.message.trim() : '';
+            showManualResult(seq, startedAt, false, detail || '上传预览图失败，请稍后重试');
+          } else {
+            setCapturing(false);
+          }
         }
       };
 
@@ -219,9 +303,10 @@ export function useAutoThumbnailCapture({
         if (!current || current.requestId !== requestId) return;
         current.cleanupListener();
         pendingRef.current = null;
-        setCapturing(false);
         if (manual) {
-          onManualResult?.(false, '截取超时，请稍后重试或手动上传');
+          showManualResult(seq, startedAt, false, '截取超时，请稍后重试或手动上传');
+        } else {
+          setCapturing(false);
         }
       }, CAPTURE_TIMEOUT_MS);
 
@@ -254,13 +339,14 @@ export function useAutoThumbnailCapture({
         window.clearTimeout(timer);
         cleanupListener();
         pendingRef.current = null;
-        setCapturing(false);
         if (manual) {
-          onManualResult?.(false, '无法向预览窗口发送截图请求');
+          showManualResult(seq, startedAt, false, '无法向预览窗口发送截图请求');
+        } else {
+          setCapturing(false);
         }
       }
     },
-    [cancelPending, canManage, enabled, iframeRef, isLoggedIn, onCaptured, onManualResult, previewUrl, tool]
+    [cancelPending, canManage, enabled, iframeRef, isLoggedIn, onCaptured, onManualResult, previewUrl, showManualResult, tool]
   );
 
   const handleIframeLoad = useCallback(() => {
@@ -282,6 +368,7 @@ export function useAutoThumbnailCapture({
 
   return {
     capturing,
+    status,
     handleIframeLoad,
     captureNow,
   };

@@ -160,7 +160,7 @@ export function useToolWorkspaceController({
 
   const handleManualCaptureResult = useCallback(
     (ok: boolean, message: string) => {
-      notify(message, ok ? 'success' : 'info');
+      notify(message, ok ? 'success' : 'error');
     },
     [notify]
   );
