@@ -1,7 +1,6 @@
 import React, { Suspense, lazy, useState } from 'react';
-import { ArrowLeft, BarChart3, Bell, Bot, Building2, Code2, Eye, GitBranch, MessageSquare, Monitor, Plus, RefreshCw, Smartphone, Terminal } from 'lucide-react';
+import { BarChart3, Bell, Bot, Code2, Eye, GitBranch, MessageSquare, Monitor, Plus, RefreshCw, Smartphone, Terminal } from 'lucide-react';
 
-import { AppCapabilityBadges } from './AppCapabilityBadges';
 import { SpringTabs } from './motion';
 import type { ToolLifecycleStatus } from '../types';
 import { CaptureThumbnailButton } from './workspace/CaptureThumbnailButton';
@@ -137,45 +136,41 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
     <div className="min-h-[calc(100vh-56px)] bg-[var(--bg-canvas)]">
       {/* Top 5-Pillar Studio Bar */}
       <div className="border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]">
-        <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">
-            <button
-              type="button"
-              onClick={onBack}
-              aria-label="返回上一页"
-              className="rounded-lg p-1.5 text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
-            >
-              <ArrowLeft className="h-4 w-4" />
-            </button>
-            <h1 className="t-heading truncate">{tool.name}</h1>
-
-            {lifecycleStatus !== 'active' && (
-              <span
-                className={`t-sm shrink-0 rounded-md px-2 py-0.5 font-medium ${
-                  lifecycleStatus === 'archived'
-                    ? 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)]'
-                    : lifecycleStatus === 'sunsetting'
-                      ? 'bg-[var(--warn)]/12 text-[var(--warn)]'
-                      : 'bg-[var(--danger)]/10 text-[var(--danger)]'
-                }`}
-              >
-                {lifecycleStatus === 'archived'
-                  ? '只读归档'
-                  : lifecycleStatus === 'sunsetting'
-                    ? `计划下线${sunsetDate ? `（${sunsetDate}）` : ''}`
-                    : '已下线 410'}
+        <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-2.5 px-4 py-2 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2.5">
+            {canManage ? (
+              <div className="no-scrollbar max-w-full overflow-x-auto">
+                <SpringTabs
+                  layoutId="workspace-pillar"
+                  size="sm"
+                  value={activePillar}
+                  onChange={selectPillar}
+                  onOptionHover={prefetchPillar}
+                  options={[
+                    { value: 'delivery', label: `预览与版本 (${versions.length || 1})` },
+                    { value: 'data', label: '数据与存储' },
+                    {
+                      value: 'insights',
+                      label:
+                        openFeedbackCount > 0
+                          ? `运营与反馈 (${openFeedbackCount})`
+                          : '运营与反馈',
+                    },
+                    {
+                      value: 'automation',
+                      label: tool.api_action_count
+                        ? `接口与自动化 (${tool.api_action_count})`
+                        : '接口与自动化',
+                    },
+                    { value: 'settings', label: '应用设置' },
+                  ]}
+                />
+              </div>
+            ) : (
+              <span className="t-sm t-num rounded-md bg-[var(--bg-canvas)] border border-[var(--border-hairline)] px-2 py-0.5 text-[var(--ink-secondary)]">
+                v{tool.active_version}
               </span>
             )}
-
-            {tool.workspace_name && (
-              <span className="t-sm hidden sm:inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[var(--ink-secondary)]">
-                <Building2 className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
-                {tool.workspace_name}
-              </span>
-            )}
-            <div className="hidden flex-wrap items-center gap-1.5 sm:flex">
-              <AppCapabilityBadges tool={tool} max={3} includeRemix />
-            </div>
 
             {canManage && versions.length > 0 && tab === 'preview' && (
               <select
@@ -196,36 +191,6 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
               </select>
             )}
           </div>
-
-          {canManage && (
-            <div className="no-scrollbar max-w-full overflow-x-auto">
-              <SpringTabs
-                layoutId="workspace-pillar"
-                size="sm"
-                value={activePillar}
-                onChange={selectPillar}
-                onOptionHover={prefetchPillar}
-                options={[
-                  { value: 'delivery', label: `预览与版本 (${versions.length || 1})` },
-                  { value: 'data', label: '数据与存储' },
-                  {
-                    value: 'insights',
-                    label:
-                      openFeedbackCount > 0
-                        ? `运营与反馈 (${openFeedbackCount})`
-                        : '运营与反馈',
-                  },
-                  {
-                    value: 'automation',
-                    label: tool.api_action_count
-                      ? `接口与自动化 (${tool.api_action_count})`
-                      : '接口与自动化',
-                  },
-                  { value: 'settings', label: '应用设置' },
-                ]}
-              />
-            </div>
-          )}
 
           <div className="flex items-center gap-2">
             {tab === 'preview' && (
@@ -317,8 +282,8 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
                       },
                     ]}
                   />
-                  <span className="t-sm hidden md:inline text-[var(--ink-muted)]">
-                    当前线上版本 v{tool.active_version} · 支持任意历史快照免重新构建一键切流
+                  <span className="t-sm hidden lg:inline truncate text-[var(--ink-muted)]">
+                    当前线上版本 v{tool.active_version}
                   </span>
                 </>
               )}
@@ -342,8 +307,8 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
                       },
                     ]}
                   />
-                  <span className="t-sm hidden md:inline text-[var(--ink-muted)]">
-                    在分析表点击任意版本行，可直接按该版本筛选对应用户反馈
+                  <span className="t-sm hidden lg:inline truncate text-[var(--ink-muted)]">
+                    点击版本行可筛选对应反馈
                   </span>
                 </>
               )}
@@ -375,8 +340,8 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
                       },
                     ]}
                   />
-                  <span className="t-sm hidden md:inline text-[var(--ink-muted)]">
-                    对外暴露受控 AI 业务接口，或将数据变更与定时汇总推送到飞书群及外部系统
+                  <span className="t-sm hidden lg:inline truncate text-[var(--ink-muted)]">
+                    管理 AI 接口、消息推送与定时脚本
                   </span>
                 </>
               )}

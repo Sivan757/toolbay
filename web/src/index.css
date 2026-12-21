@@ -176,15 +176,15 @@
 }
 
 .tb-animate-dialog-in {
-  animation: tb-dialog-in-kf 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: tb-dialog-in-kf 180ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .tb-animate-slide-up {
-  animation: tb-slide-up-kf 160ms cubic-bezier(0.22, 1, 0.36, 1) var(--tb-enter-delay, 0ms) both;
+  animation: tb-slide-up-kf 160ms cubic-bezier(0.22, 1, 0.36, 1) var(--tb-enter-delay, 0ms) backwards;
 }
 
 .tb-animate-toast-in {
-  animation: tb-toast-in-kf 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: tb-toast-in-kf 200ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .tb-blur-char {
@@ -227,5 +227,50 @@
     opacity: 1 !important;
     transform: none !important;
     filter: none !important;
+  }
+}
+
+@layer components {
+  dialog.tb-modal-dialog {
+    padding: 0;
+    margin: auto;
+    border: 1px solid var(--border-hairline);
+    border-radius: 1rem;
+    background: var(--bg-surface);
+    color: var(--ink-primary);
+    box-shadow: 0 24px 64px -16px rgba(23, 22, 21, 0.24), 0 8px 24px -8px rgba(23, 22, 21, 0.12);
+    max-width: calc(100vw - 1.5rem);
+    max-height: calc(100dvh - 2rem);
+    overflow: hidden;
+  }
+
+  dialog.tb-modal-dialog[open] {
+    display: flex;
+    flex-direction: column;
+  }
+
+  dialog.tb-modal-dialog:modal {
+    overscroll-behavior: contain;
+  }
+
+  dialog.tb-modal-dialog::backdrop {
+    background: rgba(23, 22, 21, 0.34);
+    backdrop-filter: blur(2px);
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+
+  .tb-toast-layer[popover] {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    overflow: visible;
+    inset: auto auto 1.5rem 50%;
+    transform: translateX(-50%);
+  }
+
+  .tb-toast-layer[popover]:popover-open {
+    display: flex;
   }
 }

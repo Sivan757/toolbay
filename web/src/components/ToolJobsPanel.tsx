@@ -20,6 +20,7 @@ import {
 import { api } from '../api';
 import type { JobCapabilities, JobDTO, JobRunDTO, ToolItem } from '../types';
 import { ConfirmDialog } from './ConfirmDialog';
+import { ModalDialog } from './ModalDialog';
 import { useToast } from './Toast';
 import {
   DEFAULT_JOB_TEMPLATE,
@@ -60,6 +61,7 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingJob, setEditingJob] = useState<JobDTO | null>(null);
   const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
   const [formName, setFormName] = useState('');
   const [formDesc, setFormDesc] = useState('');
   const [formEnabled, setFormEnabled] = useState(true);
@@ -118,6 +120,7 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
     setFormMemory('');
     setFormMaxHttp('');
     setShowAdvanced(false);
+    setFormError('');
     setEditorOpen(true);
   };
 
@@ -138,6 +141,7 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
     setFormMemory(job.memory_limit_mb ? String(job.memory_limit_mb) : '');
     setFormMaxHttp(job.max_http_requests ? String(job.max_http_requests) : '');
     setShowAdvanced(false);
+    setFormError('');
     setEditorOpen(true);
   };
 
@@ -159,6 +163,7 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    setFormError('');
     try {
       const hosts = formHosts
         .split(/[,\n]+/)
@@ -211,7 +216,9 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
       setEditorOpen(false);
       await loadAll();
     } catch (err) {
-      notify(err instanceof Error ? err.message : '保存失败', 'error');
+      const msg = err instanceof Error ? err.message : '保存失败';
+      setFormError(msg);
+      notify(msg, 'error');
     } finally {
       setSaving(false);
     }
@@ -291,7 +298,7 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
           <div className="min-w-0">
             <h2 className="t-heading flex items-center gap-2">
-              <Terminal className="h-4 w-4 text-[var(--cobalt)]" />
+              <Terminal className="h-4 w-4 text-[var(--accent)]" />
               <span>定时脚本 ({jobs.length} / {maxPerTool})</span>
             </h2>
             <p className="t-sm mt-1 text-[var(--ink-secondary)]">
@@ -307,7 +314,7 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
                   <button
                     type="button"
                     onClick={onOpenNotifications}
-                    className="t-sm inline-flex items-center gap-1 text-[var(--cobalt)] hover:underline"
+                    className="t-sm inline-flex items-center gap-1 text-[var(--accent)] hover:underline"
                   >
                     <Bell className="h-3.5 w-3.5" />
                     配置运行结果通知
@@ -436,7 +443,7 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
                               key={h}
                               className="t-sm inline-flex items-center gap-1 rounded-md bg-[var(--bg-canvas)] border border-[var(--border-hairline)] px-2 py-0.5 font-mono text-[var(--ink-secondary)]"
                             >
-                              <Globe className="h-3 w-3 text-[var(--cobalt)]" />
+                              <Globe className="h-3 w-3 text-[var(--accent)]" />
                               {h}
                             </span>
                           ))
@@ -478,7 +485,7 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
                             type="button"
                             onClick={() => void handleRun(job, false)}
                             disabled={runningKey !== ''}
-                            className="t-sm inline-flex items-center gap-1 rounded-lg bg-[var(--cobalt)] px-2.5 py-1.5 font-medium text-white hover:opacity-90 disabled:opacity-50"
+                            className="t-sm inline-flex items-center gap-1 rounded-lg bg-[var(--accent)] px-2.5 py-1.5 font-medium text-white hover:opacity-90 disabled:opacity-50"
                           >
                             {runningKey === `${job.id}:real` ? (
                               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -535,23 +542,30 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
       </section>
 
       {/* Editor Modal */}
-      {editorOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-3 sm:p-6">
-          <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-xl sm:p-6">
-            <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-3">
-              <h3 className="t-heading">
-                {editingJob ? `编辑定时脚本：${editingJob.name}` : '新建定时脚本'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setEditorOpen(false)}
-                className="rounded-lg p-1.5 text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+      <ModalDialog
+        open={editorOpen}
+        onClose={() => setEditorOpen(false)}
+        lightDismiss={false}
+        preventClose={saving}
+        ariaLabelledBy="job-editor-title"
+        className="w-full max-w-3xl"
+      >
+        <div className="flex shrink-0 items-center justify-between border-b border-[var(--border-hairline)] px-5 py-3.5 sm:px-6">
+          <h3 id="job-editor-title" className="t-heading">
+            {editingJob ? `编辑定时脚本：${editingJob.name}` : '新建定时脚本'}
+          </h3>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => setEditorOpen(false)}
+            aria-label="关闭"
+            className="rounded-lg p-1.5 text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)] disabled:opacity-50"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
 
-            <form onSubmit={(e) => void handleSave(e)} className="mt-4 space-y-4">
+        <form onSubmit={(e) => void handleSave(e)} className="min-h-0 flex-1 overflow-y-auto px-5 py-4 space-y-4 sm:px-6">
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block space-y-1">
                   <span className="t-sm font-medium text-[var(--ink-primary)]">任务名称</span>
@@ -560,7 +574,7 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
                     value={formName}
                     onChange={(e) => setFormName(e.target.value)}
                     placeholder="例如：每日数据同步"
-                    className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--cobalt)] focus:outline-none"
+                    className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
                   />
                 </label>
                 <label className="block space-y-1">
@@ -569,7 +583,7 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
                     value={formDesc}
                     onChange={(e) => setFormDesc(e.target.value)}
                     placeholder="简述同步对象与预期效果"
-                    className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--cobalt)] focus:outline-none"
+                    className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
                   />
                 </label>
               </div>
@@ -584,7 +598,7 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
                     value={formCron}
                     onChange={(e) => setFormCron(e.target.value)}
                     placeholder="0 9 * * *"
-                    className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-[var(--ink-primary)] focus:border-[var(--cobalt)] focus:outline-none"
+                    className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
                   />
                 </label>
                 <label className="block space-y-1">
@@ -592,7 +606,7 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
                   <select
                     value={formTz}
                     onChange={(e) => setFormTz(e.target.value)}
-                    className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--cobalt)] focus:outline-none"
+                    className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
                   >
                     {JOB_TIMEZONES.map((tz) => (
                       <option key={tz} value={tz}>
@@ -629,13 +643,13 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
               <div className="space-y-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="t-sm font-medium text-[var(--ink-primary)] flex items-center gap-1.5">
-                    <Globe className="h-3.5 w-3.5 text-[var(--cobalt)]" />
+                    <Globe className="h-3.5 w-3.5 text-[var(--accent)]" />
                     允许访问的外部域名（逗号分隔，留空则仅读写本应用数据）
                   </span>
                   <button
                     type="button"
                     onClick={handleExtractHosts}
-                    className="t-sm inline-flex items-center gap-1 text-[var(--cobalt)] hover:underline"
+                    className="t-sm inline-flex items-center gap-1 text-[var(--accent)] hover:underline"
                   >
                     <Sparkles className="h-3.5 w-3.5" />
                     从脚本提取域名
@@ -645,7 +659,7 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
                   value={formHosts}
                   onChange={(e) => setFormHosts(e.target.value)}
                   placeholder="例如：api.example.com"
-                  className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 font-mono text-[var(--ink-primary)] focus:border-[var(--cobalt)] focus:outline-none"
+                  className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 font-mono text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
                 />
                 <p className="t-sm text-[var(--ink-muted)]">
                   默认仅支持公网域名；如需访问内网地址，请在「管理后台 → 平台设置」中添加。
@@ -668,7 +682,7 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
                       setFormSecrets((prev) => [...prev, { key: '', value: '', existing: false }])
                     }
                     disabled={formSecrets.length >= (caps?.max_secrets_per_job ?? 10)}
-                    className="t-sm inline-flex items-center gap-1 text-[var(--cobalt)] hover:underline disabled:opacity-45"
+                    className="t-sm inline-flex items-center gap-1 text-[var(--accent)] hover:underline disabled:opacity-45"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     添加密钥
@@ -728,7 +742,7 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
                     <button
                       type="button"
                       onClick={() => setFormScript(EXTERNAL_SYNC_TEMPLATE)}
-                      className="t-sm text-[var(--cobalt)] hover:underline"
+                      className="t-sm text-[var(--accent)] hover:underline"
                     >
                       填入外部同步模板
                     </button>
@@ -758,7 +772,7 @@ ctx.log       -> info(...) / warn(...) / error(...)`}
                   value={formScript}
                   onChange={(e) => setFormScript(e.target.value)}
                   spellCheck={false}
-                  className="t-sm w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 font-mono leading-relaxed text-[var(--ink-primary)] focus:border-[var(--cobalt)] focus:outline-none"
+                  className="t-sm w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 font-mono leading-relaxed text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
                 />
               </div>
 
@@ -819,11 +833,18 @@ ctx.log       -> info(...) / warn(...) / error(...)`}
                 )}
               </div>
 
+              {formError && (
+                <div className="t-sm rounded-xl border border-[var(--danger)]/30 bg-[var(--danger)]/5 px-3.5 py-2.5 text-[var(--danger)]">
+                  {formError}
+                </div>
+              )}
+
               <div className="flex justify-end gap-2 border-t border-[var(--border-hairline)] pt-4">
                 <button
                   type="button"
+                  disabled={saving}
                   onClick={() => setEditorOpen(false)}
-                  className="t-sm rounded-lg border border-[var(--border-hairline)] px-4 py-2 text-[var(--ink-secondary)] hover:border-[var(--border-strong)]"
+                  className="t-sm rounded-lg border border-[var(--border-hairline)] px-4 py-2 text-[var(--ink-secondary)] hover:border-[var(--border-strong)] disabled:opacity-50"
                 >
                   取消
                 </button>
@@ -836,101 +857,104 @@ ctx.log       -> info(...) / warn(...) / error(...)`}
                   {editingJob ? '保存修改' : '创建任务'}
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
+        </form>
+      </ModalDialog>
 
       {/* Run Logs Modal */}
-      {runsJob && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-3 sm:p-6">
-          <div className="max-h-[90vh] w-full max-w-4xl overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-xl flex flex-col">
-            <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-5 py-3.5">
-              <h3 className="t-heading truncate">执行日志：{runsJob.name}</h3>
-              <button
-                type="button"
-                onClick={() => setRunsJob(null)}
-                className="rounded-lg p-1.5 text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="grid flex-1 min-h-0 grid-cols-1 md:grid-cols-5 overflow-y-auto">
-              <div className="border-b md:border-b-0 md:border-r border-[var(--border-hairline)] md:col-span-2 p-3 space-y-1.5 overflow-y-auto max-h-64 md:max-h-[70vh]">
-                {runsLoading ? (
-                  <p className="t-sm py-8 text-center text-[var(--ink-muted)]">加载中...</p>
-                ) : runs.length === 0 ? (
-                  <p className="t-sm py-8 text-center text-[var(--ink-muted)]">暂无运行记录</p>
-                ) : (
-                  runs.map((r) => {
-                    const meta = JOB_RUN_STATUS_META[r.status];
-                    const selected = activeRun?.id === r.id;
-                    return (
-                      <button
-                        key={r.id}
-                        type="button"
-                        onClick={() => setActiveRun(r)}
-                        className={`w-full rounded-lg border px-3 py-2 text-left transition-colors ${
-                          selected
-                            ? 'border-[var(--cobalt)] bg-[var(--cobalt)]/5'
-                            : 'border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className={`t-sm rounded px-1.5 py-0.5 font-medium ${meta.cls}`}>
-                            {meta.label}
-                            {r.dry_run ? ' · 试跑' : ''}
-                          </span>
-                          <span className="t-sm text-[var(--ink-muted)]">
-                            {r.trigger_source === 'cron' ? '定时' : '手动'}
-                          </span>
-                        </div>
-                        <div className="t-sm mt-1 flex items-center justify-between text-[var(--ink-secondary)]">
-                          <span>{formatJobTime(r.created)}</span>
-                          <span>{r.duration_ms}ms</span>
-                        </div>
-                      </button>
-                    );
-                  })
-                )}
-              </div>
-              <div className="md:col-span-3 p-4 space-y-3 overflow-y-auto max-h-[70vh]">
-                {!activeRun ? (
-                  <p className="t-sm py-10 text-center text-[var(--ink-muted)]">选择左侧一条记录查看详情</p>
-                ) : (
-                  <>
-                    <div className="t-sm flex flex-wrap items-center gap-3 text-[var(--ink-secondary)]">
-                      <span>耗时：<strong>{activeRun.duration_ms} ms</strong></span>
-                      <span>内存峰值：<strong>{formatMemoryMB(activeRun.memory_peak_kb)}</strong></span>
-                      <span>HTTP 请求：<strong>{activeRun.http_requests}</strong></span>
-                      {activeRun.triggered_by && <span>触发者：{activeRun.triggered_by}</span>}
+      <ModalDialog
+        open={Boolean(runsJob)}
+        onClose={() => setRunsJob(null)}
+        lightDismiss
+        ariaLabelledBy="job-runs-title"
+        className="w-full max-w-4xl"
+      >
+        <div className="flex shrink-0 items-center justify-between border-b border-[var(--border-hairline)] px-5 py-3.5">
+          <h3 id="job-runs-title" className="t-heading truncate">
+            执行日志：{runsJob?.name ?? ''}
+          </h3>
+          <button
+            type="button"
+            onClick={() => setRunsJob(null)}
+            aria-label="关闭"
+            className="rounded-lg p-1.5 text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:grid-cols-5 md:overflow-hidden">
+          <div className="space-y-1.5 border-b border-[var(--border-hairline)] p-3 max-h-64 overflow-y-auto md:col-span-2 md:max-h-none md:border-b-0 md:border-r">
+            {runsLoading ? (
+              <p className="t-sm py-8 text-center text-[var(--ink-muted)]">加载中...</p>
+            ) : runs.length === 0 ? (
+              <p className="t-sm py-8 text-center text-[var(--ink-muted)]">暂无运行记录</p>
+            ) : (
+              runs.map((r) => {
+                const meta = JOB_RUN_STATUS_META[r.status];
+                const selected = activeRun?.id === r.id;
+                return (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => setActiveRun(r)}
+                    className={`w-full rounded-lg border px-3 py-2 text-left transition-colors ${
+                      selected
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                        : 'border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={`t-sm rounded px-1.5 py-0.5 font-medium ${meta.cls}`}>
+                        {meta.label}
+                        {r.dry_run ? ' · 试跑' : ''}
+                      </span>
+                      <span className="t-sm text-[var(--ink-muted)]">
+                        {r.trigger_source === 'cron' ? '定时' : '手动'}
+                      </span>
                     </div>
-                    {activeRun.error && (
-                      <div className="t-sm rounded-lg border border-[var(--danger)]/30 bg-[var(--danger)]/5 p-3 text-[var(--danger)] whitespace-pre-wrap break-all">
-                        {activeRun.error}
-                      </div>
-                    )}
-                    {activeRun.result_json !== undefined && activeRun.result_json !== null && (
-                      <div className="space-y-1">
-                        <div className="t-sm font-medium text-[var(--ink-primary)]">返回值 JSON</div>
-                        <pre className="t-sm overflow-x-auto rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 font-mono text-[var(--ink-primary)]">
-                          {JSON.stringify(activeRun.result_json, null, 2)}
-                        </pre>
-                      </div>
-                    )}
-                    <div className="space-y-1">
-                      <div className="t-sm font-medium text-[var(--ink-primary)]">运行日志</div>
-                      <pre className="t-sm min-h-[120px] overflow-x-auto rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 font-mono text-[var(--ink-secondary)] whitespace-pre-wrap break-all">
-                        {activeRun.logs || '（无日志输出）'}
-                      </pre>
+                    <div className="t-sm mt-1 flex items-center justify-between text-[var(--ink-secondary)]">
+                      <span>{formatJobTime(r.created)}</span>
+                      <span>{r.duration_ms}ms</span>
                     </div>
-                  </>
+                  </button>
+                );
+              })
+            )}
+          </div>
+          <div className="space-y-3 p-4 md:col-span-3 md:overflow-y-auto">
+            {!activeRun ? (
+              <p className="t-sm py-10 text-center text-[var(--ink-muted)]">选择左侧一条记录查看详情</p>
+            ) : (
+              <>
+                <div className="t-sm flex flex-wrap items-center gap-3 text-[var(--ink-secondary)]">
+                  <span>耗时：<strong>{activeRun.duration_ms} ms</strong></span>
+                  <span>内存峰值：<strong>{formatMemoryMB(activeRun.memory_peak_kb)}</strong></span>
+                  <span>HTTP 请求：<strong>{activeRun.http_requests}</strong></span>
+                  {activeRun.triggered_by && <span>触发者：{activeRun.triggered_by}</span>}
+                </div>
+                {activeRun.error && (
+                  <div className="t-sm rounded-lg border border-[var(--danger)]/30 bg-[var(--danger)]/5 p-3 text-[var(--danger)] whitespace-pre-wrap break-all">
+                    {activeRun.error}
+                  </div>
                 )}
-              </div>
-            </div>
+                {activeRun.result_json !== undefined && activeRun.result_json !== null && (
+                  <div className="space-y-1">
+                    <div className="t-sm font-medium text-[var(--ink-primary)]">返回值 JSON</div>
+                    <pre className="t-sm overflow-x-auto rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 font-mono text-[var(--ink-primary)]">
+                      {JSON.stringify(activeRun.result_json, null, 2)}
+                    </pre>
+                  </div>
+                )}
+                <div className="space-y-1">
+                  <div className="t-sm font-medium text-[var(--ink-primary)]">运行日志</div>
+                  <pre className="t-sm min-h-[120px] overflow-x-auto rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 font-mono text-[var(--ink-secondary)] whitespace-pre-wrap break-all">
+                    {activeRun.logs || '（无日志输出）'}
+                  </pre>
+                </div>
+              </>
+            )}
           </div>
         </div>
-      )}
+      </ModalDialog>
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}

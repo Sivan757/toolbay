@@ -1,18 +1,26 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Download, Loader2, LogOut, Plus, Search, Shield, UserRound } from 'lucide-react';
+import { ArrowLeft, Bot, Building2, ChevronDown, ChevronRight, Download, LayoutGrid, Loader2, LogOut, Plus, Search, Shield, UserRound, Wrench } from 'lucide-react';
 import type { AppView, StudioConsoleTab } from '../hooks/useStudioRouter';
 import { usePWAInstall } from '../pwa';
-import type { UserActor, WorkspaceDTO } from '../types';
+import type { ToolItem, ToolLifecycleStatus, UserActor, WorkspaceDTO } from '../types';
+import { AppCapabilityBadges } from './AppCapabilityBadges';
 import { BrandMark } from './BrandMark';
 import { Magnet, SpringTabs } from './motion';
 import { useToast } from './Toast';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
+
+export interface StudioHeaderDetailContext {
+  tool: ToolItem;
+  onBack: () => void;
+  onOpenWorkspace?: () => void;
+}
 
 interface StudioHeaderProps {
   view: AppView;
   user: UserActor | null;
   workspaces: WorkspaceDTO[];
   activeWorkspace: WorkspaceDTO | null;
+  detailContext?: StudioHeaderDetailContext | null;
   onSelectWorkspace: (workspaceId: string) => void;
   onWorkspaceCreated: (workspace: WorkspaceDTO) => void | Promise<void>;
   onOpenWorkspaceSettings: () => void;
@@ -31,6 +39,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
   user,
   workspaces,
   activeWorkspace,
+  detailContext,
   onSelectWorkspace,
   onWorkspaceCreated,
   onOpenWorkspaceSettings,
@@ -55,6 +64,10 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
 
   const isLoggedIn = Boolean(user);
   const isAdmin = Boolean(user?.is_admin);
+  const isDetailMode = view === 'detail' && Boolean(detailContext);
+  const detailTool = isDetailMode ? detailContext!.tool : null;
+  const detailLifecycle: ToolLifecycleStatus = detailTool?.lifecycle_status || 'active';
+  const detailSunsetDate = detailTool?.sunset_at ? detailTool.sunset_at.slice(0, 10) : '';
   const activeNavTab: 'gallery' | 'console' | 'mcp' =
     view === 'console' ? 'console' : view === 'mcp' ? 'mcp' : 'gallery';
   const navOptions: { value: 'gallery' | 'console' | 'mcp'; label: string }[] = [
@@ -85,46 +98,122 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
   return (
     <header className="sticky top-0 z-30 h-14 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 backdrop-blur-md">
       <div className="mx-auto flex h-full max-w-[1400px] items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6">
-        <div className="flex min-w-0 items-center gap-2 sm:gap-4">
-          <Magnet strength={0.14} maxOffset={3}>
-            <button
-              type="button"
-              onClick={() => onNavigate('gallery')}
-              className="tubei-ear-hover flex shrink-0 items-center text-left"
-            >
-              <BrandMark size={26} showWordmark />
-            </button>
-          </Magnet>
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+          {isDetailMode && detailContext && detailTool ? (
+            <nav aria-label="面包屑导航" className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+              <button
+                type="button"
+                onClick={detailContext.onBack}
+                aria-label="返回上一页"
+                className="shrink-0 rounded-lg p-1.5 text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </button>
 
-          {isLoggedIn && (
-            <div className="min-w-0">
-              <WorkspaceSwitcher
-                compact
-                workspaces={workspaces}
-                activeWorkspace={activeWorkspace}
-                onSelect={onSelectWorkspace}
-                onCreated={onWorkspaceCreated}
-                onOpenSettings={onOpenWorkspaceSettings}
-              />
-            </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('gallery')}
+                title="返回兔贝工具广场"
+                className="tubei-ear-hover hidden shrink-0 items-center sm:flex"
+              >
+                <BrandMark size={24} />
+              </button>
+
+              <ChevronRight className="hidden h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)] sm:block" />
+
+              {detailTool.workspace_name ? (
+                <button
+                  type="button"
+                  onClick={detailContext.onOpenWorkspace || detailContext.onBack}
+                  className="t-sm hidden shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)] md:inline-flex"
+                >
+                  <Building2 className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
+                  <span className="max-w-[140px] truncate">{detailTool.workspace_name}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('gallery')}
+                  className="t-sm hidden shrink-0 rounded-md px-1.5 py-1 text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)] md:inline-flex"
+                >
+                  广场
+                </button>
+              )}
+
+              <ChevronRight className="hidden h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)] md:block" />
+
+              <h1
+                aria-current="page"
+                className="t-heading max-w-[160px] truncate sm:max-w-[260px] md:max-w-[340px]"
+              >
+                {detailTool.name}
+              </h1>
+
+              {detailLifecycle !== 'active' && (
+                <span
+                  className={`t-sm hidden shrink-0 rounded-md px-2 py-0.5 font-medium sm:inline-flex ${
+                    detailLifecycle === 'archived'
+                      ? 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)]'
+                      : detailLifecycle === 'sunsetting'
+                        ? 'bg-[var(--warn)]/12 text-[var(--warn)]'
+                        : 'bg-[var(--danger)]/10 text-[var(--danger)]'
+                  }`}
+                >
+                  {detailLifecycle === 'archived'
+                    ? '只读归档'
+                    : detailLifecycle === 'sunsetting'
+                      ? `计划下线${detailSunsetDate ? `（${detailSunsetDate}）` : ''}`
+                      : '已下线 410'}
+                </span>
+              )}
+
+              <div className="hidden shrink-0 items-center gap-1.5 xl:flex">
+                <AppCapabilityBadges tool={detailTool} max={2} includeRemix />
+              </div>
+            </nav>
+          ) : (
+            <>
+              <Magnet strength={0.14} maxOffset={3}>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('gallery')}
+                  className="tubei-ear-hover flex shrink-0 items-center text-left"
+                >
+                  <BrandMark size={26} showWordmark />
+                </button>
+              </Magnet>
+
+              {isLoggedIn && (
+                <div className="min-w-0">
+                  <WorkspaceSwitcher
+                    compact
+                    workspaces={workspaces}
+                    activeWorkspace={activeWorkspace}
+                    onSelect={onSelectWorkspace}
+                    onCreated={onWorkspaceCreated}
+                    onOpenSettings={onOpenWorkspaceSettings}
+                  />
+                </div>
+              )}
+
+              <nav className="hidden md:flex items-center gap-2">
+                <SpringTabs
+                  layoutId="nav-tab"
+                  size="sm"
+                  value={activeNavTab}
+                  onChange={(v) => onNavigate(v)}
+                  onOptionHover={(v) => {
+                    if (v === 'console' || v === 'mcp') onPrefetch(v);
+                  }}
+                  options={navOptions}
+                />
+              </nav>
+            </>
           )}
-
-          <nav className="hidden md:flex items-center gap-2">
-            <SpringTabs
-              layoutId="nav-tab"
-              size="sm"
-              value={activeNavTab}
-              onChange={(v) => onNavigate(v)}
-              onOptionHover={(v) => {
-                if (v === 'console' || v === 'mcp') onPrefetch(v);
-              }}
-              options={navOptions}
-            />
-          </nav>
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
-          {!isLoggedIn && (
+          {!isDetailMode && !isLoggedIn && (
             <button
               type="button"
               onMouseEnter={() => onPrefetch('mcp')}
@@ -134,7 +223,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
               {view === 'mcp' ? '广场' : 'AI 接入'}
             </button>
           )}
-          {isLoggedIn && (
+          {!isDetailMode && isLoggedIn && (
             <button
               type="button"
               onMouseEnter={() => onPrefetch('console')}
@@ -145,7 +234,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
             </button>
           )}
 
-          {(canInstall || installing) && (
+          {!isDetailMode && (canInstall || installing) && (
             <button
               type="button"
               disabled={installing}
@@ -187,19 +276,21 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
 
           {isLoggedIn && user ? (
             <>
-              <Magnet strength={0.18} maxOffset={5}>
-                <button
-                  type="button"
-                  onMouseEnter={() => onPrefetch('publish')}
-                  onFocus={() => onPrefetch('publish')}
-                  onClick={onOpenPublish}
-                  className="t-sm inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-lg bg-[var(--ink-primary)] px-2.5 sm:px-3.5 py-1.5 font-medium text-white transition-opacity ease-studio hover:opacity-90"
-                >
-                  <Plus className="h-4 w-4" />
-                  <span className="hidden sm:inline">发布工具</span>
-                  <span className="sm:hidden">发布</span>
-                </button>
-              </Magnet>
+              {!isDetailMode && (
+                <Magnet strength={0.18} maxOffset={5}>
+                  <button
+                    type="button"
+                    onMouseEnter={() => onPrefetch('publish')}
+                    onFocus={() => onPrefetch('publish')}
+                    onClick={onOpenPublish}
+                    className="t-sm inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-lg bg-[var(--ink-primary)] px-2.5 sm:px-3.5 py-1.5 font-medium text-white transition-opacity ease-studio hover:opacity-90"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span className="hidden sm:inline">发布工具</span>
+                    <span className="sm:hidden">发布</span>
+                  </button>
+                </Magnet>
+              )}
 
               <div ref={userMenuRef} className="relative">
                 <button
@@ -264,6 +355,46 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
                     </div>
 
                     <div className="space-y-0.5 pt-1.5">
+                      {isDetailMode && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setUserMenuOpen(false);
+                              onNavigate('gallery');
+                            }}
+                            className="t-sm flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
+                          >
+                            <LayoutGrid className="h-4 w-4 text-[var(--ink-secondary)]" />
+                            <span>工具广场</span>
+                          </button>
+                          <button
+                            type="button"
+                            onMouseEnter={() => onPrefetch('console')}
+                            onClick={() => {
+                              setUserMenuOpen(false);
+                              onNavigate('console');
+                            }}
+                            className="t-sm flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
+                          >
+                            <Wrench className="h-4 w-4 text-[var(--ink-secondary)]" />
+                            <span>创作者工作台</span>
+                          </button>
+                          <button
+                            type="button"
+                            onMouseEnter={() => onPrefetch('mcp')}
+                            onClick={() => {
+                              setUserMenuOpen(false);
+                              onNavigate('mcp');
+                            }}
+                            className="t-sm flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
+                          >
+                            <Bot className="h-4 w-4 text-[var(--ink-secondary)]" />
+                            <span>AI 接入</span>
+                          </button>
+                          <div className="my-1 border-t border-[var(--border-hairline)]" />
+                        </>
+                      )}
                       <button
                         type="button"
                         onClick={() => {

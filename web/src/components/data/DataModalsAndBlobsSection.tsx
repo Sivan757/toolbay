@@ -1,6 +1,7 @@
 import React from 'react';
 import { Check, Copy, Package, Trash2, X } from 'lucide-react';
 import { api } from '../../api';
+import { ModalDialog } from '../ModalDialog';
 import { SpringTabs } from '../motion';
 import { draftsToObj, formatBytes } from './useDataWorkspaceController';
 import type { DataWorkspaceController } from './useDataWorkspaceController';
@@ -192,18 +193,21 @@ export const DataModalsAndBlobsSection: React.FC<{ ctrl: DataWorkspaceController
       </section>
 
       {/* Visual Row Editor Modal */}
-      {rowModalOpen && (
-        <div
-          onClick={() => setRowModalOpen(false)}
-          className="fixed inset-0 z-[85] flex items-center justify-center bg-black/30 p-4 backdrop-blur-[2px]"
+      <ModalDialog
+        open={rowModalOpen}
+        onClose={() => setRowModalOpen(false)}
+        lightDismiss={false}
+        ariaLabelledBy="data-row-modal-title"
+        className="w-full max-w-lg"
+      >
+        <form
+          onSubmit={handleSaveRow}
+          className="min-h-0 flex-1 overflow-y-auto p-6"
         >
-          <form
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={handleSaveRow}
-            className="max-h-[88vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 shadow-2xl"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="t-heading">{editingRow ? '编辑记录' : '新增记录'}</h3>
+          <div className="flex items-center justify-between">
+            <h3 id="data-row-modal-title" className="t-heading">
+              {editingRow ? '编辑记录' : '新增记录'}
+            </h3>
               <div className="flex items-center gap-2">
                 <SpringTabs
                   layoutId="row-editor-mode"
@@ -341,23 +345,23 @@ export const DataModalsAndBlobsSection: React.FC<{ ctrl: DataWorkspaceController
                 保存记录
               </button>
             </div>
-          </form>
-        </div>
-      )}
+        </form>
+      </ModalDialog>
 
       {/* KV Editor Modal */}
-      {kvModalOpen && (
-        <div
-          onClick={() => setKvModalOpen(false)}
-          className="fixed inset-0 z-[85] flex items-center justify-center bg-black/30 p-4 backdrop-blur-[2px]"
+      <ModalDialog
+        open={kvModalOpen}
+        onClose={() => setKvModalOpen(false)}
+        lightDismiss={false}
+        ariaLabelledBy="data-kv-modal-title"
+        className="w-full max-w-lg"
+      >
+        <form
+          onSubmit={handleSaveKV}
+          className="min-h-0 flex-1 overflow-y-auto p-6 space-y-4"
         >
-          <form
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={handleSaveKV}
-            className="w-full max-w-lg rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 shadow-2xl space-y-4"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="t-heading">编辑配置项</h3>
+          <div className="flex items-center justify-between">
+            <h3 id="data-kv-modal-title" className="t-heading">编辑配置项</h3>
               <button
                 type="button"
                 onClick={() => setKvModalOpen(false)}
@@ -374,7 +378,7 @@ export const DataModalsAndBlobsSection: React.FC<{ ctrl: DataWorkspaceController
                 required
                 value={kvKey}
                 onChange={(e) => setKvKey(e.target.value)}
-                placeholder="例如：restaurant_note"
+                placeholder="例如：app_config"
                 className="t-body w-full rounded-lg border border-[var(--border-hairline)] px-3 py-2"
               />
             </div>
@@ -404,9 +408,8 @@ export const DataModalsAndBlobsSection: React.FC<{ ctrl: DataWorkspaceController
                 保存配置
               </button>
             </div>
-          </form>
-        </div>
-      )}
+        </form>
+      </ModalDialog>
     </>
   );
 };

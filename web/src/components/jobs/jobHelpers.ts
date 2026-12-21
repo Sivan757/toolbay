@@ -99,7 +99,7 @@ export const JOB_LAST_STATUS_META: Record<JobLastStatus, { label: string; cls: s
 };
 
 export const JOB_RUN_STATUS_META: Record<JobRunStatus, { label: string; cls: string }> = {
-  running: { label: '运行中', cls: 'bg-[var(--cobalt)]/10 text-[var(--cobalt)]' },
+  running: { label: '运行中', cls: 'bg-[var(--accent-soft)] text-[var(--accent)]' },
   success: { label: '成功', cls: 'bg-[var(--ok)]/10 text-[var(--ok)]' },
   failed: { label: '失败', cls: 'bg-[var(--danger)]/10 text-[var(--danger)]' },
   timeout: { label: '超时终止', cls: 'bg-[var(--amber-soft)] text-[var(--warn)]' },

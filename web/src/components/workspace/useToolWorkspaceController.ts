@@ -35,6 +35,7 @@ export interface ToolWorkspaceProps {
   onTabChange?: (tab: WorkspaceTab) => void;
   onBack: () => void;
   onOpenPublishModal: (tool: ToolItem) => void;
+  onToolLoaded?: (tool: ToolItem) => void;
   onOpenConsoleConnections?: () => void;
   onDeleted: () => void;
 }
@@ -48,6 +49,7 @@ export function useToolWorkspaceController({
   onTabChange,
   onBack,
   onOpenPublishModal,
+  onToolLoaded,
   onOpenConsoleConnections,
   onDeleted,
 }: ToolWorkspaceProps) {
@@ -137,6 +139,12 @@ export function useToolWorkspaceController({
     setFeedbackVersionFilter(0);
     void loadTool(true);
   }, [slug, isLoggedIn]);
+
+  useEffect(() => {
+    if (tool) {
+      onToolLoaded?.(tool);
+    }
+  }, [tool, onToolLoaded]);
 
   const canManage = Boolean(tool?.can_manage);
 

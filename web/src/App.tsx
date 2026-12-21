@@ -64,6 +64,7 @@ function StudioShell() {
   const [publishTarget, setPublishTarget] = useState<ToolItem | null | undefined>(undefined);
   const [droppedFile, setDroppedFile] = useState<File | null>(null);
   const [windowDragging, setWindowDragging] = useState(false);
+  const [detailTool, setDetailTool] = useState<ToolItem | null>(null);
 
   const openConsoleTab = useCallback(
     (tab: ConsoleTab) => {
@@ -166,6 +167,17 @@ function StudioShell() {
     };
   }, [isLoggedIn, notify]);
 
+  useEffect(() => {
+    if (router.view !== 'detail' || !router.selectedSlug) {
+      setDetailTool(null);
+      return;
+    }
+    setDetailTool((prev) => {
+      if (prev && prev.slug === router.selectedSlug) return prev;
+      return session.tools.find((t) => t.slug === router.selectedSlug) || null;
+    });
+  }, [router.view, router.selectedSlug, session.tools]);
+
   const handleScopeChange = async (nextScope: 'all' | 'workspace' | 'mine') => {
     session.setScope(nextScope);
     await session.refresh(nextScope);
@@ -253,6 +265,22 @@ function StudioShell() {
         user={session.user}
         workspaces={session.workspaces}
         activeWorkspace={session.activeWorkspace}
+        detailContext={
+          router.view === 'detail' && detailTool
+            ? {
+                tool: detailTool,
+                onBack: () => {
+                  router.navigateToView(router.detailReturnView);
+                  void session.refresh(session.scope);
+                },
+                onOpenWorkspace: isLoggedIn
+                  ? () => {
+                      router.openConsoleTab('apps');
+                    }
+                  : undefined,
+              }
+            : null
+        }
         onSelectWorkspace={session.setActiveWorkspaceId}
         onWorkspaceCreated={async () => {
           await session.refreshWorkspaces();
@@ -374,6 +402,7 @@ function StudioShell() {
               setDroppedFile(null);
               setPublishTarget(t);
             }}
+            onToolLoaded={setDetailTool}
             onOpenConsoleConnections={() => openConsoleTab('connections')}
             onDeleted={() => {
               router.navigateToView(router.detailReturnView);

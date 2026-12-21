@@ -1,5 +1,6 @@
 import React from 'react';
 import { Clock, Loader2, X, Zap } from 'lucide-react';
+import { ModalDialog } from '../ModalDialog';
 import { SpringTabs } from '../motion';
 import type { ToolNotificationsPanelController } from './useToolNotificationsPanelController';
 import { NotifyRuleAdvancedSection } from './NotifyRuleAdvancedSection';
@@ -10,21 +11,23 @@ export const NotifyRuleModal: React.FC<{ ctrl: ToolNotificationsPanelController 
   return (
     <>
       {/* Create / Edit Rule Modal */}
-      {modalOpen && (
-        <div
-          onClick={() => setModalOpen(false)}
-          className="tb-animate-fade-in fixed inset-0 z-[90] flex items-center justify-center bg-black/35 p-4 backdrop-blur-[2px]"
+      <ModalDialog
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        lightDismiss={false}
+        preventClose={saving}
+        ariaLabelledBy="notify-rule-modal-title"
+        className="w-full max-w-2xl"
+      >
+        <form
+          onSubmit={handleSaveRule}
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto p-5 sm:p-6"
         >
-          <form
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={handleSaveRule}
-            className="tb-animate-dialog-in max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-2xl sm:p-6"
-          >
-            <div className="flex items-start justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
-              <div>
-                <h3 className="t-heading">
-                  {editingRule ? `编辑通知规则：${editingRule.name}` : '新建通知规则'}
-                </h3>
+          <div className="flex items-start justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
+            <div>
+              <h3 id="notify-rule-modal-title" className="t-heading">
+                {editingRule ? `编辑通知规则：${editingRule.name}` : '新建通知规则'}
+              </h3>
                 <p className="t-sm mt-1 text-[var(--ink-secondary)]">
                   为微应用「{tool.name}」配置定时或事件推送规则，支持安全变量模板与数据摘要
                 </p>
@@ -332,8 +335,7 @@ export const NotifyRuleModal: React.FC<{ ctrl: ToolNotificationsPanelController 
               </button>
             </div>
           </form>
-        </div>
-      )}
+      </ModalDialog>
     </>
   );
 };

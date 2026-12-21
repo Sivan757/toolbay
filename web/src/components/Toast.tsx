@@ -28,6 +28,7 @@ const TOAST_STYLE: Record<ToastKind, string> = {
 export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [items, setItems] = useState<ToastItem[]>([]);
   const timersRef = useRef<Map<number, number>>(new Map());
+  const layerRef = useRef<HTMLDivElement>(null);
 
   const dismiss = useCallback((id: number) => {
     const timer = timersRef.current.get(id);
@@ -57,10 +58,38 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, []);
 
+  useEffect(() => {
+    const el = layerRef.current;
+    if (!el || typeof el.showPopover !== 'function') return;
+
+    if (items.length > 0) {
+      el.setAttribute('popover', 'manual');
+      try {
+        if (el.matches(':popover-open')) {
+          el.hidePopover();
+        }
+        el.showPopover();
+      } catch {
+        // Fallback to fixed z-[100] positioning if popover API is unavailable or blocked.
+      }
+    } else {
+      try {
+        if (el.matches(':popover-open')) {
+          el.hidePopover();
+        }
+      } catch {
+        // Ignore hide errors when not promoted.
+      }
+    }
+  }, [items]);
+
   return (
     <ToastContext.Provider value={{ notify }}>
       {children}
-      <div className="pointer-events-none fixed bottom-6 left-1/2 z-[100] flex w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 flex-col items-center gap-2">
+      <div
+        ref={layerRef}
+        className="tb-toast-layer pointer-events-none fixed bottom-6 left-1/2 z-[100] flex w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 flex-col items-center gap-2"
+      >
         {items.map((item) => (
           <div
             key={item.id}
