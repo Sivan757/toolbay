@@ -8,7 +8,7 @@ async function handle_share({ cmd, positionals, flags, cfg, server }) {
   const slug = positionals[1];
   if (!slug) {
     throw new Error(
-      'Usage: toolbay share <slug> [--visibility public|private] [--passcode <code>] [--clear-passcode] [--readonly true|false] [--kv-readonly true|false] [--allow-remix true|false] [--allow-index true|false] [--proxy-allow <patterns|none>] [--og-image <file>] [--clear-og-image] [--thumbnail <file>] [--clear-thumbnail] [--json]'
+      'Usage: toolbay share <slug> [--visibility public|private] [--passcode <code>] [--clear-passcode] [--readonly true|false] [--kv-readonly true|false] [--allow-remix true|false] [--allow-index true|false] [--cross-origin-isolated true|false] [--proxy-allow <patterns|none>] [--og-image <file>] [--clear-og-image] [--thumbnail <file>] [--clear-thumbnail] [--json]'
     );
   }
   if (flags.passcode !== undefined && flags['clear-passcode']) {
@@ -49,6 +49,12 @@ async function handle_share({ cmd, positionals, flags, cfg, server }) {
   if (flags['allow-index'] !== undefined) {
     patch.allow_index = parseBoolFlag(flags['allow-index'], '--allow-index');
   }
+  if (flags['cross-origin-isolated'] !== undefined) {
+    patch.cross_origin_isolated = parseBoolFlag(
+      flags['cross-origin-isolated'],
+      '--cross-origin-isolated'
+    );
+  }
   if (flags['proxy-allow'] !== undefined) {
     patch.proxy_allow = parseProxyAllowFlag(flags['proxy-allow']);
   }
@@ -69,7 +75,7 @@ async function handle_share({ cmd, positionals, flags, cfg, server }) {
   const hasPatch = Object.keys(patch).length > 0;
   if (!hasPatch && !ogImagePath && !clearOgImage && !thumbImagePath && !clearThumbImage) {
     throw new Error(
-      'Specify at least one option: --visibility, --workspace, --passcode, --clear-passcode, --readonly, --kv-readonly, --allow-remix, --allow-index, --proxy-allow, --og-image, --clear-og-image, --thumbnail, or --clear-thumbnail'
+      'Specify at least one option: --visibility, --workspace, --passcode, --clear-passcode, --readonly, --kv-readonly, --allow-remix, --allow-index, --cross-origin-isolated, --proxy-allow, --og-image, --clear-og-image, --thumbnail, or --clear-thumbnail'
     );
   }
   const client = new ToolBayClient(server, cfg.token);
@@ -131,6 +137,13 @@ async function handle_share({ cmd, positionals, flags, cfg, server }) {
       const allowIndex =
         tool.allow_index !== undefined ? Boolean(tool.allow_index) : Boolean(patch.allow_index);
       console.log(`搜索引擎收录 (allow_index)：${allowIndex ? '是' : '否'}`);
+    }
+    if (patch.cross_origin_isolated !== undefined || tool.cross_origin_isolated !== undefined) {
+      const isolated =
+        tool.cross_origin_isolated !== undefined
+          ? Boolean(tool.cross_origin_isolated)
+          : Boolean(patch.cross_origin_isolated);
+      console.log(`跨源隔离 (cross_origin_isolated)：${isolated ? '是' : '否'}`);
     }
     if (patch.proxy_allow !== undefined || Array.isArray(tool.proxy_allow)) {
       const allowList = Array.isArray(tool.proxy_allow) ? tool.proxy_allow : patch.proxy_allow;

@@ -1,5 +1,5 @@
 import { ToolBayClient } from '../api.mjs';
-import { VALID_NOTIFY_CONDITION_KINDS, outJSON, parseBoolFlag, parseJSONArg, parseTableWhereFlags, requireToken } from '../args.mjs';
+import { VALID_NOTIFY_CONDITION_KINDS, formatBytes, outJSON, parseBoolFlag, parseJSONArg, parseTableWhereFlags, requireToken } from '../args.mjs';
 
 async function handle_ws({ cmd, positionals, flags, cfg, server }) {
   requireToken(cfg);
@@ -188,6 +188,49 @@ async function handle_ws({ cmd, positionals, flags, cfg, server }) {
     }
   }
 
+  if (sub === 'storage') {
+    const wsTarget = positionals[2];
+    if (!wsTarget) {
+      throw new Error('Usage: toolbay ws storage <ws-slug> [--json]');
+    }
+    const res = await client.getWorkspaceStorage(wsTarget);
+    if (flags.json) {
+      outJSON(res);
+      return;
+    }
+    const totals = res.totals || {};
+    const quotas = res.quotas || {};
+    const apps = Array.isArray(res.apps) ? res.apps : [];
+    const tokens = Array.isArray(res.bindings?.api_tokens) ? res.bindings.api_tokens : [];
+    const rules = Array.isArray(res.bindings?.notify_rules) ? res.bindings.notify_rules : [];
+    const fmtLimit = (v) => (!v || v < 0 ? 'unlimited' : String(v));
+
+    console.log(`${res.workspace_name || wsTarget} (${res.workspace_slug || wsTarget}) storage`);
+    console.log(
+      `  Total: ${formatBytes(totals.total_bytes ?? 0)}  (CAS=${formatBytes(totals.cas_bytes ?? 0)}, KV=${formatBytes(totals.kv_bytes ?? 0)}, rows=${formatBytes(totals.rows_bytes ?? 0)}, blobs=${formatBytes(totals.blob_bytes ?? 0)}, thumbnails=${formatBytes(totals.thumbnail_bytes ?? 0)})`
+    );
+    console.log(
+      `  Counts: apps=${totals.tool_count ?? 0}, versions=${totals.version_count ?? 0}, rows=${totals.row_count ?? 0}, kv=${totals.kv_count ?? 0}, blobs=${totals.blob_count ?? 0}`
+    );
+    console.log(
+      `  Quotas: max_tools=${fmtLimit(quotas.max_tools)}, max_versions=${fmtLimit(quotas.max_versions)}, max_blob_bytes=${formatBytes(quotas.max_blob_bytes ?? 0)}`
+    );
+    if (quotas.write_pause_hint) {
+      console.log('  Note: writes paused for limit/read-only apps; reads remain available.');
+    }
+    if (apps.length > 0) {
+      console.log('  Apps:');
+      for (const app of apps) {
+        const ro = app.data_readonly || app.kv_readonly ? ' [ro]' : '';
+        console.log(
+          `    ${String(app.slug || '').padEnd(24)} ${formatBytes(app.total_bytes ?? 0).padStart(10)}  v${app.active_version ?? 0} (${app.version_count ?? 0} vers)${ro}`
+        );
+      }
+    }
+    console.log(`  Bindings: api_tokens=${tokens.length}, notify_rules=${rules.length}`);
+    return;
+  }
+
   if (sub === 'quota' && positionals[2]) {
     const wsTarget = positionals[2];
     const patch = {};
@@ -220,7 +263,7 @@ async function handle_ws({ cmd, positionals, flags, cfg, server }) {
   }
 
   throw new Error(
-    'Usage:\n  toolbay ws ls [--all] [--json]\n  toolbay ws create --slug <slug> --name <name> [--desc <text>] [--json]\n  toolbay ws show <ws-slug> [--json]\n  toolbay ws update <ws-slug> [--name <name>] [--desc <text>] [--json]\n  toolbay ws quota <ws-slug> [--max-tools <n>] [--max-versions <n>] [--max-blob-bytes <n>] [--json]\n  toolbay ws rm <ws-slug> [--json]\n  toolbay ws members <ws-slug> [--json]\n  toolbay ws member add <ws-slug> (--email <email>|--user-id <id>) --role <owner|admin|developer|viewer> [--json]\n  toolbay ws member role <ws-slug> <user-id> --role <owner|admin|developer|viewer> [--json]\n  toolbay ws member rm <ws-slug> <user-id> [--json]'
+    'Usage:\n  toolbay ws ls [--all] [--json]\n  toolbay ws create --slug <slug> --name <name> [--desc <text>] [--json]\n  toolbay ws show <ws-slug> [--json]\n  toolbay ws storage <ws-slug> [--json]\n  toolbay ws update <ws-slug> [--name <name>] [--desc <text>] [--json]\n  toolbay ws quota <ws-slug> [--max-tools <n>] [--max-versions <n>] [--max-blob-bytes <n>] [--json]\n  toolbay ws rm <ws-slug> [--json]\n  toolbay ws members <ws-slug> [--json]\n  toolbay ws member add <ws-slug> (--email <email>|--user-id <id>) --role <owner|admin|developer|viewer> [--json]\n  toolbay ws member role <ws-slug> <user-id> --role <owner|admin|developer|viewer> [--json]\n  toolbay ws member rm <ws-slug> <user-id> [--json]'
   );
 }
 

@@ -2932,3 +2932,287 @@ test('CLI generated contract client (api.gen.mjs) stays aligned with openapi.v2.
   assert.equal(recorded[0].p, '/api/v2/apps/demo/tables/orders?where=status%3Aopen&limit=20');
   assert.equal(recorded[0].init.method, 'GET');
 });
+
+test('toolbay init scaffolds react and html templates and guards non-empty directories', async (t) => {
+  const { runCLI } = await withMockCLI(t, (_req, res) => {
+    res.writeHead(404).end();
+  });
+  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tb-init-'));
+  t.after(() => fs.rm(workDir, { recursive: true, force: true }));
+
+  // 1. Default react template
+  const reactRes = await runCLI(['init', 'team-board', '--name', 'Team Board', '--json'], { cwd: workDir });
+  assert.equal(reactRes.code, 0, reactRes.stderr);
+  const reactInfo = JSON.parse(reactRes.stdout);
+  assert.equal(reactInfo.template, 'react');
+  assert.equal(reactInfo.slug, 'team-board');
+  assert.equal(reactInfo.name, 'Team Board');
+  const reactDir = path.join(workDir, 'team-board');
+  for (const rel of [
+    'package.json',
+    'vite.config.ts',
+    'tsconfig.json',
+    'index.html',
+    'toolbay.json',
+    'README.md',
+    'src/main.tsx',
+    'src/App.tsx',
+    'src/index.css',
+    'src/toolbay.d.ts',
+  ]) {
+    const content = await fs.readFile(path.join(reactDir, rel), 'utf8');
+    assert.ok(content.length > 0, `expected ${rel} to be non-empty`);
+    if (rel === 'vite.config.ts') assert.match(content, /base:\s*'\.\/'/);
+    if (rel === 'index.html' || rel.startsWith('src/')) {
+      assert.equal(/https?:\/\//.test(content), false, `${rel} must not contain external CDN URLs`);
+    }
+  }
+  const reactPkg = JSON.parse(await fs.readFile(path.join(reactDir, 'package.json'), 'utf8'));
+  assert.equal(reactPkg.dependencies.react, '^19.0.0');
+  assert.ok(reactPkg.dependencies['lucide-react']);
+  const reactManifest = JSON.parse(await fs.readFile(path.join(reactDir, 'toolbay.json'), 'utf8'));
+  assert.equal(reactManifest.slug, 'team-board');
+  assert.equal(reactManifest.name, 'Team Board');
+  const dts = await fs.readFile(path.join(reactDir, 'src/toolbay.d.ts'), 'utf8');
+  assert.match(dts, /blobs:\s*\{[\s\S]*upload\(file:/);
+  assert.match(dts, /clear\(\):/);
+
+  // 2. HTML template into custom --dir
+  const htmlDir = path.join(workDir, 'custom-calc');
+  const htmlRes = await runCLI(['init', 'quick-calc', '--template', 'html', '--dir', htmlDir, '--json'], { cwd: workDir });
+  assert.equal(htmlRes.code, 0, htmlRes.stderr);
+  const htmlInfo = JSON.parse(htmlRes.stdout);
+  assert.equal(htmlInfo.template, 'html');
+  assert.deepEqual(htmlInfo.files, ['README.md', 'index.html', 'toolbay.json']);
+  const htmlBody = await fs.readFile(path.join(htmlDir, 'index.html'), 'utf8');
+  assert.equal(/https?:\/\//.test(htmlBody), false);
+
+  // 3. Refuse non-empty target directory
+  const refuseRes = await runCLI(['init', 'quick-calc', '--dir', htmlDir], { cwd: workDir });
+  assert.equal(refuseRes.code, 1);
+  assert.match(refuseRes.stderr, /not empty/i);
+
+  // 4. Reject invalid slug / template
+  const badSlug = await runCLI(['init', 'Bad_Slug'], { cwd: workDir });
+  assert.equal(badSlug.code, 1);
+  const badTpl = await runCLI(['init', 'valid-slug', '--template', 'svelte'], { cwd: workDir });
+  assert.equal(badTpl.code, 1);
+  assert.match(badTpl.stderr, /react or html/i);
+});
+
+test('toolbay deploy loads optional toolbay.json with CLI override precedence and emits non-blocking image tips', async (t) => {
+  const publishRequests = [];
+  const { runCLI } = await withMockCLI(t, (req, res) => {
+    if (req.method === 'GET' && req.url === '/api/toolbay/public/config') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ sandbox_base_url: 'http://127.0.0.1:6081' }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/toolbay/tools/publish') {
+      publishRequests.push(req.rawBody);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ tool: { slug: 'manifest-app', name: 'Manifest App' }, version: { version: 1 } }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  const projDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tb-manifest-'));
+  t.after(() => fs.rm(projDir, { recursive: true, force: true }));
+  const distDir = path.join(projDir, 'dist');
+  await fs.mkdir(path.join(distDir, 'img'), { recursive: true });
+  await fs.writeFile(path.join(distDir, 'index.html'), '<h1>Hello</h1>', 'utf8');
+  await fs.writeFile(path.join(projDir, 'toolbay.api.json'), JSON.stringify({ version: '1', actions: [] }), 'utf8');
+  await fs.writeFile(
+    path.join(projDir, 'toolbay.json'),
+    JSON.stringify({
+      slug: 'manifest-app',
+      name: 'Manifest App',
+      description: 'From manifest',
+      category: 'Tools',
+      visibility: 'public',
+      allow_cdn: true,
+      allow_index: true,
+      table_acl: { submissions: 'append_only' },
+      kv_readonly: true,
+      proxy_allow: ['api.github.com/repos/*'],
+      cross_origin_isolated: true,
+      api_spec: './toolbay.api.json',
+    }),
+    'utf8'
+  );
+  // Add an oversized image (> 300 KB) to verify non-blocking WebP tip
+  await fs.writeFile(path.join(distDir, 'img', 'hero.png'), Buffer.alloc(320 * 1024, 1));
+  // Add a small image (<= 300 KB) which should NOT trigger a tip
+  await fs.writeFile(path.join(distDir, 'img', 'small.webp'), Buffer.alloc(120 * 1024, 1));
+
+  const fieldValue = (raw, name) => {
+    const m = raw.match(new RegExp(`name="${name}"\\r\\n\\r\\n([\\s\\S]*?)\\r\\n--`));
+    return m ? m[1] : undefined;
+  };
+
+  // 1. Deploy ./dist reads ../toolbay.json and succeeds with non-blocking asset_tips
+  const r1 = await runCLI(['deploy', distDir, '--json']);
+  assert.equal(r1.code, 0, r1.stderr);
+  const out1 = JSON.parse(r1.stdout);
+  assert.ok(Array.isArray(out1.asset_tips));
+  assert.equal(out1.asset_tips.length, 1);
+  assert.equal(out1.asset_tips[0].path, 'img/hero.png');
+  assert.match(out1.asset_tips[0].suggestion, /WebP/i);
+
+  const body1 = publishRequests[0];
+  assert.equal(fieldValue(body1, 'slug'), 'manifest-app');
+  assert.equal(fieldValue(body1, 'name'), 'Manifest App');
+  assert.equal(fieldValue(body1, 'description'), 'From manifest');
+  assert.equal(fieldValue(body1, 'category'), 'Tools');
+  assert.equal(fieldValue(body1, 'visibility'), 'public');
+  assert.equal(fieldValue(body1, 'allow_external_cdn'), 'true');
+  assert.equal(fieldValue(body1, 'allow_index'), 'true');
+  assert.equal(fieldValue(body1, 'table_acl'), '{"submissions":"append_only"}');
+  assert.equal(fieldValue(body1, 'kv_readonly'), 'true');
+  assert.equal(fieldValue(body1, 'proxy_allow'), 'api.github.com/repos/*');
+  assert.equal(fieldValue(body1, 'cross_origin_isolated'), 'true');
+  assert.equal(fieldValue(body1, 'api_spec'), '{"version":"1","actions":[]}');
+
+  // 2. Explicit CLI flags override toolbay.json (including false / none)
+  const r2 = await runCLI([
+    'deploy',
+    distDir,
+    '--slug', 'override-app',
+    '--name', 'CLI Name',
+    '--allow-index', 'false',
+    '--kv-readonly', 'false',
+    '--cross-origin-isolated', 'false',
+    '--proxy-allow', 'none',
+  ]);
+  assert.equal(r2.code, 0, r2.stderr);
+  assert.match(r2.stdout, /WebP/);
+  assert.match(r2.stdout, /img\/hero\.png/);
+
+  const body2 = publishRequests[1];
+  assert.equal(fieldValue(body2, 'slug'), 'override-app');
+  assert.equal(fieldValue(body2, 'name'), 'CLI Name');
+  assert.equal(fieldValue(body2, 'allow_index'), 'false');
+  assert.equal(fieldValue(body2, 'kv_readonly'), 'false');
+  assert.equal(fieldValue(body2, 'cross_origin_isolated'), 'false');
+  assert.equal(fieldValue(body2, 'proxy_allow'), 'none');
+
+  // 3. Remove oversized image -> no asset_tips
+  await fs.rm(path.join(distDir, 'img', 'hero.png'));
+  const r3 = await runCLI(['deploy', distDir, '--json']);
+  assert.equal(r3.code, 0, r3.stderr);
+  assert.equal(JSON.parse(r3.stdout).asset_tips, undefined);
+
+  // 4. Invalid toolbay.json fails cleanly
+  await fs.writeFile(path.join(projDir, 'toolbay.json'), '{not-json', 'utf8');
+  const rBad = await runCLI(['deploy', distDir]);
+  assert.equal(rBad.code, 1);
+  assert.match(rBad.stderr, /Invalid toolbay\.json/);
+
+  // 5. Missing toolbay.json and missing --slug fails cleanly
+  await fs.rm(path.join(projDir, 'toolbay.json'));
+  const rNoSlug = await runCLI(['deploy', distDir]);
+  assert.equal(rNoSlug.code, 1);
+  assert.match(rNoSlug.stderr, /--slug is required/);
+});
+
+test('toolbay share --cross-origin-isolated and toolbay ws storage match v2 contract', async (t) => {
+  const { requests, runCLI } = await withMockCLI(t, (req, res) => {
+    if (req.method === 'GET' && req.url === '/api/toolbay/public/config') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ sandbox_base_url: 'http://127.0.0.1:6081' }));
+      return;
+    }
+    if (req.method === 'PATCH' && req.url === '/api/toolbay/tools/wasm-lab') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ tool: { slug: 'wasm-lab', name: 'Wasm Lab', ...req.json } }));
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/api/v2/workspaces/zealwon/storage') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          workspace_id: 'ws_1',
+          workspace_slug: 'zealwon',
+          workspace_name: 'Zealwon Team',
+          totals: {
+            cas_bytes: 204800,
+            kv_bytes: 2048,
+            rows_bytes: 4096,
+            blob_bytes: 0,
+            thumbnail_bytes: 24576,
+            total_bytes: 235520,
+            tool_count: 2,
+            version_count: 5,
+            row_count: 12,
+            kv_count: 4,
+            blob_count: 0,
+          },
+          quotas: {
+            max_tools: 0,
+            max_versions: 10,
+            max_blob_bytes: 15728640,
+            is_unlimited: true,
+            tools_limit_reached: false,
+            write_pause_hint: true,
+            readonly_app_count: 1,
+          },
+          apps: [
+            {
+              slug: 'wasm-lab',
+              tool_id: 't_1',
+              name: 'Wasm Lab',
+              active_version: 2,
+              version_count: 3,
+              total_bytes: 200000,
+              data_readonly: true,
+              kv_readonly: false,
+            },
+          ],
+          bindings: {
+            api_tokens: [{ id: 'tok_1', name: 'ci' }],
+            notify_rules: [{ id: 'rule_1', name: 'alerts' }],
+          },
+        })
+      );
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  // 1. share --cross-origin-isolated true
+  const shareOn = await runCLI(['share', 'wasm-lab', '--cross-origin-isolated', 'true', '--json']);
+  assert.equal(shareOn.code, 0, shareOn.stderr);
+  assert.equal(JSON.parse(shareOn.stdout).tool.cross_origin_isolated, true);
+  const patchOn = requests.find((x) => x.method === 'PATCH' && x.url === '/api/toolbay/tools/wasm-lab');
+  assert.deepEqual(patchOn.json, { cross_origin_isolated: true });
+
+  // 2. share --cross-origin-isolated false (human output)
+  const shareOff = await runCLI(['share', 'wasm-lab', '--cross-origin-isolated', 'false']);
+  assert.equal(shareOff.code, 0, shareOff.stderr);
+  assert.match(shareOff.stdout, /cross_origin_isolated/);
+
+  // 3. ws storage --json
+  const wsJson = await runCLI(['ws', 'storage', 'zealwon', '--json']);
+  assert.equal(wsJson.code, 0, wsJson.stderr);
+  const parsed = JSON.parse(wsJson.stdout);
+  assert.equal(parsed.workspace_slug, 'zealwon');
+  assert.equal(parsed.totals.cas_bytes, 204800);
+  assert.equal(parsed.bindings.api_tokens.length, 1);
+
+  // 4. ws storage human output
+  const wsText = await runCLI(['ws', 'storage', 'zealwon']);
+  assert.equal(wsText.code, 0, wsText.stderr);
+  assert.match(wsText.stdout, /Zealwon Team \(zealwon\) storage/);
+  assert.match(wsText.stdout, /max_tools=unlimited/);
+  assert.match(wsText.stdout, /writes paused/);
+  assert.match(wsText.stdout, /wasm-lab/);
+  assert.match(wsText.stdout, /api_tokens=1, notify_rules=1/);
+
+  // 5. help output lists new commands/flags
+  const helpRes = await runCLI(['--help']);
+  assert.equal(helpRes.code, 0);
+  assert.match(helpRes.stdout, /toolbay init <slug>/);
+  assert.match(helpRes.stdout, /toolbay ws\|workspaces storage <ws-slug>/);
+  assert.match(helpRes.stdout, /--cross-origin-isolated true\|false/);
+});

@@ -1,6 +1,6 @@
 ---
 name: toolbay
-description: Build, publish, version, and manage single-HTML or static micro-apps, workspaces, KV/tables, declarative APIs, MCP endpoints, webhooks, and scheduled/event notifications on 兔贝 ToolBay using the toolbay CLI.
+description: Build, scaffold, publish, version, and operate static or bundled web micro-apps, workspaces, KV/table data, REST/MCP APIs, and notifications on 兔贝 ToolBay using the toolbay CLI.
 metadata:
   bootstrap: "true"
   progressive_disclosure: "true"
@@ -8,39 +8,45 @@ metadata:
 
 # 兔贝 ToolBay Skill
 
-Build self-contained HTML or static frontend micro-apps, deploy them to **兔贝 ToolBay**, and persist online KV/table data, declarative REST/MCP APIs, or signed webhooks with zero backend boilerplate.
+**ToolBay enforces security capability boundaries, not framework restrictions.** Bundled React, Vue, Svelte, Tailwind CSS, icon/chart libraries, and WebAssembly in `./dist` run offline/intranet-safe with zero external CDNs under default strict CSP.
 
-## 1. Preflight & Freshness Check
-
-Always verify CLI availability, authentication, and version parity first:
+## 1. Preflight
 
 ```bash
 toolbay whoami --json
 ```
 
-If `toolbay` is missing, unauthenticated, fails with `Unknown command`, or reports `"update_available": true`, load **`install-and-auth`** before continuing (`toolbay upgrade` updates the CLI and local skills in one step).
+If `toolbay` is missing, unauthenticated, fails with `Unknown command`, or reports `"update_available": true`, read **`install-and-auth`** (`toolbay upgrade` updates both CLI and skills).
 
-## 2. Golden Path (Build & Deploy a Micro-App)
+## 2. Stack Matrix & Deploy
 
-1. Build a self-contained `index.html` (or static `dist/`) using auto-injected `window.ToolBay` (`kv`, `table`, `track`, `feedback`). Do **not** add `<script src="/_sdk/toolbay.js">` manually, avoid external CDNs unless `--allow-cdn` is requested, and never store sensitive credentials or secrets.
-2. Wire `ToolBay.track('<action>', { ...props })` on 2–3 key user actions when building interactive tools.
-3. Deploy and return `sandbox_url` directly to the user:
+| Workload | Stack | Scaffold | Deploy |
+|---|---|---|---|
+| Simple single-screen utility | Single `index.html` | `toolbay init <slug> --template html` | `toolbay deploy ./index.html` |
+| Multi-view, rich UI, charts, Wasm | Vite + React/Vue + Tailwind (`base: './'`, hash routing, WebP `<= 150 KB`) | `toolbay init <slug>` | `npm run build && toolbay deploy ./dist` |
+
+- Persist state via auto-injected `window.ToolBay` (`kv`, `table`, `auth`, `blobs`, `proxy`, `pwa`, `track`, `feedback`). Do not add `<script src="/_sdk/toolbay.js">`, avoid external CDNs unless `--allow-cdn` is required, and never embed secrets.
+- Track 2–3 core actions with `ToolBay.track('<action>', { ...props })`.
+- `toolbay.json` is optional (CLI flags always override); zero-config deploys work with `--slug`:
 
 ```bash
-toolbay deploy ./index.html --slug <kebab-case-slug> --name "<Title>" --desc "<1-sentence summary>" --json
+toolbay deploy ./dist --slug <kebab-case-slug> --name "<Title>" --desc "<summary>" --json
 ```
 
-## 3. Progressive References (Load Only What You Need)
+Return `sandbox_url` directly to the user.
 
-| Topic | Read Only When... | Local Reference | Online URL / Dynamic CLI |
+## 3. References (Load On Demand)
+
+| Topic | When to Read | Local | Online / CLI |
 |---|---|---|---|
-| `install-and-auth` | CLI missing, unauthenticated (OIDC/Feishu), outdated CLI, or CI tokens | [install-and-auth.md](references/install-and-auth.md) | `https://toolbay.kapukapu.cn/skills/toolbay/references/install-and-auth.md`<br>`toolbay skill show install-and-auth` |
-| `sdk-and-app` | `window.ToolBay` JS (`kv`, `table`, `auth` avatar, `blobs`, `proxy`), `--workspace`, `pull`, SEO | [sdk-and-app.md](references/sdk-and-app.md) | `https://toolbay.kapukapu.cn/skills/toolbay/references/sdk-and-app.md`<br>`toolbay skill show sdk-and-app` |
-| `api-mcp-webhooks` | `toolbay.api.json`, OpenAPI 3.1, `/mcp/{slug}`, webhooks, connections & cron/event `notify` | [api-mcp-webhooks.md](references/api-mcp-webhooks.md) | `https://toolbay.kapukapu.cn/skills/toolbay/references/api-mcp-webhooks.md`<br>`toolbay skill show api-mcp-webhooks` |
-| `ops-lifecycle-stack` | Workspaces/RBAC, ACLs, sunset/remix, feedback, `--group-by`, `admin oidc`, `stack` | [ops-lifecycle-stack.md](references/ops-lifecycle-stack.md) | `https://toolbay.kapukapu.cn/skills/toolbay/references/ops-lifecycle-stack.md`<br>`toolbay skill show ops-lifecycle-stack` |
+| `install-and-auth` | Install, OAuth2/OIDC/Feishu login, upgrade, tokens | [install-and-auth.md](references/install-and-auth.md) | `toolbay skill show install-and-auth` |
+| `sdk-and-app` | Stacks, `toolbay.json`, `window.ToolBay`, Wasm/COOP-COEP, quotas, SEO, thumbnails | [sdk-and-app.md](references/sdk-and-app.md) | `toolbay skill show sdk-and-app` |
+| `api-mcp-webhooks` | `toolbay.api.json`, OpenAPI 3.1, `/mcp/{slug}`, `conn` + `notify`, HMAC `generic_webhook` | [api-mcp-webhooks.md](references/api-mcp-webhooks.md) | `toolbay skill show api-mcp-webhooks` |
+| `ops-lifecycle-stack` | Workspaces, `ws storage`/quotas, ACLs, `data query`, feedback, sunset, `admin`, `stack` | [ops-lifecycle-stack.md](references/ops-lifecycle-stack.md) | `toolbay skill show ops-lifecycle-stack` |
 
-## 4. Dynamic Fetch & Truncation Guard
+Online base: `https://toolbay.kapukapu.cn/skills/toolbay/references/<topic>.md`
 
-- `toolbay skill show <topic>` fetches the latest guide from your configured ToolBay server first (falling back to bundled docs offline; pass `--offline` to force bundled) and ends with `[toolbay:skill] end of guide`.
-- If that sentinel line is missing, stdout was truncated: redirect to a temporary file and read in parts (`toolbay skill show <topic> > "$TMPDIR/toolbay-guide.md"`).
-- Inspect all live topics and hashes via `toolbay skill list --json` (or `https://toolbay.kapukapu.cn/skills/toolbay/manifest.json`), and refresh local agent skill files anytime with `toolbay skill install --agent all`.
+## 4. Truncation Guard
+
+- `toolbay skill show <topic>` ends with `[toolbay:skill] end of guide`. If missing, redirect to a file and read in chunks.
+- List topics with `toolbay skill list --json`; refresh installs with `toolbay skill install --agent all`.

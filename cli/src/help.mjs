@@ -6,13 +6,16 @@ Usage:
   toolbay logout
   toolbay whoami [--json]
 
-  toolbay deploy <file-or-dir> --slug <slug> [--workspace <ws-slug>] [--name <title>]
+  toolbay init <slug> [--template react|html] [--dir <path>] [--name <title>] [--json]
+  toolbay deploy <file-or-dir> [--slug <slug>] [--workspace <ws-slug>] [--name <title>]
                  [--desc <text>] [--category <cat>] [--changelog <text>]
                  [--visibility public|private] [--passcode <code>] [--allow-cdn]
-                 [--allow-index true|false] [--table-acl <table:mode,...>]
-                 [--kv-readonly true|false] [--proxy-allow <pattern|none>]
+                 [--allow-index true|false] [--cross-origin-isolated true|false]
+                 [--table-acl <table:mode,...>] [--kv-readonly true|false]
+                 [--proxy-allow <pattern|none>]
                  [--og-image <file>] [--thumbnail <file> | --auto-thumbnail | --no-thumbnail]
                  [--chrome <path>] [--wait <ms>] [--api-spec <file>] [--json]
+                 # optional toolbay.json auto-loaded from bundle/parent dir; flags override it
   toolbay ls [--mine] [--workspace <ws-slug>] [--json]
   toolbay pull <slug> [-o <dir-or-file>] [--version <n>] [--zip] [--force] [--json]
   toolbay versions <slug> [--json]
@@ -20,8 +23,8 @@ Usage:
   toolbay share <slug> [--visibility public|private] [--workspace <ws-id>]
                 [--passcode <code>] [--clear-passcode] [--readonly true|false]
                 [--kv-readonly true|false] [--allow-remix true|false]
-                [--allow-index true|false] [--proxy-allow <patterns|none>]
-                [--og-image <file>] [--clear-og-image]
+                [--allow-index true|false] [--cross-origin-isolated true|false]
+                [--proxy-allow <patterns|none>] [--og-image <file>] [--clear-og-image]
                 [--thumbnail <file>] [--clear-thumbnail] [--json]
   toolbay thumbnail set <slug> <file> [--version <n>] [--json]
   toolbay thumbnail capture <slug> [--version <n>] [--wait <ms>] [--chrome <path>] [--json]
@@ -63,6 +66,7 @@ Usage:
   toolbay ws|workspaces ls [--all] [--json]
   toolbay ws|workspaces create --slug <slug> --name <name> [--desc <text>] [--json]
   toolbay ws|workspaces show <ws-slug> [--json]
+  toolbay ws|workspaces storage <ws-slug> [--json]
   toolbay ws|workspaces update <ws-slug> [--name <name>] [--desc <text>] [--json]
   toolbay ws|workspaces quota <ws-slug> [--max-tools <n>] [--max-versions <n>] [--max-blob-bytes <n>] [--json]
   toolbay ws|workspaces rm <ws-slug> [--json]
@@ -159,7 +163,7 @@ Options:
 export function printSDKGuide() {
   console.log(`window.ToolBay SDK (auto-injected into hosted HTML pages):
 
-  ToolBay.info()                                             -> { slug, toolName, version, readOnly, kvReadOnly, tableAcl, preview, apiBase, lifecycle }
+  ToolBay.info()                                             -> { slug, toolName, version, readOnly, kvReadOnly, tableAcl, preview, apiBase, blobsBase, proxyBase, proxyAllow, pwa, lifecycle }
     lifecycle: { status, sunsetAt, notice, redirectUrl, allowRemix, backupUrl }
     Backup export (archived/sunsetting): GET /_data/{slug}/backup (also ToolBay.info().lifecycle.backupUrl)
   await ToolBay.kv.get(key)                                  -> any | null
@@ -170,20 +174,22 @@ export function printSDKGuide() {
   await ToolBay.table(name).add(rowObj)                      -> { id, ... }
   await ToolBay.table(name).update(id, patch)                -> { id, ... }
   await ToolBay.table(name).remove(id)                       -> { deleted: true }
+  await ToolBay.table(name).clear()                          -> { deleted, count? }
   ToolBay.table(name).exportUrl('csv'|'json')                -> URL string
   ToolBay.track(event, props?)                               -> send custom analytics event (with optional props)
   await ToolBay.feedback({ kind, rating, content, contact }) -> kind: 'bug'|'idea'|'praise'|'other'
 
   await ToolBay.auth.getUser()                               -> { id, name, handle, avatar } | null
-  ToolBay.auth.login(redirectPath?)                          -> redirect / start ToolBay login flow (supports OIDC/Feishu SSO)
+  await ToolBay.auth.login()                                 -> popup login (redirect fallback) -> { id, name, handle, avatar } | null
   await ToolBay.auth.logout()                                -> clear sandbox auth session
 
-  await ToolBay.blobs.upload(packageId, version, file)       -> upload owner-bound immutable .zip/.tar.gz/.tgz release
+  await ToolBay.blobs.upload(file, { packageId, version, changelog?, description? })
+                                                             -> upload owner-bound immutable .zip/.tar.gz/.tgz release
   await ToolBay.blobs.versions(packageId)                    -> public manifest (GET /_blobs/{slug}/{pkg}/versions.json)
   await ToolBay.blobs.list()                                 -> list hosted packages and releases for this tool
   await ToolBay.blobs.remove(packageId, version)             -> delete release (owner-authenticated)
 
-  await ToolBay.proxy.githubRepo(owner, repo)                -> safe cached GitHub repo info (GET /_proxy/github/repos/{owner}/{repo}; requires --proxy-allow)
+  await ToolBay.proxy.githubRepo(owner, repo, subPath?)      -> safe cached GitHub repo info (GET /_proxy/github/repos/{owner}/{repo}[/...]; requires --proxy-allow)
 
   ToolBay.pwa.isStandalone()                                 -> true when launched as an installed PWA
   ToolBay.pwa.canInstall()                                   -> true when browser install prompt is available

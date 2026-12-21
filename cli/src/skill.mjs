@@ -20,23 +20,23 @@ export const SKILL_TOPICS = [
   {
     id: 'sdk-and-app',
     file: 'references/sdk-and-app.md',
-    title: 'Sandbox SDK, Quotas, SEO & Deployment',
-    when: 'Writing window.ToolBay JS (incl. auth avatar), checking quotas/limits, configuring SEO, or deploying into workspaces',
-    aliases: ['sdk', 'app', 'deploy', 'seo'],
+    title: 'Stacks, Sandbox SDK, Wasm, Quotas, SEO & Deployment',
+    when: 'Choosing single-HTML vs Vite/React/Tailwind, writing window.ToolBay JS, configuring toolbay.json or cross-origin isolation, checking quotas/SEO, or deploying',
+    aliases: ['sdk', 'app', 'deploy', 'seo', 'init', 'wasm'],
   },
   {
     id: 'api-mcp-webhooks',
     file: 'references/api-mcp-webhooks.md',
-    title: 'Declarative App APIs, Per-App MCP, Webhooks & Notifications',
-    when: 'Exposing toolbay.api.json, OpenAPI 3.1, /mcp/{slug}, 409 locks, webhooks, reusable connections, or cron/event notifications',
+    title: 'Declarative App APIs, OpenAPI 3.1, Per-App MCP & Notifications',
+    when: 'Exposing toolbay.api.json, OpenAPI 3.1, /mcp/{slug}, 409 locks, reusable connections, cron/event notifications, or HMAC-signed generic_webhook delivery',
     aliases: ['api', 'mcp', 'webhook', 'webhooks', 'openapi', 'notify', 'notifications', 'conn', 'connections', 'cron'],
   },
   {
     id: 'ops-lifecycle-stack',
     file: 'references/ops-lifecycle-stack.md',
-    title: 'Workspaces, Operations, Lifecycle, Feedback Loop & Self-Hosting',
-    when: 'Managing workspaces/members, table ACLs, sunset/remix, feedback loop, --group-by stats, admin/oidc, or toolbay stack',
-    aliases: ['ops', 'lifecycle', 'acl', 'admin', 'stack', 'sunset', 'blobs', 'ws', 'workspace', 'workspaces'],
+    title: 'Workspaces, Storage, Lifecycle, Feedback Loop & Self-Hosting',
+    when: 'Managing workspaces/members/quotas/storage, table ACLs, sunset/remix, feedback loop, --group-by stats, admin/oidc, or toolbay stack',
+    aliases: ['ops', 'lifecycle', 'acl', 'admin', 'stack', 'sunset', 'blobs', 'ws', 'workspace', 'workspaces', 'storage'],
   },
 ];
 

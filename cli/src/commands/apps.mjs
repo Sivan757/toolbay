@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { buildToolURL, ToolBayClient } from '../api.mjs';
+import { inspectBundleAssets, loadProjectManifest } from '../manifest.mjs';
 import { captureURLThumbnail } from '../thumbnail.mjs';
 import { extractZipToDirectory } from '../zip.mjs';
 import { outJSON, parseBoolFlag, parseWaitMsFlag, requireToken, resolveThumbnailPathFlag, validateTableAclFlag } from '../args.mjs';
@@ -8,25 +9,38 @@ import { outJSON, parseBoolFlag, parseWaitMsFlag, requireToken, resolveThumbnail
 async function handle_deploy({ cmd, positionals, flags, cfg, server }) {
   requireToken(cfg);
   const targetPath = positionals[1];
-  if (!targetPath) throw new Error('Usage: toolbay deploy <file-or-dir> --slug <slug>');
-  if (!flags.slug || typeof flags.slug !== 'string') {
-    throw new Error('--slug is required (lowercase letters, digits, hyphens)');
+  if (!targetPath) throw new Error('Usage: toolbay deploy <file-or-dir> [--slug <slug>]');
+  const manifest = await loadProjectManifest(targetPath);
+  const m = manifest?.values || {};
+
+  const slug = typeof flags.slug === 'string' && flags.slug.trim() ? flags.slug.trim() : m.slug || '';
+  if (!slug) {
+    throw new Error('--slug is required (or specify "slug" in optional toolbay.json)');
   }
   if (flags.passcode !== undefined) {
     if (typeof flags.passcode !== 'string' || flags.passcode.length < 4 || flags.passcode.length > 32) {
       throw new Error('--passcode must be 4-32 characters');
     }
   }
+  const visibility = typeof flags.visibility === 'string' ? flags.visibility : m.visibility || '';
+  if (visibility && visibility !== 'public' && visibility !== 'private') {
+    throw new Error('--visibility must be public or private');
+  }
+
   const client = new ToolBayClient(server, cfg.token);
   const deployOpts = {
-    slug: flags.slug,
-    name: typeof flags.name === 'string' ? flags.name : '',
-    desc: typeof flags.desc === 'string' ? flags.desc : '',
-    category: typeof flags.category === 'string' ? flags.category : '',
+    slug,
+    name: typeof flags.name === 'string' ? flags.name : m.name || '',
+    desc: typeof flags.desc === 'string' ? flags.desc : m.desc || '',
+    category: typeof flags.category === 'string' ? flags.category : m.category || '',
     changelog: typeof flags.changelog === 'string' ? flags.changelog : '',
-    visibility: typeof flags.visibility === 'string' ? flags.visibility : '',
-    allowCdn: Boolean(flags['allow-cdn']),
+    visibility,
   };
+  if (flags['allow-cdn'] !== undefined) {
+    deployOpts.allowCdn = parseBoolFlag(flags['allow-cdn'], '--allow-cdn');
+  } else if (m.allowCdn !== undefined) {
+    deployOpts.allowCdn = m.allowCdn;
+  }
   if (flags.workspace !== undefined) {
     if (typeof flags.workspace !== 'string' || !flags.workspace.trim()) {
       throw new Error('--workspace requires a workspace slug');
@@ -44,18 +58,34 @@ async function handle_deploy({ cmd, positionals, flags, cfg, server }) {
   }
   if (flags['allow-index'] !== undefined) {
     deployOpts.allowIndex = parseBoolFlag(flags['allow-index'], '--allow-index');
+  } else if (m.allowIndex !== undefined) {
+    deployOpts.allowIndex = m.allowIndex;
   }
   if (flags['table-acl'] !== undefined) {
     deployOpts.tableAcl = validateTableAclFlag(flags['table-acl']);
+  } else if (m.tableAcl !== undefined) {
+    deployOpts.tableAcl = m.tableAcl;
   }
   if (flags['kv-readonly'] !== undefined) {
     deployOpts.kvReadOnly = parseBoolFlag(flags['kv-readonly'], '--kv-readonly');
+  } else if (m.kvReadOnly !== undefined) {
+    deployOpts.kvReadOnly = m.kvReadOnly;
+  }
+  if (flags['cross-origin-isolated'] !== undefined) {
+    deployOpts.crossOriginIsolated = parseBoolFlag(
+      flags['cross-origin-isolated'],
+      '--cross-origin-isolated'
+    );
+  } else if (m.crossOriginIsolated !== undefined) {
+    deployOpts.crossOriginIsolated = m.crossOriginIsolated;
   }
   if (flags['proxy-allow'] !== undefined) {
     if (typeof flags['proxy-allow'] !== 'string' || !flags['proxy-allow'].trim()) {
       throw new Error('--proxy-allow requires a pattern (e.g. api.github.com/repos/*) or none');
     }
     deployOpts.proxyAllow = flags['proxy-allow'].trim();
+  } else if (m.proxyAllow !== undefined) {
+    deployOpts.proxyAllow = m.proxyAllow;
   }
   if (flags['og-image'] !== undefined) {
     if (typeof flags['og-image'] !== 'string' || !flags['og-image'].trim()) {
@@ -85,7 +115,10 @@ async function handle_deploy({ cmd, positionals, flags, cfg, server }) {
       throw new Error(`Invalid --api-spec JSON (${flags['api-spec']}): ${err.message}`);
     }
     deployOpts.apiSpec = specRaw;
+  } else if (m.apiSpec !== undefined) {
+    deployOpts.apiSpec = m.apiSpec;
   }
+  const assetTips = await inspectBundleAssets(targetPath).catch(() => []);
   const [pubCfg, deployed] = await Promise.all([
     client.getPublicConfig().catch(() => null),
     client.deploy(targetPath, deployOpts),
@@ -139,6 +172,9 @@ async function handle_deploy({ cmd, positionals, flags, cfg, server }) {
         jsonOut.thumbnail_warning = thumbnailWarning;
       }
     }
+    if (assetTips.length > 0) {
+      jsonOut.asset_tips = assetTips;
+    }
     outJSON(jsonOut);
   } else {
     console.log(`发布成功：${deployed.tool.name} (${deployed.tool.slug} v${deployed.version.version})`);
@@ -150,6 +186,12 @@ async function handle_deploy({ cmd, positionals, flags, cfg, server }) {
       console.log('卡片缩略图：已自动截取并缓存');
     } else if (thumbnailWarning) {
       console.log(`卡片缩略图：跳过自动截图（${thumbnailWarning}）`);
+    }
+    if (assetTips.length > 0) {
+      console.log('资源优化建议（非阻塞）：');
+      for (const tip of assetTips) {
+        console.log(`  - ${tip.suggestion}`);
+      }
     }
   }
   return;

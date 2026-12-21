@@ -641,6 +641,10 @@ export class ToolBayClient {
     return this.request(`/api/toolbay/workspaces/${encodeURIComponent(idOrSlug)}`);
   }
 
+  getWorkspaceStorage(idOrSlug) {
+    return this.request(`/api/v2/workspaces/${encodeURIComponent(idOrSlug)}/storage`);
+  }
+
   updateWorkspace(idOrSlug, patch) {
     return this.request(`/api/toolbay/workspaces/${encodeURIComponent(idOrSlug)}`, {
       method: 'PATCH',
@@ -833,7 +837,7 @@ export class ToolBayClient {
     if (opts.workspaceId) form.set('workspace_id', String(opts.workspaceId).trim());
     if (opts.workspace) form.set('workspace_slug', String(opts.workspace).trim());
     if (opts.passcode !== undefined) form.set('passcode', String(opts.passcode));
-    if (opts.allowCdn) form.set('allow_external_cdn', 'true');
+    if (opts.allowCdn !== undefined) form.set('allow_external_cdn', String(Boolean(opts.allowCdn)));
     if (opts.strictCsp === false) form.set('strict_csp', 'false');
     if (opts.allowIndex !== undefined) form.append('allow_index', String(Boolean(opts.allowIndex)));
     if (opts.tableAcl !== undefined && opts.tableAcl !== '') {
@@ -841,6 +845,9 @@ export class ToolBayClient {
     }
     if (opts.kvReadOnly !== undefined) {
       form.append('kv_readonly', String(Boolean(opts.kvReadOnly)));
+    }
+    if (opts.crossOriginIsolated !== undefined) {
+      form.append('cross_origin_isolated', String(Boolean(opts.crossOriginIsolated)));
     }
     if (opts.proxyAllow !== undefined && opts.proxyAllow !== null && opts.proxyAllow !== '') {
       form.append('proxy_allow', String(opts.proxyAllow));
