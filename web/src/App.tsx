@@ -15,6 +15,7 @@ const loadMCPView = () => import('./components/MCPView');
 const loadOAuthAuthorizeView = () => import('./components/OAuthAuthorizeView');
 const loadOIDCCallbackView = () => import('./components/OIDCCallbackView');
 const loadAuthModal = () => import('./components/AuthModal');
+const loadProfileModal = () => import('./components/ProfileModal');
 const loadPublishSheet = () => import('./components/PublishSheet');
 const loadCommandPalette = () => import('./components/CommandPalette');
 const loadRemixModal = () => import('./components/RemixModal');
@@ -34,6 +35,7 @@ const OIDCCallbackView = lazy(() =>
   loadOIDCCallbackView().then((m) => ({ default: m.OIDCCallbackView }))
 );
 const AuthModal = lazy(() => loadAuthModal().then((m) => ({ default: m.AuthModal })));
+const ProfileModal = lazy(() => loadProfileModal().then((m) => ({ default: m.ProfileModal })));
 const PublishSheet = lazy(() =>
   loadPublishSheet().then((m) => ({ default: m.PublishSheet }))
 );
@@ -55,6 +57,7 @@ function StudioShell() {
 
   const [cmdOpen, setCmdOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register' | null>(null);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [initialInviteCode, setInitialInviteCode] = useState('');
   const [remixSourceSlug, setRemixSourceSlug] = useState('');
   const [pendingAuthRemixSlug, setPendingAuthRemixSlug] = useState('');
@@ -217,6 +220,7 @@ function StudioShell() {
             user={session.user}
             onNeedLogin={() => setAuthModalMode('login')}
             onBackHome={router.goHomeFromOAuth}
+            onUserUpdated={session.setUser}
           />
         </Suspense>
         {authModalMode && (
@@ -258,6 +262,7 @@ function StudioShell() {
         onNavigate={router.navigateToView}
         onOpenCmd={() => setCmdOpen(true)}
         onOpenAuth={() => setAuthModalMode('login')}
+        onOpenProfile={() => setProfileModalOpen(true)}
         onOpenPublish={() => {
           setDroppedFile(null);
           setPublishTarget(null);
@@ -464,6 +469,18 @@ function StudioShell() {
                 router.view === 'console' ? 'console' : 'gallery'
               );
               void session.refresh(session.scope);
+            }}
+          />
+        </Suspense>
+      )}
+
+      {profileModalOpen && session.user && (
+        <Suspense fallback={null}>
+          <ProfileModal
+            user={session.user}
+            onClose={() => setProfileModalOpen(false)}
+            onSaved={(nextUser) => {
+              session.setUser(nextUser);
             }}
           />
         </Suspense>

@@ -260,6 +260,7 @@ export function useStudioSession({
     tools,
     scope,
     loading,
+    setUser,
     setScope,
     setActiveWorkspaceId,
     refreshWorkspaces,

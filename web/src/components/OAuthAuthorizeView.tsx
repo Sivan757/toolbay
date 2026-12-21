@@ -1,15 +1,19 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, ShieldCheck, XCircle } from 'lucide-react';
 import { api } from '../api';
+import { getCategoryAccentHex } from '../categories';
+import type { UserActor, VisitorAuthScope } from '../types';
 import { BrandMark } from './BrandMark';
+import { ProfileModal } from './ProfileModal';
 import { useToast } from './Toast';
-import type { UserActor } from '../types';
+import { SandboxAuthorizeCard } from './auth/SandboxAuthorizeCard';
 
 interface OAuthAuthorizeViewProps {
   mode: 'pkce' | 'device' | 'sandbox';
   user: UserActor | null;
   onNeedLogin: () => void;
   onBackHome: () => void;
+  onUserUpdated?: (user: UserActor) => void;
 }
 
 function parseSafeOrigin(raw: string): string {
@@ -27,12 +31,27 @@ function parseSafeReturnURL(raw: string, targetOrigin: string): string {
   if (!raw || !targetOrigin) return '';
   try {
     const u = new URL(raw);
-    if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.origin !== targetOrigin) {
-      return '';
-    }
+    if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.origin !== targetOrigin) return '';
     return raw.startsWith(targetOrigin) ? raw : '';
   } catch {
     return '';
+  }
+}
+
+function parseRequestedScopes(raw: string | null): VisitorAuthScope[] {
+  if (!raw || !raw.trim()) return ['id', 'profile'];
+  const tokens = raw.split(',').map((s) => s.trim().toLowerCase());
+  const out: VisitorAuthScope[] = ['id'];
+  if (tokens.includes('profile')) out.push('profile');
+  return out;
+}
+
+function formatOriginHost(origin: string): string {
+  if (!origin) return '未提供';
+  try {
+    return new URL(origin).host || origin;
+  } catch {
+    return origin;
   }
 }
 
@@ -41,6 +60,7 @@ export const OAuthAuthorizeView: React.FC<OAuthAuthorizeViewProps> = ({
   user,
   onNeedLogin,
   onBackHome,
+  onUserUpdated,
 }) => {
   const { notify } = useToast();
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
@@ -55,10 +75,12 @@ export const OAuthAuthorizeView: React.FC<OAuthAuthorizeViewProps> = ({
   const [lookupError, setLookupError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [doneStatus, setDoneStatus] = useState<'approved' | 'denied' | ''>('');
-  const [sandboxToolName, setSandboxToolName] = useState(
-    () => (params.get('tool_name') || params.get('name') || '').trim()
-  );
   const [sandboxFallbackMsg, setSandboxFallbackMsg] = useState('');
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [profilePatch, setProfilePatch] = useState<Pick<
+    UserActor,
+    'id' | 'name' | 'handle' | 'avatar'
+  > | null>(null);
 
   const pkceClientId = params.get('client_id') || 'toolbay-cli';
   const pkceRedirectURI = params.get('redirect_uri') || '';
@@ -68,15 +90,19 @@ export const OAuthAuthorizeView: React.FC<OAuthAuthorizeViewProps> = ({
   const pkceDeviceName = params.get('device_name') || 'Terminal CLI';
 
   const sandboxSlug = (params.get('slug') || '').trim();
+  const sandboxInitialName = (params.get('tool_name') || params.get('name') || '').trim();
   const sandboxOriginParam = (params.get('origin') || '').trim();
   const sandboxState = params.get('state') || '';
   const sandboxReturnURLParam = (params.get('return_url') || '').trim();
+  const sandboxPrompt = params.get('prompt') === 'consent' ? 'consent' : 'auto';
+  const requestedScopes = useMemo(() => parseRequestedScopes(params.get('scopes')), [params]);
+
   const targetOrigin = useMemo(() => parseSafeOrigin(sandboxOriginParam), [sandboxOriginParam]);
   const safeReturnURL = useMemo(
     () => parseSafeReturnURL(sandboxReturnURLParam, targetOrigin),
     [sandboxReturnURLParam, targetOrigin]
   );
-  const sandboxDisplayName = sandboxToolName || sandboxSlug || '未知微应用';
+  const sandboxDisplayName = sandboxInitialName || sandboxSlug || '此微应用';
 
   useEffect(() => {
     if (mode !== 'device' || !user || !userCode.trim()) return;
@@ -92,7 +118,7 @@ export const OAuthAuthorizeView: React.FC<OAuthAuthorizeViewProps> = ({
 
   const handlePKCEApprove = async () => {
     if (!pkceRedirectURI || !pkceChallenge) {
-      notify('OAuth 请求参数不完整，请回到终端重新发起登录', 'error');
+      notify('授权请求参数不完整，请回到终端重新发起登录', 'error');
       return;
     }
     setSubmitting(true);
@@ -136,42 +162,6 @@ export const OAuthAuthorizeView: React.FC<OAuthAuthorizeViewProps> = ({
     }
   };
 
-  const handleSandboxApprove = async () => {
-    if (!sandboxSlug || !targetOrigin) {
-      notify('授权请求参数不完整或来源地址无效，请回到微应用重新发起登录', 'error');
-      return;
-    }
-    setSubmitting(true);
-    try {
-      const res = await api.oauthSandboxAuthorize(sandboxSlug, targetOrigin);
-      if (res.tool_name) {
-        setSandboxToolName(res.tool_name);
-      }
-      const authorizedSlug = res.slug || sandboxSlug;
-      if (window.opener) {
-        window.opener.postMessage(
-          { type: 'toolbay:auth-code', slug: authorizedSlug, state: sandboxState, code: res.code },
-          targetOrigin
-        );
-        setSandboxFallbackMsg('已授权，若窗口未自动关闭请手动关闭返回微应用');
-        setDoneStatus('approved');
-        window.close();
-        return;
-      }
-      if (safeReturnURL) {
-        const base = safeReturnURL.split('#')[0];
-        window.location.href = `${base}#tb_auth_code=${encodeURIComponent(res.code)}&state=${encodeURIComponent(sandboxState)}`;
-        return;
-      }
-      setSandboxFallbackMsg('已授权，若窗口未自动关闭请手动关闭返回微应用');
-      setDoneStatus('approved');
-    } catch (err) {
-      notify(err instanceof Error ? err.message : '授权失败', 'error');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
   const handleSandboxCancel = () => {
     if (window.opener && targetOrigin) {
       try {
@@ -182,7 +172,7 @@ export const OAuthAuthorizeView: React.FC<OAuthAuthorizeViewProps> = ({
       } catch {
         // ignore postMessage failure
       }
-      setSandboxFallbackMsg('已取消授权，若窗口未自动关闭请手动关闭返回微应用');
+      setSandboxFallbackMsg('已暂不授权，若窗口未自动关闭请手动关闭返回应用');
       setDoneStatus('denied');
       window.close();
       return;
@@ -191,43 +181,43 @@ export const OAuthAuthorizeView: React.FC<OAuthAuthorizeViewProps> = ({
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] px-4 py-12">
-      <div className="w-full max-w-md rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-7 shadow-sm">
+    <div className="flex min-h-screen items-center justify-center bg-[#FAF8F5] px-4 py-10 sm:py-12">
+      <div className="w-full max-w-md overflow-hidden rounded-2xl border border-[#E8E4DC] bg-[#FFFFFF] p-5 shadow-sm sm:p-7">
         <div className="flex items-center gap-3">
           <BrandMark size={28} />
-          <div>
-            <h1 className="t-heading">
+          <div className="min-w-0">
+            <h1 className="t-heading truncate text-[#171615]">
               {mode === 'sandbox'
-                ? '授权登录微应用 · 兔贝 ToolBay'
+                ? '使用兔贝账号登录'
                 : mode === 'pkce'
                   ? '授权接入 兔贝 ToolBay'
                   : '设备码授权确认 · 兔贝 ToolBay'}
             </h1>
             <p className="t-sm text-[var(--ink-muted)]">
-              {mode === 'sandbox' ? '微应用安全身份授权' : 'OAuth 2.0 安全登录授权'}
+              {mode === 'sandbox' ? '轻点即可进入微应用' : '安全登录授权'}
             </p>
           </div>
         </div>
 
         {doneStatus ? (
           <div className="mt-6 space-y-4">
-            <div className="flex items-start gap-3 rounded-xl bg-[var(--bg-canvas)] p-4">
+            <div className="flex items-start gap-3 rounded-xl border border-[#E8E4DC] bg-[#FAF8F5] p-4">
               {doneStatus === 'approved' ? (
                 <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[var(--ok)]" />
               ) : (
                 <XCircle className="mt-0.5 h-5 w-5 shrink-0 text-[var(--danger)]" />
               )}
-              <div>
-                <p className="t-body font-medium text-[var(--ink-primary)]">
+              <div className="min-w-0">
+                <p className="t-body font-medium text-[#171615]">
                   {doneStatus === 'approved'
-                    ? '授权已完成'
+                    ? '已完成登录授权'
                     : mode === 'sandbox'
-                      ? '已取消授权'
+                      ? '已暂不授权'
                       : '已拒绝该授权请求'}
                 </p>
                 <p className="t-sm mt-1 text-[var(--ink-secondary)]">
                   {mode === 'sandbox'
-                    ? sandboxFallbackMsg || '已授权，若窗口未自动关闭请手动关闭返回微应用'
+                    ? sandboxFallbackMsg || '已授权，若窗口未自动关闭请手动关闭返回应用'
                     : '你可以关闭此页面，直接回到终端或 AI Agent 继续操作。'}
                 </p>
               </div>
@@ -235,7 +225,7 @@ export const OAuthAuthorizeView: React.FC<OAuthAuthorizeViewProps> = ({
             <button
               type="button"
               onClick={onBackHome}
-              className="t-sm w-full rounded-lg border border-[var(--border-hairline)] py-2.5 font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
+              className="t-sm w-full rounded-xl border border-[#E8E4DC] py-2.5 font-medium text-[#171615] hover:bg-[var(--bg-subtle)]"
             >
               返回 兔贝 ToolBay 首页
             </button>
@@ -243,9 +233,27 @@ export const OAuthAuthorizeView: React.FC<OAuthAuthorizeViewProps> = ({
         ) : !user ? (
           <div className="mt-6 space-y-4">
             {mode === 'sandbox' ? (
-              <p className="t-body text-[var(--ink-secondary)]">
-                微应用「{sandboxDisplayName}」请求使用你的 兔贝 ToolBay 基础身份标识（仅分享用户 ID 与显示昵称，不会提供邮箱、密码或账号管理权限）。请先登录或注册你的账号后继续。
-              </p>
+              <>
+                <div className="flex items-center gap-3 rounded-xl border border-[#E8E4DC] bg-[#FAF8F5] p-4">
+                  <div
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#E8E4DC] bg-white text-[16px] font-semibold text-[#171615]"
+                    style={{ borderTop: `3px solid ${getCategoryAccentHex('', sandboxSlug)}` }}
+                  >
+                    {sandboxDisplayName.slice(0, 1).toUpperCase()}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="t-body truncate font-semibold text-[#171615]">
+                      {sandboxDisplayName}
+                    </p>
+                    <p className="t-sm t-mono truncate text-[var(--ink-muted)]">
+                      {formatOriginHost(targetOrigin || sandboxOriginParam)}
+                    </p>
+                  </div>
+                </div>
+                <p className="t-body text-[var(--ink-secondary)]">
+                  先登录兔贝账号，即可一键授权使用。你可以自由选择是否分享昵称与头像，不会提供邮箱、密码或账号管理权限。
+                </p>
+              </>
             ) : (
               <p className="t-body text-[var(--ink-secondary)]">
                 请先登录或注册你的 兔贝 ToolBay 账号，以确认将名下工具与数据操作权限授予命令行设备。
@@ -254,85 +262,44 @@ export const OAuthAuthorizeView: React.FC<OAuthAuthorizeViewProps> = ({
             <button
               type="button"
               onClick={onNeedLogin}
-              className="t-sm w-full rounded-lg bg-[var(--ink-primary)] py-2.5 font-medium text-white transition-opacity hover:opacity-90"
+              className="t-sm w-full rounded-xl bg-[#171615] py-2.5 font-medium text-white transition-opacity hover:opacity-90"
             >
-              登录 / 注册并继续授权
+              {mode === 'sandbox' ? '登录 / 注册并继续' : '登录 / 注册并继续授权'}
             </button>
           </div>
         ) : mode === 'sandbox' ? (
-          <div className="mt-6 space-y-5">
-            <p className="t-body text-[var(--ink-secondary)]">
-              微应用「{sandboxDisplayName}」请求使用你的 兔贝 ToolBay 基础身份标识（仅分享用户 ID 与显示昵称，不会提供邮箱、密码或账号管理权限）。
-            </p>
-
-            <div className="space-y-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-4">
-              <div className="t-sm flex justify-between gap-2">
-                <span className="shrink-0 text-[var(--ink-muted)]">授权账号</span>
-                <span className="truncate font-medium text-[var(--ink-primary)]">
-                  {user.name}
-                  {user.handle ? ` (@${user.handle})` : ''}
-                </span>
-              </div>
-              <div className="t-sm flex justify-between gap-2">
-                <span className="shrink-0 text-[var(--ink-muted)]">微应用</span>
-                <span className="t-mono truncate font-medium text-[var(--ink-primary)]">
-                  {sandboxDisplayName}
-                </span>
-              </div>
-              <div className="t-sm flex justify-between gap-2">
-                <span className="shrink-0 text-[var(--ink-muted)]">来源地址</span>
-                <span className="t-mono truncate text-[var(--ink-secondary)]">
-                  {targetOrigin || sandboxOriginParam || '未提供'}
-                </span>
-              </div>
-              <div className="t-sm flex items-start justify-between gap-2 border-t border-[var(--border-hairline)] pt-2.5">
-                <span className="shrink-0 text-[var(--ink-muted)]">分享信息</span>
-                <span className="inline-flex items-center gap-1 text-right text-[var(--ink-secondary)]">
-                  <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--ok)]" />
-                  仅用户 ID 与显示昵称
-                </span>
-              </div>
-            </div>
-
-            {(!sandboxSlug || !targetOrigin) && (
-              <p className="t-sm rounded-lg border border-[var(--danger)]/30 bg-[var(--danger)]/8 px-3 py-2 text-[var(--danger)]">
-                授权参数不完整或来源地址无效，请回到微应用重新发起登录。
-              </p>
-            )}
-
-            <div className="flex gap-2.5">
-              <button
-                type="button"
-                onClick={handleSandboxCancel}
-                disabled={submitting}
-                className="t-sm flex-1 rounded-lg border border-[var(--border-hairline)] py-2.5 font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]"
-              >
-                取消
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleSandboxApprove()}
-                disabled={submitting || !sandboxSlug || !targetOrigin}
-                className="t-sm flex-1 rounded-lg bg-[var(--ink-primary)] py-2.5 font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
-              >
-                {submitting ? '正在授权...' : '确认授权并继续'}
-              </button>
-            </div>
-          </div>
+          <SandboxAuthorizeCard
+            user={user}
+            slug={sandboxSlug}
+            targetOrigin={targetOrigin}
+            rawOriginParam={sandboxOriginParam}
+            state={sandboxState}
+            safeReturnURL={safeReturnURL}
+            prompt={sandboxPrompt}
+            requestedScopes={requestedScopes}
+            initialToolName={sandboxInitialName}
+            profilePatch={profilePatch}
+            onApproved={(msg) => {
+              setSandboxFallbackMsg(msg);
+              setDoneStatus('approved');
+            }}
+            onCancel={handleSandboxCancel}
+            onOpenProfile={() => setProfileModalOpen(true)}
+          />
         ) : mode === 'pkce' ? (
           <div className="mt-6 space-y-5">
-            <div className="space-y-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-4">
+            <div className="space-y-2.5 rounded-xl border border-[#E8E4DC] bg-[#FAF8F5] p-4">
               <div className="t-sm flex justify-between gap-2">
                 <span className="text-[var(--ink-muted)]">授权账号</span>
-                <span className="font-medium text-[var(--ink-primary)]">
+                <span className="truncate font-medium text-[#171615]">
                   {user.name} ({user.email})
                 </span>
               </div>
               <div className="t-sm flex justify-between gap-2">
                 <span className="text-[var(--ink-muted)]">请求设备</span>
-                <span className="t-mono font-medium text-[var(--ink-primary)]">{pkceDeviceName}</span>
+                <span className="t-mono truncate font-medium text-[#171615]">{pkceDeviceName}</span>
               </div>
-              <div className="t-sm flex items-start justify-between gap-2 border-t border-[var(--border-hairline)] pt-2.5">
+              <div className="t-sm flex items-start justify-between gap-2 border-t border-[#E8E4DC] pt-2.5">
                 <span className="text-[var(--ink-muted)]">授予权限</span>
                 <span className="inline-flex items-center gap-1 text-right text-[var(--ink-secondary)]">
                   <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--ok)]" />
@@ -340,13 +307,12 @@ export const OAuthAuthorizeView: React.FC<OAuthAuthorizeViewProps> = ({
                 </span>
               </div>
             </div>
-
             <div className="flex gap-2.5">
               <button
                 type="button"
                 onClick={handlePKCEDeny}
                 disabled={submitting}
-                className="t-sm flex-1 rounded-lg border border-[var(--border-hairline)] py-2.5 font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]"
+                className="t-sm flex-1 rounded-xl border border-[#E8E4DC] py-2.5 font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]"
               >
                 拒绝
               </button>
@@ -354,7 +320,7 @@ export const OAuthAuthorizeView: React.FC<OAuthAuthorizeViewProps> = ({
                 type="button"
                 onClick={() => void handlePKCEApprove()}
                 disabled={submitting || !pkceRedirectURI || !pkceChallenge}
-                className="t-sm flex-1 rounded-lg bg-[var(--ink-primary)] py-2.5 font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                className="t-sm flex-1 rounded-xl bg-[#171615] py-2.5 font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
               >
                 {submitting ? '正在授权...' : '确认授权'}
               </button>
@@ -370,24 +336,21 @@ export const OAuthAuthorizeView: React.FC<OAuthAuthorizeViewProps> = ({
                 value={userCode}
                 onChange={(e) => setUserCode(e.target.value.toUpperCase())}
                 placeholder="例如：ABCD-1234"
-                className="t-heading t-mono w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-2.5 tracking-widest text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
+                className="t-heading t-mono w-full rounded-xl border border-[#E8E4DC] bg-[#FAF8F5] px-4 py-2.5 tracking-widest text-[#171615] focus:border-[var(--accent)] focus:outline-none"
               />
-              {lookupError && (
-                <p className="t-sm mt-2 text-[var(--danger)]">{lookupError}</p>
-              )}
+              {lookupError && <p className="t-sm mt-2 text-[var(--danger)]">{lookupError}</p>}
               {deviceInfo && (
                 <p className="t-sm mt-2 text-[var(--ink-secondary)]">
                   设备：{deviceInfo.device_name} · 账号：{user.email}
                 </p>
               )}
             </div>
-
             <div className="flex gap-2.5">
               <button
                 type="button"
                 onClick={() => void handleDeviceAction('deny')}
                 disabled={submitting || !deviceInfo}
-                className="t-sm flex-1 rounded-lg border border-[var(--border-hairline)] py-2.5 font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] disabled:opacity-40"
+                className="t-sm flex-1 rounded-xl border border-[#E8E4DC] py-2.5 font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] disabled:opacity-40"
               >
                 拒绝
               </button>
@@ -395,7 +358,7 @@ export const OAuthAuthorizeView: React.FC<OAuthAuthorizeViewProps> = ({
                 type="button"
                 onClick={() => void handleDeviceAction('approve')}
                 disabled={submitting || !deviceInfo}
-                className="t-sm flex-1 rounded-lg bg-[var(--ink-primary)] py-2.5 font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40"
+                className="t-sm flex-1 rounded-xl bg-[#171615] py-2.5 font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40"
               >
                 {submitting ? '处理中...' : '确认授权'}
               </button>
@@ -403,6 +366,23 @@ export const OAuthAuthorizeView: React.FC<OAuthAuthorizeViewProps> = ({
           </div>
         )}
       </div>
+
+      {profileModalOpen && user && (
+        <ProfileModal
+          user={user}
+          initialTab="profile"
+          onClose={() => setProfileModalOpen(false)}
+          onSaved={(updated) => {
+            onUserUpdated?.(updated);
+            setProfilePatch({
+              id: updated.id,
+              name: updated.name,
+              handle: updated.handle,
+              avatar: updated.avatar,
+            });
+          }}
+        />
+      )}
     </div>
   );
 };

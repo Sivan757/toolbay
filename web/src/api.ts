@@ -28,12 +28,17 @@ import type {
   PublicOIDCProviderDTO,
   QuotaSummary,
   RowItem,
+  SandboxAuthorizeInput,
+  SandboxAuthorizeResponse,
+  SandboxOAuthInfo,
   SystemHealthStats,
   TableACLMode,
   ToolAnalyticsResponse,
   ToolItem,
   ToolLifecycleStatus,
+  UpdateSelfProfileInput,
   UserActor,
+  VisitorGrantDTO,
   VersionItem,
   VersionFileContentResponse,
   VersionFilesResponse,
@@ -216,6 +221,19 @@ export const api = {
       workspaces?: WorkspaceDTO[];
       default_workspace_id?: string;
     }>('/api/toolbay/me'),
+
+  updateMe: (patch: UpdateSelfProfileInput) =>
+    req<{ user: UserActor }>('/api/toolbay/me', {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+
+  listVisitorGrants: () => req<{ items: VisitorGrantDTO[] }>('/api/toolbay/auth/grants'),
+
+  revokeVisitorGrant: (slugOrToolId: string) =>
+    req<{ revoked: boolean }>(`/api/toolbay/auth/grants/${encodeURIComponent(slugOrToolId)}`, {
+      method: 'DELETE',
+    }),
 
   listPublicOIDCProviders: () =>
     req<{ items: PublicOIDCProviderDTO[] }>('/api/toolbay/auth/oidc/providers'),
@@ -846,14 +864,16 @@ export const api = {
       body: JSON.stringify({ user_code, action }),
     }),
 
-  oauthSandboxAuthorize: (slug: string, origin: string) =>
-    req<{ code: string; slug: string; tool_name: string; user: { id: string; name: string; handle?: string } }>(
-      '/api/toolbay/oauth/sandbox-authorize',
-      {
-        method: 'POST',
-        body: JSON.stringify({ slug, origin }),
-      }
+  getSandboxOAuthInfo: (slug: string) =>
+    req<SandboxOAuthInfo>(
+      `/api/toolbay/oauth/sandbox-info?slug=${encodeURIComponent(slug)}`
     ),
+
+  oauthSandboxAuthorize: (payload: SandboxAuthorizeInput) =>
+    req<SandboxAuthorizeResponse>('/api/toolbay/oauth/sandbox-authorize', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 
   getAdminSettings: () => req<AdminSettings>('/api/toolbay/admin/settings'),
 

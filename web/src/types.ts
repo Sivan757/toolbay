@@ -272,6 +272,63 @@ export interface UserActor {
   workspace_id?: string;
 }
 
+export type VisitorAuthScope = 'id' | 'profile';
+
+export interface VisitorIdentity {
+  id: string;
+  name: string;
+  handle?: string;
+  avatar?: string;
+}
+
+export interface UpdateSelfProfileInput {
+  name?: string;
+  handle?: string;
+  avatar_url?: string;
+}
+
+export interface VisitorGrantDTO {
+  slug: string;
+  tool_id: string;
+  tool_name: string;
+  has_custom_thumbnail: boolean;
+  thumbnail_tag?: string;
+  scopes: VisitorAuthScope[];
+  origin: string;
+  last_used_at: string;
+  created: string;
+}
+
+export interface SandboxOAuthInfo {
+  slug: string;
+  tool_id: string;
+  tool_name: string;
+  description: string;
+  category: string;
+  owner_name: string;
+  has_custom_thumbnail: boolean;
+  thumbnail_tag?: string;
+  granted: boolean;
+  granted_scopes: VisitorAuthScope[];
+  user: VisitorIdentity;
+}
+
+export interface SandboxAuthorizeInput {
+  slug: string;
+  origin: string;
+  scopes?: VisitorAuthScope[];
+  remember?: boolean;
+  silent?: boolean;
+}
+
+export interface SandboxAuthorizeResponse {
+  code: string;
+  slug: string;
+  tool_name: string;
+  scopes: VisitorAuthScope[];
+  user: VisitorIdentity;
+}
+
 export interface PublicConfig {
   sandbox_port: number;
   sandbox_base_url: string;

@@ -195,15 +195,32 @@
         var res = await request('/auth/me');
         return (res && res.user) ? res.user : null;
       },
-      login: function () {
+      login: function (opts) {
         if (!studioUrl) {
           return Promise.reject(new Error('ToolBay SDK: studioUrl is not configured for visitor login'));
         }
+        var o = (opts && typeof opts === 'object') ? opts : {};
         var nonce = randomAuthNonce();
         var currentOrigin = (global.location && global.location.origin) ? global.location.origin : '';
         var authUrl = studioUrl + '/oauth/sandbox?slug=' + encodeURIComponent(slug) +
           '&origin=' + encodeURIComponent(currentOrigin) +
           '&state=' + encodeURIComponent(nonce);
+        if (Array.isArray(o.scopes) && o.scopes.length > 0) {
+          var validScopes = [];
+          for (var si = 0; si < o.scopes.length; si++) {
+            var sv = String(o.scopes[si] || '').trim().toLowerCase();
+            if ((sv === 'id' || sv === 'profile') && validScopes.indexOf(sv) === -1) {
+              validScopes.push(sv);
+            }
+          }
+          if (validScopes.length > 0) {
+            if (validScopes.indexOf('id') === -1) validScopes.unshift('id');
+            authUrl += '&scopes=' + encodeURIComponent(validScopes.join(','));
+          }
+        }
+        if (o.prompt === 'auto' || o.prompt === 'consent') {
+          authUrl += '&prompt=' + encodeURIComponent(o.prompt);
+        }
 
         var w = 480;
         var h = 640;
@@ -243,7 +260,18 @@
           function onMessage(ev) {
             if (!ev || ev.origin !== expectedOrigin) return;
             var d = ev.data;
-            if (!d || d.type !== 'toolbay:auth-code' || d.state !== nonce || !d.code) return;
+            if (!d || d.state !== nonce) return;
+            if (d.type === 'toolbay:auth-denied') {
+              if (settled) return;
+              settled = true;
+              cleanup();
+              try {
+                if (popup && !popup.closed) popup.close();
+              } catch (_) {}
+              reject(new Error('ToolBay login cancelled'));
+              return;
+            }
+            if (d.type !== 'toolbay:auth-code' || !d.code) return;
             if (settled) return;
             settled = true;
             cleanup();

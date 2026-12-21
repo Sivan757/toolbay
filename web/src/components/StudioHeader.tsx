@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Download, Loader2, LogOut, Plus, Search, Shield } from 'lucide-react';
+import { ChevronDown, Download, Loader2, LogOut, Plus, Search, Shield, UserRound } from 'lucide-react';
 import type { AppView, StudioConsoleTab } from '../hooks/useStudioRouter';
 import { usePWAInstall } from '../pwa';
 import type { UserActor, WorkspaceDTO } from '../types';
@@ -20,6 +20,7 @@ interface StudioHeaderProps {
   onNavigate: (view: AppView) => void;
   onOpenCmd: () => void;
   onOpenAuth: () => void;
+  onOpenProfile: () => void;
   onOpenPublish: () => void;
   onLogout: () => void;
   onPrefetch: (target: 'console' | 'mcp' | 'cmd' | 'auth' | 'publish') => void;
@@ -37,6 +38,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
   onNavigate,
   onOpenCmd,
   onOpenAuth,
+  onOpenProfile,
   onOpenPublish,
   onLogout,
   onPrefetch,
@@ -262,6 +264,17 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
                     </div>
 
                     <div className="space-y-0.5 pt-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUserMenuOpen(false);
+                          onOpenProfile();
+                        }}
+                        className="t-sm flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
+                      >
+                        <UserRound className="h-4 w-4 text-[var(--ink-secondary)]" />
+                        <span>个人资料</span>
+                      </button>
                       {isAdmin && (
                         <button
                           type="button"
