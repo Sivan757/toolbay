@@ -151,21 +151,19 @@
 
 @keyframes tb-blur-char-kf {
   from {
-    opacity: 0.01;
-    filter: blur(7px);
-    transform: translate3d(0, 8px, 0);
+    opacity: 1;
+    transform: translate3d(0, 6px, 0);
   }
   to {
     opacity: 1;
-    filter: blur(0px);
     transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes tb-card-enter-kf {
   from {
-    opacity: 0;
-    transform: translate3d(0, 12px, 0);
+    opacity: 1;
+    transform: translate3d(0, 8px, 0);
   }
   to {
     opacity: 1;
@@ -191,12 +189,12 @@
 
 .tb-blur-char {
   display: inline-block;
-  animation: tb-blur-char-kf 420ms cubic-bezier(0.22, 1, 0.36, 1) var(--tb-char-delay, 0s) both;
-  will-change: transform, opacity, filter;
+  animation: tb-blur-char-kf 260ms cubic-bezier(0.22, 1, 0.36, 1) var(--tb-char-delay, 0s) both;
+  will-change: transform;
 }
 
 .tb-card-enter {
-  animation: tb-card-enter-kf 380ms cubic-bezier(0.22, 1, 0.36, 1) var(--tb-card-delay, 0ms) backwards;
+  animation: tb-card-enter-kf 240ms cubic-bezier(0.22, 1, 0.36, 1) var(--tb-card-delay, 0ms) backwards;
   transition:
     transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
     border-color 160ms cubic-bezier(0.22, 1, 0.36, 1),

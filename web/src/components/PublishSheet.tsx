@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Building2, ChevronDown, ChevronRight, FileCode2, Upload, X } from 'lucide-react';
 import { api } from '../api';
 import { SpringTabs } from './motion';
+import { DEFAULT_CATEGORY, normalizeCategory } from '../categories';
+import { CategoryPicker } from './CategoryPicker';
 import { useToast } from './Toast';
 import type { QuotaSummary, ToolItem, VersionItem, WorkspaceDTO } from '../types';
 
@@ -104,7 +106,9 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
   const [slug, setSlug] = useState(existingTool?.slug || '');
   const [name, setName] = useState(existingTool?.name || '');
   const [description, setDescription] = useState(existingTool?.description || '');
-  const [category, setCategory] = useState(existingTool?.category || '效率工具');
+  const [category, setCategory] = useState(
+    normalizeCategory(existingTool?.category) || DEFAULT_CATEGORY
+  );
   const [changelog, setChangelog] = useState('');
   const [visibility, setVisibility] = useState<'public' | 'private'>(
     existingTool?.visibility || 'public'
@@ -181,7 +185,7 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
         form.append('slug', effectiveSlug);
         form.append('name', effectiveName);
         form.append('description', description.trim());
-        form.append('category', category.trim() || '效率工具');
+        form.append('category', normalizeCategory(category) || DEFAULT_CATEGORY);
         form.append('changelog', changelog.trim());
         form.append('visibility', visibility);
         form.append('strict_csp', String(strictCSP));
@@ -205,7 +209,7 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
           slug: effectiveSlug,
           name: effectiveName,
           description: description.trim(),
-          category: category.trim() || '效率工具',
+          category: normalizeCategory(category) || DEFAULT_CATEGORY,
           changelog: changelog.trim(),
           visibility,
           strict_csp: strictCSP,
@@ -410,7 +414,7 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
 
             {showAdvanced && (
               <div className="mt-4 space-y-3.5 rounded-xl bg-[var(--bg-canvas)] p-4">
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="space-y-3">
                   <div>
                     <label className="t-sm mb-1 block text-[var(--ink-secondary)]">访问路径 Slug</label>
                     <input
@@ -423,13 +427,8 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="t-sm mb-1 block text-[var(--ink-secondary)]">分类</label>
-                    <input
-                      value={category}
-                      onChange={(e) => setCategory(e.target.value)}
-                      placeholder="效率工具"
-                      className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5"
-                    />
+                    <label className="t-sm mb-1.5 block text-[var(--ink-secondary)]">分类</label>
+                    <CategoryPicker value={category} onChange={setCategory} compact />
                   </div>
                 </div>
 

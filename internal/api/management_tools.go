@@ -512,8 +512,10 @@ func serveCachedThumbnailResponse(e *core.RequestEvent, hash, mimeType string, d
 		return nil
 	}
 	if e.Request.Method == http.MethodHead {
+		e.Response.Header().Set("Content-Length", strconv.Itoa(len(data)))
 		return nil
 	}
+	e.Response.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	_, err := e.Response.Write(data)
 	return err
 }

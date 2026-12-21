@@ -1,6 +1,7 @@
 import React from 'react';
 import { Lock } from 'lucide-react';
 
+import { CategoryPicker } from './CategoryPicker';
 import { ConfirmDialog } from './ConfirmDialog';
 import { useToolSettingsPanelController } from './settings/useToolSettingsPanelController';
 import type { ToolSettingsPanelProps } from './settings/useToolSettingsPanelController';
@@ -17,7 +18,7 @@ export const ToolSettingsPanel: React.FC<ToolSettingsPanelProps> = (props) => {
       >
         <h2 className="t-heading">基本设置与内网安全</h2>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="space-y-4">
           <div>
             <label className="t-sm mb-1.5 block font-medium text-[var(--ink-secondary)]">
               工具名称
@@ -32,11 +33,7 @@ export const ToolSettingsPanel: React.FC<ToolSettingsPanelProps> = (props) => {
             <label className="t-sm mb-1.5 block font-medium text-[var(--ink-secondary)]">
               分类
             </label>
-            <input
-              value={editCat}
-              onChange={(e) => setEditCat(e.target.value)}
-              className="t-body w-full rounded-lg border border-[var(--border-hairline)] px-3 py-2"
-            />
+            <CategoryPicker value={editCat} onChange={setEditCat} />
           </div>
         </div>
 

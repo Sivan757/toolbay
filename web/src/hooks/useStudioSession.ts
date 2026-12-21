@@ -48,11 +48,14 @@ export function useStudioSession({
 }: UseStudioSessionOptions) {
   const initialBootstrap = getBootstrapData();
   const initialJWT = Boolean(getStoredJWT());
+  const hasBootstrapConfig = Boolean(initialBootstrap?.config);
+  const hasBootstrapTools = Array.isArray(initialBootstrap?.publicTools);
+  const initialPublicTools: ToolItem[] = Array.isArray(initialBootstrap?.publicTools)
+    ? initialBootstrap.publicTools
+    : [];
   const canHydrateAnonymously =
-    !skipInitialHydration &&
-    !initialJWT &&
-    Boolean(initialBootstrap?.config) &&
-    Array.isArray(initialBootstrap?.publicTools);
+    !skipInitialHydration && !initialJWT && hasBootstrapConfig && hasBootstrapTools;
+  const hasInitialCards = initialPublicTools.length > 0;
 
   const [config, setConfig] = useState<PublicConfig | null>(
     () => initialBootstrap?.config ?? null
@@ -65,11 +68,16 @@ export function useStudioSession({
   const [activeWorkspaceId, setActiveWorkspaceIdState] = useState<string>(() =>
     getStoredWorkspaceId()
   );
-  const [tools, setTools] = useState<ToolItem[]>(() =>
-    Array.isArray(initialBootstrap?.publicTools) ? initialBootstrap.publicTools : []
-  );
+  const [tools, setTools] = useState<ToolItem[]>(() => initialPublicTools);
+  const toolsCountRef = useRef<number>(initialPublicTools.length);
   const [scope, setScope] = useState<'all' | 'workspace' | 'mine'>('all');
-  const [loading, setLoading] = useState<boolean>(() => !canHydrateAnonymously);
+  const [loading, setLoading] = useState<boolean>(
+    () => !canHydrateAnonymously && !hasInitialCards
+  );
+
+  useEffect(() => {
+    toolsCountRef.current = tools.length;
+  }, [tools.length]);
 
   const reconcileWorkspaces = useCallback((list: WorkspaceDTO[], fallbackDefaultId = '') => {
     setWorkspaces(list);
@@ -133,7 +141,9 @@ export function useStudioSession({
 
   const refresh = useCallback(
     async (nextScope: 'all' | 'workspace' | 'mine' = scope, workspaceOverride?: string) => {
-      setLoading(true);
+      if (toolsCountRef.current === 0 || nextScope !== scope) {
+        setLoading(true);
+      }
       try {
         const existingConfig = configRef.current;
         const jwt = getStoredJWT();

@@ -433,7 +433,11 @@
               .then(function (doc) {
                 if (doc && Array.isArray(doc.icons)) {
                   for (var j = 0; j < doc.icons.length; j++) {
-                    addUrl(doc.icons[j] && doc.icons[j].src);
+                    var icon = doc.icons[j];
+                    if (!icon || !icon.src) continue;
+                    var sizes = String(icon.sizes || '');
+                    if (/(?:^|\s)(?:512|1024)x\d+/i.test(sizes)) continue;
+                    addUrl(icon.src);
                   }
                 }
                 for (var k = 0; k < queue.length; k++) {
@@ -449,10 +453,19 @@
         }
       } catch (_) {}
     };
-    if (typeof global.requestIdleCallback === 'function') {
-      global.requestIdleCallback(runWarm, { timeout: 1500 });
-    } else {
-      global.setTimeout(runWarm, 300);
+    var scheduleWarm = function () {
+      global.setTimeout(function () {
+        if (typeof global.requestIdleCallback === 'function') {
+          global.requestIdleCallback(runWarm, { timeout: 4000 });
+        } else {
+          runWarm();
+        }
+      }, 3000);
+    };
+    if (global.document && global.document.readyState === 'complete') {
+      scheduleWarm();
+    } else if (global.addEventListener) {
+      global.addEventListener('load', scheduleWarm, { once: true });
     }
   }
 

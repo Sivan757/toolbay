@@ -99,6 +99,9 @@ func EnsureSchema(app core.App, cfg *config.Config) error {
 	if _, err := RunOnce(app, MigrationVersionCrossOriginIsolated, "20261221_v2_tools_cross_origin_isolated", MigrateToolsCrossOriginIsolated); err != nil {
 		return err
 	}
+	if _, err := RunOnce(app, MigrationVersionNormalizeCategories, "20261221_v2_normalize_tool_categories", MigrateNormalizeCategories); err != nil {
+		return err
+	}
 	if cfg.AuthPBURL == "" {
 		if err := ensureLocalUsersRegistration(app); err != nil {
 			return err

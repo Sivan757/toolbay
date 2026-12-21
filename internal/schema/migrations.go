@@ -29,6 +29,9 @@ const (
 
 	// MigrationVersionCrossOriginIsolated adds the opt-in cross_origin_isolated boolean field on tb_tools.
 	MigrationVersionCrossOriginIsolated = 11
+
+	// MigrationVersionNormalizeCategories normalizes legacy tb_tools.category labels to the 5 canonical categories.
+	MigrationVersionNormalizeCategories = 12
 )
 
 // Migration defines a versioned, idempotent schema or data migration step.
@@ -779,6 +782,34 @@ func MigrateToolsCrossOriginIsolated(app core.App) error {
 	}
 	existing.Fields.Add(&core.BoolField{Name: "cross_origin_isolated"})
 	return app.Save(existing)
+}
+
+// MigrateNormalizeCategories normalizes legacy tb_tools.category values into the 5 canonical categories.
+// Empty values and unrecognized custom categories are preserved.
+func MigrateNormalizeCategories(app core.App) error {
+	if _, err := app.FindCollectionByNameOrId(ColTools); err != nil {
+		return err
+	}
+	records, err := app.FindRecordsByFilter(ColTools, "", "", 20000, 0)
+	if err != nil {
+		return fmt.Errorf("list tb_tools for category normalization: %w", err)
+	}
+	for _, rec := range records {
+		raw := rec.GetString("category")
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			continue
+		}
+		norm := NormalizeCategory(trimmed)
+		if norm == raw {
+			continue
+		}
+		rec.Set("category", norm)
+		if err := app.Save(rec); err != nil {
+			return fmt.Errorf("normalize category for tool %s: %w", rec.Id, err)
+		}
+	}
+	return nil
 }
 
 func migrateVersionsCollectionFields(app core.App) error {

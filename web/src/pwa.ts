@@ -8,8 +8,6 @@ interface BeforeInstallPromptEvent extends Event {
 const STUDIO_PWA_WARM_URLS = [
   '/manifest.webmanifest',
   '/pwa-192x192.png',
-  '/pwa-512x512.png',
-  '/pwa-maskable-512x512.png',
   '/apple-touch-icon.png',
   '/favicon-32x32.png',
   '/favicon-64x64.png',
@@ -35,15 +33,24 @@ function warmStudioPWAAssets() {
       )
     );
   };
-  const ric = (
-    window as unknown as {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
-    }
-  ).requestIdleCallback;
-  if (typeof ric === 'function') {
-    ric(runWarm, { timeout: 1500 });
+  const scheduleWarm = () => {
+    const ric = (
+      window as unknown as {
+        requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
+      }
+    ).requestIdleCallback;
+    window.setTimeout(() => {
+      if (typeof ric === 'function') {
+        ric(runWarm, { timeout: 4000 });
+      } else {
+        runWarm();
+      }
+    }, 3000);
+  };
+  if (document.readyState === 'complete') {
+    scheduleWarm();
   } else {
-    window.setTimeout(runWarm, 300);
+    window.addEventListener('load', scheduleWarm, { once: true });
   }
 }
 

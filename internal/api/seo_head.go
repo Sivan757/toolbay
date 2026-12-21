@@ -309,10 +309,15 @@ func RegisterStudioSEORoutes(r *router.Router[*core.RequestEvent], svc *service.
 		items, cats := buildExploreCatalog(records, baseURL, cfg)
 
 		filtered := items
+		displayCategory := activeCategory
 		if activeCategory != "" {
+			normFilter := service.NormalizeCategory(activeCategory)
 			filtered = make([]exploreToolItem, 0)
 			for _, item := range items {
-				if item.Category == activeCategory {
+				bucket := service.CategoryFilterBucket(item.Category)
+				if item.Category == activeCategory ||
+					bucket == activeCategory ||
+					(normFilter != "" && (item.Category == normFilter || bucket == normFilter)) {
 					filtered = append(filtered, item)
 				}
 			}
@@ -324,11 +329,14 @@ func RegisterStudioSEORoutes(r *router.Router[*core.RequestEvent], svc *service.
 				_, wErr := e.Response.Write(renderExploreNotFoundHTML(baseURL, activeCategory))
 				return wErr
 			}
+			if normFilter != "" && service.IsCanonicalCategory(normFilter) {
+				displayCategory = normFilter
+			}
 		}
 
 		e.Response.Header().Set("Content-Type", "text/html; charset=utf-8")
 		e.Response.Header().Set("Cache-Control", "public, max-age=120")
-		_, wErr := e.Response.Write(renderExploreHTML(baseURL, activeCategory, filtered, cats, len(items)))
+		_, wErr := e.Response.Write(renderExploreHTML(baseURL, displayCategory, filtered, cats, len(items)))
 		return wErr
 	}
 

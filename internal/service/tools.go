@@ -457,9 +457,9 @@ func (s *CatalogService) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, 
 		}
 		toolRec.Set("name", name)
 		toolRec.Set("description", strings.TrimSpace(in.Description))
-		cat := strings.TrimSpace(in.Category)
+		cat := NormalizeCategory(in.Category)
 		if cat == "" {
-			cat = "效率工具"
+			cat = DefaultCategory
 		}
 		toolRec.Set("category", cat)
 		if actor != nil {
@@ -555,7 +555,7 @@ func (s *CatalogService) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, 
 		if d := strings.TrimSpace(in.Description); d != "" {
 			toolRec.Set("description", d)
 		}
-		if c := strings.TrimSpace(in.Category); c != "" {
+		if c := NormalizeCategory(in.Category); c != "" {
 			toolRec.Set("category", c)
 		}
 		if in.Visibility == "public" || in.Visibility == "private" {
@@ -728,8 +728,10 @@ func (s *CatalogService) UpdateTool(slug string, in UpdateToolInput, actor *auth
 	if in.Description != nil {
 		toolRec.Set("description", strings.TrimSpace(*in.Description))
 	}
-	if in.Category != nil && strings.TrimSpace(*in.Category) != "" {
-		toolRec.Set("category", strings.TrimSpace(*in.Category))
+	if in.Category != nil {
+		if c := NormalizeCategory(*in.Category); c != "" {
+			toolRec.Set("category", c)
+		}
 	}
 	if in.Visibility != nil && (*in.Visibility == "public" || *in.Visibility == "private") {
 		toolRec.Set("visibility", *in.Visibility)

@@ -1,6 +1,6 @@
 /* ToolBay Studio Service Worker */
 const CACHE_PREFIX = 'toolbay-studio-';
-const CACHE_NAME = CACHE_PREFIX + 'v3';
+const CACHE_NAME = CACHE_PREFIX + 'v4';
 
 const PRECACHE_URLS = [
   '/',
@@ -9,9 +9,7 @@ const PRECACHE_URLS = [
   '/favicon-32x32.png',
   '/favicon-64x64.png',
   '/apple-touch-icon.png',
-  '/pwa-192x192.png',
-  '/pwa-512x512.png',
-  '/pwa-maskable-512x512.png'
+  '/pwa-192x192.png'
 ];
 
 const OFFLINE_HTML = `<!doctype html>

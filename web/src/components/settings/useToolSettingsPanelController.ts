@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { normalizeCategory } from '../../categories';
 import { ApiError, api, getPrivateThumbnailObjectURL } from '../../api';
 import { useToast } from '../Toast';
 import type { ToolItem, ToolLifecycleStatus } from '../../types';
@@ -20,7 +21,7 @@ export function useToolSettingsPanelController({ slug, tool, isAdmin = false, on
   const [editSlug, setEditSlug] = useState(tool.slug);
   const [renamingSlug, setRenamingSlug] = useState(false);
   const [editDesc, setEditDesc] = useState(tool.description);
-  const [editCat, setEditCat] = useState(tool.category);
+  const [editCat, setEditCat] = useState(normalizeCategory(tool.category));
   const [editVis, setEditVis] = useState<'public' | 'private'>(tool.visibility);
   const [editStrict, setEditStrict] = useState(tool.strict_csp);
   const [editCDN, setEditCDN] = useState(tool.allow_external_cdn);
@@ -60,7 +61,7 @@ export function useToolSettingsPanelController({ slug, tool, isAdmin = false, on
     setEditName(tool.name);
     setEditSlug(tool.slug);
     setEditDesc(tool.description);
-    setEditCat(tool.category);
+    setEditCat(normalizeCategory(tool.category));
     setEditVis(tool.visibility);
     setEditStrict(tool.strict_csp);
     setEditCDN(tool.allow_external_cdn);
@@ -111,7 +112,7 @@ export function useToolSettingsPanelController({ slug, tool, isAdmin = false, on
       const patch: Parameters<typeof api.updateTool>[1] = {
         name: editName,
         description: editDesc,
-        category: editCat,
+        category: normalizeCategory(editCat),
         visibility: editVis,
         allow_external_cdn: editCDN,
         cross_origin_isolated: editCrossOriginIsolated,

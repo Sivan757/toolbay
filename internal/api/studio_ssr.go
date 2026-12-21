@@ -119,18 +119,66 @@ func RenderStudioIndexHTMLWithPrecompressed(rawIndexHTML []byte, svc *service.Se
 	if !linkCanonicalRe.Match(headScope) {
 		headInject.WriteString(fmt.Sprintf(`<link rel="canonical" href="%s">`, stdhtml.EscapeString(homeURL)))
 	}
-	headInject.WriteString(`<meta property="og:type" content="website">`)
-	headInject.WriteString(`<meta property="og:site_name" content="兔贝 ToolBay">`)
-	headInject.WriteString(fmt.Sprintf(`<meta property="og:title" content="%s">`, stdhtml.EscapeString(studioTitle)))
-	headInject.WriteString(fmt.Sprintf(`<meta property="og:description" content="%s">`, stdhtml.EscapeString(studioDesc)))
-	headInject.WriteString(fmt.Sprintf(`<meta property="og:url" content="%s">`, stdhtml.EscapeString(homeURL)))
-	headInject.WriteString(fmt.Sprintf(`<meta property="og:image" content="%s">`, stdhtml.EscapeString(ogImageURL)))
-	headInject.WriteString(`<meta property="og:image:width" content="1200">`)
-	headInject.WriteString(`<meta property="og:image:height" content="630">`)
-	headInject.WriteString(`<meta name="twitter:card" content="summary_large_image">`)
-	headInject.WriteString(fmt.Sprintf(`<meta name="twitter:title" content="%s">`, stdhtml.EscapeString(studioTitle)))
-	headInject.WriteString(fmt.Sprintf(`<meta name="twitter:description" content="%s">`, stdhtml.EscapeString(studioDesc)))
-	headInject.WriteString(fmt.Sprintf(`<meta name="twitter:image" content="%s">`, stdhtml.EscapeString(ogImageURL)))
+	if !ogTypeRe.Match(headScope) {
+		headInject.WriteString(`<meta property="og:type" content="website">`)
+	}
+	if !ogSiteNameRe.Match(headScope) {
+		headInject.WriteString(`<meta property="og:site_name" content="兔贝 ToolBay">`)
+	}
+	if !ogTitleRe.Match(headScope) {
+		headInject.WriteString(fmt.Sprintf(`<meta property="og:title" content="%s">`, stdhtml.EscapeString(studioTitle)))
+	}
+	if !ogDescRe.Match(headScope) {
+		headInject.WriteString(fmt.Sprintf(`<meta property="og:description" content="%s">`, stdhtml.EscapeString(studioDesc)))
+	}
+	if !ogURLRe.Match(headScope) {
+		headInject.WriteString(fmt.Sprintf(`<meta property="og:url" content="%s">`, stdhtml.EscapeString(homeURL)))
+	}
+	if !ogImageRe.Match(headScope) {
+		headInject.WriteString(fmt.Sprintf(`<meta property="og:image" content="%s">`, stdhtml.EscapeString(ogImageURL)))
+	}
+	if !ogImageWRe.Match(headScope) {
+		headInject.WriteString(`<meta property="og:image:width" content="1200">`)
+	}
+	if !ogImageHRe.Match(headScope) {
+		headInject.WriteString(`<meta property="og:image:height" content="630">`)
+	}
+	if !twitterCardRe.Match(headScope) {
+		headInject.WriteString(`<meta name="twitter:card" content="summary_large_image">`)
+	}
+	if !twitterTitleRe.Match(headScope) {
+		headInject.WriteString(fmt.Sprintf(`<meta name="twitter:title" content="%s">`, stdhtml.EscapeString(studioTitle)))
+	}
+	if !twitterDescRe.Match(headScope) {
+		headInject.WriteString(fmt.Sprintf(`<meta name="twitter:description" content="%s">`, stdhtml.EscapeString(studioDesc)))
+	}
+	if !twitterImageRe.Match(headScope) {
+		headInject.WriteString(fmt.Sprintf(`<meta name="twitter:image" content="%s">`, stdhtml.EscapeString(ogImageURL)))
+	}
+
+	preloadedThumbs := 0
+	for _, tool := range publicTools {
+		if preloadedThumbs >= 3 {
+			break
+		}
+		if tool.HasPasscode || tool.Visibility == "private" {
+			continue
+		}
+		tag := tool.ThumbnailTag
+		if tag == "" {
+			tag = tool.OGImageTag
+		}
+		if tag == "" || tool.Slug == "" {
+			continue
+		}
+		thumbHref := fmt.Sprintf("/api/toolbay/public/tools/%s/thumbnail?h=%s", url.PathEscape(tool.Slug), url.QueryEscape(tag))
+		if preloadedThumbs == 0 {
+			headInject.WriteString(fmt.Sprintf(`<link rel="preload" as="image" href="%s" fetchpriority="high">`, stdhtml.EscapeString(thumbHref)))
+		} else {
+			headInject.WriteString(fmt.Sprintf(`<link rel="preload" as="image" href="%s">`, stdhtml.EscapeString(thumbHref)))
+		}
+		preloadedThumbs++
+	}
 
 	listElements := make([]map[string]any, 0, min(len(items), 30))
 	for i, item := range items {

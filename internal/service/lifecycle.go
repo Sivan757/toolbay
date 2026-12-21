@@ -304,9 +304,9 @@ func (s *CatalogService) RemixTool(sourceSlug string, in RemixInput, actor *auth
 		vis = "public"
 	}
 
-	cat := strings.TrimSpace(sourceRec.GetString("category"))
+	cat := NormalizeCategory(sourceRec.GetString("category"))
 	if cat == "" {
-		cat = "效率工具"
+		cat = DefaultCategory
 	}
 
 	ownerName := strings.TrimSpace(actor.Name)

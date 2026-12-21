@@ -34,7 +34,7 @@ Static asset caching & MIME guarantees on the sandbox runtime:
   "slug": "team-dashboard",
   "name": "Team Dashboard",
   "description": "Weekly metrics and action tracker",
-  "category": "Operations",
+  "category": "协作",
   "visibility": "private",
   "allow_cdn": false,
   "allow_index": true,
@@ -46,7 +46,7 @@ Static asset caching & MIME guarantees on the sandbox runtime:
 }
 ```
 
-Precedence: **explicit CLI flags always override `toolbay.json`** (including explicit `false` values such as `--allow-index false` or `--cross-origin-isolated false`, and `--proxy-allow none`). `desc` and `description` are both accepted; `api_spec` accepts either a relative JSON path or an inline object.
+Precedence: **explicit CLI flags always override `toolbay.json`** (including explicit `false` values such as `--allow-index false` or `--cross-origin-isolated false`, and `--proxy-allow none`). `desc` and `description` are both accepted; `api_spec` accepts either a relative JSON path or an inline object. Canonical `category` values are `效率`, `协作`, `创意`, `互动`, and `官方` (legacy aliases normalize automatically; custom labels group under `其他` in Explore).
 
 ## 4. Sandbox Runtime & `window.ToolBay` SDK
 

@@ -28,7 +28,8 @@ var (
 	headCloseRe = regexp.MustCompile(`(?i)</head>`)
 	bodyCloseRe = regexp.MustCompile(`(?i)</body>`)
 	ogTitleRe   = regexp.MustCompile(`(?i)property\s*=\s*["']og:title["']`)
-	iconLinkRe  = regexp.MustCompile(`(?i)<link[^>]+rel\s*=\s*["'][^"']*icon[^"']*["']`)
+	iconLinkRe    = regexp.MustCompile(`(?i)<link[^>]+rel\s*=\s*["'][^"']*icon[^"']*["']`)
+	logoPreloadRe = regexp.MustCompile(`(?i)<link\b[^>]*\brel\s*=\s*["']preload["'][^>]*\bhref\s*=\s*["']/_sdk/logo\.png(?:\?[^"']*)?["']`)
 )
 
 func (h *sandboxHandler) serveTool(w http.ResponseWriter, r *http.Request, slug, rest string, wildcardMode bool) {
@@ -292,6 +293,16 @@ func injectSDKContext(html []byte, selfOrigin, studioURL, canonicalURL string, t
 	if !iconLinkRe.Match(html) {
 		iconSnippet = fmt.Sprintf(`<link rel="icon" type="image/png" sizes="64x64" href="%s/_sdk/favicon.png?v=%s">`, selfOrigin, faviconHash)
 	}
+	logoPreloadSnippet := ""
+	if logoHash != "" && (bytes.Contains(html, []byte(`"/_sdk/logo.png"`)) || bytes.Contains(html, []byte(`'/_sdk/logo.png'`))) {
+		hasLogoPreload := logoPreloadRe.Match(html)
+		versionedLogoPath := "/_sdk/logo.png?v=" + logoHash
+		html = bytes.ReplaceAll(html, []byte(`"/_sdk/logo.png"`), []byte(`"`+versionedLogoPath+`"`))
+		html = bytes.ReplaceAll(html, []byte(`'/_sdk/logo.png'`), []byte(`'`+versionedLogoPath+`'`))
+		if !hasLogoPreload {
+			logoPreloadSnippet = fmt.Sprintf(`<link rel="preload" as="image" href="%s%s">`, selfOrigin, versionedLogoPath)
+		}
+	}
 
 	pwaSnippet := BuildSandboxPWAHead(html, selfOrigin, pwaScope, toolRec, version, manifest)
 
@@ -340,8 +351,9 @@ func injectSDKContext(html []byte, selfOrigin, studioURL, canonicalURL string, t
 	}
 	ctxJSON, _ := json.Marshal(ctxPayload)
 	snippet := fmt.Sprintf(
-		`%s%s%s<script>window.__TOOLBAY_CTX__=%s;</script><script src="%s/_sdk/toolbay.js?v=%s"></script>`,
+		`%s%s%s%s<script>window.__TOOLBAY_CTX__=%s;</script><script src="%s/_sdk/toolbay.js?v=%s"></script>`,
 		iconSnippet,
+		logoPreloadSnippet,
 		pwaSnippet,
 		seoSnippet,
 		string(ctxJSON),

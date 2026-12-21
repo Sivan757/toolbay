@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Eye, Lock, X } from 'lucide-react';
+import { getCategoryAccentHex } from '../categories';
 import { buildToolThumbnailURL, getPrivateThumbnailObjectURL } from '../api';
 
 interface ToolThumbnailProps {
@@ -15,33 +16,11 @@ interface ToolThumbnailProps {
   thumbnailTag?: string;
   ogImageTag?: string;
   eager?: boolean;
+  priority?: boolean;
 }
 
 const VIRTUAL_WIDTH = 1120;
 const VIRTUAL_HEIGHT = 700;
-
-function getAccentHex(category = '', slug = ''): string {
-  switch (category.trim()) {
-    case '官方展示':
-    case '能力演示':
-    case '创意':
-      return '#F26430';
-    case '效率工具':
-    case '团队协作':
-      return '#2347E5';
-    case '生活':
-    case '实用工具':
-      return '#10B981';
-    default: {
-      let hash = 0;
-      for (let i = 0; i < slug.length; i++) {
-        hash = (hash * 31 + slug.charCodeAt(i)) | 0;
-      }
-      const palette = ['#2347E5', '#F26430', '#10B981', '#7C5CFF'];
-      return palette[Math.abs(hash) % palette.length];
-    }
-  }
-}
 
 export const ToolThumbnail: React.FC<ToolThumbnailProps> = ({
   slug,
@@ -56,6 +35,7 @@ export const ToolThumbnail: React.FC<ToolThumbnailProps> = ({
   thumbnailTag = '',
   ogImageTag = '',
   eager = false,
+  priority = false,
 }) => {
   const hostRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0.32);
@@ -144,7 +124,7 @@ export const ToolThumbnail: React.FC<ToolThumbnailProps> = ({
         : buildToolThumbnailURL(slug, effectiveTag)
       : '';
 
-  const accentHex = getAccentHex(category, slug);
+  const accentHex = getCategoryAccentHex(category, slug);
 
   return (
     <div
@@ -188,6 +168,7 @@ export const ToolThumbnail: React.FC<ToolThumbnailProps> = ({
             alt={`${title} 预览图`}
             loading={eager ? 'eager' : 'lazy'}
             decoding="async"
+            fetchPriority={priority ? 'high' : undefined}
             onError={() => setImgError(true)}
             className="block h-full w-full bg-white object-cover object-top"
           />

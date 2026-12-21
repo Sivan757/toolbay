@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"unicode/utf8"
+
+	"github.com/Sivan757/toolbay/internal/service"
 )
 
 const (
@@ -69,17 +71,26 @@ func getBrandLogoBase64() string {
 }
 
 func pickOGAccent(category, slug string) color.RGBA {
-	key := strings.TrimSpace(category)
+	raw := strings.TrimSpace(category)
+	if raw == "STUDIO" {
+		return ogAccentPalette[0]
+	}
+	norm := service.NormalizeCategory(raw)
+	switch norm {
+	case service.CategoryEfficiency:
+		return ogAccentPalette[2] // mint #10B981
+	case service.CategoryCollab:
+		return ogAccentPalette[0] // cobalt #2347E5
+	case service.CategoryCreative:
+		return ogAccentPalette[1] // coral #F26430
+	case service.CategoryInteractive:
+		return ogAccentPalette[3] // violet #7C5CFF
+	case service.CategoryOfficial:
+		return ogInk // obsidian #171615
+	}
+	key := norm
 	if key == "" {
 		key = strings.TrimSpace(slug)
-	}
-	switch key {
-	case "STUDIO", "官方展示", "效率工具":
-		return ogAccentPalette[0]
-	case "能力演示", "创意", "游戏娱乐":
-		return ogAccentPalette[1]
-	case "生活", "实用工具":
-		return ogAccentPalette[2]
 	}
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(key))
@@ -298,25 +309,23 @@ func RenderOGCardSVG(name, slug, description, category string) []byte {
 }
 
 func mapCategoryASCII(cat string) string {
-	switch strings.TrimSpace(cat) {
-	case "官方展示":
+	switch service.NormalizeCategory(cat) {
+	case service.CategoryOfficial:
 		return "OFFICIAL"
-	case "能力演示":
-		return "SHOWCASE"
-	case "效率工具":
-		return "UTILITY"
-	case "创意", "创意灵感":
+	case service.CategoryEfficiency:
+		return "EFFICIENCY"
+	case service.CategoryCollab:
+		return "COLLAB"
+	case service.CategoryCreative:
 		return "CREATIVE"
-	case "生活", "日常生活":
-		return "LIFESTYLE"
-	case "学习", "知识学习":
-		return "LEARNING"
-	case "娱乐", "游戏娱乐":
-		return "FUN"
-	case "平台条款":
+	case service.CategoryInteractive:
+		return "INTERACTIVE"
+	case service.CategoryOther:
+		return "OTHER"
+	case service.CategoryLegal:
 		return "LEGAL"
 	default:
-		return cat
+		return strings.TrimSpace(cat)
 	}
 }
 

@@ -15,6 +15,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { getCategoryDisplayLabel } from '../categories';
 import type { StudioConsoleTab } from '../hooks/useStudioRouter';
 import type { StudioWorkspaceTab, ToolItem, WorkspaceDTO } from '../types';
 
@@ -217,7 +218,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         id: `tool-${t.id}`,
         section: '微应用直达',
         title: t.name,
-        subtitle: `${t.category || '效率工具'} · /${t.slug} · v${t.active_version}${
+        subtitle: `${getCategoryDisplayLabel(t.category)} · /${t.slug} · v${t.active_version}${
           t.workspace_name ? ` · ${t.workspace_name}` : ''
         }`,
         keywords: `${t.name} ${t.slug} ${t.category} ${t.workspace_name || ''} ${t.description || ''}`,

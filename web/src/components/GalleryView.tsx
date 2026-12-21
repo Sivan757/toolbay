@@ -3,6 +3,12 @@ import { ArrowUpRight, Building2, GitFork, Lock, Search } from 'lucide-react';
 import { buildToolURL } from '../api';
 import type { WorkspaceTab } from '../feedbackHelpers';
 import type { PublicConfig, ToolItem } from '../types';
+import {
+  getCategoryBucket,
+  getCategoryDisplayLabel,
+  getCategoryPillClass,
+  getOrderedFilterCategories,
+} from '../categories';
 import { BrandMark } from './BrandMark';
 import { AppCapabilityBadges } from './AppCapabilityBadges';
 import { AmbientDotGrid, BlurText, SpotlightCard, SpringTabs } from './motion';
@@ -25,19 +31,6 @@ interface GalleryViewProps {
   onPrefetchWorkspace?: () => void;
 }
 
-function getCategoryPillClass(category: string): string {
-  switch (category) {
-    case '官方展示':
-      return 'bg-[var(--coral-soft)] text-[var(--coral)]';
-    case '能力演示':
-      return 'bg-[var(--accent-soft)] text-[var(--accent)]';
-    case '效率工具':
-      return 'bg-[var(--mint-soft)] text-[var(--ok)]';
-    default:
-      return 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)]';
-  }
-}
-
 export const GalleryView: React.FC<GalleryViewProps> = ({
   config,
   tools,
@@ -57,18 +50,14 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
     setCategoryFilter('全部');
   }, [scope]);
 
-  const categories = useMemo(() => {
-    const set = new Set<string>(['全部']);
-    for (const t of tools) {
-      if (t.category) set.add(t.category);
-    }
-    return Array.from(set);
-  }, [tools]);
+  const categories = useMemo(() => getOrderedFilterCategories(tools), [tools]);
 
   const filteredTools = useMemo(() => {
     const q = search.trim().toLowerCase();
     return tools.filter((t) => {
-      if (categoryFilter !== '全部' && t.category !== categoryFilter) return false;
+      if (categoryFilter !== '全部' && getCategoryBucket(t.category) !== categoryFilter) {
+        return false;
+      }
       if (!q) return true;
       return (
         t.name.toLowerCase().includes(q) ||
@@ -84,7 +73,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
     <main className="relative overflow-hidden">
       <AmbientDotGrid />
 
-      <div className="relative mx-auto max-w-[1400px] px-4 py-8 sm:px-6 sm:py-10">
+      <div className="relative mx-auto min-h-[60vh] max-w-[1400px] px-4 py-8 sm:px-6 sm:py-10">
         <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-hairline)] pb-6">
           <div>
             <BlurText text="兔贝微应用广场" as="h1" className="t-display" />
@@ -112,13 +101,16 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
             )}
 
             {categories.length > 1 && (
-              <SpringTabs
-                layoutId="gallery-cat"
-                size="sm"
-                value={categoryFilter}
-                onChange={setCategoryFilter}
-                options={categories.map((cat) => ({ value: cat, label: cat }))}
-              />
+              <div className="max-w-full overflow-x-auto no-scrollbar">
+                <SpringTabs
+                  layoutId="gallery-cat"
+                  size="sm"
+                  className="flex-nowrap whitespace-nowrap"
+                  value={categoryFilter}
+                  onChange={setCategoryFilter}
+                  options={categories.map((cat) => ({ value: cat, label: cat }))}
+                />
+              </div>
             )}
 
             <div className="relative">
@@ -135,7 +127,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
 
         {loading ? (
           <div className="grid grid-cols-1 gap-6 pt-8 md:grid-cols-2 lg:grid-cols-3">
-            {[1, 2, 3].map((n) => (
+            {[1, 2, 3, 4, 5, 6].map((n) => (
               <div
                 key={n}
                 className="overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
@@ -165,7 +157,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
           <div className="grid grid-cols-1 gap-6 pt-8 md:grid-cols-2 lg:grid-cols-3">
             {filteredTools.map((tool, index) => {
               const liveURL = buildToolURL(config, tool);
-              const categoryLabel = tool.category || '效率工具';
+              const categoryLabel = getCategoryDisplayLabel(tool.category);
               const canRemix = Boolean(tool.allow_remix && !tool.has_passcode);
               const lifecycleLabel =
                 tool.lifecycle_status === 'archived'
@@ -197,6 +189,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                     thumbnailTag={tool.thumbnail_tag}
                     ogImageTag={tool.og_image_tag}
                     eager={index < 3}
+                    priority={index === 0}
                   />
 
                   <div className="flex flex-1 flex-col p-5">

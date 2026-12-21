@@ -9,6 +9,7 @@ import (
 
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/Sivan757/toolbay/internal/config"
+	"github.com/Sivan757/toolbay/internal/service"
 )
 
 type categoryCount struct {
@@ -39,7 +40,8 @@ func buildExploreCatalog(records []*core.Record, studioBaseURL string, cfg *conf
 		if name == "" {
 			name = slug
 		}
-		cat := strings.TrimSpace(rec.GetString("category"))
+		cat := service.NormalizeCategory(rec.GetString("category"))
+		bucket := service.CategoryFilterBucket(cat)
 		desc := strings.TrimSpace(rec.GetString("description"))
 		if desc == "" {
 			if cat != "" {
@@ -67,8 +69,8 @@ func buildExploreCatalog(records []*core.Record, studioBaseURL string, cfg *conf
 			Canonical:   canonical,
 			Updated:     updatedDay,
 		})
-		if cat != "" {
-			catMap[cat]++
+		if bucket != "" {
+			catMap[bucket]++
 		}
 	}
 
@@ -77,6 +79,10 @@ func buildExploreCatalog(records []*core.Record, studioBaseURL string, cfg *conf
 		cats = append(cats, categoryCount{Name: name, Count: cnt})
 	}
 	sort.Slice(cats, func(i, j int) bool {
+		oi, oj := service.CategoryOrderIndex(cats[i].Name), service.CategoryOrderIndex(cats[j].Name)
+		if oi != oj {
+			return oi < oj
+		}
 		if cats[i].Count != cats[j].Count {
 			return cats[i].Count > cats[j].Count
 		}
