@@ -1,6 +1,7 @@
 import React, { Suspense, lazy } from 'react';
-import { Activity, Bell, Building2, Eye, HardDrive, Inbox, KeyRound, Layers, Plus, RefreshCw, Shield, Users } from 'lucide-react';
+import { Activity, Bell, Eye, HardDrive, Inbox, KeyRound, Layers, Plus, RefreshCw, Shield, Users } from 'lucide-react';
 import { SpringTabs } from './motion';
+import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 import { useCreatorConsoleViewController } from './console/useCreatorConsoleViewController';
 import type { ConsoleTab, CreatorConsoleViewProps } from './console/useCreatorConsoleViewController';
 export type { ConsoleTab };
@@ -29,7 +30,7 @@ const WorkspaceSettingsView = lazy(() =>
 
 export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = (props) => {
   const ctrl = useCreatorConsoleViewController(props);
-  const { user, isAdmin, workspaces, activeWorkspace, onRefreshWorkspaces, onOpenPublish, overview, loading, error, setConsoleTab, loadOverview, scopedTools, activeTab } = ctrl;
+  const { user, isAdmin, workspaces, activeWorkspace, handleSelectWorkspace, onRefreshWorkspaces, onOpenPublish, overview, loading, error, setConsoleTab, loadOverview, scopedTools, activeTab } = ctrl;
   const renderWorkspaceBody = () => {
     if (loading) {
       return (
@@ -161,19 +162,16 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = (props) => 
             <h1 className="t-display">
               {activeTab === 'admin' ? '管理后台' : '工作台'}
             </h1>
-            {activeTab !== 'admin' && activeWorkspace && (
-              <button
-                type="button"
-                onClick={() => setConsoleTab('workspace_settings')}
-                title="管理当前空间信息与成员"
-                className="t-sm inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]"
-              >
-                <Building2 className="h-3.5 w-3.5 text-[var(--accent)]" />
-                <span>{activeWorkspace.name}</span>
-                <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[13px] text-[var(--ink-secondary)]">
-                  {activeWorkspace.is_system ? '官方' : activeWorkspace.kind === 'team' ? '团队' : '个人'}
-                </span>
-              </button>
+            {activeTab !== 'admin' && (
+              <WorkspaceSwitcher
+                workspaces={workspaces}
+                activeWorkspace={activeWorkspace}
+                onSelect={handleSelectWorkspace}
+                onCreated={async () => {
+                  await onRefreshWorkspaces();
+                }}
+                onOpenSettings={() => setConsoleTab('workspace_settings')}
+              />
             )}
           </div>
           <p className="t-body mt-2 text-[var(--ink-secondary)]">

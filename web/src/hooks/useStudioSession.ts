@@ -70,7 +70,6 @@ export function useStudioSession({
   );
   const [tools, setTools] = useState<ToolItem[]>(() => initialPublicTools);
   const toolsCountRef = useRef<number>(initialPublicTools.length);
-  const [scope, setScope] = useState<'all' | 'workspace' | 'mine'>('all');
   const [loading, setLoading] = useState<boolean>(
     () => !canHydrateAnonymously && !hasInitialCards
   );
@@ -139,87 +138,66 @@ export function useStudioSession({
     peekPendingRemix,
   ]);
 
-  const refresh = useCallback(
-    async (nextScope: 'all' | 'workspace' | 'mine' = scope, workspaceOverride?: string) => {
-      if (toolsCountRef.current === 0 || nextScope !== scope) {
-        setLoading(true);
-      }
-      try {
-        const existingConfig = configRef.current;
-        const jwt = getStoredJWT();
+  const refresh = useCallback(async () => {
+    if (toolsCountRef.current === 0) {
+      setLoading(true);
+    }
+    try {
+      const existingConfig = configRef.current;
+      const jwt = getStoredJWT();
 
-        if (jwt) {
-          const targetWsId = workspaceOverride ?? activeWorkspaceId;
-          const listPromise =
-            nextScope === 'workspace' && targetWsId
-              ? api.listTools('all', targetWsId)
-              : api.listTools(nextScope === 'mine' ? 'mine' : 'all');
-          const [cfg, authResult] = await Promise.all([
-            existingConfig ? Promise.resolve(existingConfig) : api.getPublicConfig(),
-            Promise.all([api.checkMe(), listPromise]).catch(() => null),
-          ]);
-          configRef.current = cfg;
-          setConfig(cfg);
-
-          if (authResult) {
-            const [me, toolsRes] = authResult;
-            setUser(me.user);
-            setQuota(me.quota ?? null);
-            let wsItems = me.workspaces;
-            if (!Array.isArray(wsItems) || wsItems.length === 0) {
-              const wsRes = await api.listWorkspaces().catch(() => ({ items: [] as WorkspaceDTO[] }));
-              wsItems = wsRes.items || [];
-            }
-            reconcileWorkspaces(wsItems, me.default_workspace_id || '');
-            consumePendingInvite();
-            setTools(toolsRes.items);
-            const targetRemix = consumePendingRemix();
-            if (targetRemix) {
-              onRemixReady(targetRemix);
-            }
-            return;
-          }
-          setStoredJWT('');
-        }
-
-        setUser(null);
-        setQuota(null);
-        setWorkspaces([]);
-        setDefaultWorkspaceId('');
-        setScope('all');
-        handleAnonymousPendingParams();
-
-        const [cfg, publicRes] = await Promise.all([
-          configRef.current ? Promise.resolve(configRef.current) : api.getPublicConfig(),
-          api.listPublicTools(),
+      if (jwt) {
+        const [cfg, authResult] = await Promise.all([
+          existingConfig ? Promise.resolve(existingConfig) : api.getPublicConfig(),
+          Promise.all([api.checkMe(), api.listTools('all')]).catch(() => null),
         ]);
         configRef.current = cfg;
         setConfig(cfg);
-        setTools(publicRes.items);
-      } finally {
-        setLoading(false);
-      }
-    },
-    [
-      consumePendingInvite,
-      consumePendingRemix,
-      handleAnonymousPendingParams,
-      activeWorkspaceId,
-      onRemixReady,
-      reconcileWorkspaces,
-      scope,
-    ]
-  );
 
-  useEffect(() => {
-    if (!didHydrateRef.current) return;
-    if (scope === 'workspace' && activeWorkspaceId && getStoredJWT()) {
-      void api
-        .listTools('all', activeWorkspaceId)
-        .then((res) => setTools(res.items))
-        .catch(() => {});
+        if (authResult) {
+          const [me, toolsRes] = authResult;
+          setUser(me.user);
+          setQuota(me.quota ?? null);
+          let wsItems = me.workspaces;
+          if (!Array.isArray(wsItems) || wsItems.length === 0) {
+            const wsRes = await api.listWorkspaces().catch(() => ({ items: [] as WorkspaceDTO[] }));
+            wsItems = wsRes.items || [];
+          }
+          reconcileWorkspaces(wsItems, me.default_workspace_id || '');
+          consumePendingInvite();
+          setTools(toolsRes.items);
+          const targetRemix = consumePendingRemix();
+          if (targetRemix) {
+            onRemixReady(targetRemix);
+          }
+          return;
+        }
+        setStoredJWT('');
+      }
+
+      setUser(null);
+      setQuota(null);
+      setWorkspaces([]);
+      setDefaultWorkspaceId('');
+      handleAnonymousPendingParams();
+
+      const [cfg, publicRes] = await Promise.all([
+        configRef.current ? Promise.resolve(configRef.current) : api.getPublicConfig(),
+        api.listPublicTools(),
+      ]);
+      configRef.current = cfg;
+      setConfig(cfg);
+      setTools(publicRes.items);
+    } finally {
+      setLoading(false);
     }
-  }, [activeWorkspaceId, scope]);
+  }, [
+    consumePendingInvite,
+    consumePendingRemix,
+    handleAnonymousPendingParams,
+    onRemixReady,
+    reconcileWorkspaces,
+  ]);
 
   const didHydrateRef = useRef(false);
   useEffect(() => {
@@ -231,7 +209,7 @@ export function useStudioSession({
       handleAnonymousPendingParams();
       return;
     }
-    void refresh('all');
+    void refresh();
   }, [canHydrateAnonymously, handleAnonymousPendingParams, refresh, skipInitialHydration]);
 
   const clearAuth = useCallback(() => {
@@ -241,7 +219,6 @@ export function useStudioSession({
     setWorkspaces([]);
     setDefaultWorkspaceId('');
     setActiveWorkspaceId('');
-    setScope('all');
   }, [setActiveWorkspaceId]);
 
   const activeWorkspace = useMemo(
@@ -258,10 +235,8 @@ export function useStudioSession({
     activeWorkspaceId,
     activeWorkspace,
     tools,
-    scope,
     loading,
     setUser,
-    setScope,
     setActiveWorkspaceId,
     refreshWorkspaces,
     refresh,

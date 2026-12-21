@@ -2,12 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Bot, Building2, ChevronDown, ChevronRight, Download, LayoutGrid, Loader2, LogOut, Plus, Search, Shield, UserRound, Wrench } from 'lucide-react';
 import type { AppView, StudioConsoleTab } from '../hooks/useStudioRouter';
 import { usePWAInstall } from '../pwa';
-import type { ToolItem, ToolLifecycleStatus, UserActor, WorkspaceDTO } from '../types';
+import type { ToolItem, ToolLifecycleStatus, UserActor } from '../types';
 import { AppCapabilityBadges } from './AppCapabilityBadges';
 import { BrandMark } from './BrandMark';
 import { Magnet, SpringTabs } from './motion';
 import { useToast } from './Toast';
-import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 
 export interface StudioHeaderDetailContext {
   tool: ToolItem;
@@ -18,12 +17,7 @@ export interface StudioHeaderDetailContext {
 interface StudioHeaderProps {
   view: AppView;
   user: UserActor | null;
-  workspaces: WorkspaceDTO[];
-  activeWorkspace: WorkspaceDTO | null;
   detailContext?: StudioHeaderDetailContext | null;
-  onSelectWorkspace: (workspaceId: string) => void;
-  onWorkspaceCreated: (workspace: WorkspaceDTO) => void | Promise<void>;
-  onOpenWorkspaceSettings: () => void;
   onOpenConsoleTab?: (tab: StudioConsoleTab) => void;
   onNavigate: (view: AppView) => void;
   onOpenCmd: () => void;
@@ -37,12 +31,7 @@ interface StudioHeaderProps {
 export const StudioHeader: React.FC<StudioHeaderProps> = ({
   view,
   user,
-  workspaces,
-  activeWorkspace,
   detailContext,
-  onSelectWorkspace,
-  onWorkspaceCreated,
-  onOpenWorkspaceSettings,
   onOpenConsoleTab,
   onNavigate,
   onOpenCmd,
@@ -122,14 +111,21 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
               <ChevronRight className="hidden h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)] sm:block" />
 
               {detailTool.workspace_name ? (
-                <button
-                  type="button"
-                  onClick={detailContext.onOpenWorkspace || detailContext.onBack}
-                  className="t-sm hidden shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)] md:inline-flex"
-                >
-                  <Building2 className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
-                  <span className="max-w-[140px] truncate">{detailTool.workspace_name}</span>
-                </button>
+                detailContext.onOpenWorkspace ? (
+                  <button
+                    type="button"
+                    onClick={detailContext.onOpenWorkspace}
+                    className="t-sm hidden shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)] md:inline-flex"
+                  >
+                    <Building2 className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
+                    <span className="max-w-[140px] truncate">{detailTool.workspace_name}</span>
+                  </button>
+                ) : (
+                  <span className="t-sm hidden shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[var(--ink-secondary)] md:inline-flex">
+                    <Building2 className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
+                    <span className="max-w-[140px] truncate">{detailTool.workspace_name}</span>
+                  </span>
+                )
               ) : (
                 <button
                   type="button"
@@ -182,19 +178,6 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
                   <BrandMark size={26} showWordmark />
                 </button>
               </Magnet>
-
-              {isLoggedIn && (
-                <div className="min-w-0">
-                  <WorkspaceSwitcher
-                    compact
-                    workspaces={workspaces}
-                    activeWorkspace={activeWorkspace}
-                    onSelect={onSelectWorkspace}
-                    onCreated={onWorkspaceCreated}
-                    onOpenSettings={onOpenWorkspaceSettings}
-                  />
-                </div>
-              )}
 
               <nav className="hidden md:flex items-center gap-2">
                 <SpringTabs
@@ -346,11 +329,6 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
                         <span className="rounded-md bg-[var(--bg-subtle)] px-2 py-0.5">
                           {user.is_admin ? '管理员' : '开发者'}
                         </span>
-                        {activeWorkspace && (
-                          <span className="max-w-full truncate rounded-md bg-[var(--accent-soft)] px-2 py-0.5 text-[var(--accent)]">
-                            {activeWorkspace.name}
-                          </span>
-                        )}
                       </div>
                     </div>
 

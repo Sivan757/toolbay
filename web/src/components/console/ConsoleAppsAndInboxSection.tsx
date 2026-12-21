@@ -1,5 +1,5 @@
 import React, { Suspense } from 'react';
-import { AlertTriangle, BarChart3, Bell, Bot, Building2, Check, Database, GitBranch, Lock, MessageSquare, Plus, Settings } from 'lucide-react';
+import { AlertTriangle, BarChart3, Bell, Bot, Building2, Check, Database, GitBranch, Lock, MessageSquare, Plus, Settings, Terminal } from 'lucide-react';
 import { buildToolURL } from '../../api';
 import { FEEDBACK_KIND_META, formatFeedbackTime } from '../../feedbackHelpers';
 import { SpringTabs } from '../motion';
@@ -90,7 +90,7 @@ export const ConsoleAppsAndInboxSection: React.FC<{ ctrl: CreatorConsoleViewCont
                             <span className="t-sm t-mono t-num rounded-md bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[var(--ink-secondary)]">
                               v{tool.active_version}
                             </span>
-                            {tool.workspace_name && (
+                            {(showAllWorkspacesTools || !activeWorkspace) && tool.workspace_name && (
                               <span className="t-sm inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[var(--ink-secondary)]">
                                 <Building2 className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
                                 {tool.workspace_name}
@@ -210,6 +210,13 @@ export const ConsoleAppsAndInboxSection: React.FC<{ ctrl: CreatorConsoleViewCont
                           className="t-sm inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
                         >
                           <Bell className="h-3.5 w-3.5" /> 通知
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onOpenTool(tool.slug, 'jobs')}
+                          className="t-sm inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
+                        >
+                          <Terminal className="h-3.5 w-3.5" /> 定时
                         </button>
                         <button
                           type="button"

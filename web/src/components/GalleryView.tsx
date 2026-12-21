@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { ArrowUpRight, Building2, GitFork, Lock, Search } from 'lucide-react';
 import { buildToolURL } from '../api';
 import type { WorkspaceTab } from '../feedbackHelpers';
@@ -18,10 +18,6 @@ interface GalleryViewProps {
   config: PublicConfig | null;
   tools: ToolItem[];
   loading: boolean;
-  isLoggedIn: boolean;
-  activeWorkspaceName?: string;
-  scope: 'all' | 'workspace' | 'mine';
-  onScopeChange: (scope: 'all' | 'workspace' | 'mine') => void;
   onOpenToolDetail: (
     slug: string,
     tab?: WorkspaceTab,
@@ -35,20 +31,12 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
   config,
   tools,
   loading,
-  isLoggedIn,
-  activeWorkspaceName,
-  scope,
-  onScopeChange,
   onOpenToolDetail,
   onRemixTool,
   onPrefetchWorkspace,
 }) => {
   const [categoryFilter, setCategoryFilter] = useState('全部');
   const [search, setSearch] = useState('');
-
-  useEffect(() => {
-    setCategoryFilter('全部');
-  }, [scope]);
 
   const categories = useMemo(() => getOrderedFilterCategories(tools), [tools]);
 
@@ -83,23 +71,6 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            {isLoggedIn && (
-              <SpringTabs
-                layoutId="gallery-scope"
-                size="sm"
-                value={scope}
-                onChange={onScopeChange}
-                options={[
-                  { value: 'all', label: '全部广场' },
-                  {
-                    value: 'workspace',
-                    label: activeWorkspaceName ? `当前空间 · ${activeWorkspaceName}` : '当前空间',
-                  },
-                  { value: 'mine', label: '我管理的' },
-                ]}
-              />
-            )}
-
             {categories.length > 1 && (
               <div className="max-w-full overflow-x-auto no-scrollbar">
                 <SpringTabs
@@ -142,13 +113,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
           </div>
         ) : filteredTools.length === 0 ? (
           <div className="mt-10 rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-20 text-center">
-            <p className="t-heading">
-              {scope === 'workspace'
-                ? `空间「${activeWorkspaceName || '当前空间'}」暂无匹配的微应用`
-                : scope === 'mine'
-                  ? '你还没有可管理的微应用'
-                  : '还没有符合条件的微应用'}
-            </p>
+            <p className="t-heading">还没有符合条件的微应用</p>
             <p className="t-body mt-1.5 text-[var(--ink-secondary)]">
               直接将 .html 文件拖到页面任意位置，即可立刻生成可分享的在线工具。
             </p>
@@ -234,7 +199,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                       >
                         {categoryLabel}
                       </span>
-                      {tool.workspace_name && scope !== 'workspace' && (
+                      {tool.workspace_name && (
                         <span className="t-sm inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[var(--ink-secondary)]">
                           <Building2 className="h-3 w-3 text-[var(--ink-muted)]" />
                           {tool.workspace_name}

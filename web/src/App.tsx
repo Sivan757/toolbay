@@ -178,16 +178,11 @@ function StudioShell() {
     });
   }, [router.view, router.selectedSlug, session.tools]);
 
-  const handleScopeChange = async (nextScope: 'all' | 'workspace' | 'mine') => {
-    session.setScope(nextScope);
-    await session.refresh(nextScope);
-  };
-
   const handleLogout = async () => {
     session.clearAuth();
     router.navigateToView('gallery');
     notify('已退出登录', 'info');
-    await session.refresh('all');
+    await session.refresh();
   };
 
   const handlePrefetch = (target: 'console' | 'mcp' | 'cmd' | 'auth' | 'publish') => {
@@ -204,11 +199,11 @@ function StudioShell() {
         <OIDCCallbackView
           onSuccess={(returnTo) => {
             router.navigateToPath(returnTo);
-            void session.refresh('all');
+            void session.refresh();
           }}
           onBackHome={() => {
             router.navigateToPath('/');
-            void session.refresh('all');
+            void session.refresh();
           }}
           onOpenAuth={() => setAuthModalMode('login')}
         />
@@ -249,7 +244,7 @@ function StudioShell() {
               onSuccess={() => {
                 setAuthModalMode(null);
                 setInitialInviteCode('');
-                void session.refresh('all');
+                void session.refresh();
               }}
             />
           </Suspense>
@@ -263,29 +258,26 @@ function StudioShell() {
       <StudioHeader
         view={router.view}
         user={session.user}
-        workspaces={session.workspaces}
-        activeWorkspace={session.activeWorkspace}
         detailContext={
           router.view === 'detail' && detailTool
             ? {
                 tool: detailTool,
                 onBack: () => {
                   router.navigateToView(router.detailReturnView);
-                  void session.refresh(session.scope);
+                  void session.refresh();
                 },
-                onOpenWorkspace: isLoggedIn
-                  ? () => {
-                      router.openConsoleTab('apps');
-                    }
-                  : undefined,
+                onOpenWorkspace:
+                  isLoggedIn &&
+                  detailTool.workspace_id &&
+                  session.workspaces.some((w) => w.id === detailTool.workspace_id)
+                    ? () => {
+                        session.setActiveWorkspaceId(detailTool.workspace_id!);
+                        router.openConsoleTab('apps');
+                      }
+                    : undefined,
               }
             : null
         }
-        onSelectWorkspace={session.setActiveWorkspaceId}
-        onWorkspaceCreated={async () => {
-          await session.refreshWorkspaces();
-        }}
-        onOpenWorkspaceSettings={() => openConsoleTab('workspace_settings')}
         onOpenConsoleTab={openConsoleTab}
         onNavigate={router.navigateToView}
         onOpenCmd={() => setCmdOpen(true)}
@@ -304,10 +296,6 @@ function StudioShell() {
           config={session.config}
           tools={session.tools}
           loading={session.loading}
-          isLoggedIn={isLoggedIn}
-          activeWorkspaceName={session.activeWorkspace?.name}
-          scope={session.scope}
-          onScopeChange={(s) => void handleScopeChange(s)}
           onOpenToolDetail={router.openToolDetail}
           onRemixTool={(sourceSlug) => {
             if (!isLoggedIn) {
@@ -331,7 +319,12 @@ function StudioShell() {
               isAdmin={isAdmin}
               workspaces={session.workspaces}
               activeWorkspace={session.activeWorkspace}
-              onSelectWorkspace={session.setActiveWorkspaceId}
+              onSelectWorkspace={(wsId) => {
+              session.setActiveWorkspaceId(wsId);
+              if (router.view !== 'console') {
+                router.openConsoleTab('apps');
+              }
+            }}
               onRefreshWorkspaces={session.refreshWorkspaces}
               initialTab={router.consoleTab}
               onTabChange={router.syncConsoleTab}
@@ -396,7 +389,7 @@ function StudioShell() {
             onTabChange={(nextTab) => router.syncDetailTab(router.selectedSlug, nextTab)}
             onBack={() => {
               router.navigateToView(router.detailReturnView);
-              void session.refresh(session.scope);
+              void session.refresh();
             }}
             onOpenPublishModal={(t) => {
               setDroppedFile(null);
@@ -406,7 +399,7 @@ function StudioShell() {
             onOpenConsoleConnections={() => openConsoleTab('connections')}
             onDeleted={() => {
               router.navigateToView(router.detailReturnView);
-              void session.refresh(session.scope);
+              void session.refresh();
             }}
           />
         </Suspense>
@@ -437,7 +430,12 @@ function StudioShell() {
             onSelectTool={(slug, tab = 'preview') =>
               router.openToolDetail(slug, tab, router.view === 'console' ? 'console' : 'gallery')
             }
-            onSelectWorkspace={session.setActiveWorkspaceId}
+            onSelectWorkspace={(wsId) => {
+              session.setActiveWorkspaceId(wsId);
+              if (router.view !== 'console') {
+                router.openConsoleTab('apps');
+              }
+            }}
             onOpenConsoleTab={openConsoleTab}
             onOpenPublish={() => {
               setDroppedFile(null);
@@ -464,7 +462,7 @@ function StudioShell() {
             onSuccess={() => {
               setAuthModalMode(null);
               setInitialInviteCode('');
-              void session.refresh(session.scope);
+              void session.refresh();
               if (pendingAuthRemixSlug) {
                 openRemixModal(pendingAuthRemixSlug);
                 setPendingAuthRemixSlug('');
@@ -497,7 +495,7 @@ function StudioShell() {
                 'preview',
                 router.view === 'console' ? 'console' : 'gallery'
               );
-              void session.refresh(session.scope);
+              void session.refresh();
             }}
           />
         </Suspense>
@@ -523,7 +521,7 @@ function StudioShell() {
             onSuccess={(tool) => {
               setRemixSourceSlug('');
               router.openToolDetail(tool.slug, 'preview', 'gallery');
-              void session.refresh(session.scope);
+              void session.refresh();
             }}
           />
         </Suspense>

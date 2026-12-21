@@ -1,5 +1,6 @@
 import React from 'react';
 import { ChevronDown, ChevronRight, Eye, EyeOff, HelpCircle, Loader2, Plus, X } from 'lucide-react';
+import { ModalDialog } from '../ModalDialog';
 import type { ConnectionProviderType, ConnectionScope } from '../../types';
 import type { ConnectionsPanelController } from './useConnectionsPanelController';
 
@@ -8,34 +9,37 @@ export const ConnectionFormModal: React.FC<{ ctrl: ConnectionsPanelController }>
   return (
     <>
       {/* Create / Edit Connection Modal */}
-      {modalOpen && (
-        <div
-          onClick={() => setModalOpen(false)}
-          className="tb-animate-fade-in fixed inset-0 z-[90] flex items-center justify-center bg-black/35 p-4 backdrop-blur-[2px]"
+      <ModalDialog
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        lightDismiss={false}
+        preventClose={saving}
+        ariaLabelledBy="conn-form-modal-title"
+        className="w-full max-w-xl"
+      >
+        <form
+          onSubmit={handleSubmit}
+          className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6"
         >
-          <form
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={handleSubmit}
-            className="tb-animate-dialog-in max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-2xl sm:p-6"
-          >
-            <div className="flex items-start justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
-              <div>
-                <h3 className="t-heading">
-                  {editing ? `编辑通知通道：${editing.name}` : '新建通知通道'}
-                </h3>
-                <p className="t-sm mt-1 text-[var(--ink-secondary)]">
-                  地址与密钥加密保存，列表仅显示隐藏后的摘要
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                aria-label="关闭"
-                className="rounded-lg p-1 text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
-              >
-                <X className="h-4 w-4" />
-              </button>
+          <div className="flex items-start justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
+            <div>
+              <h3 id="conn-form-modal-title" className="t-heading">
+                {editing ? `编辑通知通道：${editing.name}` : '新建通知通道'}
+              </h3>
+              <p className="t-sm mt-1 text-[var(--ink-secondary)]">
+                地址与密钥加密保存，列表仅显示隐藏后的摘要
+              </p>
             </div>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => setModalOpen(false)}
+              aria-label="关闭"
+              className="rounded-lg p-1 text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)] disabled:opacity-50"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
 
             <div className="mt-4 space-y-4">
               {!editing && (
@@ -413,8 +417,7 @@ export const ConnectionFormModal: React.FC<{ ctrl: ConnectionsPanelController }>
               </button>
             </div>
           </form>
-        </div>
-      )}
+      </ModalDialog>
     </>
   );
 };

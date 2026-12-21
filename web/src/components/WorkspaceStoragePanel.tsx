@@ -10,7 +10,6 @@ import {
   HardDrive,
   Image as ImageIcon,
   KeyRound,
-  Layers,
   Lock,
   Plus,
   RefreshCw,
@@ -107,7 +106,7 @@ export const WorkspaceStoragePanel: React.FC<WorkspaceStoragePanelProps> = ({
     return (
       <div className="mt-6 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-10 text-center">
         <p className="t-heading">尚未选择空间</p>
-        <p className="t-body mt-2 text-[var(--ink-secondary)]">请先在顶部切换器中选择工作空间。</p>
+        <p className="t-body mt-2 text-[var(--ink-secondary)]">请先在上方空间切换器中选择工作空间。</p>
       </div>
     );
   }
@@ -171,9 +170,6 @@ export const WorkspaceStoragePanel: React.FC<WorkspaceStoragePanelProps> = ({
       {/* Compact quick actions bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="t-sm text-[var(--ink-secondary)]">
-            空间 <strong className="font-medium text-[var(--ink-primary)]">{data.workspace_name}</strong>
-          </span>
           <span className="t-sm t-mono rounded-md bg-[var(--bg-subtle)] px-2 py-0.5 text-[var(--ink-muted)]">
             {data.workspace_slug}
           </span>
@@ -193,20 +189,6 @@ export const WorkspaceStoragePanel: React.FC<WorkspaceStoragePanelProps> = ({
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
             刷新
-          </button>
-          <button
-            type="button"
-            onClick={() => onSwitchConsoleTab('apps')}
-            className="t-sm inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
-          >
-            <Layers className="h-3.5 w-3.5" /> 应用列表
-          </button>
-          <button
-            type="button"
-            onClick={() => onSwitchConsoleTab('tokens')}
-            className="t-sm inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
-          >
-            <KeyRound className="h-3.5 w-3.5" /> 管理令牌
           </button>
         </div>
       </div>

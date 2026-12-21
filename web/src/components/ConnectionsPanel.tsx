@@ -9,7 +9,7 @@ import { ConnectionFormModal } from './connections/ConnectionFormModal';
 
 export const ConnectionsPanel: React.FC<ConnectionsPanelProps> = (props) => {
   const ctrl = useConnectionsPanelController(props);
-  const { mode, activeWorkspace, connections, loading, error, scopeFilter, setScopeFilter, testingId, testResultMap, togglingId, deleteTarget, setDeleteTarget, deleting, workspaceNameMap, loadConnections, filteredConnections, openCreateModal, openEditModal, handleTest, handleToggleEnabled, handleDelete } = ctrl;
+  const { mode, connections, loading, error, scopeFilter, setScopeFilter, testingId, testResultMap, togglingId, deleteTarget, setDeleteTarget, deleting, workspaceNameMap, loadConnections, filteredConnections, openCreateModal, openEditModal, handleTest, handleToggleEnabled, handleDelete } = ctrl;
   return (
     <div className={mode === 'console' ? 'mt-6 space-y-6' : 'space-y-6'}>
       <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6">
@@ -76,12 +76,6 @@ export const ConnectionsPanel: React.FC<ConnectionsPanelProps> = (props) => {
                 ]}
               />
             </div>
-
-            {activeWorkspace && (
-              <span className="t-sm text-[var(--ink-muted)]">
-                当前空间：<strong className="font-medium text-[var(--ink-primary)]">{activeWorkspace.name}</strong>
-              </span>
-            )}
           </div>
         )}
 

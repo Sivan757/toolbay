@@ -208,7 +208,7 @@ export const WorkspaceSettingsView: React.FC<WorkspaceSettingsViewProps> = ({
       <div className="mt-6 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8 text-center">
         <p className="t-heading">尚未选择工作空间</p>
         <p className="t-body mt-2 text-[var(--ink-secondary)]">
-          请先在顶部工作空间切换器中选择或创建一个工作空间。
+          请先在上方空间切换器中选择或创建一个工作空间。
         </p>
       </div>
     );
@@ -385,7 +385,7 @@ export const WorkspaceSettingsView: React.FC<WorkspaceSettingsViewProps> = ({
 
         {workspace.kind === 'personal' && (
           <div className="t-sm mt-4 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-3 text-[var(--ink-secondary)]">
-            个人空间为你的专属默认空间，如需邀请同事协作开发与共享通知通道，请在顶部切换器中新建「团队工作空间」。
+            个人空间为你的专属默认空间，如需邀请同事协作开发与共享通知通道，可在上方空间切换器中新建「团队工作空间」。
           </div>
         )}
 

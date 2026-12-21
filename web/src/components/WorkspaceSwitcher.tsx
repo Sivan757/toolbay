@@ -1,5 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   Building2,
   Check,
@@ -14,6 +13,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import type { WorkspaceDTO, WorkspaceRole } from '../types';
+import { ModalDialog } from './ModalDialog';
 import { useToast } from './Toast';
 
 interface WorkspaceSwitcherProps {
@@ -68,6 +68,8 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
   align = 'left',
 }) => {
   const { notify } = useToast();
+  const panelId = useId();
+  const createTitleId = useId();
   const [open, setOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [name, setName] = useState('');
@@ -149,9 +151,6 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
   };
 
   const displayWorkspace = activeWorkspace || workspaces[0] || null;
-  const activeRoleLabel = displayWorkspace?.my_role
-    ? WORKSPACE_ROLE_LABELS[displayWorkspace.my_role]
-    : '';
 
   const renderWorkspaceItem = (ws: WorkspaceDTO) => {
     const isActive = displayWorkspace?.id === ws.id;
@@ -197,14 +196,14 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
           type="button"
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
-          aria-haspopup="listbox"
+          aria-controls={panelId}
           title={
             displayWorkspace
               ? `当前工作空间：${displayWorkspace.name} (${displayWorkspace.slug})`
               : '选择工作空间'
           }
           className={`inline-flex max-w-full items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-left transition-colors ease-studio hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]/60 ${
-            compact ? 'px-2.5 py-1.5' : 'px-3 py-2'
+            compact ? 'px-2.5 py-1.5' : 'px-3 py-1.5'
           }`}
         >
           <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-[var(--bg-canvas)]">
@@ -227,7 +226,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
                 ? '官方'
                 : displayWorkspace.kind === 'personal'
                   ? '个人'
-                  : activeRoleLabel || '团队'}
+                  : '团队'}
             </span>
           )}
           <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
@@ -235,6 +234,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
 
         {open && (
           <div
+            id={panelId}
             className={`tb-animate-slide-up absolute top-full z-40 mt-2 w-[280px] max-w-[calc(100vw-2rem)] rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2 shadow-xl ${
               align === 'right' ? 'right-0' : 'left-0'
             }`}
@@ -295,119 +295,115 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
         )}
       </div>
 
-      {createOpen &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            onClick={() => setCreateOpen(false)}
-            className="tb-animate-fade-in fixed inset-0 z-[95] flex items-center justify-center bg-black/35 p-4 backdrop-blur-[2px]"
-          >
-            <form
-              onClick={(e) => e.stopPropagation()}
-              onSubmit={handleCreate}
-              className="tb-animate-dialog-in w-full max-w-md rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 shadow-2xl"
+      <ModalDialog
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        lightDismiss={false}
+        preventClose={submitting}
+        ariaLabelledBy={createTitleId}
+        className="w-full max-w-md"
+      >
+        <form onSubmit={handleCreate} className="min-h-0 flex-1 overflow-y-auto p-6">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 id={createTitleId} className="t-heading">新建团队工作空间</h2>
+              <p className="t-sm mt-1 text-[var(--ink-secondary)]">
+                与团队成员协作发布微应用，并共享工作空间级通知通道
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => setCreateOpen(false)}
+              aria-label="关闭"
+              className="rounded-lg p-1 text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)] disabled:opacity-50"
             >
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <h2 className="t-heading">新建团队工作空间</h2>
-                  <p className="t-sm mt-1 text-[var(--ink-secondary)]">
-                    与团队成员协作发布微应用，并共享工作空间级通知通道
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setCreateOpen(false)}
-                  aria-label="关闭"
-                  className="rounded-lg p-1 text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
-                >
-                  <X className="h-4 w-4" />
-                </button>
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="mt-5 space-y-4">
+            <div>
+              <label className="t-sm mb-1.5 block font-medium text-[var(--ink-primary)]">
+                空间名称
+              </label>
+              <input
+                required
+                value={name}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setName(val);
+                  if (!slugTouched) {
+                    const auto = slugifyWorkspace(val);
+                    if (auto) setSlug(auto);
+                  }
+                }}
+                placeholder="例如：产品研发组"
+                className="t-body w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:bg-[var(--bg-surface)] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="t-sm mb-1.5 block font-medium text-[var(--ink-primary)]">
+                空间标识（Slug）
+              </label>
+              <input
+                required
+                value={slug}
+                onChange={(e) => {
+                  setSlugTouched(true);
+                  setSlug(e.target.value.toLowerCase());
+                }}
+                placeholder="例如：product-team"
+                pattern="^[a-z0-9][a-z0-9-]{1,63}$"
+                spellCheck={false}
+                className="t-body t-mono w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:bg-[var(--bg-surface)] focus:outline-none"
+              />
+              <p className="t-sm mt-1 text-[var(--ink-muted)]">
+                2-64 位小写字母、数字或连字符，创建后用于 CLI `--workspace` 定位
+              </p>
+            </div>
+
+            <div>
+              <label className="t-sm mb-1.5 block font-medium text-[var(--ink-primary)]">
+                空间简介（可选）
+              </label>
+              <textarea
+                rows={2}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="说明这个团队空间承载的业务或协作范围"
+                className="t-body w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:bg-[var(--bg-surface)] focus:outline-none"
+              />
+            </div>
+
+            {formError && (
+              <div className="t-sm rounded-xl border border-[var(--danger)]/30 bg-[var(--danger)]/5 px-3 py-2 text-[var(--danger)]">
+                {formError}
               </div>
+            )}
+          </div>
 
-              <div className="mt-5 space-y-4">
-                <div>
-                  <label className="t-sm mb-1.5 block font-medium text-[var(--ink-primary)]">
-                    空间名称
-                  </label>
-                  <input
-                    required
-                    value={name}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setName(val);
-                      if (!slugTouched) {
-                        const auto = slugifyWorkspace(val);
-                        if (auto) setSlug(auto);
-                      }
-                    }}
-                    placeholder="例如：产品研发组"
-                    className="t-body w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:bg-[var(--bg-surface)] focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="t-sm mb-1.5 block font-medium text-[var(--ink-primary)]">
-                    空间标识（Slug）
-                  </label>
-                  <input
-                    required
-                    value={slug}
-                    onChange={(e) => {
-                      setSlugTouched(true);
-                      setSlug(e.target.value.toLowerCase());
-                    }}
-                    placeholder="例如：product-team"
-                    pattern="^[a-z0-9][a-z0-9-]{1,63}$"
-                    spellCheck={false}
-                    className="t-body t-mono w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:bg-[var(--bg-surface)] focus:outline-none"
-                  />
-                  <p className="t-sm mt-1 text-[var(--ink-muted)]">
-                    2-64 位小写字母、数字或连字符，创建后用于 CLI `--workspace` 定位
-                  </p>
-                </div>
-
-                <div>
-                  <label className="t-sm mb-1.5 block font-medium text-[var(--ink-primary)]">
-                    空间简介（可选）
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    placeholder="说明这个团队空间承载的业务或协作范围"
-                    className="t-body w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:bg-[var(--bg-surface)] focus:outline-none"
-                  />
-                </div>
-
-                {formError && (
-                  <div className="t-sm rounded-xl border border-[var(--danger)]/30 bg-[var(--danger)]/5 px-3 py-2 text-[var(--danger)]">
-                    {formError}
-                  </div>
-                )}
-              </div>
-
-              <div className="mt-6 flex items-center justify-end gap-2.5">
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => setCreateOpen(false)}
-                  className="t-sm rounded-lg border border-[var(--border-hairline)] px-4 py-2 font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]"
-                >
-                  取消
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="t-sm inline-flex items-center gap-1.5 rounded-lg bg-[var(--ink-primary)] px-4 py-2 font-medium text-white transition-opacity ease-studio hover:opacity-90 disabled:opacity-50"
-                >
-                  {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-                  <span>{submitting ? '创建中...' : '创建工作空间'}</span>
-                </button>
-              </div>
-            </form>
-          </div>,
-          document.body
-        )}
+          <div className="mt-6 flex items-center justify-end gap-2.5">
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => setCreateOpen(false)}
+              className="t-sm rounded-lg border border-[var(--border-hairline)] px-4 py-2 font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] disabled:opacity-50"
+            >
+              取消
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="t-sm inline-flex items-center gap-1.5 rounded-lg bg-[var(--ink-primary)] px-4 py-2 font-medium text-white transition-opacity ease-studio hover:opacity-90 disabled:opacity-50"
+            >
+              {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
+              <span>{submitting ? '创建中...' : '创建工作空间'}</span>
+            </button>
+          </div>
+        </form>
+      </ModalDialog>
     </>
   );
 };

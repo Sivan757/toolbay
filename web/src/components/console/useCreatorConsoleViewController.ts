@@ -62,6 +62,14 @@ export function useCreatorConsoleViewController({
     [onTabChange]
   );
 
+  const handleSelectWorkspace = useCallback(
+    (workspaceId: string) => {
+      setShowAllWorkspacesTools(false);
+      onSelectWorkspace(workspaceId);
+    },
+    [onSelectWorkspace]
+  );
+
   const targetWorkspaceId = !showAllWorkspacesTools && activeWorkspace?.id ? activeWorkspace.id : undefined;
 
   const loadOverview = useCallback(async () => {
@@ -153,6 +161,7 @@ export function useCreatorConsoleViewController({
     workspaces,
     activeWorkspace,
     onSelectWorkspace,
+    handleSelectWorkspace,
     onRefreshWorkspaces,
     initialTab,
     onTabChange,
