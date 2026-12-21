@@ -4,6 +4,7 @@ import { buildToolURL } from '../api';
 import type { WorkspaceTab } from '../feedbackHelpers';
 import type { PublicConfig, ToolItem } from '../types';
 import { BrandMark } from './BrandMark';
+import { AppCapabilityBadges } from './AppCapabilityBadges';
 import { AmbientDotGrid, BlurText, SpotlightCard, SpringTabs } from './motion';
 import { ToolThumbnail } from './ToolThumbnail';
 
@@ -226,34 +227,34 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                     </div>
 
                     <p className="t-body mt-1.5 line-clamp-2 text-[var(--ink-secondary)]">
-                      {tool.description || '独立运行在安全沙箱中的单页微应用'}
+                      {tool.description || '打开即可使用的轻量在线微应用'}
                     </p>
 
                     <div className="mt-3 flex flex-wrap items-center gap-1.5">
                       {tool.pinned && (
-                        <span className="inline-flex items-center rounded-md bg-[var(--amber-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--warn)]">
+                        <span className="t-sm inline-flex items-center rounded-md bg-[var(--amber-soft)] px-2 py-0.5 font-semibold text-[var(--warn)]">
                           置顶
                         </span>
                       )}
                       <span
-                        className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ${getCategoryPillClass(categoryLabel)}`}
+                        className={`t-sm inline-flex items-center rounded-md px-2 py-0.5 font-semibold ${getCategoryPillClass(categoryLabel)}`}
                       >
                         {categoryLabel}
                       </span>
                       {tool.workspace_name && scope !== 'workspace' && (
-                        <span className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[11px] text-[var(--ink-secondary)]">
+                        <span className="t-sm inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[var(--ink-secondary)]">
                           <Building2 className="h-3 w-3 text-[var(--ink-muted)]" />
                           {tool.workspace_name}
                         </span>
                       )}
                       {canRemix && (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]">
+                        <span className="t-sm inline-flex items-center gap-1 rounded-md bg-[var(--accent-soft)] px-2 py-0.5 font-medium text-[var(--accent)]">
                           可复刻
                         </span>
                       )}
                       {lifecycleLabel && (
                         <span
-                          className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                          className={`t-sm inline-flex items-center rounded-md px-2 py-0.5 font-semibold ${
                             tool.lifecycle_status === 'sunsetting'
                               ? 'bg-[var(--amber-soft)] text-[var(--warn)]'
                               : tool.lifecycle_status === 'offline'
@@ -265,10 +266,11 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                         </span>
                       )}
                       {tool.visibility === 'private' && (
-                        <span className="inline-flex items-center rounded-md bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-secondary)]">
+                        <span className="t-sm inline-flex items-center rounded-md bg-[var(--bg-subtle)] px-2 py-0.5 font-medium text-[var(--ink-secondary)]">
                           仅直链
                         </span>
                       )}
+                      <AppCapabilityBadges tool={tool} max={2} includeRemix={false} />
                     </div>
 
                     <div className="t-sm t-num mt-auto flex items-center justify-between gap-2 pt-3.5 text-[var(--ink-muted)]">

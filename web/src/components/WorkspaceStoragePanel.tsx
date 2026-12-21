@@ -38,6 +38,19 @@ function formatBytes(bytes: number): string {
   return `${(mb / 1024).toFixed(2)} GB`;
 }
 
+const SCOPE_LABELS: Record<string, string> = {
+  deploy: '发布',
+  read: '读取',
+  'data:read': '读数据',
+  'data:write': '写数据',
+  'analytics:read': '统计',
+};
+
+function formatTokenScopes(scopes: string[]): string {
+  if (!scopes || scopes.length === 0) return '全部权限';
+  return scopes.map((s) => SCOPE_LABELS[s] || s).join(' · ');
+}
+
 function percentOf(used: number, max: number): number {
   if (max <= 0) return 0;
   return Math.min(100, Math.round((used / max) * 100));
@@ -144,7 +157,11 @@ export const WorkspaceStoragePanel: React.FC<WorkspaceStoragePanelProps> = ({
   const dataBytes = totals.kv_bytes + totals.rows_bytes;
   const mediaBytes = totals.blob_bytes + totals.thumbnail_bytes;
   const maxTools = quotas.max_tools > 0 ? quotas.max_tools : 0;
-  const toolRatio = quotas.is_unlimited || maxTools <= 0 ? 0 : percentOf(totals.tool_count, maxTools);
+  const toolsUnlimited = quotas.is_unlimited || maxTools <= 0;
+  const toolRatio = toolsUnlimited ? 0 : percentOf(totals.tool_count, maxTools);
+  const maxVersions = quotas.max_versions > 0 ? quotas.max_versions : 0;
+  const highestVersionCount = apps.reduce((m, app) => Math.max(m, app.version_count), 0);
+  const versionRatio = maxVersions > 0 ? percentOf(highestVersionCount, maxVersions) : 0;
   const cliSnippet = `toolbay ls --workspace ${data.workspace_slug}`;
   const sdkSnippet = `await ToolBay.kv.set('config', { ready: true });`;
   const hasBindings = bindings.api_tokens.length > 0 || bindings.notify_rules.length > 0;
@@ -209,34 +226,32 @@ export const WorkspaceStoragePanel: React.FC<WorkspaceStoragePanelProps> = ({
 
         <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
           <div className="flex items-center justify-between text-[var(--ink-secondary)]">
-            <span className="t-sm font-medium">应用包 CAS</span>
+            <span className="t-sm font-medium">应用包</span>
             <Box className="h-4 w-4 text-[var(--accent)]" />
           </div>
           <div className="t-display t-num mt-2">{formatBytes(totals.cas_bytes)}</div>
-          <p className="t-sm t-num mt-2 text-[var(--ink-muted)]">
-            按内容去重存储
-          </p>
+          <p className="t-sm mt-2 text-[var(--ink-muted)]">相同文件自动共享</p>
         </div>
 
         <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
           <div className="flex items-center justify-between text-[var(--ink-secondary)]">
-            <span className="t-sm font-medium">KV 与数据表</span>
+            <span className="t-sm font-medium">应用数据</span>
             <Database className="h-4 w-4 text-[var(--mint)]" />
           </div>
           <div className="t-display t-num mt-2">{formatBytes(dataBytes)}</div>
           <p className="t-sm t-num mt-2 text-[var(--ink-muted)]">
-            {totals.row_count.toLocaleString()} 行 · {totals.kv_count} 键
+            {totals.row_count.toLocaleString()} 条记录 · {totals.kv_count} 项配置
           </p>
         </div>
 
         <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
           <div className="flex items-center justify-between text-[var(--ink-secondary)]">
-            <span className="t-sm font-medium">缩略图 / Blob</span>
+            <span className="t-sm font-medium">附件与预览图</span>
             <ImageIcon className="h-4 w-4 text-[var(--coral)]" />
           </div>
           <div className="t-display t-num mt-2">{formatBytes(mediaBytes)}</div>
           <p className="t-sm t-num mt-2 text-[var(--ink-muted)]">
-            附件 {totals.blob_count} · 缩略图 {formatBytes(totals.thumbnail_bytes)}
+            {totals.blob_count} 个附件 · 预览图 {formatBytes(totals.thumbnail_bytes)}
           </p>
         </div>
       </section>
@@ -249,53 +264,49 @@ export const WorkspaceStoragePanel: React.FC<WorkspaceStoragePanelProps> = ({
           <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="t-heading">配额</h2>
-              <span className="t-sm text-[var(--ink-muted)]">
-                超限时仅暂停写入，读取仍正常
-              </span>
+              <span className="t-sm text-[var(--ink-muted)]">达到上限时仅暂停新增写入，浏览与读取不受影响</span>
             </div>
-
             <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
               <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
                 <div className="t-sm flex items-center justify-between text-[var(--ink-secondary)]">
                   <span>应用数</span>
                   <span className="t-num font-medium text-[var(--ink-primary)]">
-                    {quotas.is_unlimited || maxTools <= 0
-                      ? `${totals.tool_count} / 不限`
-                      : `${totals.tool_count} / ${maxTools}`}
+                    {toolsUnlimited ? `${totals.tool_count} / 不限` : `${totals.tool_count} / ${maxTools}`}
                   </span>
                 </div>
                 <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-[var(--border-hairline)]">
-                  <div
-                    className={`h-full rounded-full transition-all ${
-                      quotas.tools_limit_reached ? 'bg-[var(--coral)]' : 'bg-[var(--accent)]'
-                    }`}
-                    style={{ width: quotas.is_unlimited || maxTools <= 0 ? '18%' : `${Math.max(4, toolRatio)}%` }}
-                  />
+                  {!toolsUnlimited && (
+                    <div
+                      className={`h-full rounded-full transition-all ${quotas.tools_limit_reached ? 'bg-[var(--coral)]' : 'bg-[var(--accent)]'}`}
+                      style={{ width: `${toolRatio > 0 ? Math.max(4, toolRatio) : 0}%` }}
+                    />
+                  )}
                 </div>
               </div>
-
               <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
                 <div className="t-sm flex items-center justify-between text-[var(--ink-secondary)]">
                   <span>版本上限</span>
                   <span className="t-num font-medium text-[var(--ink-primary)]">
-                    {quotas.max_versions > 0 ? `${quotas.max_versions} 版 / 应用` : '不限'}
+                    {maxVersions > 0 ? `${maxVersions} 版 / 应用` : '不限'}
                   </span>
                 </div>
                 <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-[var(--border-hairline)]">
-                  <div className="h-full w-1/3 rounded-full bg-[var(--mint)]" />
+                  {maxVersions > 0 && apps.length > 0 && (
+                    <div
+                      className={`h-full rounded-full transition-all ${versionRatio >= 100 ? 'bg-[var(--coral)]' : 'bg-[var(--mint)]'}`}
+                      style={{ width: `${versionRatio > 0 ? Math.max(4, versionRatio) : 0}%` }}
+                    />
+                  )}
                 </div>
               </div>
-
               <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
                 <div className="t-sm flex items-center justify-between text-[var(--ink-secondary)]">
-                  <span>单文件 Blob 上限</span>
+                  <span>单个附件上限</span>
                   <span className="t-num font-medium text-[var(--ink-primary)]">
                     {quotas.max_blob_bytes > 0 ? formatBytes(quotas.max_blob_bytes) : '不限'}
                   </span>
                 </div>
-                <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-[var(--border-hairline)]">
-                  <div className="h-full w-1/4 rounded-full bg-[var(--coral)]" />
-                </div>
+                <div className="mt-2.5 h-2 w-full rounded-full bg-[var(--border-hairline)]" />
               </div>
             </div>
           </section>
@@ -311,7 +322,7 @@ export const WorkspaceStoragePanel: React.FC<WorkspaceStoragePanelProps> = ({
               <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)] px-5 py-12 text-center">
                 <p className="t-body font-medium text-[var(--ink-primary)]">空间内暂无应用</p>
                 <p className="t-sm mt-1 text-[var(--ink-secondary)]">
-                  发布首个微应用后，此处会自动统计包体、数据与缩略图占用。
+                  发布首个微应用后，这里会自动统计应用包、数据与附件预览图占用。
                 </p>
                 <button
                   type="button"
@@ -328,9 +339,9 @@ export const WorkspaceStoragePanel: React.FC<WorkspaceStoragePanelProps> = ({
                     <tr className="t-sm border-b border-[var(--border-hairline)] text-[var(--ink-muted)]">
                       <th className="py-2.5 pr-3 font-medium">应用</th>
                       <th className="py-2.5 px-2 font-medium">版本</th>
-                      <th className="py-2.5 px-2 text-right font-medium">包体</th>
-                      <th className="py-2.5 px-2 text-right font-medium">数据</th>
-                      <th className="py-2.5 px-2 text-right font-medium">缩略图 / Blob</th>
+                      <th className="py-2.5 px-2 text-right font-medium">应用包</th>
+                      <th className="py-2.5 px-2 text-right font-medium">应用数据</th>
+                      <th className="py-2.5 px-2 text-right font-medium">附件与预览图</th>
                       <th className="py-2.5 pl-2 text-right font-medium">总计</th>
                     </tr>
                   </thead>
@@ -387,7 +398,7 @@ export const WorkspaceStoragePanel: React.FC<WorkspaceStoragePanelProps> = ({
                             <div className="mt-1 ml-auto h-1 w-14 overflow-hidden rounded-full bg-[var(--bg-subtle)]">
                               <div
                                 className="h-full rounded-full bg-[var(--accent)]"
-                                style={{ width: `${Math.max(4, share)}%` }}
+                                style={{ width: `${app.total_bytes > 0 ? Math.max(2, share) : 0}%` }}
                               />
                             </div>
                           </td>
@@ -411,7 +422,7 @@ export const WorkspaceStoragePanel: React.FC<WorkspaceStoragePanelProps> = ({
 
             {!hasBindings ? (
               <div className="t-sm rounded-xl border border-dashed border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-8 text-center text-[var(--ink-muted)]">
-                暂无令牌或通知规则绑定到此空间。
+                当前空间还没有关联的访问令牌或通知规则。
               </div>
             ) : (
               <div className="space-y-4">
@@ -419,7 +430,7 @@ export const WorkspaceStoragePanel: React.FC<WorkspaceStoragePanelProps> = ({
                   <div className="space-y-2">
                     <div className="t-sm flex items-center justify-between text-[var(--ink-secondary)]">
                       <span className="inline-flex items-center gap-1.5 font-medium">
-                        <KeyRound className="h-3.5 w-3.5 text-[var(--accent)]" /> API 令牌
+                        <KeyRound className="h-3.5 w-3.5 text-[var(--accent)]" /> 访问令牌
                       </span>
                       <button
                         type="button"
@@ -446,7 +457,7 @@ export const WorkspaceStoragePanel: React.FC<WorkspaceStoragePanelProps> = ({
                           )}
                         </div>
                         <span className="t-num text-[var(--ink-muted)]">
-                          {tok.scopes.length > 0 ? tok.scopes.join(' · ') : '全权限'}
+                          {formatTokenScopes(tok.scopes)}
                         </span>
                       </div>
                     ))}
@@ -509,36 +520,24 @@ export const WorkspaceStoragePanel: React.FC<WorkspaceStoragePanelProps> = ({
             <h2 className="t-heading">它是如何运作的</h2>
             <ol className="mt-4 space-y-4">
               <li className="flex items-start gap-3">
-                <span className="t-sm t-num flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] font-semibold text-[var(--accent)]">
-                  1
-                </span>
+                <span className="t-sm t-num flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] font-semibold text-[var(--accent)]">1</span>
                 <div>
-                  <p className="t-sm font-medium text-[var(--ink-primary)]">内容寻址包体 (CAS)</p>
-                  <p className="t-sm mt-0.5 text-[var(--ink-secondary)]">
-                    重复资源按指纹自动去重，多版本切换零额外体积。
-                  </p>
+                  <p className="t-sm font-medium text-[var(--ink-primary)]">相同文件自动共享</p>
+                  <p className="t-sm mt-0.5 text-[var(--ink-secondary)]">多个版本间相同的资源只会保存一份，更新版本不会重复占空间。</p>
                 </div>
               </li>
               <li className="flex items-start gap-3">
-                <span className="t-sm t-num flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--mint-soft)] font-semibold text-[var(--ok)]">
-                  2
-                </span>
+                <span className="t-sm t-num flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--mint-soft)] font-semibold text-[var(--ok)]">2</span>
                 <div>
-                  <p className="t-sm font-medium text-[var(--ink-primary)]">隔离的 KV 与数据表</p>
-                  <p className="t-sm mt-0.5 text-[var(--ink-secondary)]">
-                    每个应用独立维护表结构与键值，点击左侧明细即可管理。
-                  </p>
+                  <p className="t-sm font-medium text-[var(--ink-primary)]">每个应用独立存放数据</p>
+                  <p className="t-sm mt-0.5 text-[var(--ink-secondary)]">应用的数据记录与配置互不干扰，点击左侧应用即可查看或管理。</p>
                 </div>
               </li>
               <li className="flex items-start gap-3">
-                <span className="t-sm t-num flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--coral-soft)] font-semibold text-[var(--coral)]">
-                  3
-                </span>
+                <span className="t-sm t-num flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--coral-soft)] font-semibold text-[var(--coral)]">3</span>
                 <div>
-                  <p className="t-sm font-medium text-[var(--ink-primary)]">预览图与软限流</p>
-                  <p className="t-sm mt-0.5 text-[var(--ink-secondary)]">
-                    作者打开新版应用时自动更新预览图；超限时仅暂停写入，读取仍正常。
-                  </p>
+                  <p className="t-sm font-medium text-[var(--ink-primary)]">自动更新预览与平稳保护</p>
+                  <p className="t-sm mt-0.5 text-[var(--ink-secondary)]">作者打开新版应用时会自动刷新封面图；达到上限时仅暂停写入，浏览不受影响。</p>
                 </div>
               </li>
             </ol>
@@ -547,13 +546,13 @@ export const WorkspaceStoragePanel: React.FC<WorkspaceStoragePanelProps> = ({
           <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6">
             <div className="flex items-center gap-2">
               <Terminal className="h-4 w-4 text-[var(--ink-secondary)]" />
-              <h2 className="t-heading">快速接入</h2>
+              <h2 className="t-heading">开发者快捷指令</h2>
             </div>
 
             <div className="mt-4 space-y-3">
               <div>
                 <div className="t-sm mb-1.5 flex items-center justify-between text-[var(--ink-secondary)]">
-                  <span>CLI</span>
+                  <span>命令行工具</span>
                   <button
                     type="button"
                     onClick={() => void copySnippet('cli', cliSnippet)}
@@ -570,7 +569,7 @@ export const WorkspaceStoragePanel: React.FC<WorkspaceStoragePanelProps> = ({
 
               <div>
                 <div className="t-sm mb-1.5 flex items-center justify-between text-[var(--ink-secondary)]">
-                  <span>SDK</span>
+                  <span>应用内存储</span>
                   <button
                     type="button"
                     onClick={() => void copySnippet('sdk', sdkSnippet)}

@@ -83,6 +83,15 @@
   font-family: var(--font-mono);
 }
 
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 .ease-studio {
   transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   transition-duration: 160ms;

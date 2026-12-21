@@ -24,6 +24,9 @@ export function useToolSettingsPanelController({ slug, tool, isAdmin = false, on
   const [editVis, setEditVis] = useState<'public' | 'private'>(tool.visibility);
   const [editStrict, setEditStrict] = useState(tool.strict_csp);
   const [editCDN, setEditCDN] = useState(tool.allow_external_cdn);
+  const [editCrossOriginIsolated, setEditCrossOriginIsolated] = useState(
+    Boolean(tool.cross_origin_isolated)
+  );
   const [editReadOnly, setEditReadOnly] = useState(tool.data_readonly);
   const [editKVReadOnly, setEditKVReadOnly] = useState(Boolean(tool.kv_readonly));
   const [editAllowRemix, setEditAllowRemix] = useState(Boolean(tool.allow_remix));
@@ -61,6 +64,7 @@ export function useToolSettingsPanelController({ slug, tool, isAdmin = false, on
     setEditVis(tool.visibility);
     setEditStrict(tool.strict_csp);
     setEditCDN(tool.allow_external_cdn);
+    setEditCrossOriginIsolated(Boolean(tool.cross_origin_isolated));
     setEditReadOnly(tool.data_readonly);
     setEditKVReadOnly(Boolean(tool.kv_readonly));
     setEditAllowRemix(Boolean(tool.allow_remix));
@@ -110,6 +114,7 @@ export function useToolSettingsPanelController({ slug, tool, isAdmin = false, on
         category: editCat,
         visibility: editVis,
         allow_external_cdn: editCDN,
+        cross_origin_isolated: editCrossOriginIsolated,
         data_readonly: editReadOnly,
         kv_readonly: editKVReadOnly,
         allow_remix: editAllowRemix,
@@ -318,6 +323,8 @@ export function useToolSettingsPanelController({ slug, tool, isAdmin = false, on
     setEditStrict,
     editCDN,
     setEditCDN,
+    editCrossOriginIsolated,
+    setEditCrossOriginIsolated,
     editReadOnly,
     setEditReadOnly,
     editKVReadOnly,

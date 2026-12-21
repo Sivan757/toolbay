@@ -8,7 +8,7 @@ import { ToolSettingsSidebar } from './settings/ToolSettingsSidebar';
 
 export const ToolSettingsPanel: React.FC<ToolSettingsPanelProps> = (props) => {
   const ctrl = useToolSettingsPanelController(props);
-  const { tool, isAdmin, editName, setEditName, editSlug, setEditSlug, renamingSlug, handleRenameSlug, editDesc, setEditDesc, editCat, setEditCat, editVis, setEditVis, editStrict, setEditStrict, editCDN, setEditCDN, editReadOnly, setEditReadOnly, editKVReadOnly, setEditKVReadOnly, editAllowRemix, setEditAllowRemix, editAllowIndex, setEditAllowIndex, editProxyAllowGitHub, setEditProxyAllowGitHub, editPinned, setEditPinned, editPasscode, setEditPasscode, clearPasscode, setClearPasscode, saving, confirmDeleteOpen, setConfirmDeleteOpen, deleteForce, setDeleteForce, deleting, handleSaveSettings, handleDelete } = ctrl;
+  const { tool, isAdmin, editName, setEditName, editSlug, setEditSlug, renamingSlug, handleRenameSlug, editDesc, setEditDesc, editCat, setEditCat, editVis, setEditVis, editStrict, setEditStrict, editCDN, setEditCDN, editCrossOriginIsolated, setEditCrossOriginIsolated, editReadOnly, setEditReadOnly, editKVReadOnly, setEditKVReadOnly, editAllowRemix, setEditAllowRemix, editAllowIndex, setEditAllowIndex, editProxyAllowGitHub, setEditProxyAllowGitHub, editPinned, setEditPinned, editPasscode, setEditPasscode, clearPasscode, setClearPasscode, saving, confirmDeleteOpen, setConfirmDeleteOpen, deleteForce, setDeleteForce, deleting, handleSaveSettings, handleDelete } = ctrl;
   return (
     <div className="tb-animate-slide-up mx-auto grid max-w-5xl grid-cols-1 gap-6 px-4 py-8 sm:px-6 lg:grid-cols-[1.6fr_1fr]">
       <form
@@ -167,6 +167,19 @@ export const ToolSettingsPanel: React.FC<ToolSettingsPanelProps> = (props) => {
               onChange={(e) => setEditCDN(e.target.checked)}
             />
           </label>
+          <div className="space-y-1">
+            <label className="t-body flex items-center justify-between gap-4">
+              <span>多线程性能模式（WebAssembly）</span>
+              <input
+                type="checkbox"
+                checked={editCrossOriginIsolated}
+                onChange={(e) => setEditCrossOriginIsolated(e.target.checked)}
+              />
+            </label>
+            <p className="t-sm text-[var(--ink-muted)]">
+              开启后会下发 COOP/COEP 跨源隔离响应头以启用高性能多线程计算；若影响内嵌预览或部分外部资源加载，建议改为独立标签页打开。
+            </p>
+          </div>
           <label className="t-body flex items-center justify-between gap-4">
             <span>只读归档模式（锁定线上数据禁止写入）</span>
             <input

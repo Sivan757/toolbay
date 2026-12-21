@@ -180,18 +180,18 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = (props) => 
             {activeTab === 'admin'
               ? '平台登录、全局通道、配额与系统运维'
               : activeTab === 'storage'
-                ? '查看空间存储占用、配额与资源绑定'
+                ? '查看空间存储占用、配额与关联资源'
                 : activeTab === 'tokens'
-                  ? '管理已授权设备与受限 API 令牌'
+                  ? '管理已授权设备与访问令牌'
                   : activeTab === 'connections'
-                    ? '配置可复用的飞书与 Webhook 通知'
+                    ? '配置可复用的飞书与消息推送通道'
                     : activeTab === 'workspace_settings'
                       ? '维护空间信息与成员角色权限'
                       : `管理空间应用、近 ${overview?.days ?? 7} 日流量与反馈`}
           </p>
         </div>
-        <div className="flex max-w-full flex-wrap items-center gap-2.5">
-          {activeTab === 'apps' && (
+        {activeTab === 'apps' && (
+          <div className="flex max-w-full flex-wrap items-center gap-2.5">
             <button
               type="button"
               onClick={() => void loadOverview()}
@@ -199,19 +199,12 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = (props) => 
             >
               <RefreshCw className="h-4 w-4" /> 刷新
             </button>
-          )}
-          <button
-            type="button"
-            onClick={onOpenPublish}
-            className="t-sm inline-flex items-center gap-1.5 rounded-lg bg-[var(--ink-primary)] px-4 py-2 font-medium text-white transition-opacity ease-studio hover:opacity-90"
-          >
-            <Plus className="h-4 w-4" /> 发布工具
-          </button>
-        </div>
+          </div>
+        )}
       </div>
 
       {/* Console Top Navigation Tabs */}
-      <div className="mt-5 flex max-w-full items-center justify-between gap-3 overflow-x-auto pb-1">
+      <div className="no-scrollbar mt-5 flex max-w-full items-center justify-between gap-3 overflow-x-auto pb-1">
         <SpringTabs
           layoutId="console-main-tab"
           size="sm"
@@ -225,21 +218,21 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = (props) => 
             else if (v === 'workspace_settings') void loadWorkspaceSettingsView();
           }}
           options={[
-            { value: 'apps', label: '应用', icon: <Layers className="h-3.5 w-3.5" /> },
-            { value: 'storage', label: '存储', icon: <HardDrive className="h-3.5 w-3.5" /> },
-            { value: 'tokens', label: '令牌', icon: <KeyRound className="h-3.5 w-3.5" /> },
-            { value: 'connections', label: '通知', icon: <Bell className="h-3.5 w-3.5" /> },
+            { value: 'apps', label: '应用', icon: <Layers className="hidden h-3.5 w-3.5 sm:block" /> },
+            { value: 'storage', label: '存储', icon: <HardDrive className="hidden h-3.5 w-3.5 sm:block" /> },
+            { value: 'tokens', label: '令牌', icon: <KeyRound className="hidden h-3.5 w-3.5 sm:block" /> },
+            { value: 'connections', label: '通知', icon: <Bell className="hidden h-3.5 w-3.5 sm:block" /> },
             {
               value: 'workspace_settings',
               label: '成员',
-              icon: <Users className="h-3.5 w-3.5" />,
+              icon: <Users className="hidden h-3.5 w-3.5 sm:block" />,
             },
             ...(isAdmin
               ? [
                   {
                     value: 'admin' as const,
                     label: '管理',
-                    icon: <Shield className="h-3.5 w-3.5" />,
+                    icon: <Shield className="hidden h-3.5 w-3.5 sm:block" />,
                   },
                 ]
               : []),

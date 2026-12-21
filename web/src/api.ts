@@ -437,6 +437,7 @@ export const api = {
     visibility?: 'public' | 'private';
     strict_csp?: boolean;
     allow_external_cdn?: boolean;
+    cross_origin_isolated?: boolean;
     allow_remix?: boolean;
     allow_index?: boolean;
     passcode?: string;
@@ -461,6 +462,7 @@ export const api = {
         | 'visibility'
         | 'strict_csp'
         | 'allow_external_cdn'
+        | 'cross_origin_isolated'
         | 'data_readonly'
         | 'kv_readonly'
         | 'table_acl'

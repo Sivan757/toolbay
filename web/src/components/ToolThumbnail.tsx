@@ -224,7 +224,7 @@ export const ToolThumbnail: React.FC<ToolThumbnailProps> = ({
                   {title}
                 </div>
                 <p className="t-sm mt-1 line-clamp-2 leading-relaxed text-[var(--ink-secondary)]">
-                  {description || '点击打开安全沙箱中的单页微应用'}
+                  {description || '点击打开即可使用的在线微应用'}
                 </p>
               </div>
             </div>

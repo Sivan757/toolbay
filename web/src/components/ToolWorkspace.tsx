@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useState } from 'react';
 import { ArrowLeft, BarChart3, Bell, Bot, Building2, Camera, Code2, Eye, GitBranch, MessageSquare, Monitor, Plus, RefreshCw, Smartphone } from 'lucide-react';
 
+import { AppCapabilityBadges } from './AppCapabilityBadges';
 import { SpringTabs } from './motion';
 import type { ToolLifecycleStatus } from '../types';
 import { useToolWorkspaceController } from './workspace/useToolWorkspaceController';
@@ -167,6 +168,9 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
                 {tool.workspace_name}
               </span>
             )}
+            <div className="hidden flex-wrap items-center gap-1.5 sm:flex">
+              <AppCapabilityBadges tool={tool} max={3} includeRemix />
+            </div>
 
             {canManage && versions.length > 0 && tab === 'preview' && (
               <select
@@ -189,7 +193,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
           </div>
 
           {canManage && (
-            <div className="max-w-full overflow-x-auto">
+            <div className="no-scrollbar max-w-full overflow-x-auto">
               <SpringTabs
                 layoutId="workspace-pillar"
                 size="sm"
