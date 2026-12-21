@@ -141,10 +141,7 @@ export function useAutoThumbnailCapture({
 
       if (manual) setCapturing(true);
 
-      const handleMessage = async (event: MessageEvent) => {
-        if (event.origin !== targetOrigin) return;
-        if (event.source !== targetWindow) return;
-        const data = event.data as CaptureThumbnailResponse | null;
+      const handleCaptureResult = async (data: CaptureThumbnailResponse | null) => {
         if (
           !data ||
           typeof data !== 'object' ||
@@ -191,10 +188,30 @@ export function useAutoThumbnailCapture({
         }
       };
 
-      const cleanupListener = () => {
-        window.removeEventListener('message', handleMessage);
+      const channel = typeof MessageChannel === 'function' ? new MessageChannel() : null;
+      const handleMessage = (event: MessageEvent) => {
+        if (event.origin !== targetOrigin) return;
+        if (event.source !== targetWindow) return;
+        void handleCaptureResult(event.data as CaptureThumbnailResponse | null);
       };
 
+      const cleanupListener = () => {
+        window.removeEventListener('message', handleMessage);
+        if (channel) {
+          channel.port1.onmessage = null;
+          try {
+            channel.port1.close();
+          } catch {
+            // ignore port close failure
+          }
+        }
+      };
+
+      if (channel) {
+        channel.port1.onmessage = (event: MessageEvent) => {
+          void handleCaptureResult(event.data as CaptureThumbnailResponse | null);
+        };
+      }
       window.addEventListener('message', handleMessage);
 
       const timer = window.setTimeout(() => {
@@ -219,16 +236,20 @@ export function useAutoThumbnailCapture({
       };
 
       try {
-        targetWindow.postMessage(
-          {
-            type: 'toolbay:capture-thumbnail',
-            requestId,
-            maxWidth: 960,
-            maxHeight: 600,
-            quality: 0.82,
-          },
-          targetOrigin
-        );
+        const payload = {
+          type: 'toolbay:capture-thumbnail',
+          requestId,
+          maxWidth: 960,
+          maxHeight: 600,
+          quality: 0.82,
+        };
+        if (channel) {
+          // Preview iframe runs with an opaque origin (no allow-same-origin), so deliver a one-shot
+          // MessagePort directly to iframe.contentWindow; sdk.js still checks event.origin & event.source.
+          targetWindow.postMessage(payload, '*', [channel.port2]);
+        } else {
+          targetWindow.postMessage(payload, targetOrigin);
+        }
       } catch {
         window.clearTimeout(timer);
         cleanupListener();

@@ -1265,13 +1265,45 @@
         if (stripped[s].parentNode) stripped[s].parentNode.removeChild(stripped[s]);
       }
 
+      var origImgs = doc.body.querySelectorAll('img');
       var imgs = bodyClone.querySelectorAll('img');
       for (var m = 0; m < imgs.length; m++) {
         var imgEl = imgs[m];
         imgEl.removeAttribute('srcset');
         var srcAttr = imgEl.getAttribute('src') || '';
         if (srcAttr && srcAttr.indexOf('data:') !== 0) {
-          imgEl.removeAttribute('src');
+          var inlined = '';
+          var oImg = origImgs[m];
+          if (
+            oImg &&
+            oImg.complete &&
+            oImg.naturalWidth > 0 &&
+            oImg.naturalHeight > 0 &&
+            oImg.naturalWidth <= 512 &&
+            oImg.naturalHeight <= 512
+          ) {
+            try {
+              var ic = doc.createElement('canvas');
+              ic.width = oImg.naturalWidth;
+              ic.height = oImg.naturalHeight;
+              var ictx = ic.getContext('2d');
+              if (ictx) {
+                ictx.drawImage(oImg, 0, 0);
+                var maybeData = ic.toDataURL('image/png');
+                if (maybeData && maybeData.indexOf('data:image/png;') === 0 && maybeData.length <= 60000) {
+                  inlined = maybeData;
+                }
+              }
+            } catch (_) {
+              inlined = '';
+            }
+          }
+          if (inlined) {
+            imgEl.setAttribute('src', inlined);
+          } else {
+            imgEl.removeAttribute('src');
+            if (imgEl.style) imgEl.style.visibility = 'hidden';
+          }
         }
       }
 
@@ -1411,11 +1443,20 @@
       var reqId = d.requestId;
       if ((typeof reqId !== 'string' || !reqId) && (typeof reqId !== 'number' || !isFinite(reqId))) return;
 
+      var replyPort = (ev.ports && ev.ports.length > 0 && ev.ports[0] && typeof ev.ports[0].postMessage === 'function')
+        ? ev.ports[0]
+        : null;
+
       function reply(payload) {
         try {
           payload.type = 'toolbay:capture-thumbnail-result';
           payload.requestId = reqId;
-          global.parent.postMessage(payload, expectedOrigin);
+          if (replyPort) {
+            replyPort.postMessage(payload);
+            if (typeof replyPort.close === 'function') replyPort.close();
+          } else {
+            global.parent.postMessage(payload, expectedOrigin);
+          }
         } catch (_) {}
       }
 

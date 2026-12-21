@@ -520,6 +520,26 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     },
   });
 
+  // 13. Opaque-origin preview iframe replies via transferred MessagePort
+  results.messagePort = await runScenario({
+    run: async ({ dispatch, parentObj }) => {
+      const portReplies = [];
+      let portClosed = false;
+      const port = {
+        postMessage: (data) => portReplies.push(data),
+        close: () => { portClosed = true; },
+      };
+      dispatch({
+        origin: 'https://studio.toolbay.test',
+        source: parentObj,
+        ports: [port],
+        data: { type: 'toolbay:capture-thumbnail', requestId: 'port-1' },
+      });
+      await wait(40);
+      return { portReplies, portClosed };
+    },
+  });
+
   console.log(JSON.stringify(results));
 })();
 `
@@ -538,8 +558,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 		TargetOrigin string         `json:"targetOrigin"`
 	}
 	type scenRes struct {
-		Sent             []sentMsg `json:"sent"`
-		MsgListenerCount int       `json:"msgListenerCount"`
+		Sent             []sentMsg        `json:"sent"`
+		PortReplies      []map[string]any `json:"portReplies"`
+		PortClosed       bool             `json:"portClosed"`
+		MsgListenerCount int              `json:"msgListenerCount"`
 		LastSerialized   string    `json:"lastSerialized"`
 		ScriptRemoved    bool      `json:"scriptRemoved"`
 		WidgetRemoved    bool      `json:"widgetRemoved"`
@@ -640,4 +662,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	checkErrReason("tainted", "tainted")
 	checkErrReason("imgError", "error")
 	checkErrReason("unsupported", "unsupported")
+
+	mp := res["messagePort"]
+	if len(mp.Sent) != 0 {
+		t.Fatalf("messagePort: expected no fallback window.parent.postMessage, got %+v", mp.Sent)
+	}
+	if len(mp.PortReplies) != 1 || mp.PortReplies[0]["ok"] != true || mp.PortReplies[0]["requestId"] != "port-1" || !mp.PortClosed {
+		t.Fatalf("messagePort: unexpected reply=%+v closed=%v", mp.PortReplies, mp.PortClosed)
+	}
 }
