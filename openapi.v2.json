@@ -49,6 +49,44 @@
         ]
       }
     },
+    "/api/toolbay/auth/grants": {
+      "get": {
+        "operationId": "listVisitorGrants",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "List micro-apps authorized by the current user",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/toolbay/auth/grants/{slugOrToolId}": {
+      "delete": {
+        "operationId": "revokeVisitorGrant",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slugOrToolId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Revoke a remembered micro-app visitor grant",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/toolbay/auth/me": {
       "get": {
         "operationId": "getAuthMe",
@@ -160,6 +198,131 @@
         "summary": "Health check",
         "tags": [
           "public"
+        ]
+      }
+    },
+    "/api/toolbay/me": {
+      "get": {
+        "operationId": "getMe",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Current authenticated actor profile, quota, and workspaces",
+        "tags": [
+          "auth"
+        ]
+      },
+      "patch": {
+        "operationId": "updateMe",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "avatar_url": {
+                    "maxLength": 500,
+                    "type": "string"
+                  },
+                  "handle": {
+                    "maxLength": 32,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 40,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Update current user's name, handle, and avatar_url",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/toolbay/oauth/sandbox-authorize": {
+      "post": {
+        "operationId": "authorizeSandboxVisitor",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "origin": {
+                    "type": "string"
+                  },
+                  "remember": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "scopes": {
+                    "items": {
+                      "enum": [
+                        "id",
+                        "profile"
+                      ],
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "silent": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "slug": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Issue short-lived sandbox visitor auth code with optional scopes, remember, and silent flags",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/toolbay/oauth/sandbox-info": {
+      "get": {
+        "operationId": "getSandboxOAuthInfo",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "slug",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Get micro-app metadata, existing visitor grant status, and public visitor profile preview",
+        "tags": [
+          "auth"
         ]
       }
     },
