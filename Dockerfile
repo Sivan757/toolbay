@@ -14,7 +14,7 @@ COPY skills/toolbay ./skills/toolbay
 COPY scripts/sync-cli.sh ./scripts/sync-cli.sh
 RUN sh ./scripts/sync-cli.sh
 
-FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS go-builder
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS go-builder
 WORKDIR /src
 
 ARG TARGETOS
