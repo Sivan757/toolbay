@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -16,12 +17,16 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+
+	"golang.org/x/sync/singleflight"
 
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/Sivan757/toolbay/internal/cas"
 	"github.com/Sivan757/toolbay/internal/scanner"
 	"github.com/Sivan757/toolbay/internal/service"
+	"github.com/Sivan757/toolbay/internal/token"
 )
 
 var (
@@ -209,7 +214,7 @@ func (h *sandboxHandler) serveTool(w http.ResponseWriter, r *http.Request, slug,
 		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 	}
 
-	rawBytes, err := h.svc.CAS().GetBytes(fileEntry.Hash)
+	rawBytes, err := h.svc.CAS().GetReadOnlyBytes(fileEntry.Hash)
 	if err != nil {
 		http.Error(w, "Missing CAS blob", http.StatusInternalServerError)
 		return
@@ -227,18 +232,55 @@ func (h *sandboxHandler) serveTool(w http.ResponseWriter, r *http.Request, slug,
 
 	if isHTML {
 		w.Header().Set("Cache-Control", "no-store")
-		tok, err := h.signer.IssueSandboxToken(normSlug, 24*time.Hour)
-		if err != nil {
-			http.Error(w, "Failed to sign runtime token", http.StatusInternalServerError)
-			return
-		}
 		verNum := verRec.GetInt("version")
 		if !isPreview && r.Method == http.MethodGet {
 			h.svc.RecordPageViewAsync(normSlug, verNum, dailyVisitorHash(normSlug, r))
 		}
 		canonicalURL := h.urlResolver.WithFallbackOrigin(selfOrigin).Resolve(normSlug, filepathRel)
-		rendered := injectSDKContext(rawBytes, selfOrigin, h.studioURL, canonicalURL, toolRec, verNum, version > 0, wildcardMode, manifest, tok, isPreview, indexable)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+
+		// For unlocked non-preview public HTML, serve from a short-TTL pre-gzipped response cache
+		// (token is slug-scoped and valid for 24h; PV/UV was already counted above).
+		if !isPreview && storedHash == "" && fileEntry.Hash != "" {
+			respEntry, rErr := h.getOrBuildPublicHTMLResponse(
+				rawBytes,
+				fileEntry.Hash,
+				h.svc.CatalogVersion(),
+				selfOrigin,
+				h.studioURL,
+				canonicalURL,
+				toolRec,
+				verNum,
+				version > 0,
+				wildcardMode,
+				manifest,
+				indexable,
+			)
+			if rErr != nil {
+				http.Error(w, "Failed to sign runtime token", http.StatusInternalServerError)
+				return
+			}
+			if r.Method == http.MethodHead {
+				return
+			}
+			if len(respEntry.htmlGzip) > 0 && acceptsEncoding(r, "gzip") {
+				w.Header().Set("Content-Encoding", "gzip")
+				addVaryHeader(w.Header(), "Accept-Encoding")
+				w.Header().Set("Content-Length", strconv.Itoa(len(respEntry.htmlGzip)))
+				_, _ = w.Write(respEntry.htmlGzip)
+				return
+			}
+			w.Header().Set("Content-Length", strconv.Itoa(len(respEntry.html)))
+			_, _ = w.Write(respEntry.html)
+			return
+		}
+
+		tok, err := h.signer.IssueSandboxToken(normSlug, 24*time.Hour)
+		if err != nil {
+			http.Error(w, "Failed to sign runtime token", http.StatusInternalServerError)
+			return
+		}
+		rendered := injectSDKContextCached(rawBytes, fileEntry.Hash, h.svc.CatalogVersion(), selfOrigin, h.studioURL, canonicalURL, toolRec, verNum, version > 0, wildcardMode, manifest, tok, isPreview, indexable)
 		if r.Method == http.MethodHead {
 			return
 		}
@@ -258,7 +300,7 @@ func (h *sandboxHandler) serveTool(w http.ResponseWriter, r *http.Request, slug,
 	} else {
 		w.Header().Set("Cache-Control", "public, max-age=300")
 	}
-	if r.Header.Get("If-None-Match") == etag {
+	if MatchesETag(r.Header.Get("If-None-Match"), etag) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
@@ -281,14 +323,177 @@ func (h *sandboxHandler) serveTool(w http.ResponseWriter, r *http.Request, slug,
 	if r.Method == http.MethodHead {
 		return
 	}
+	if fileEntry.Hash != "" && len(rawBytes) >= minGzipBytes && len(rawBytes) <= maxStaticGzipObjBytes &&
+		isCompressibleContentType(ctype) && acceptsEncoding(r, "gzip") {
+		if gzBytes := getOrCompressStaticAsset(fileEntry.Hash, rawBytes); len(gzBytes) > 0 && len(gzBytes) < len(rawBytes) {
+			w.Header().Set("Content-Encoding", "gzip")
+			addVaryHeader(w.Header(), "Accept-Encoding")
+			w.Header().Set("Content-Length", strconv.Itoa(len(gzBytes)))
+			_, _ = w.Write(gzBytes)
+			return
+		}
+	}
+	w.Header().Set("Content-Length", strconv.Itoa(len(rawBytes)))
 	_, _ = w.Write(rawBytes)
 }
 
-func injectSDKContext(html []byte, selfOrigin, studioURL, canonicalURL string, toolRec *core.Record, version int, isPinnedVersion, wildcardMode bool, manifest map[string]cas.FileEntry, tok string, isPreview, indexable bool) []byte {
-	slug := toolRec.GetString("slug")
-	toolName := toolRec.GetString("name")
-	pwaScope := toolPWAScope(slug, wildcardMode)
+const (
+	htmlSkeletonCacheTTL      = 30 * time.Second
+	maxHTMLSkeletonCacheItems = 256
+	htmlRespCacheTTL          = 5 * time.Second
+	maxHTMLRespCacheItems     = 64
+	maxStaticGzipCacheBytes   = 16 * 1024 * 1024
+	maxStaticGzipObjBytes     = 2 * 1024 * 1024
+)
 
+type htmlRespCacheKey struct {
+	htmlSkeletonKey
+	signer *token.Signer
+}
+
+type htmlRespCacheEntry struct {
+	html      []byte
+	htmlGzip  []byte
+	expiresAt time.Time
+}
+
+var (
+	htmlRespCacheMu sync.Mutex
+	htmlRespCache   = make(map[htmlRespCacheKey]*htmlRespCacheEntry)
+	htmlRespSF      singleflight.Group
+
+	staticGzipCacheMu    sync.Mutex
+	staticGzipCache      = make(map[string][]byte)
+	staticGzipCacheBytes int64
+)
+
+func getOrCompressStaticAsset(hash string, raw []byte) []byte {
+	staticGzipCacheMu.Lock()
+	if cached, ok := staticGzipCache[hash]; ok {
+		staticGzipCacheMu.Unlock()
+		return cached
+	}
+	staticGzipCacheMu.Unlock()
+
+	gz := gzipBytesLevel(raw, gzip.BestCompression)
+	if len(gz) == 0 || len(gz) >= len(raw) {
+		return nil
+	}
+
+	staticGzipCacheMu.Lock()
+	if existing, ok := staticGzipCache[hash]; ok {
+		staticGzipCacheMu.Unlock()
+		return existing
+	}
+	if staticGzipCacheBytes+int64(len(gz)) > maxStaticGzipCacheBytes {
+		clear(staticGzipCache)
+		staticGzipCacheBytes = 0
+	}
+	staticGzipCache[hash] = gz
+	staticGzipCacheBytes += int64(len(gz))
+	staticGzipCacheMu.Unlock()
+	return gz
+}
+
+func (h *sandboxHandler) getOrBuildPublicHTMLResponse(
+	rawBytes []byte,
+	fileHash string,
+	catalogVer uint64,
+	selfOrigin, studioURL, canonicalURL string,
+	toolRec *core.Record,
+	verNum int,
+	isPinnedVersion, wildcardMode bool,
+	manifest map[string]cas.FileEntry,
+	indexable bool,
+) (*htmlRespCacheEntry, error) {
+	normSlug := toolRec.GetString("slug")
+	key := htmlRespCacheKey{
+		htmlSkeletonKey: htmlSkeletonKey{
+			slug:            normSlug,
+			version:         verNum,
+			fileHash:        fileHash,
+			selfOrigin:      selfOrigin,
+			studioURL:       studioURL,
+			canonicalURL:    canonicalURL,
+			isPinnedVersion: isPinnedVersion,
+			wildcardMode:    wildcardMode,
+			isPreview:       false,
+			indexable:       indexable,
+			catalogVersion:  catalogVer,
+		},
+		signer: h.signer,
+	}
+
+	now := time.Now()
+	htmlRespCacheMu.Lock()
+	if ent, ok := htmlRespCache[key]; ok {
+		if now.Before(ent.expiresAt) {
+			htmlRespCacheMu.Unlock()
+			return ent, nil
+		}
+		delete(htmlRespCache, key)
+	}
+	htmlRespCacheMu.Unlock()
+
+	sfKey := fmt.Sprintf("%p|%s|%d|%s|%s|%s|%t|%t|%t|%d",
+		h.signer, normSlug, verNum, fileHash, selfOrigin, canonicalURL, isPinnedVersion, wildcardMode, indexable, catalogVer)
+	v, err, _ := htmlRespSF.Do(sfKey, func() (any, error) {
+		tok, tErr := h.signer.IssueSandboxToken(normSlug, 24*time.Hour)
+		if tErr != nil {
+			return nil, tErr
+		}
+		rendered := injectSDKContextCached(rawBytes, fileHash, catalogVer, selfOrigin, studioURL, canonicalURL, toolRec, verNum, isPinnedVersion, wildcardMode, manifest, tok, false, indexable)
+		var gz []byte
+		if len(rendered) >= minGzipBytes {
+			if compressed := gzipBytesLevel(rendered, 6); len(compressed) < len(rendered) {
+				gz = compressed
+			}
+		}
+		ent := &htmlRespCacheEntry{
+			html:      rendered,
+			htmlGzip:  gz,
+			expiresAt: time.Now().Add(htmlRespCacheTTL),
+		}
+		htmlRespCacheMu.Lock()
+		if len(htmlRespCache) >= maxHTMLRespCacheItems {
+			clear(htmlRespCache)
+		}
+		htmlRespCache[key] = ent
+		htmlRespCacheMu.Unlock()
+		return ent, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return v.(*htmlRespCacheEntry), nil
+}
+
+type htmlSkeletonKey struct {
+	slug            string
+	version         int
+	fileHash        string
+	selfOrigin      string
+	studioURL       string
+	canonicalURL    string
+	isPinnedVersion bool
+	wildcardMode    bool
+	isPreview       bool
+	indexable       bool
+	catalogVersion  uint64
+}
+
+type htmlSkeletonEntry struct {
+	prefix    []byte
+	suffix    []byte
+	expiresAt time.Time
+}
+
+var (
+	htmlSkeletonCacheMu sync.Mutex
+	htmlSkeletonCache   = make(map[htmlSkeletonKey]*htmlSkeletonEntry)
+)
+
+func buildHTMLSkeletonWithScope(html []byte, selfOrigin, studioURL, canonicalURL, pwaScope string, toolRec *core.Record, version int, manifest map[string]cas.FileEntry, indexable bool) (prefix, suffix []byte) {
 	iconSnippet := ""
 	if !iconLinkRe.Match(html) {
 		iconSnippet = fmt.Sprintf(`<link rel="icon" type="image/png" sizes="64x64" href="%s/_sdk/favicon.png?v=%s">`, selfOrigin, faviconHash)
@@ -305,7 +510,6 @@ func injectSDKContext(html []byte, selfOrigin, studioURL, canonicalURL string, t
 	}
 
 	pwaSnippet := BuildSandboxPWAHead(html, selfOrigin, pwaScope, toolRec, version, manifest)
-
 	seoSnippet := BuildSandboxSEOHead(html, SandboxSEOOptions{
 		ToolRec:      toolRec,
 		CanonicalURL: canonicalURL,
@@ -315,6 +519,31 @@ func injectSDKContext(html []byte, selfOrigin, studioURL, canonicalURL string, t
 		Indexable:    indexable,
 	})
 
+	beforeCtx := iconSnippet + logoPreloadSnippet + pwaSnippet + seoSnippet + `<script>window.__TOOLBAY_CTX__=`
+	afterCtx := fmt.Sprintf(`;</script><script src="%s/_sdk/toolbay.js?v=%s"></script>`, selfOrigin, sdkHash)
+
+	loc := headCloseRe.FindIndex(html)
+	if loc == nil {
+		loc = bodyCloseRe.FindIndex(html)
+	}
+	if loc != nil {
+		pBuf := make([]byte, 0, loc[0]+len(beforeCtx))
+		pBuf = append(pBuf, html[:loc[0]]...)
+		pBuf = append(pBuf, beforeCtx...)
+		sBuf := make([]byte, 0, len(afterCtx)+len(html)-loc[0])
+		sBuf = append(sBuf, afterCtx...)
+		sBuf = append(sBuf, html[loc[0]:]...)
+		return pBuf, sBuf
+	}
+	pBuf := []byte(beforeCtx)
+	sBuf := make([]byte, 0, len(afterCtx)+len(html))
+	sBuf = append(sBuf, afterCtx...)
+	sBuf = append(sBuf, html...)
+	return pBuf, sBuf
+}
+
+func marshalSandboxCtx(selfOrigin, studioURL, pwaScope string, toolRec *core.Record, version int, isPinnedVersion bool, tok string, isPreview bool) []byte {
+	slug := toolRec.GetString("slug")
 	effLifecycle := service.EffectiveLifecycle(toolRec)
 	proxyAllow := service.ParseRecordProxyAllow(toolRec)
 	if proxyAllow == nil {
@@ -322,7 +551,7 @@ func injectSDKContext(html []byte, selfOrigin, studioURL, canonicalURL string, t
 	}
 	ctxPayload := map[string]any{
 		"slug":       slug,
-		"toolName":   toolName,
+		"toolName":   toolRec.GetString("name"),
 		"version":    version,
 		"readOnly":   toolRec.GetBool("data_readonly") || effLifecycle == service.LifecycleArchived,
 		"kvReadOnly": toolRec.GetBool("kv_readonly"),
@@ -351,32 +580,71 @@ func injectSDKContext(html []byte, selfOrigin, studioURL, canonicalURL string, t
 		},
 	}
 	ctxJSON, _ := json.Marshal(ctxPayload)
-	snippet := fmt.Sprintf(
-		`%s%s%s%s<script>window.__TOOLBAY_CTX__=%s;</script><script src="%s/_sdk/toolbay.js?v=%s"></script>`,
-		iconSnippet,
-		logoPreloadSnippet,
-		pwaSnippet,
-		seoSnippet,
-		string(ctxJSON),
-		selfOrigin,
-		sdkHash,
-	)
+	return ctxJSON
+}
 
-	if loc := headCloseRe.FindIndex(html); loc != nil {
-		var buf bytes.Buffer
-		buf.Write(html[:loc[0]])
-		buf.WriteString(snippet)
-		buf.Write(html[loc[0]:])
-		return buf.Bytes()
+func injectSDKContextCached(html []byte, fileHash string, catalogVer uint64, selfOrigin, studioURL, canonicalURL string, toolRec *core.Record, version int, isPinnedVersion, wildcardMode bool, manifest map[string]cas.FileEntry, tok string, isPreview, indexable bool) []byte {
+	slug := toolRec.GetString("slug")
+	pwaScope := toolPWAScope(slug, wildcardMode)
+	key := htmlSkeletonKey{
+		slug:            slug,
+		version:         version,
+		fileHash:        fileHash,
+		selfOrigin:      selfOrigin,
+		studioURL:       studioURL,
+		canonicalURL:    canonicalURL,
+		isPinnedVersion: isPinnedVersion,
+		wildcardMode:    wildcardMode,
+		isPreview:       isPreview,
+		indexable:       indexable,
+		catalogVersion:  catalogVer,
 	}
-	if loc := bodyCloseRe.FindIndex(html); loc != nil {
-		var buf bytes.Buffer
-		buf.Write(html[:loc[0]])
-		buf.WriteString(snippet)
-		buf.Write(html[loc[0]:])
-		return buf.Bytes()
+
+	var prefix, suffix []byte
+	now := time.Now()
+	htmlSkeletonCacheMu.Lock()
+	if ent, ok := htmlSkeletonCache[key]; ok && now.Before(ent.expiresAt) {
+		prefix = ent.prefix
+		suffix = ent.suffix
+	} else if ok {
+		delete(htmlSkeletonCache, key)
 	}
-	return append([]byte(snippet), html...)
+	htmlSkeletonCacheMu.Unlock()
+
+	if prefix == nil {
+		prefix, suffix = buildHTMLSkeletonWithScope(html, selfOrigin, studioURL, canonicalURL, pwaScope, toolRec, version, manifest, indexable)
+		if fileHash != "" {
+			htmlSkeletonCacheMu.Lock()
+			if len(htmlSkeletonCache) >= maxHTMLSkeletonCacheItems {
+				clear(htmlSkeletonCache)
+			}
+			htmlSkeletonCache[key] = &htmlSkeletonEntry{
+				prefix:    prefix,
+				suffix:    suffix,
+				expiresAt: now.Add(htmlSkeletonCacheTTL),
+			}
+			htmlSkeletonCacheMu.Unlock()
+		}
+	}
+
+	ctxJSON := marshalSandboxCtx(selfOrigin, studioURL, pwaScope, toolRec, version, isPinnedVersion, tok, isPreview)
+	out := make([]byte, 0, len(prefix)+len(ctxJSON)+len(suffix))
+	out = append(out, prefix...)
+	out = append(out, ctxJSON...)
+	out = append(out, suffix...)
+	return out
+}
+
+func injectSDKContext(html []byte, selfOrigin, studioURL, canonicalURL string, toolRec *core.Record, version int, isPinnedVersion, wildcardMode bool, manifest map[string]cas.FileEntry, tok string, isPreview, indexable bool) []byte {
+	slug := toolRec.GetString("slug")
+	pwaScope := toolPWAScope(slug, wildcardMode)
+	prefix, suffix := buildHTMLSkeletonWithScope(html, selfOrigin, studioURL, canonicalURL, pwaScope, toolRec, version, manifest, indexable)
+	ctxJSON := marshalSandboxCtx(selfOrigin, studioURL, pwaScope, toolRec, version, isPinnedVersion, tok, isPreview)
+	out := make([]byte, 0, len(prefix)+len(ctxJSON)+len(suffix))
+	out = append(out, prefix...)
+	out = append(out, ctxJSON...)
+	out = append(out, suffix...)
+	return out
 }
 
 func isLongCacheStaticAsset(targetFile, ext string) bool {

@@ -42,6 +42,9 @@ const (
 	// MigrationVersionVersionPublisher adds published_by_id, published_by_name, and published_via to tb_versions.
 	MigrationVersionVersionPublisher = 15
 
+	// MigrationVersionRowsUpdatedIndex adds the composite (tool_slug, table_name, updated) index on tb_rows.
+	MigrationVersionRowsUpdatedIndex = 16
+
 	// MigrationVersionFunctions creates tb_functions and tb_function_logs for request-triggered sandbox functions.
 	MigrationVersionFunctions = 17
 
@@ -1031,6 +1034,19 @@ func MigrateVersionPublisherFields(app core.App) error {
 		return app.Save(existing)
 	}
 	return nil
+}
+
+// MigrateRowsUpdatedIndex idempotently adds the composite (tool_slug, table_name, updated) index to tb_rows.
+func MigrateRowsUpdatedIndex(app core.App) error {
+	existing, err := app.FindCollectionByNameOrId(ColRows)
+	if err != nil {
+		return nil
+	}
+	if existing.GetIndex("idx_tb_rows_slug_table_updated") != "" {
+		return nil
+	}
+	existing.AddIndex("idx_tb_rows_slug_table_updated", false, "tool_slug, table_name, updated", "")
+	return app.Save(existing)
 }
 
 // MigrateWorkspacePrivateHosts idempotently adds private_host_allowlist to tb_workspaces.

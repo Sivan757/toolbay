@@ -22,7 +22,7 @@ interface ToolThumbnailProps {
 const VIRTUAL_WIDTH = 1120;
 const VIRTUAL_HEIGHT = 700;
 
-export const ToolThumbnail: React.FC<ToolThumbnailProps> = ({
+export const ToolThumbnail: React.FC<ToolThumbnailProps> = React.memo(({
   slug,
   href,
   src,
@@ -241,4 +241,4 @@ export const ToolThumbnail: React.FC<ToolThumbnailProps> = ({
       )}
     </div>
   );
-};
+});

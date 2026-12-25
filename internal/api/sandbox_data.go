@@ -65,7 +65,7 @@ func (h *sandboxHandler) handleUnlock(w http.ResponseWriter, r *http.Request, ro
 		return
 	}
 
-	toolRec, err := h.svc.FindToolRecord(targetSlug)
+	toolRec, err := h.svc.FindToolRecordCached(targetSlug)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			writeJSONError(w, http.StatusNotFound, "tool not found")
@@ -141,7 +141,7 @@ func (h *sandboxHandler) handleData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	toolRec, err := h.svc.FindToolRecord(slug)
+	toolRec, err := h.svc.FindToolRecordCached(slug)
 	if err != nil {
 		writeJSONError(w, http.StatusNotFound, "tool not found")
 		return

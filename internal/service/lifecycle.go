@@ -212,6 +212,7 @@ func (s *CatalogService) DeleteToolWithOptions(slug string, actor *auth.Actor, f
 	if err := s.app.Delete(toolRec); err != nil {
 		return err
 	}
+	s.svc.InvalidateRowCount(normSlug)
 	s.BumpCatalogVersion()
 	return nil
 }

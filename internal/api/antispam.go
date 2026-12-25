@@ -20,9 +20,10 @@ import (
 )
 
 const (
-	DefaultPoWDifficulty       = 16
-	powChallengeTTL            = 5 * time.Minute
-	defaultTurnstileVerifyURL  = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
+	DefaultPoWDifficulty      = 16
+	powChallengeTTL           = 5 * time.Minute
+	defaultTurnstileVerifyURL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
+	maxUsedPoWChallenges      = 4096
 )
 
 // AntiSpam provides Cloudflare Turnstile verification and built-in HMAC-signed PoW fallback.
@@ -158,6 +159,25 @@ func (a *AntiSpam) VerifyPoW(challenge, nonce string) error {
 	}
 	if _, used := a.usedChallenges[ch]; used {
 		return errors.New("验证挑战已被使用，请刷新后重试")
+	}
+	if len(a.usedChallenges) >= maxUsedPoWChallenges {
+		target := maxUsedPoWChallenges * 3 / 4
+		for len(a.usedChallenges) > target {
+			var oldestKey string
+			var oldestExp time.Time
+			first := true
+			for k, expAt := range a.usedChallenges {
+				if first || expAt.Before(oldestExp) {
+					oldestKey = k
+					oldestExp = expAt
+					first = false
+				}
+			}
+			if oldestKey == "" {
+				break
+			}
+			delete(a.usedChallenges, oldestKey)
+		}
 	}
 	a.usedChallenges[ch] = time.Unix(expUnix, 0)
 	return nil

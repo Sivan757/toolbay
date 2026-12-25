@@ -138,7 +138,10 @@ export function useStudioSession({
     peekPendingRemix,
   ]);
 
-  const refresh = useCallback(async () => {
+  const hasBootstrapRef = useRef<boolean>(hasBootstrapTools);
+  const initialToolsRef = useRef<ToolItem[]>(initialPublicTools);
+
+  const refresh = useCallback(async (opts?: { isInitialMount?: boolean }) => {
     if (toolsCountRef.current === 0) {
       setLoading(true);
     }
@@ -181,6 +184,19 @@ export function useStudioSession({
       setDefaultWorkspaceId('');
       handleAnonymousPendingParams();
 
+      // Reuse SSR bootstrap publicTools on initial mount if JWT was stale/expired to avoid a redundant fetch.
+      if (opts?.isInitialMount && hasBootstrapRef.current) {
+        const cfg = configRef.current
+          ? configRef.current
+          : await api.getPublicConfig();
+        configRef.current = cfg;
+        setConfig(cfg);
+        if (toolsCountRef.current === 0 && initialToolsRef.current.length > 0) {
+          setTools(initialToolsRef.current);
+        }
+        return;
+      }
+
       const [cfg, publicRes] = await Promise.all([
         configRef.current ? Promise.resolve(configRef.current) : api.getPublicConfig(),
         api.listPublicTools(),
@@ -209,7 +225,7 @@ export function useStudioSession({
       handleAnonymousPendingParams();
       return;
     }
-    void refresh();
+    void refresh({ isInitialMount: true });
   }, [canHydrateAnonymously, handleAnonymousPendingParams, refresh, skipInitialHydration]);
 
   const clearAuth = useCallback(() => {

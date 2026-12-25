@@ -10,16 +10,41 @@ interface RemixModalProps {
   onSuccess: (tool: ToolItem) => void;
 }
 
+const REMIX_SUFFIX_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
+
+function buildDefaultRemixSlug(sourceSlug: string): string {
+  const base = sourceSlug
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'app';
+  const maxBaseLen = 75;
+  const trimmedBase = base.length > maxBaseLen ? base.slice(0, maxBaseLen).replace(/-+$/, '') : base;
+  const bytes = new Uint8Array(4);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  let suffix = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    suffix += REMIX_SUFFIX_ALPHABET[bytes[i] % REMIX_SUFFIX_ALPHABET.length];
+  }
+  return `${trimmedBase}-${suffix}`;
+}
+
 export const RemixModal: React.FC<RemixModalProps> = ({ sourceSlug, onClose, onSuccess }) => {
   const { notify } = useToast();
-  const [newSlug, setNewSlug] = useState(`${sourceSlug}-copy`);
+  const [newSlug, setNewSlug] = useState(() => buildDefaultRemixSlug(sourceSlug));
   const [name, setName] = useState('');
   const [visibility, setVisibility] = useState<'public' | 'private'>('private');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    setNewSlug(`${sourceSlug}-copy`);
+    setNewSlug(buildDefaultRemixSlug(sourceSlug));
     setName('');
     setVisibility('private');
     setError('');

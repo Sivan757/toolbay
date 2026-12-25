@@ -102,6 +102,21 @@ func (l *byteLRU) get(hash string) ([]byte, bool) {
 	return append([]byte(nil), ent.data...), true
 }
 
+func (l *byteLRU) getReadOnly(hash string) ([]byte, bool) {
+	if l == nil {
+		return nil, false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	elem, ok := l.entries[hash]
+	if !ok {
+		return nil, false
+	}
+	l.ll.MoveToFront(elem)
+	ent := elem.Value.(*cacheEntry)
+	return ent.data, true
+}
+
 func (l *byteLRU) put(hash string, data []byte) {
 	if l == nil || len(data) > l.maxObj || int64(len(data)) > l.maxBytes {
 		return
@@ -206,6 +221,23 @@ func (s *Store) GetBytes(hash string) ([]byte, error) {
 		return nil, errors.New("invalid CAS hash")
 	}
 	if cached, ok := s.cache.get(hash); ok {
+		return cached, nil
+	}
+	data, err := os.ReadFile(filepath.Join(s.rootDir, hash[:2], hash))
+	if err != nil {
+		return nil, err
+	}
+	s.cache.put(hash, data)
+	return data, nil
+}
+
+// GetReadOnlyBytes returns the immutable content for a verified SHA-256 hash without copying on cache hit.
+// Callers MUST NOT modify the returned byte slice.
+func (s *Store) GetReadOnlyBytes(hash string) ([]byte, error) {
+	if !isValidHash(hash) {
+		return nil, errors.New("invalid CAS hash")
+	}
+	if cached, ok := s.cache.getReadOnly(hash); ok {
 		return cached, nil
 	}
 	data, err := os.ReadFile(filepath.Join(s.rootDir, hash[:2], hash))

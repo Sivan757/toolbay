@@ -211,7 +211,10 @@ export const api = {
     return data;
   },
 
-  getAuthChallenge: () => req<AuthChallenge>('/api/toolbay/auth/challenge'),
+  getAuthChallenge: (mode?: 'pow') =>
+    req<AuthChallenge>(
+      mode === 'pow' ? '/api/toolbay/auth/challenge?mode=pow' : '/api/toolbay/auth/challenge'
+    ),
 
   register: async (payload: {
     email: string;

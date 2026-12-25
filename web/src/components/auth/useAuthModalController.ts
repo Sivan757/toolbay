@@ -51,21 +51,39 @@ export function loadTurnstileScript(): Promise<TurnstileInstance> {
   }
 
   turnstileLoaderPromise = new Promise<TurnstileInstance>((resolve, reject) => {
+    let settled = false;
+    const finishResolve = (inst: TurnstileInstance) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(scriptTimer);
+      resolve(inst);
+    };
+    const finishReject = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(scriptTimer);
+      turnstileLoaderPromise = null;
+      reject(err);
+    };
+    const scriptTimer = window.setTimeout(() => {
+      finishReject(new Error('安全验证组件加载超时'));
+    }, 5000);
+
     const waitForGlobal = () => {
       if (window.turnstile) {
-        resolve(window.turnstile);
+        finishResolve(window.turnstile);
         return;
       }
       let attempts = 0;
       const poll = () => {
+        if (settled) return;
         if (window.turnstile) {
-          resolve(window.turnstile);
+          finishResolve(window.turnstile);
           return;
         }
         attempts += 1;
         if (attempts > 60) {
-          turnstileLoaderPromise = null;
-          reject(new Error('人机验证组件初始化超时'));
+          finishReject(new Error('安全验证组件初始化超时'));
           return;
         }
         window.setTimeout(poll, 50);
@@ -78,15 +96,14 @@ export function loadTurnstileScript(): Promise<TurnstileInstance> {
     );
     if (existing) {
       if (window.turnstile) {
-        resolve(window.turnstile);
+        finishResolve(window.turnstile);
         return;
       }
       existing.addEventListener('load', waitForGlobal, { once: true });
       existing.addEventListener(
         'error',
         () => {
-          turnstileLoaderPromise = null;
-          reject(new Error('无法加载人机验证脚本，请检查网络后重试'));
+          finishReject(new Error('无法加载安全验证组件'));
         },
         { once: true }
       );
@@ -99,8 +116,7 @@ export function loadTurnstileScript(): Promise<TurnstileInstance> {
     script.defer = true;
     script.onload = waitForGlobal;
     script.onerror = () => {
-      turnstileLoaderPromise = null;
-      reject(new Error('无法加载人机验证脚本，请检查网络后重试'));
+      finishReject(new Error('无法加载安全验证组件'));
     };
     document.head.appendChild(script);
   });
@@ -187,6 +203,7 @@ export function useAuthModalController({ config, initialMode = 'login', initialI
   const [turnstileToken, setTurnstileToken] = useState('');
   const [turnstileLoading, setTurnstileLoading] = useState(false);
   const [turnstileError, setTurnstileError] = useState('');
+  const [usePowFallback, setUsePowFallback] = useState(false);
   const turnstileContainerRef = useRef<HTMLDivElement>(null);
   const turnstileWidgetIdRef = useRef<string | null>(null);
 
@@ -270,6 +287,7 @@ export function useAuthModalController({ config, initialMode = 'login', initialI
       setTurnstileToken('');
       setTurnstileError('');
       setTurnstileLoading(false);
+      setUsePowFallback(false);
       return;
     }
 
@@ -277,6 +295,7 @@ export function useAuthModalController({ config, initialMode = 'login', initialI
     setTurnstileLoading(true);
     setTurnstileError('');
     setTurnstileToken('');
+    setUsePowFallback(false);
 
     loadTurnstileScript()
       .then((turnstile) => {
@@ -290,6 +309,7 @@ export function useAuthModalController({ config, initialMode = 'login', initialI
             if (!cancelled) {
               setTurnstileToken(token);
               setTurnstileError('');
+              setUsePowFallback(false);
             }
           },
           'expired-callback': () => {
@@ -301,15 +321,17 @@ export function useAuthModalController({ config, initialMode = 'login', initialI
           'error-callback': () => {
             if (!cancelled) {
               setTurnstileToken('');
-              setTurnstileError('人机验证异常，请重试');
+              setTurnstileError('');
+              setUsePowFallback(true);
             }
           },
         });
         turnstileWidgetIdRef.current = widgetId;
       })
-      .catch((err) => {
+      .catch(() => {
         if (!cancelled) {
-          setTurnstileError(err instanceof Error ? err.message : '人机验证加载失败');
+          setTurnstileError('');
+          setUsePowFallback(true);
         }
       })
       .finally(() => {
@@ -369,7 +391,7 @@ export function useAuthModalController({ config, initialMode = 'login', initialI
         setError('请先阅读并勾选同意《用户服务协议》与《隐私保护政策》');
         return;
       }
-      if (turnstileSiteKey && !turnstileToken) {
+      if (turnstileSiteKey && !usePowFallback && !turnstileToken) {
         setError('请先完成人机安全验证后再提交注册');
         return;
       }
@@ -386,10 +408,11 @@ export function useAuthModalController({ config, initialMode = 'login', initialI
         const trimmedInvite = inviteCode.trim().toUpperCase();
         let powChallenge: string | undefined;
         let powNonce: string | undefined;
+        const needPow = !turnstileSiteKey || usePowFallback;
 
-        if (!turnstileSiteKey) {
+        if (needPow) {
           setSubmittingPhase('pow');
-          const challengeRes = await api.getAuthChallenge();
+          const challengeRes = await api.getAuthChallenge(usePowFallback ? 'pow' : undefined);
           if (challengeRes.mode === 'pow') {
             const challenge = challengeRes.challenge || '';
             const difficulty = challengeRes.difficulty ?? 16;
@@ -410,7 +433,7 @@ export function useAuthModalController({ config, initialMode = 'login', initialI
           password_confirm: passwordConfirm,
           name: name.trim(),
           ...(trimmedInvite ? { invite_code: trimmedInvite } : {}),
-          ...(turnstileSiteKey ? { turnstile_token: turnstileToken } : {}),
+          ...(turnstileSiteKey && !usePowFallback ? { turnstile_token: turnstileToken } : {}),
           ...(powChallenge ? { pow_challenge: powChallenge, pow_nonce: powNonce } : {}),
           website,
           accepted_terms: true,
@@ -492,6 +515,7 @@ export function useAuthModalController({ config, initialMode = 'login', initialI
     setTurnstileLoading,
     turnstileError,
     setTurnstileError,
+    usePowFallback,
     turnstileContainerRef,
     turnstileWidgetIdRef,
     turnstileSiteKey,

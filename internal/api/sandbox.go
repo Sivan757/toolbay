@@ -168,6 +168,8 @@ func NewSandboxServerWithOptions(addr string, svc *service.Service, signer *toke
 		ReadHeaderTimeout: 30 * time.Second,
 		ReadTimeout:       2 * time.Minute,
 		WriteTimeout:      2 * time.Minute,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    1 << 20,
 	}
 }
 
@@ -494,7 +496,7 @@ func serveGeneratedAsset(w http.ResponseWriter, r *http.Request, contentType, ha
 	w.Header().Set("ETag", etag)
 	setHeaderIfEmpty(w.Header(), "X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", cacheControl)
-	if r.Header.Get("If-None-Match") == etag {
+	if MatchesETag(r.Header.Get("If-None-Match"), etag) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
@@ -515,7 +517,7 @@ func serveEmbeddedAsset(w http.ResponseWriter, r *http.Request, contentType, has
 	} else {
 		w.Header().Set("Cache-Control", "public, max-age=300")
 	}
-	if r.Header.Get("If-None-Match") == etag {
+	if MatchesETag(r.Header.Get("If-None-Match"), etag) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}

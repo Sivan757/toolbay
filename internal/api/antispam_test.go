@@ -405,12 +405,149 @@ func TestManagementAntiSpamInviteQuotaAndAdminRoutes(t *testing.T) {
 		t.Fatalf("expected 201 with valid invite, got %d (%s)", rec.Code, rec.Body.String())
 	}
 
-	// 3rd register request from 1.1.1.5 hits IP rate limit (burst 2) -> 429
+	// Under invite-only mode, per-IP burst defaults to 8 (for shared office Wi-Fi); the 9th request from 1.1.1.5 hits 429.
+	for i := 3; i <= 8; i++ {
+		rec = doReq(http.MethodPost, "/api/toolbay/auth/register", "", "1.1.1.5", map[string]any{
+			"email":    "charlie@example.com",
+			"password": "password123",
+		})
+		if rec.Code == http.StatusTooManyRequests {
+			t.Fatalf("did not expect 429 on invite-mode request #%d (burst=8)", i)
+		}
+	}
 	rec = doReq(http.MethodPost, "/api/toolbay/auth/register", "", "1.1.1.5", map[string]any{
 		"email":    "charlie@example.com",
 		"password": "password123",
 	})
 	if rec.Code != http.StatusTooManyRequests {
-		t.Fatalf("expected 429 on 3rd register from same IP, got %d", rec.Code)
+		t.Fatalf("expected 429 on 9th invite-mode register from same IP, got %d", rec.Code)
+	}
+}
+
+func TestClientIPAntiSpoofingAndRateLimiterHardCap(t *testing.T) {
+	// 1. Behind local reverse proxy (127.0.0.1), attacker-prepended forged XFF must NOT override real right-most public IP.
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.RemoteAddr = "127.0.0.1:54321"
+	req.Header.Set("X-Forwarded-For", "6.6.6.6, 203.0.113.42")
+	if got := ClientIP(req); got != "203.0.113.42" {
+		t.Fatalf("ClientIP behind localhost proxy = %q, want 203.0.113.42", got)
+	}
+
+	// 2. Direct public connection (not via private/local proxy) must ignore forged XFF/X-Real-IP completely.
+	directReq := httptest.NewRequest(http.MethodGet, "/", nil)
+	directReq.RemoteAddr = "198.51.100.77:44321"
+	directReq.Header.Set("X-Forwarded-For", "1.2.3.4")
+	directReq.Header.Set("X-Real-IP", "5.6.7.8")
+	if got := ClientIP(directReq); got != "198.51.100.77" {
+		t.Fatalf("ClientIP on direct public peer = %q, want 198.51.100.77", got)
+	}
+
+	// 3. RateLimiter map must stay bounded under random-IP flood.
+	lim := newRateLimiter()
+	for i := 0; i < maxRateLimitBuckets+250; i++ {
+		_ = lim.allow("flood", "ip-"+strconv.Itoa(i), 60, 1)
+	}
+	lim.mu.Lock()
+	count := len(lim.buckets)
+	lim.mu.Unlock()
+	if count > maxRateLimitBuckets {
+		t.Fatalf("rateLimiter buckets exceeded hard cap: got %d > %d", count, maxRateLimitBuckets)
+	}
+}
+
+func TestTurnstilePoWFallbackAndRegisterLimitProfiles(t *testing.T) {
+	// Open mode defaults vs invite mode defaults vs explicit config overrides.
+	ipR, ipB, gR, gB := resolveRegisterRateLimits(nil, false)
+	if ipR != 3 || ipB != 2 || gR != 20 || gB != 8 {
+		t.Fatalf("unexpected open register limits: %d/%d %d/%d", ipR, ipB, gR, gB)
+	}
+	ipR, ipB, gR, gB = resolveRegisterRateLimits(nil, true)
+	if ipR != 15 || ipB != 8 || gR != 120 || gB != 40 {
+		t.Fatalf("unexpected invite register limits: %d/%d %d/%d", ipR, ipB, gR, gB)
+	}
+	overrideCfg := &config.Config{RegisterIPPerHour: 25, RegisterIPBurst: 10, RegisterGlobalPerHour: 300, RegisterGlobalBurst: 60}
+	ipR, ipB, gR, gB = resolveRegisterRateLimits(overrideCfg, false)
+	if ipR != 25 || ipB != 10 || gR != 300 || gB != 60 {
+		t.Fatalf("unexpected overridden register limits: %d/%d %d/%d", ipR, ipB, gR, gB)
+	}
+
+	// Verify Turnstile-enabled server accepts ?mode=pow fallback for mobile/WeChat clients where Turnstile script is blocked.
+	dir := t.TempDir()
+	app := pocketbase.NewWithConfig(pocketbase.Config{DefaultDataDir: dir})
+	if err := app.Bootstrap(); err != nil {
+		t.Fatalf("bootstrap: %v", err)
+	}
+	t.Cleanup(func() { _ = app.ResetBootstrapState() })
+
+	cfg := &config.Config{
+		DataDir:            dir,
+		AdminEmail:         "admin@toolbay.local",
+		AdminPassword:      "test-password-123",
+		Secret:             "0123456789abcdef0123456789abcdef",
+		TurnstileSiteKey:   "site-key-test",
+		TurnstileSecretKey: "secret-key-test",
+		MaxToolsPerUser:    1,
+		MaxVersionsPerTool: 3,
+		RequireInviteCode:  false,
+	}
+	if err := schema.EnsureSchema(app, cfg); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+	casStore, err := cas.New(filepath.Join(dir, "cas"))
+	if err != nil {
+		t.Fatalf("cas new: %v", err)
+	}
+	svc := service.NewWithOptions(app, casStore, service.OptionsFromConfig(cfg, URLResolver{}))
+	svc.ConfigureQuotas(cfg.MaxToolsPerUser, cfg.MaxVersionsPerTool, cfg.RequireInviteCode)
+	authProvider := auth.NewProvider(app, "")
+	signer := token.NewSigner(cfg.Secret)
+	authProvider.SetSessionSigner(signer)
+	r, err := apis.NewRouter(app)
+	if err != nil {
+		t.Fatalf("new router: %v", err)
+	}
+	RegisterManagementRoutes(r, svc, authProvider, signer, cfg)
+	mux, err := r.BuildMux()
+	if err != nil {
+		t.Fatalf("build mux: %v", err)
+	}
+
+	// Default challenge returns turnstile; ?mode=pow returns PoW challenge.
+	reqDefault := httptest.NewRequest(http.MethodGet, "/api/toolbay/auth/challenge", nil)
+	recDefault := httptest.NewRecorder()
+	mux.ServeHTTP(recDefault, reqDefault)
+	if !strings.Contains(recDefault.Body.String(), `"mode":"turnstile"`) {
+		t.Fatalf("expected turnstile challenge by default, got %s", recDefault.Body.String())
+	}
+
+	reqPow := httptest.NewRequest(http.MethodGet, "/api/toolbay/auth/challenge?mode=pow", nil)
+	recPow := httptest.NewRecorder()
+	mux.ServeHTTP(recPow, reqPow)
+	var chResp struct {
+		Mode       string `json:"mode"`
+		Challenge  string `json:"challenge"`
+		Difficulty int    `json:"difficulty"`
+	}
+	if err := json.Unmarshal(recPow.Body.Bytes(), &chResp); err != nil || chResp.Mode != "pow" || chResp.Challenge == "" {
+		t.Fatalf("expected pow fallback challenge, got status=%d body=%s", recPow.Code, recPow.Body.String())
+	}
+
+	// Submitting valid PoW registers cleanly even though Turnstile is configured.
+	payload, _ := json.Marshal(map[string]any{
+		"email":            "wechat-user@example.com",
+		"password":         "password123",
+		"password_confirm": "password123",
+		"name":             "WeChat Reader",
+		"pow_challenge":    chResp.Challenge,
+		"pow_nonce":        solvePoWForTest(chResp.Challenge, chResp.Difficulty),
+		"accepted_terms":   true,
+	})
+	reqReg := httptest.NewRequest(http.MethodPost, "/api/toolbay/auth/register", bytes.NewReader(payload))
+	reqReg.Header.Set("Content-Type", "application/json")
+	reqReg.Header.Set("X-Real-IP", "203.0.113.88")
+	recReg := httptest.NewRecorder()
+	mux.ServeHTTP(recReg, reqReg)
+	if recReg.Code != http.StatusCreated {
+		t.Fatalf("expected 201 via PoW fallback when Turnstile enabled, got %d: %s", recReg.Code, recReg.Body.String())
 	}
 }

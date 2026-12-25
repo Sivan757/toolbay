@@ -37,6 +37,18 @@ func gzipBytes(src []byte) []byte {
 	return buf.Bytes()
 }
 
+// gzipBytesLevel compresses src at a specific gzip level for cached pre-compressed responses.
+func gzipBytesLevel(src []byte, level int) []byte {
+	var buf bytes.Buffer
+	gz, err := gzip.NewWriterLevel(&buf, level)
+	if err != nil {
+		return gzipBytes(src)
+	}
+	_, _ = gz.Write(src)
+	_ = gz.Close()
+	return buf.Bytes()
+}
+
 func acceptsEncoding(r *http.Request, target string) bool {
 	if r == nil {
 		return false
@@ -207,6 +219,7 @@ func isCompressibleContentType(ct string) bool {
 		"application/x-javascript",
 		"application/json",
 		"application/manifest+json",
+		"application/wasm",
 		"application/xml",
 		"application/xhtml+xml",
 		"image/svg+xml":

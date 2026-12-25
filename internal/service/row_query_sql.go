@@ -155,20 +155,12 @@ func (s *RuntimeDataService) queryRowsSQL(slug, tableName string, opts RowQueryO
 		return nil, 0, err
 	}
 
-	var total int
-	countSQL := "SELECT COUNT(*) FROM " + schema.ColRows + " WHERE " + compiled.whereSQL
-	if err := s.app.DB().NewQuery(countSQL).Bind(compiled.params).Row(&total); err != nil {
-		return nil, 0, err
-	}
-	if total == 0 || offset >= total {
-		return []RowDTO{}, total, nil
-	}
-
+	// Fetch limit+1 rows first so single-page and final-page reads skip the extra COUNT(*) scan.
 	pageParams := make(dbx.Params, len(compiled.params)+2)
 	for k, v := range compiled.params {
 		pageParams[k] = v
 	}
-	pageParams["limit"] = limit
+	pageParams["limit"] = limit + 1
 	pageParams["offset"] = offset
 
 	pageSQL := fmt.Sprintf(
@@ -178,6 +170,24 @@ func (s *RuntimeDataService) queryRowsSQL(slug, tableName string, opts RowQueryO
 	var rawRows []rawSQLRow
 	if err := s.app.DB().NewQuery(pageSQL).Bind(pageParams).All(&rawRows); err != nil {
 		return nil, 0, err
+	}
+
+	var total int
+	hasMore := len(rawRows) > limit
+	if hasMore {
+		rawRows = rawRows[:limit]
+	}
+	if hasMore || (len(rawRows) == 0 && offset > 0) {
+		countSQL := "SELECT COUNT(*) FROM " + schema.ColRows + " WHERE " + compiled.whereSQL
+		if err := s.app.DB().NewQuery(countSQL).Bind(compiled.params).Row(&total); err != nil {
+			return nil, 0, err
+		}
+	} else {
+		total = offset + len(rawRows)
+	}
+
+	if len(rawRows) == 0 {
+		return []RowDTO{}, total, nil
 	}
 
 	out := make([]RowDTO, 0, len(rawRows))

@@ -22,9 +22,11 @@ import (
 )
 
 const (
-	maxCustomEventsPerSlugDay = 50
-	maxPropCombosPerSlugDay   = 200
-	overflowPropHash          = "__other__"
+	maxCustomEventsPerSlugDay  = 50
+	maxPropCombosPerSlugDay    = 200
+	overflowPropHash           = "__other__"
+	maxPendingVisitorsPerFlush = 20000
+	maxPendingCountersPerFlush = 10000
 )
 
 var (
@@ -329,13 +331,16 @@ func (s *OpsWebhookService) RecordPageViewAsync(slug string, version int, visito
 	defer s.analyticsBufMu.Unlock()
 	s.ensureAnalyticsBufferLocked()
 
-	s.analyticsBuf.counters[analyticsCounterKey{
+	counterKey := analyticsCounterKey{
 		slug:      norm,
 		version:   version,
 		day:       day,
 		eventName: "view",
-	}]++
-	if visitorHash != "" {
+	}
+	if _, exists := s.analyticsBuf.counters[counterKey]; exists || len(s.analyticsBuf.counters) < maxPendingCountersPerFlush {
+		s.analyticsBuf.counters[counterKey]++
+	}
+	if visitorHash != "" && len(s.analyticsBuf.visitors) < maxPendingVisitorsPerFlush {
 		s.analyticsBuf.visitors[analyticsVisitorKey{
 			slug:        norm,
 			version:     version,

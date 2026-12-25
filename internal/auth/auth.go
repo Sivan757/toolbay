@@ -587,15 +587,45 @@ func (p *Provider) cacheActor(tok string, actor Actor) {
 	p.cacheActorWithTTL(tok, actor, 60*time.Second)
 }
 
+const maxAuthCacheEntries = 4096
+
 func (p *Provider) cacheActorWithTTL(tok string, actor Actor, ttl time.Duration) {
 	if tok == "" {
 		return
 	}
 	key := tokenDigest(tok)
+	now := time.Now()
 	p.mu.Lock()
+	if len(p.cache) >= maxAuthCacheEntries {
+		for k, entry := range p.cache {
+			if now.After(entry.expiresAt) {
+				delete(p.cache, k)
+			}
+		}
+		if len(p.cache) >= maxAuthCacheEntries {
+			// Evict earliest-expiring entries down to 75% capacity.
+			target := maxAuthCacheEntries * 3 / 4
+			for len(p.cache) > target {
+				var oldestKey string
+				var oldestExp time.Time
+				first := true
+				for k, entry := range p.cache {
+					if first || entry.expiresAt.Before(oldestExp) {
+						oldestKey = k
+						oldestExp = entry.expiresAt
+						first = false
+					}
+				}
+				if oldestKey == "" {
+					break
+				}
+				delete(p.cache, oldestKey)
+			}
+		}
+	}
 	p.cache[key] = cachedEntry{
 		actor:     actor,
-		expiresAt: time.Now().Add(ttl),
+		expiresAt: now.Add(ttl),
 	}
 	p.mu.Unlock()
 }

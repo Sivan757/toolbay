@@ -3,10 +3,13 @@ package api
 import (
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
 )
+
+const maxRateLimitBuckets = 10000
 
 type tokenBucket struct {
 	tokens     float64
@@ -76,6 +79,38 @@ func (l *rateLimiter) allow(bucket, ip string, ratePerMin float64, burst int) bo
 
 	b, ok := l.buckets[key]
 	if !ok {
+		if len(l.buckets) >= maxRateLimitBuckets {
+			// Sweep expired buckets first; if still at capacity, evict the oldest quarter.
+			for k, existing := range l.buckets {
+				evict := existing.evictAfter
+				if evict <= 0 {
+					evict = 10 * time.Minute
+				}
+				if now.Sub(existing.lastSeen) > evict {
+					delete(l.buckets, k)
+				}
+			}
+			l.lastGC = now
+			if len(l.buckets) >= maxRateLimitBuckets {
+				target := maxRateLimitBuckets * 3 / 4
+				for len(l.buckets) > target {
+					var oldestKey string
+					var oldestSeen time.Time
+					first := true
+					for k, existing := range l.buckets {
+						if first || existing.lastSeen.Before(oldestSeen) {
+							oldestKey = k
+							oldestSeen = existing.lastSeen
+							first = false
+						}
+					}
+					if oldestKey == "" {
+						break
+					}
+					delete(l.buckets, oldestKey)
+				}
+			}
+		}
 		b = &tokenBucket{
 			tokens:     float64(burst),
 			lastSeen:   now,
@@ -101,23 +136,84 @@ func (l *rateLimiter) allow(bucket, ip string, ratePerMin float64, burst int) bo
 	return true
 }
 
-// ClientIP extracts the caller IP address from proxy headers or RemoteAddr.
+var (
+	cgnatPrefix    = netip.MustParsePrefix("100.64.0.0/10")
+	testNet1Prefix = netip.MustParsePrefix("192.0.2.0/24")
+)
+
+func parseCleanIP(raw string) (netip.Addr, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return netip.Addr{}, false
+	}
+	if host, _, err := net.SplitHostPort(s); err == nil && host != "" {
+		s = host
+	}
+	s = strings.Trim(s, "[]")
+	addr, err := netip.ParseAddr(s)
+	if err != nil {
+		return netip.Addr{}, false
+	}
+	return addr.Unmap(), true
+}
+
+func isPrivateOrLocalAddr(addr netip.Addr) bool {
+	a := addr.Unmap()
+	return a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast() || a.IsLinkLocalMulticast() || a.IsUnspecified() || cgnatPrefix.Contains(a)
+}
+
+func isTrustedProxyAddr(host string) bool {
+	if host == "" {
+		return true
+	}
+	addr, ok := parseCleanIP(host)
+	if !ok {
+		return false
+	}
+	return isPrivateOrLocalAddr(addr) || testNet1Prefix.Contains(addr)
+}
+
+// ClientIP extracts the caller IP address safely from proxy headers (only when connected through
+// a trusted local/private reverse proxy) or falls back to RemoteAddr.
+// Walking X-Forwarded-For right-to-left prevents client-spoofed left-side IP injection.
 func ClientIP(r *http.Request) string {
-	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
-		parts := strings.Split(xff, ",")
-		if first := strings.TrimSpace(parts[0]); first != "" {
-			return first
+	remoteHost := ""
+	if host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr)); err == nil && host != "" {
+		remoteHost = strings.Trim(host, "[]")
+	} else if addr := strings.TrimSpace(r.RemoteAddr); addr != "" {
+		remoteHost = strings.Trim(addr, "[]")
+	}
+
+	if isTrustedProxyAddr(remoteHost) {
+		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+			parts := strings.Split(xff, ",")
+			var fallbackPrivate string
+			for i := len(parts) - 1; i >= 0; i-- {
+				addr, ok := parseCleanIP(parts[i])
+				if !ok {
+					continue
+				}
+				if !isPrivateOrLocalAddr(addr) {
+					return addr.String()
+				}
+				if fallbackPrivate == "" {
+					fallbackPrivate = addr.String()
+				}
+			}
+			if xrip, ok := parseCleanIP(r.Header.Get("X-Real-IP")); ok {
+				return xrip.String()
+			}
+			if fallbackPrivate != "" {
+				return fallbackPrivate
+			}
+		}
+		if xrip, ok := parseCleanIP(r.Header.Get("X-Real-IP")); ok {
+			return xrip.String()
 		}
 	}
-	if xrip := strings.TrimSpace(r.Header.Get("X-Real-IP")); xrip != "" {
-		return xrip
-	}
-	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
-	if err == nil && host != "" {
-		return host
-	}
-	if addr := strings.TrimSpace(r.RemoteAddr); addr != "" {
-		return addr
+
+	if remoteHost != "" {
+		return remoteHost
 	}
 	return "unknown"
 }

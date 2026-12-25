@@ -3,6 +3,7 @@ package api
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -97,10 +98,18 @@ func RegisterManagementRoutes(
 	})
 
 	r.GET("/api/toolbay/public/config", func(e *core.RequestEvent) error {
+		e.Response.Header().Set("Cache-Control", "public, max-age=30, stale-while-revalidate=60")
 		return e.JSON(http.StatusOK, buildPublicConfigMap(cfg, svc))
 	})
 
 	r.GET("/api/toolbay/public/tools", func(e *core.RequestEvent) error {
+		etag := fmt.Sprintf(`"pub-tools-%d"`, svc.CatalogVersion())
+		e.Response.Header().Set("ETag", etag)
+		e.Response.Header().Set("Cache-Control", "public, max-age=10, stale-while-revalidate=30")
+		if MatchesETag(e.Request.Header.Get("If-None-Match"), etag) {
+			e.Response.WriteHeader(http.StatusNotModified)
+			return nil
+		}
 		tools, err := svc.ListTools(nil, "all")
 		if err != nil {
 			return e.InternalServerError("failed to list public tools", err)
@@ -110,7 +119,7 @@ func RegisterManagementRoutes(
 
 	servePublicThumbnail := func(e *core.RequestEvent) error {
 		slug := e.Request.PathValue("slug")
-		toolRec, err := svc.FindToolRecord(slug)
+		toolRec, err := svc.FindToolRecordCached(slug)
 		if err != nil || toolRec == nil {
 			return e.NotFoundError("thumbnail not found", nil)
 		}
@@ -122,7 +131,7 @@ func RegisterManagementRoutes(
 		if !ok {
 			return e.NotFoundError("thumbnail not found", nil)
 		}
-		rawBytes, err := svc.CAS().GetBytes(hash)
+		rawBytes, err := svc.CAS().GetReadOnlyBytes(hash)
 		if err != nil {
 			return e.NotFoundError("thumbnail not found", nil)
 		}

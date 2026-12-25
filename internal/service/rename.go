@@ -165,6 +165,8 @@ func (s *CatalogService) RenameToolSlug(oldSlug, rawNewSlug string, actor *auth.
 		}
 	}
 
+	s.svc.InvalidateRowCount(curSlug)
+	s.svc.InvalidateRowCount(newSlug)
 	s.BumpCatalogVersion()
 	dto := s.recordToToolDTO(toolRec, true, actor != nil && actor.IsAdmin)
 	return &dto, nil

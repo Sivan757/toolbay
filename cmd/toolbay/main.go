@@ -52,6 +52,7 @@ func main() {
 
 	app := pocketbase.NewWithConfig(pocketbase.Config{
 		DefaultDataDir: cfg.DataDir,
+		DBConnect:      schema.DBConnect,
 	})
 	app.RootCmd.Version = config.AppVersion
 
@@ -173,6 +174,20 @@ func main() {
 			jobsSvc.DeleteToolJobs(toolID)
 			fnSvc.DeleteToolFunctions(toolID)
 			wfSvc.DeleteToolWorkflows(toolID)
+		})
+
+		gzipHandler := apis.GzipWithConfig(apis.GzipConfig{MinLength: 512})
+		se.Router.BindFunc(func(e *core.RequestEvent) error {
+			p := e.Request.URL.Path
+			if (strings.HasPrefix(p, "/api/toolbay/") || strings.HasPrefix(p, "/api/v2/")) &&
+				!strings.HasSuffix(p, "/backup") &&
+				!strings.HasSuffix(p, "/bundle") &&
+				!strings.Contains(p, "/thumbnail") &&
+				!strings.Contains(p, "/og-image") &&
+				!strings.Contains(strings.ToLower(e.Request.Header.Get("Accept")), "text/event-stream") {
+				return gzipHandler.Func(e)
+			}
+			return e.Next()
 		})
 
 		api.RegisterManagementRoutes(se.Router, svc, authProvider, signer, cfg)

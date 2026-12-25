@@ -74,20 +74,28 @@ func OptionsFromConfig(cfg *config.Config, resolver urlresolver.Resolver) Option
 
 // CatalogService manages tool metadata, immutable versions, lifecycle transitions, and version manifest cache.
 type CatalogService struct {
-	app            core.App
-	cas            *cas.Store
-	svc            *Service
-	catalogVersion atomic.Uint64
-	versionCacheMu sync.Mutex
-	versionCache   map[string]*cachedVersionEntry
+	app              core.App
+	cas              *cas.Store
+	svc              *Service
+	catalogVersion   atomic.Uint64
+	versionCacheMu   sync.Mutex
+	versionCache     map[string]*cachedVersionEntry
+	toolCacheMu      sync.Mutex
+	toolCache        map[string]*cachedToolEntry
+	publicToolsMu    sync.Mutex
+	publicToolsCache *cachedPublicToolsEntry
 }
+
+const rowLockStripes = 64
 
 // RuntimeDataService manages sandbox KV/table storage, declarative App API execution, versioned blobs, and visitor feedback.
 type RuntimeDataService struct {
 	app               core.App
 	cas               *cas.Store
 	svc               *Service
-	rowOpMu           sync.Mutex
+	rowOpLocks        [rowLockStripes]sync.Mutex
+	rowCountsMu       sync.Mutex
+	rowCounts         map[string]int
 	blobMu            sync.Mutex
 	maxBlobBytes      int64
 	maxBlobTotalBytes int64
@@ -195,6 +203,7 @@ func NewWithOptions(app core.App, casStore *cas.Store, opts Options) *Service {
 		cas:          casStore,
 		svc:          s,
 		versionCache: make(map[string]*cachedVersionEntry),
+		toolCache:    make(map[string]*cachedToolEntry),
 	}
 	s.CatalogService.catalogVersion.Store(1)
 
@@ -202,6 +211,7 @@ func NewWithOptions(app core.App, casStore *cas.Store, opts Options) *Service {
 		app:               app,
 		cas:               casStore,
 		svc:               s,
+		rowCounts:         make(map[string]int),
 		maxBlobBytes:      maxBlob,
 		maxBlobTotalBytes: maxBlobTotal,
 	}
@@ -277,7 +287,7 @@ func (s *Service) PublishDomainEventBySlug(slug, eventName string, data map[stri
 	if s == nil || s.app == nil {
 		return
 	}
-	toolRec, err := s.FindToolRecord(slug)
+	toolRec, err := s.FindToolRecordCached(slug)
 	if err != nil || toolRec == nil {
 		return
 	}

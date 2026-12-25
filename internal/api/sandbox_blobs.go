@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/pocketbase/pocketbase/core"
@@ -258,7 +259,7 @@ func (h *sandboxHandler) handleBlobs(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sha := relRec.GetString("sha256")
-	rawBytes, err := h.svc.CAS().GetBytes(sha)
+	rawBytes, err := h.svc.CAS().GetReadOnlyBytes(sha)
 	if err != nil {
 		http.Error(w, "Missing CAS blob", http.StatusInternalServerError)
 		return
@@ -278,6 +279,7 @@ func (h *sandboxHandler) handleBlobs(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
+	w.Header().Set("Content-Length", strconv.Itoa(len(rawBytes)))
 	if r.Method == http.MethodHead {
 		w.WriteHeader(http.StatusOK)
 		return

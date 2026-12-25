@@ -11,6 +11,7 @@ import { DataModalsAndBlobsSection } from './data/DataModalsAndBlobsSection';
 export const DataWorkspace: React.FC<DataWorkspaceProps> = (props) => {
   const ctrl = useDataWorkspaceController(props);
   const { slug, notify, summary, selectedTable, setSelectedTable, setRows, search, setSearch, loading, aclSavingTable, ruleTableName, setRuleTableName, ruleMode, setRuleMode, ruleSaving, setKvModalOpen, setKvKey, setKvText, confirmState, setConfirmState, confirmLoading, setConfirmLoading, loadSummary, allTables, currentTableMode, handleChangeTableACL, handleCreateRule, columns, filteredRows, openAddRow, openEditRow } = ctrl;
+  const activeTableReqRef = React.useRef<string>('');
   return (
     <div className="mx-auto max-w-[1360px] px-4 py-6 sm:px-6">
       <div className="overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
@@ -41,11 +42,14 @@ export const DataWorkspace: React.FC<DataWorkspaceProps> = (props) => {
                       key={t.name}
                       type="button"
                       onClick={async () => {
+                        activeTableReqRef.current = t.name;
                         setSelectedTable(t.name);
                         try {
                           const r = await api.listRows(slug, t.name);
+                          if (activeTableReqRef.current !== t.name) return;
                           setRows(r.items);
                         } catch (err) {
+                          if (activeTableReqRef.current !== t.name) return;
                           notify(err instanceof Error ? err.message : '加载表记录失败', 'error');
                         }
                       }}

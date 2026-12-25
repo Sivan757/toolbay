@@ -91,6 +91,75 @@ func buildExploreCatalog(records []*core.Record, studioBaseURL string, cfg *conf
 	return items, cats
 }
 
+// buildExploreCatalogFromDTOs derives the indexable explore catalog directly from public ToolDTOs
+// so Studio SSR does not issue a duplicate tb_tools query.
+func buildExploreCatalogFromDTOs(tools []service.ToolDTO, studioBaseURL string, cfg *config.Config) ([]exploreToolItem, []categoryCount) {
+	fallbackOrigin := resolveSandboxFallbackOrigin(cfg, studioBaseURL)
+	resolver := NewURLResolverFromConfig(cfg, fallbackOrigin).WithStudioURL(studioBaseURL)
+
+	items := make([]exploreToolItem, 0, len(tools))
+	catMap := make(map[string]int)
+
+	for _, tool := range tools {
+		if tool.Visibility != "public" || tool.HasPasscode || tool.LifecycleStatus != service.LifecycleActive || !tool.AllowIndex {
+			continue
+		}
+		slug := tool.Slug
+		name := strings.TrimSpace(tool.Name)
+		if name == "" {
+			name = slug
+		}
+		cat := service.NormalizeCategory(tool.Category)
+		bucket := service.CategoryFilterBucket(cat)
+		desc := strings.TrimSpace(tool.Description)
+		if desc == "" {
+			if cat != "" {
+				desc = fmt.Sprintf("%s（%s）— 打开即用的兔贝 ToolBay 在线微应用", name, cat)
+			} else {
+				desc = fmt.Sprintf("%s — 打开即用的兔贝 ToolBay 在线微应用", name)
+			}
+		}
+		ownerName := strings.TrimSpace(tool.OwnerName)
+		if ownerName == "" {
+			ownerName = "兔贝官方"
+		}
+		canonical := resolver.ToolURL(slug)
+		var updatedDay string
+		if len(tool.Updated) >= 10 {
+			updatedDay = tool.Updated[:10]
+		}
+
+		items = append(items, exploreToolItem{
+			Slug:        slug,
+			Name:        name,
+			Description: desc,
+			Category:    cat,
+			OwnerName:   ownerName,
+			Canonical:   canonical,
+			Updated:     updatedDay,
+		})
+		if bucket != "" {
+			catMap[bucket]++
+		}
+	}
+
+	cats := make([]categoryCount, 0, len(catMap))
+	for name, cnt := range catMap {
+		cats = append(cats, categoryCount{Name: name, Count: cnt})
+	}
+	sort.Slice(cats, func(i, j int) bool {
+		oi, oj := service.CategoryOrderIndex(cats[i].Name), service.CategoryOrderIndex(cats[j].Name)
+		if oi != oj {
+			return oi < oj
+		}
+		if cats[i].Count != cats[j].Count {
+			return cats[i].Count > cats[j].Count
+		}
+		return cats[i].Name < cats[j].Name
+	})
+	return items, cats
+}
+
 func renderExploreHTML(baseURL, activeCategory string, items []exploreToolItem, cats []categoryCount, totalCount int) []byte {
 	canonicalURL := baseURL + "/explore"
 	pageTitle := "探索微应用目录 · 兔贝 ToolBay"

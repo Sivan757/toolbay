@@ -14,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	"github.com/Sivan757/toolbay/internal/config"
 	"github.com/Sivan757/toolbay/internal/service"
 )
@@ -42,6 +44,7 @@ type studioHTMLCacheEntry struct {
 var (
 	studioHTMLCacheMu sync.Mutex
 	studioHTMLCache   = make(map[studioHTMLCacheKey]*studioHTMLCacheEntry)
+	studioRenderSF    singleflight.Group
 )
 
 // RenderStudioIndexHTML injects SEO head tags, JSON-LD, bootstrap JSON, and semantic <noscript> directory content into Studio index.html.
@@ -51,50 +54,102 @@ func RenderStudioIndexHTML(rawIndexHTML []byte, svc *service.Service, cfg *confi
 }
 
 // RenderStudioIndexHTMLWithPrecompressed renders Studio index.html with a short-TTL catalog-versioned cache,
-// precomputed gzip payload, and ETag.
+// singleflight miss coalescing, precomputed gzip payload, and ETag.
 func RenderStudioIndexHTMLWithPrecompressed(rawIndexHTML []byte, svc *service.Service, cfg *config.Config, req *http.Request) ([]byte, []byte, string) {
 	baseURL := resolveStudioBaseURL(cfg, req)
-	var catalogVer uint64
-	var rawHash string
+	var (
+		catalogVer uint64
+		rawHash    string
+		cacheKey   studioHTMLCacheKey
+		sfKey      string
+	)
 	if svc != nil {
 		catalogVer = svc.CatalogVersion()
 		rawSum := sha256.Sum256(rawIndexHTML)
 		rawHash = hex.EncodeToString(rawSum[:8])
-		key := studioHTMLCacheKey{
+		cacheKey = studioHTMLCacheKey{
 			svc:            svc,
 			baseURL:        baseURL,
 			catalogVersion: catalogVer,
 			rawHTMLHash:    rawHash,
 		}
+		sfKey = fmt.Sprintf("%p|%s|%d|%s", svc, baseURL, catalogVer, rawHash)
 		now := time.Now()
 		studioHTMLCacheMu.Lock()
-		if entry, ok := studioHTMLCache[key]; ok {
+		if entry, ok := studioHTMLCache[cacheKey]; ok {
 			if now.Before(entry.expiresAt) {
-				cp := append([]byte(nil), entry.html...)
-				gz := append([]byte(nil), entry.htmlGzip...)
+				cp := entry.html
+				gz := entry.htmlGzip
 				etag := entry.etag
 				studioHTMLCacheMu.Unlock()
 				return cp, gz, etag
 			}
-			delete(studioHTMLCache, key)
+			delete(studioHTMLCache, cacheKey)
 		}
 		studioHTMLCacheMu.Unlock()
 	}
 
-	var items []exploreToolItem
-	var cats []categoryCount
-	var publicTools []service.ToolDTO
+	renderOnce := func() *studioHTMLCacheEntry {
+		var items []exploreToolItem
+		var cats []categoryCount
+		var publicTools []service.ToolDTO
+		if svc != nil {
+			if listed, err := svc.ListTools(nil, "all"); err == nil && listed != nil {
+				publicTools = listed
+				if len(publicTools) >= 200 {
+					if records, rErr := svc.ListIndexableToolRecords(); rErr == nil {
+						items, cats = buildExploreCatalog(records, baseURL, cfg)
+					} else {
+						items, cats = buildExploreCatalogFromDTOs(publicTools, baseURL, cfg)
+					}
+				} else {
+					items, cats = buildExploreCatalogFromDTOs(publicTools, baseURL, cfg)
+				}
+			}
+		}
+		if publicTools == nil {
+			publicTools = []service.ToolDTO{}
+		}
+
+		entry := buildStudioHTMLCacheEntry(rawIndexHTML, baseURL, svc, cfg, publicTools, items, cats)
+		if svc != nil && svc.CatalogVersion() == catalogVer {
+			studioHTMLCacheMu.Lock()
+			if len(studioHTMLCache) >= maxStudioHTMLCacheItems {
+				clear(studioHTMLCache)
+			}
+			studioHTMLCache[cacheKey] = entry
+			studioHTMLCacheMu.Unlock()
+		}
+		return entry
+	}
+
 	if svc != nil {
-		if records, err := svc.ListIndexableToolRecords(); err == nil {
-			items, cats = buildExploreCatalog(records, baseURL, cfg)
-		}
-		if listed, err := svc.ListTools(nil, "all"); err == nil && listed != nil {
-			publicTools = listed
-		}
+		v, _, _ := studioRenderSF.Do(sfKey, func() (any, error) {
+			// Double-check cache in case another flight just populated it.
+			studioHTMLCacheMu.Lock()
+			if entry, ok := studioHTMLCache[cacheKey]; ok && time.Now().Before(entry.expiresAt) {
+				studioHTMLCacheMu.Unlock()
+				return entry, nil
+			}
+			studioHTMLCacheMu.Unlock()
+			return renderOnce(), nil
+		})
+		entry := v.(*studioHTMLCacheEntry)
+		return entry.html, entry.htmlGzip, entry.etag
 	}
-	if publicTools == nil {
-		publicTools = []service.ToolDTO{}
-	}
+	entry := renderOnce()
+	return entry.html, entry.htmlGzip, entry.etag
+}
+
+func buildStudioHTMLCacheEntry(
+	rawIndexHTML []byte,
+	baseURL string,
+	svc *service.Service,
+	cfg *config.Config,
+	publicTools []service.ToolDTO,
+	items []exploreToolItem,
+	cats []categoryCount,
+) *studioHTMLCacheEntry {
 
 	const (
 		studioTitle = "兔贝 ToolBay · AI 微应用创意工坊"
@@ -276,27 +331,12 @@ func RenderStudioIndexHTMLWithPrecompressed(rawIndexHTML []byte, svc *service.Se
 	etag := fmt.Sprintf(`"studio-%s"`, hex.EncodeToString(sum[:8]))
 	gz := gzipBytes(out)
 
-	if svc != nil && svc.CatalogVersion() == catalogVer {
-		key := studioHTMLCacheKey{
-			svc:            svc,
-			baseURL:        baseURL,
-			catalogVersion: catalogVer,
-			rawHTMLHash:    rawHash,
-		}
-		studioHTMLCacheMu.Lock()
-		if len(studioHTMLCache) >= maxStudioHTMLCacheItems {
-			clear(studioHTMLCache)
-		}
-		studioHTMLCache[key] = &studioHTMLCacheEntry{
-			html:      append([]byte(nil), out...),
-			htmlGzip:  append([]byte(nil), gz...),
-			etag:      etag,
-			expiresAt: time.Now().Add(studioHTMLCacheTTL),
-		}
-		studioHTMLCacheMu.Unlock()
+	return &studioHTMLCacheEntry{
+		html:      out,
+		htmlGzip:  gz,
+		etag:      etag,
+		expiresAt: time.Now().Add(studioHTMLCacheTTL),
 	}
-
-	return out, gz, etag
 }
 
 // RenderStudioIndexHTMLWithETag renders Studio index.html with a short-TTL catalog-versioned cache and precomputed ETag.

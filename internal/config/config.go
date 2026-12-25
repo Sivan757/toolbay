@@ -168,6 +168,10 @@ type Config struct {
 	WorkflowMaxConcurrent    int
 	StreamIdleTimeoutSeconds int
 	StreamMaxDurationSeconds int
+	RegisterIPPerHour        int
+	RegisterIPBurst          int
+	RegisterGlobalPerHour    int
+	RegisterGlobalBurst      int
 }
 
 // IsIntranetProfile reports whether the active runtime profile is "intranet".
@@ -264,6 +268,10 @@ func Load() (*Config, error) {
 		WorkflowMaxConcurrent:    clampInt(envInt("TOOLBAY_WORKFLOW_MAX_CONCURRENT", prof.workflowMaxConcurrent), 1, 32),
 		StreamIdleTimeoutSeconds: clampInt(envInt("TOOLBAY_STREAM_IDLE_TIMEOUT_SECONDS", 60), 5, 300),
 		StreamMaxDurationSeconds: clampInt(envInt("TOOLBAY_STREAM_MAX_DURATION_SECONDS", 300), 10, 1800),
+		RegisterIPPerHour:        clampInt(envIntAllowZero("TOOLBAY_REGISTER_IP_PER_HOUR", 0), 0, 1000),
+		RegisterIPBurst:          clampInt(envIntAllowZero("TOOLBAY_REGISTER_IP_BURST", 0), 0, 200),
+		RegisterGlobalPerHour:    clampInt(envIntAllowZero("TOOLBAY_REGISTER_GLOBAL_PER_HOUR", 0), 0, 10000),
+		RegisterGlobalBurst:      clampInt(envIntAllowZero("TOOLBAY_REGISTER_GLOBAL_BURST", 0), 0, 1000),
 	}, nil
 }
 

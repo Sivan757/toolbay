@@ -8,7 +8,7 @@ import type { AuthModalProps } from './auth/useAuthModalController';
 
 export const AuthModal: React.FC<AuthModalProps> = (props) => {
   const ctrl = useAuthModalController(props);
-  const { config, onClose, passwordLoginEnabled, registrationAllowed, mode, setMode, oidcProviders, loadingProviders, redirectingSlug, showEmergencyPassword, setShowEmergencyPassword, email, setEmail, name, setName, inviteCode, setInviteCode, password, setPassword, passwordConfirm, setPasswordConfirm, showPassword, setShowPassword, showPasswordConfirm, setShowPasswordConfirm, website, setWebsite, acceptedTerms, setAcceptedTerms, termsOpen, setTermsOpen, submitting, error, setError, turnstileLoading, turnstileError, turnstileContainerRef, turnstileSiteKey, termsUrl, privacyUrl, handleStartOIDC, showPasswordForm, switchMode, handleSubmit, submitLabel } = ctrl;
+  const { config, onClose, passwordLoginEnabled, registrationAllowed, mode, setMode, oidcProviders, loadingProviders, redirectingSlug, showEmergencyPassword, setShowEmergencyPassword, email, setEmail, name, setName, inviteCode, setInviteCode, password, setPassword, passwordConfirm, setPasswordConfirm, showPassword, setShowPassword, showPasswordConfirm, setShowPasswordConfirm, website, setWebsite, acceptedTerms, setAcceptedTerms, termsOpen, setTermsOpen, submitting, error, setError, turnstileLoading, turnstileError, usePowFallback, turnstileContainerRef, turnstileSiteKey, termsUrl, privacyUrl, handleStartOIDC, showPasswordForm, switchMode, handleSubmit, submitLabel } = ctrl;
   return (
     <div
       onClick={onClose}
@@ -300,7 +300,12 @@ export const AuthModal: React.FC<AuthModalProps> = (props) => {
               {turnstileLoading && (
                 <p className="t-sm py-1 text-[var(--ink-muted)]">正在加载安全验证组件...</p>
               )}
-              <div ref={turnstileContainerRef} className="min-h-[65px]" />
+              {!usePowFallback && <div ref={turnstileContainerRef} className="min-h-[65px]" />}
+              {usePowFallback && (
+                <p className="t-sm py-1 text-[var(--ink-secondary)]">
+                  当前网络加载较慢，提交注册时将自动启用本地安全校验。
+                </p>
+              )}
               {turnstileError && (
                 <p className="t-sm mt-1 text-[var(--danger)]">{turnstileError}</p>
               )}

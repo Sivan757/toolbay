@@ -19,9 +19,16 @@ import (
 
 const (
 	versionCacheTTL       = 3 * time.Second
+	publicToolsCacheTTL   = 5 * time.Second
 	maxVersionCacheItems  = 1024
 	batchQuerySlugChunk   = 200
 )
+
+type cachedPublicToolsEntry struct {
+	catalogVer uint64
+	expiresAt  time.Time
+	items      []ToolDTO
+}
 
 type cachedVersionEntry struct {
 	catalogVer uint64
@@ -29,6 +36,12 @@ type cachedVersionEntry struct {
 	toolRec    *core.Record
 	verRec     *core.Record
 	manifest   map[string]cas.FileEntry
+}
+
+type cachedToolEntry struct {
+	catalogVer uint64
+	expiresAt  time.Time
+	toolRec    *core.Record
 }
 
 // CatalogVersion returns the monotonically increasing catalog mutation counter.
@@ -43,7 +56,7 @@ func (s *CatalogService) CatalogVersion() uint64 {
 	return v
 }
 
-// BumpCatalogVersion increments the catalog version and clears cached version lookups.
+// BumpCatalogVersion increments the catalog version and clears cached tool/version lookups.
 func (s *CatalogService) BumpCatalogVersion() {
 	if s == nil {
 		return
@@ -54,6 +67,14 @@ func (s *CatalogService) BumpCatalogVersion() {
 		clear(s.versionCache)
 	}
 	s.versionCacheMu.Unlock()
+	s.toolCacheMu.Lock()
+	if s.toolCache != nil {
+		clear(s.toolCache)
+	}
+	s.toolCacheMu.Unlock()
+	s.publicToolsMu.Lock()
+	s.publicToolsCache = nil
+	s.publicToolsMu.Unlock()
 }
 
 // CanManage reports whether actor is allowed to mutate the given tool and inspect its data.
@@ -159,6 +180,20 @@ func (s *CatalogService) ListToolsWithWorkspace(actor *auth.Actor, scope string,
 		return s.ListToolsWithWorkspace(actor, scope, actor.WorkspaceID)
 	}
 
+	// Fast path: cache anonymous global public tool listing keyed by catalogVersion + short TTL.
+	if actor == nil {
+		curCatVer := s.CatalogVersion()
+		now := time.Now()
+		s.publicToolsMu.Lock()
+		if s.publicToolsCache != nil && s.publicToolsCache.catalogVer == curCatVer && now.Before(s.publicToolsCache.expiresAt) {
+			cp := make([]ToolDTO, len(s.publicToolsCache.items))
+			copy(cp, s.publicToolsCache.items)
+			s.publicToolsMu.Unlock()
+			return cp, nil
+		}
+		s.publicToolsMu.Unlock()
+	}
+
 	var (
 		filter string
 		params dbx.Params
@@ -221,7 +256,20 @@ func (s *CatalogService) ListToolsWithWorkspace(actor *auth.Actor, scope string,
 		filtered = append(filtered, rec)
 		canManageFlags = append(canManageFlags, s.svc.CanManageTool(actor, rec))
 	}
-	return s.buildToolDTOs(filtered, canManageFlags, actor != nil && actor.IsAdmin), nil
+	dtos := s.buildToolDTOs(filtered, canManageFlags, actor != nil && actor.IsAdmin)
+	if actor == nil {
+		curCatVer := s.CatalogVersion()
+		cp := make([]ToolDTO, len(dtos))
+		copy(cp, dtos)
+		s.publicToolsMu.Lock()
+		s.publicToolsCache = &cachedPublicToolsEntry{
+			catalogVer: curCatVer,
+			expiresAt:  time.Now().Add(publicToolsCacheTTL),
+			items:      cp,
+		}
+		s.publicToolsMu.Unlock()
+	}
+	return dtos, nil
 }
 
 // GetTool returns one tool if actor can view it, attaching detailed stats only when actor can manage it.
@@ -262,9 +310,56 @@ func (s *CatalogService) RequireManage(slug string, actor *auth.Actor) (*core.Re
 	return rec, nil
 }
 
-// FindToolRecord loads the raw PocketBase record for a tool slug.
+// FindToolRecord loads the raw PocketBase record for a tool slug via direct parameterized SQL (no filter regex parsing).
 func (s *CatalogService) FindToolRecord(slug string) (*core.Record, error) {
-	return s.app.FindFirstRecordByFilter(schema.ColTools, "slug = {:slug}", dbx.Params{"slug": strings.ToLower(strings.TrimSpace(slug))})
+	normSlug := strings.ToLower(strings.TrimSpace(slug))
+	rec := &core.Record{}
+	if err := s.app.RecordQuery(schema.ColTools).AndWhere(dbx.HashExp{"slug": normSlug}).Limit(1).One(rec); err != nil {
+		return nil, err
+	}
+	return rec, nil
+}
+
+// FindToolRecordCached loads a cloned tool record via the short-TTL, catalogVersion-invalidated cache.
+// Use on hot read paths (sandbox runtime, data writes) that do not require an uncached transactional read.
+func (s *CatalogService) FindToolRecordCached(slug string) (*core.Record, error) {
+	normSlug := strings.ToLower(strings.TrimSpace(slug))
+	curCatVer := s.CatalogVersion()
+	now := time.Now()
+
+	s.toolCacheMu.Lock()
+	if s.toolCache != nil {
+		if entry, ok := s.toolCache[normSlug]; ok {
+			if entry.catalogVer == curCatVer && now.Before(entry.expiresAt) {
+				cloned := entry.toolRec.Clone()
+				s.toolCacheMu.Unlock()
+				return cloned, nil
+			}
+			delete(s.toolCache, normSlug)
+		}
+	}
+	s.toolCacheMu.Unlock()
+
+	rec, err := s.FindToolRecord(normSlug)
+	if err != nil {
+		return nil, err
+	}
+	if s.CatalogVersion() == curCatVer {
+		s.toolCacheMu.Lock()
+		if s.toolCache == nil {
+			s.toolCache = make(map[string]*cachedToolEntry)
+		}
+		if len(s.toolCache) >= maxVersionCacheItems {
+			clear(s.toolCache)
+		}
+		s.toolCache[normSlug] = &cachedToolEntry{
+			catalogVer: curCatVer,
+			expiresAt:  time.Now().Add(versionCacheTTL),
+			toolRec:    rec.Clone(),
+		}
+		s.toolCacheMu.Unlock()
+	}
+	return rec, nil
 }
 
 // ListVersions returns all versions of a tool ordered newest first (requires manage access).
@@ -339,7 +434,7 @@ func (s *CatalogService) getVersionCached(slug string, version int, withManifest
 	}
 	s.versionCacheMu.Unlock()
 
-	toolRec, err := s.FindToolRecord(normSlug)
+	toolRec, err := s.FindToolRecordCached(normSlug)
 	if err != nil {
 		return nil, nil, nil, err
 	}

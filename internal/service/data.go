@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"reflect"
 	"regexp"
 	"sort"
@@ -123,8 +124,8 @@ func (s *RuntimeDataService) GetKV(slug, key string) (*KVEntry, error) {
 		return nil, err
 	}
 	norm := strings.ToLower(strings.TrimSpace(slug))
-	rec, err := s.app.FindFirstRecordByFilter(schema.ColKV, "tool_slug = {:slug} && key = {:key}", dbx.Params{"slug": norm, "key": k})
-	if err != nil {
+	rec := &core.Record{}
+	if err := s.app.RecordQuery(schema.ColKV).AndWhere(dbx.HashExp{"tool_slug": norm, "key": k}).Limit(1).One(rec); err != nil {
 		return nil, err
 	}
 	var val any
@@ -145,7 +146,8 @@ func (s *RuntimeDataService) SetKV(slug, key string, value any, actor string) (*
 		return nil, err
 	}
 	norm := strings.ToLower(strings.TrimSpace(slug))
-	rec, err := s.app.FindFirstRecordByFilter(schema.ColKV, "tool_slug = {:slug} && key = {:key}", dbx.Params{"slug": norm, "key": k})
+	rec := &core.Record{}
+	err = s.app.RecordQuery(schema.ColKV).AndWhere(dbx.HashExp{"tool_slug": norm, "key": k}).Limit(1).One(rec)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
@@ -162,7 +164,7 @@ func (s *RuntimeDataService) SetKV(slug, key string, value any, actor string) (*
 			return nil, colErr
 		}
 		rec = core.NewRecord(col)
-		if toolRec, tErr := s.svc.FindToolRecord(norm); tErr == nil && toolRec != nil {
+		if toolRec, tErr := s.svc.FindToolRecordCached(norm); tErr == nil && toolRec != nil {
 			rec.Set("tool_id", toolRec.Id)
 		}
 		rec.Set("tool_slug", norm)
@@ -196,8 +198,8 @@ func (s *RuntimeDataService) DeleteKV(slug, key string) error {
 		return err
 	}
 	norm := strings.ToLower(strings.TrimSpace(slug))
-	rec, err := s.app.FindFirstRecordByFilter(schema.ColKV, "tool_slug = {:slug} && key = {:key}", dbx.Params{"slug": norm, "key": k})
-	if err != nil {
+	rec := &core.Record{}
+	if err := s.app.RecordQuery(schema.ColKV).AndWhere(dbx.HashExp{"tool_slug": norm, "key": k}).Limit(1).One(rec); err != nil {
 		return err
 	}
 	return s.app.Delete(rec)
@@ -274,6 +276,69 @@ func (s *RuntimeDataService) QueryRows(slug, tableName string, opts RowQueryOpti
 	return s.queryRowsSQL(norm, tbl, opts, limit, offset)
 }
 
+func (s *RuntimeDataService) lockSlug(norm string) {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(norm))
+	s.rowOpLocks[h.Sum32()%rowLockStripes].Lock()
+}
+
+func (s *RuntimeDataService) unlockSlug(norm string) {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(norm))
+	s.rowOpLocks[h.Sum32()%rowLockStripes].Unlock()
+}
+
+// getOrLoadRowCount returns the cached row count for norm, querying SQLite once on cache miss.
+// Caller must hold the striped slug lock for norm.
+func (s *RuntimeDataService) getOrLoadRowCount(norm string) (int, error) {
+	s.rowCountsMu.Lock()
+	if s.rowCounts != nil {
+		if cnt, ok := s.rowCounts[norm]; ok {
+			s.rowCountsMu.Unlock()
+			return cnt, nil
+		}
+	}
+	s.rowCountsMu.Unlock()
+
+	cnt, err := s.app.CountRecords(schema.ColRows, dbx.HashExp{"tool_slug": norm})
+	if err != nil {
+		return 0, err
+	}
+	intCnt := int(cnt)
+	s.rowCountsMu.Lock()
+	if s.rowCounts == nil {
+		s.rowCounts = make(map[string]int)
+	}
+	s.rowCounts[norm] = intCnt
+	s.rowCountsMu.Unlock()
+	return intCnt, nil
+}
+
+// adjustRowCount updates the cached row count for norm if already populated.
+func (s *RuntimeDataService) adjustRowCount(norm string, delta int) {
+	s.rowCountsMu.Lock()
+	if s.rowCounts != nil {
+		if cnt, ok := s.rowCounts[norm]; ok {
+			next := cnt + delta
+			if next < 0 {
+				next = 0
+			}
+			s.rowCounts[norm] = next
+		}
+	}
+	s.rowCountsMu.Unlock()
+}
+
+// InvalidateRowCount removes the cached row count for slug so the next AddRow refreshes from SQLite.
+func (s *RuntimeDataService) InvalidateRowCount(slug string) {
+	norm := strings.ToLower(strings.TrimSpace(slug))
+	s.rowCountsMu.Lock()
+	if s.rowCounts != nil {
+		delete(s.rowCounts, norm)
+	}
+	s.rowCountsMu.Unlock()
+}
+
 // AddRow inserts a new row into a tool's virtual table.
 func (s *RuntimeDataService) AddRow(slug, tableName string, data map[string]any, actor string) (*RowDTO, error) {
 	tbl, err := validateName(tableName, "table")
@@ -285,23 +350,23 @@ func (s *RuntimeDataService) AddRow(slug, tableName string, data map[string]any,
 	}
 	norm := strings.ToLower(strings.TrimSpace(slug))
 
-	s.rowOpMu.Lock()
-	rowCount, err := s.app.CountRecords(schema.ColRows, dbx.HashExp{"tool_slug": norm})
+	s.lockSlug(norm)
+	rowCount, err := s.getOrLoadRowCount(norm)
 	if err != nil {
-		s.rowOpMu.Unlock()
+		s.unlockSlug(norm)
 		return nil, err
 	}
 	if rowCount >= MaxRowsPerTool {
-		s.rowOpMu.Unlock()
+		s.unlockSlug(norm)
 		return nil, fmt.Errorf("%w: 该工具的数据行已达到上限（最多 %d 行）", ErrValidation, MaxRowsPerTool)
 	}
 	col, err := s.app.FindCollectionByNameOrId(schema.ColRows)
 	if err != nil {
-		s.rowOpMu.Unlock()
+		s.unlockSlug(norm)
 		return nil, err
 	}
 	rec := core.NewRecord(col)
-	if toolRec, tErr := s.svc.FindToolRecord(norm); tErr == nil && toolRec != nil {
+	if toolRec, tErr := s.svc.FindToolRecordCached(norm); tErr == nil && toolRec != nil {
 		rec.Set("tool_id", toolRec.Id)
 	}
 	rec.Set("tool_slug", norm)
@@ -311,11 +376,12 @@ func (s *RuntimeDataService) AddRow(slug, tableName string, data map[string]any,
 		rec.Set("created_by", actor)
 	}
 	if err := s.app.Save(rec); err != nil {
-		s.rowOpMu.Unlock()
+		s.unlockSlug(norm)
 		return nil, err
 	}
+	s.adjustRowCount(norm, 1)
 	dto := recordToRowDTO(rec)
-	s.rowOpMu.Unlock()
+	s.unlockSlug(norm)
 
 	s.svc.PublishDomainEventBySlug(norm, "row.created", map[string]any{
 		"table": tbl,
@@ -340,21 +406,18 @@ func (s *RuntimeDataService) UpdateRowWithOptions(slug, tableName, rowID string,
 	}
 	norm := strings.ToLower(strings.TrimSpace(slug))
 
-	s.rowOpMu.Lock()
-	rec, err := s.app.FindFirstRecordByFilter(
-		schema.ColRows,
-		"id = {:id} && tool_slug = {:slug} && table_name = {:tbl}",
-		dbx.Params{"id": rowID, "slug": norm, "tbl": tbl},
-	)
+	s.lockSlug(norm)
+	rec := &core.Record{}
+	err = s.app.RecordQuery(schema.ColRows).AndWhere(dbx.HashExp{"id": rowID, "tool_slug": norm, "table_name": tbl}).Limit(1).One(rec)
 	if err != nil {
-		s.rowOpMu.Unlock()
+		s.unlockSlug(norm)
 		return nil, err
 	}
 
 	if expUpdated := strings.TrimSpace(opts.ExpectedUpdated); expUpdated != "" {
 		curUpdated := rec.GetDateTime("updated").String()
 		if curUpdated != expUpdated {
-			s.rowOpMu.Unlock()
+			s.unlockSlug(norm)
 			return nil, fmt.Errorf("%w: row was modified (expected updated %q, got %q)", ErrConflict, expUpdated, curUpdated)
 		}
 	}
@@ -366,7 +429,7 @@ func (s *RuntimeDataService) UpdateRowWithOptions(slug, tableName, rowID string,
 	}
 	if len(opts.Expect) > 0 {
 		if err := verifyRowExpectations(curData, opts.Expect); err != nil {
-			s.rowOpMu.Unlock()
+			s.unlockSlug(norm)
 			return nil, err
 		}
 	}
@@ -382,11 +445,11 @@ func (s *RuntimeDataService) UpdateRowWithOptions(slug, tableName, rowID string,
 	}
 	rec.Set("data", next)
 	if err := s.app.Save(rec); err != nil {
-		s.rowOpMu.Unlock()
+		s.unlockSlug(norm)
 		return nil, err
 	}
 	dto := recordToRowDTO(rec)
-	s.rowOpMu.Unlock()
+	s.unlockSlug(norm)
 
 	s.svc.PublishDomainEventBySlug(norm, "row.updated", map[string]any{
 		"table": tbl,
@@ -408,20 +471,17 @@ func (s *RuntimeDataService) DeleteRowWithOptions(slug, tableName, rowID, expect
 	}
 	norm := strings.ToLower(strings.TrimSpace(slug))
 
-	s.rowOpMu.Lock()
-	rec, err := s.app.FindFirstRecordByFilter(
-		schema.ColRows,
-		"id = {:id} && tool_slug = {:slug} && table_name = {:tbl}",
-		dbx.Params{"id": rowID, "slug": norm, "tbl": tbl},
-	)
+	s.lockSlug(norm)
+	rec := &core.Record{}
+	err = s.app.RecordQuery(schema.ColRows).AndWhere(dbx.HashExp{"id": rowID, "tool_slug": norm, "table_name": tbl}).Limit(1).One(rec)
 	if err != nil {
-		s.rowOpMu.Unlock()
+		s.unlockSlug(norm)
 		return err
 	}
 	if expUpdated := strings.TrimSpace(expectedUpdated); expUpdated != "" {
 		curUpdated := rec.GetDateTime("updated").String()
 		if curUpdated != expUpdated {
-			s.rowOpMu.Unlock()
+			s.unlockSlug(norm)
 			return fmt.Errorf("%w: row was modified (expected updated %q, got %q)", ErrConflict, expUpdated, curUpdated)
 		}
 	}
@@ -429,15 +489,16 @@ func (s *RuntimeDataService) DeleteRowWithOptions(slug, tableName, rowID, expect
 		curData := make(map[string]any)
 		_ = rec.UnmarshalJSONField("data", &curData)
 		if err := verifyRowExpectations(curData, expect); err != nil {
-			s.rowOpMu.Unlock()
+			s.unlockSlug(norm)
 			return err
 		}
 	}
 	if err := s.app.Delete(rec); err != nil {
-		s.rowOpMu.Unlock()
+		s.unlockSlug(norm)
 		return err
 	}
-	s.rowOpMu.Unlock()
+	s.adjustRowCount(norm, -1)
+	s.unlockSlug(norm)
 
 	s.svc.PublishDomainEventBySlug(norm, "row.deleted", map[string]any{
 		"table": tbl,
@@ -453,6 +514,8 @@ func (s *RuntimeDataService) ClearTable(slug, tableName string) (int, error) {
 		return 0, err
 	}
 	norm := strings.ToLower(strings.TrimSpace(slug))
+	s.lockSlug(norm)
+	defer s.unlockSlug(norm)
 	records, err := s.app.FindRecordsByFilter(
 		schema.ColRows,
 		"tool_slug = {:slug} && table_name = {:tbl}",
@@ -470,6 +533,7 @@ func (s *RuntimeDataService) ClearTable(slug, tableName string) (int, error) {
 			deleted++
 		}
 	}
+	s.InvalidateRowCount(norm)
 	return deleted, nil
 }
 

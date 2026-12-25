@@ -30,6 +30,9 @@ const (
 
 // EnsureSchema creates the ToolBay collections and initial superuser idempotently.
 func EnsureSchema(app core.App, cfg *config.Config) error {
+	if err := TuneSQLite(app); err != nil {
+		return err
+	}
 	if err := ensureSuperuser(app, cfg.AdminEmail, cfg.AdminPassword); err != nil {
 		return err
 	}
@@ -119,6 +122,9 @@ func EnsureSchema(app core.App, cfg *config.Config) error {
 		return err
 	}
 	if _, err := RunOnce(app, MigrationVersionVersionPublisher, "20261221_v2_version_publisher_attribution", MigrateVersionPublisherFields); err != nil {
+		return err
+	}
+	if _, err := RunOnce(app, MigrationVersionRowsUpdatedIndex, "20261224_v2_rows_updated_composite_index", MigrateRowsUpdatedIndex); err != nil {
 		return err
 	}
 	if _, err := RunOnce(app, MigrationVersionFunctions, "20261225_v2_functions_runtime", EnsureFunctionsSchema); err != nil {
@@ -360,6 +366,7 @@ func ensureRowsCollection(app core.App) error {
 		&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
 	)
 	col.AddIndex("idx_tb_rows_slug_table", false, "tool_slug, table_name, created", "")
+	col.AddIndex("idx_tb_rows_slug_table_updated", false, "tool_slug, table_name, updated", "")
 	col.AddIndex("idx_tb_rows_tool_id_table", false, "tool_id, table_name, created", "")
 	return app.Save(col)
 }

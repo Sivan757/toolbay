@@ -105,7 +105,8 @@ func registerManagementAuthRoutes(
 	})
 
 	r.GET("/api/toolbay/auth/challenge", func(e *core.RequestEvent) error {
-		if antiSpam.TurnstileEnabled() {
+		requestedMode := strings.ToLower(strings.TrimSpace(e.Request.URL.Query().Get("mode")))
+		if antiSpam.TurnstileEnabled() && requestedMode != "pow" {
 			return e.JSON(http.StatusOK, map[string]any{
 				"mode":               "turnstile",
 				"turnstile_site_key": antiSpam.TurnstileSiteKey(),
@@ -127,11 +128,19 @@ func registerManagementAuthRoutes(
 		if cfg != nil && cfg.DisablePasswordLogin {
 			return e.ForbiddenError("已禁用邮箱密码注册，请使用统一登录", nil)
 		}
+		settings := svc.GetRuntimeSettings()
+		ipRate, ipBurst, globalRate, globalBurst := resolveRegisterRateLimits(cfg, settings.RequireInvite)
+		ipBucket := "register_ip"
+		globalBucket := "register_global"
+		if settings.RequireInvite {
+			ipBucket = "register_ip_invite"
+			globalBucket = "register_global_invite"
+		}
 		ip := ClientIP(e.Request)
-		if !limiter.allowPerHour("register_ip", ip, 3, 2) {
+		if !limiter.allowPerHour(ipBucket, ip, float64(ipRate), ipBurst) {
 			return e.TooManyRequestsError("当前 IP 注册请求过于频繁，请稍后再试", nil)
 		}
-		if !limiter.allowPerHour("register_global", "global", 20, 8) {
+		if !limiter.allowPerHour(globalBucket, "global", float64(globalRate), globalBurst) {
 			return e.TooManyRequestsError("当前注册请求过于频繁，请稍后再试", nil)
 		}
 
@@ -159,8 +168,17 @@ func registerManagementAuthRoutes(
 		}
 
 		if antiSpam.TurnstileEnabled() {
-			if err := antiSpam.VerifyTurnstile(e.Request.Context(), body.TurnstileToken, ip); err != nil {
-				return e.BadRequestError(err.Error(), err)
+			if strings.TrimSpace(body.TurnstileToken) != "" {
+				if err := antiSpam.VerifyTurnstile(e.Request.Context(), body.TurnstileToken, ip); err != nil {
+					return e.BadRequestError(err.Error(), err)
+				}
+			} else if strings.TrimSpace(body.PoWChallenge) != "" || strings.TrimSpace(body.PoWNonce) != "" {
+				// Graceful local safety fallback when external captcha script is unreachable (e.g. mobile WeChat WebView).
+				if err := antiSpam.VerifyPoW(body.PoWChallenge, body.PoWNonce); err != nil {
+					return e.BadRequestError(err.Error(), err)
+				}
+			} else {
+				return e.BadRequestError("请完成人机验证", nil)
 			}
 		} else {
 			if err := antiSpam.VerifyPoW(body.PoWChallenge, body.PoWNonce); err != nil {
@@ -168,7 +186,6 @@ func registerManagementAuthRoutes(
 			}
 		}
 
-		settings := svc.GetRuntimeSettings()
 		var normInviteCode string
 		if settings.RequireInvite || strings.TrimSpace(body.InviteCode) != "" {
 			norm, err := svc.ValidateInviteCode(body.InviteCode)
@@ -632,4 +649,31 @@ func parseOAuthTokenParams(r *http.Request) (*oauthTokenParams, error) {
 		CodeVerifier: r.FormValue("code_verifier"),
 		DeviceCode:   r.FormValue("device_code"),
 	}, nil
+}
+
+// resolveRegisterRateLimits selects registration rate limits based on invite-only mode and optional config overrides.
+// Invite-only mode relaxes burst ceilings so launch traffic (e.g. shared office Wi-Fi or 100-seat invite waves) is not blocked.
+func resolveRegisterRateLimits(cfg *config.Config, requireInvite bool) (ipRate, ipBurst, globalRate, globalBurst int) {
+	if requireInvite {
+		ipRate, ipBurst = 15, 8
+		globalRate, globalBurst = 120, 40
+	} else {
+		ipRate, ipBurst = 3, 2
+		globalRate, globalBurst = 20, 8
+	}
+	if cfg != nil {
+		if cfg.RegisterIPPerHour > 0 {
+			ipRate = cfg.RegisterIPPerHour
+		}
+		if cfg.RegisterIPBurst > 0 {
+			ipBurst = cfg.RegisterIPBurst
+		}
+		if cfg.RegisterGlobalPerHour > 0 {
+			globalRate = cfg.RegisterGlobalPerHour
+		}
+		if cfg.RegisterGlobalBurst > 0 {
+			globalBurst = cfg.RegisterGlobalBurst
+		}
+	}
+	return ipRate, ipBurst, globalRate, globalBurst
 }
