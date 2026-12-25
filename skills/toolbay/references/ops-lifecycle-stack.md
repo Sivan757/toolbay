@@ -71,6 +71,9 @@ toolbay ws show zealwon --json
 toolbay ws storage zealwon --json
 toolbay ws update zealwon --name "Zealwon Core" --desc "Core internal tools" --json
 toolbay ws quota zealwon --max-tools 20 --max-versions 10 --max-blob-bytes 52428800 --json
+toolbay ws private-hosts get zealwon --json
+toolbay ws private-hosts set zealwon --hosts git.corp.local,jira.corp.local --json
+toolbay ws private-hosts set zealwon --hosts none --json
 toolbay ws rm zealwon --json
 toolbay ws members zealwon --json
 toolbay ws member add zealwon --email bob@example.com --role developer --json
@@ -78,11 +81,17 @@ toolbay ws member role zealwon <user-id> --role admin --json
 toolbay ws member rm zealwon <user-id> --json
 ```
 
-## 5. Admin Operations & Self-Hosted Docker Stack
+## 5. Runtime Profiles, Admin Operations & Self-Hosted Docker Stack
+
+- **Runtime Profiles (`TOOLBAY_RUNTIME_PROFILE=strict|intranet`)**:
+  - `strict` (public default): conservative quotas (jobs `15m`/2/3, functions 8/10/30s/32MB, workflows 2/5), management RBAC limited to Platform Admin + workspace `owner`/`admin`.
+  - `intranet` (enterprise self-hosted): relaxed quotas (jobs `1m`/4/10, functions 16/30/60s/64MB, workflows 4/20), management RBAC allows workspace `developer` alongside `owner`/`admin` and Platform Admin.
+- **Two-Tier Private Host Grants**: Platform admins manage the global pool (`platform_private_host_allowlist` via `PATCH /api/toolbay/admin/settings`) and assign per-workspace subsets (`toolbay ws private-hosts set`). Runtime enforces `workspace_grants ∩ platform_pool` across jobs, functions, workflows, and workspace/user connections, while hard-blocking cloud metadata (`169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254`, `100.100.100.200`, `metadata.google.internal`, `metadata.goog`) and loopback/unspecified targets.
 
 ```bash
-# Admin health, orphan CAS GC, DB backup, and OIDC providers (is_admin required)
+# Admin health, runtime telemetry, orphan CAS GC, DB backup, and OIDC providers (is_admin required)
 toolbay admin status --json
+toolbay admin runtime-stats --hours 24 --json
 toolbay admin gc --min-age-minutes 60 --json
 toolbay admin backup -o ./toolbay-backup.db --json
 toolbay admin oidc ls --json

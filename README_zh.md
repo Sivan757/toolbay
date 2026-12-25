@@ -20,7 +20,9 @@
 - **CAS 内容寻址、源码拉取与不可变版本回滚**：基于 SHA-256 去重存储历史版本；任意历史版本均可独立预览、通过 `toolbay pull` 或控制台“版本历史”下载未注入 SDK 的干净源码包，并一键回滚而不影响线上 KV/表数据。
 - **双 Origin 隔离沙箱（`:6080` + `:6081`）**：控制面 Studio 与用户登录态运行在 `:6080`，微应用运行在无 Cookie 的 `:6081`（或泛域名 `https://{slug}.app.<domain>/`），默认下发严格 CSP（`connect-src 'self'`）并自动注入 `window.ToolBay` SDK 与默认品牌图标兜底。
 - **免后端 KV、结构化数据表与乐观锁**：通过 `ToolBay.kv` 与 `ToolBay.table(name)` 持久化业务数据，由 Tool-Scoped HMAC Token（`/_data/{slug}/*`）严格隔离跨应用访问，支持 Studio 可视化编辑、条件过滤分页查询（`where`、`q`、`sort`、`offset`）、乐观并发控制（`expected_updated`、`expect`，冲突返回 `409 Conflict`）以及 CSV / JSON / 全量备份导出。
-- **声明式应用 API、OpenAPI 3.1 与独立 MCP（`/mcp/{slug}`）**：通过 `toolbay.api.json`（支持 HTML 内嵌 `<script type="application/toolbay-api+json">`、ZIP 根目录或 `--api-spec`）即可将任意微应用暴露为强类型后端服务，自动生成 OpenAPI 3.1（`/api/apps/{slug}/openapi.json`）、REST 语义化 Action（`/api/apps/{slug}/actions/{action}`）以及单应用专属 Streamable HTTP MCP 端点（`/mcp/{slug}`）。
+- **声明式应用 API、可编程 MCP（`kind: "script"`）与远程 `mcp_gateway`**：通过 `toolbay.api.json`（支持 HTML 内嵌 `<script type="application/toolbay-api+json">`、ZIP 根目录或 `--api-spec`）将任意微应用暴露为强类型后端服务，自动生成 OpenAPI 3.1（`/api/v2/apps/{slug}/openapi.json`）、REST Action（`/api/v2/apps/{slug}/actions/{action}`）以及专属 Streamable HTTP MCP 端点（`/mcp/{slug}`），原生支持声明式 CRUD、自定义 `kind: "script"` 脚本与远程 Streamable HTTP MCP 聚合。
+- **请求触发函数（`/_fn`）、Go 宿主零拷贝流式透传与持久化轻工作流**：在独立实时并发池中运行每次全新隔离的预热 QuickJS/Wasm 请求函数（`/_fn/{slug}/*`，热启 ~15–20ms，支持 `public`/`visitor`/`workspace`/`token` 四种鉴权与 `ctx.crypto` 验签）；通过 `ctx.proxyStream` 实现“Wasm 毫秒级鉴权即销毁 + Go 原生零拷贝转发 SSE / Streamable HTTP”，长流期间 Wasm 占用 `0` 内存；通过 `ctx.conn(name)` 在 Go 宿主侧注入加密连接器凭据（`llm_provider`、`upstream_mcp`、`external_http`），向脚本零暴露原始密钥；并提供 SQLite 持久化轻工作流（`step.run`/`step.sleep`/`step.waitForEvent`，休眠/等待期 0 内存）。
+- **双环境运行档位（`strict` / `intranet`）与两级内网白名单授权**：通过 `TOOLBAY_RUNTIME_PROFILE` 在公网严控档与企业内网自托管档之间一键切换；以 `workspace_grants ∩ platform_pool` 隔离跨工作区内网横向访问并永久硬封禁云元数据与回环地址；管理员可通过 `toolbay admin runtime-stats` 一览定时任务、函数与工作流的调用与异常排行。
 - **显式多工作空间与团队 RBAC**：采用显式 `Platform → Workspace → Member → App` 四层资源架构（`personal` 个人空间与 `team` 团队空间，支持 `owner` / `admin` / `developer` / `viewer` 角色），保留全局唯一应用 `slug` 并无损自动回填存量应用。
 - **平台级 OIDC 与飞书 OAuth2 统一登录**：支持通用 OIDC（如 Logto、Keycloak，动态解析 Discovery 与 ES256/ES384/ES512/RS*/EdDSA JWKS + PKCE `S256`）及飞书网页 OAuth2，可通过管理后台或环境变量引导配置；登录仅负责身份认证与基础资料/头像同步（`ToolBay.auth.getUser()` 返回 `{ id, name, handle, avatar }`）。
 - **可复用通知连接器与定时/事件通知规则**：支持按个人/工作空间/平台作用域配置加密存储的复用连接器（飞书自定义群机器人 Webhook 含签名校验与富文本卡片、通用 Webhook，并预留飞书自建应用扩展），应用可配置支持 IANA 时区的 5 段 Cron 或事件触发规则、安全 `{{...}}` 模板、可选轻量 KV/表摘要、同步测试发送、投递审计日志与默认拒绝私网 SSRF 防护。
@@ -28,27 +30,38 @@
 - **沙箱认证、版本化资产托管与安全 GitHub 代理**：内置沙箱用户认证（`ToolBay.auth` 支持头像透传）、作者绑定的不可变 `.zip`/`.tar.gz`/`.tgz` 发布包托管（`ToolBay.blobs`、公开 `/_blobs/{slug}/{pkg}/versions.json` 清单及 `toolbay blobs ls|rm`），以及默认关闭、按 `--proxy-allow` 显式放行的缓存 GitHub 仓库代理（`ToolBay.proxy.githubRepo`）。
 - **精细权限控制与优雅日落（Graceful Sunset）**：支持 `public` / `private`（仅限链接）可见性、4–32 位访问口令、数据只读模式、按需开启的二创复用（`allow_remix` / `toolbay remix`），以及 `active` / `archived` / `sunsetting` / `offline` 四态生命周期与 `409` 删除保护。
 - **内置 PV/UV 统计与版本化反馈**：自动统计访问量与独立访客，支持 `ToolBay.track(event)` 自定义事件埋点与 `ToolBay.feedback()` 分版本用户反馈流转（`open` / `resolved`）。
-- **AI 原生 CLI、Agent Skill 与 MCP**：提供零依赖 `toolbay` CLI（`v0.11.0`，支持浏览器 OAuth2 PKCE 与无头 `--device` 授权）、面向 Claude Code / Cursor / Codex / Antigravity 的标准 `SKILL.md`，以及 Streamable HTTP MCP 服务（`/mcp`）。
+- **AI 原生 CLI（`v0.14.0`）、5 套黄金模板、渐进式 Agent Skill 与 MCP**：提供零依赖 `toolbay` CLI（支持浏览器 OAuth2 PKCE 与无头 `--device` 授权）、5 套开箱即用的黄金模板（`spa-crud`、`ai-chat`、`webhook-bot`、`mcp-hub`、`sync-dashboard`）、`toolbay.json` 声明式函数/工作流同步部署、面向 Claude Code / Cursor / Codex / Antigravity 的渐进式 `SKILL.md` + `references/*.md`，以及全局 `/mcp` 与单应用 `/mcp/{slug}` Streamable HTTP 服务。
 - **全栈 SEO、卡片缩略图缓存与专题发现**：支持应用级 `allow_index` 收录开关、自动归一化 `canonical`、纯 Go 生成的 `1200×630` 动态 OG 分享卡片（`/_sdk/og/{slug}.png`）、按版本缓存的 CAS 广场卡片缩略图（`PNG`/`JPG`/`WebP` `immutable` 强缓存、CLI 发布自动本地截图及卡片按需实时预览）、`/robots.txt`、动态 `/sitemap.xml`、服务端渲染专题目录页 `/explore`，以及私有/退场页面的 `noindex` 严格隔离。
 - **开箱即用 PWA 支持（Studio 与托管微应用）**：ToolBay Studio 与所有托管微应用均自动提供 `manifest.webmanifest`、带离线回退与版本缓存清理的 `sw.js` Service Worker、桌面/主屏幕图标兜底、CSP `worker-src`/`manifest-src` 放行以及 `ToolBay.pwa` 安装辅助 API（`isStandalone()`、`canInstall()`、`promptInstall()`、`onInstallable()`）。
 - **单节点运维套件**：支持批量合并刷盘统计、CAS 孤儿文件垃圾回收、SQLite `VACUUM INTO` 在线热备份（`toolbay admin status|gc|backup` 与管理台 **系统存储与维护** 面板），以及内置 PoW / Cloudflare Turnstile 防刷与邀请码配额体系。
 
 ---
 
-## 架构概览
+## 微应用边界宪章与架构概览
+
+ToolBay 的核心定位是**单 Go 二进制 + SQLite 的 AI 原生微应用平台**，而非容器/K8s PaaS。凡满足以下三问的业务均适合一条 `toolbay deploy` 原生交付：① 短周期计算（单次请求 `<= 30s` / 定时同步 `<= 120s`）或单次请求内流式返回；② 状态完全外置（`KV`/`Table`/`Blobs`/`Secrets`）；③ 属于 Web / HTTP / JSON / MCP 协议编排层，无需宿主机任意 OS 子进程执行。
+
+| 能力层级 | 平台原语 | 典型微应用场景 |
+| :--- | :--- | :--- |
+| **`L0` 静态包 / 浏览器 Wasm** | 单页 HTML 或 Vite/React/Tailwind + 浏览器 Wasm（按需 `--cross-origin-isolated`） | 格式转换、图表工具、浏览器端 PDF/音视频工具、内部手册 |
+| **`L1` 数据原语 + 声明式 API** | `ToolBay.kv`/`table`/`auth`/`blobs` + `toolbay.api.json` + `/mcp/{slug}`（`spa-crud`） | 拼好饭、投稿目录、工单/审批看板、问卷表单 |
+| **`L2` 定时同步任务** | Wazero/QuickJS 隔离定时脚本（`toolbay job`）+ `notify` 飞书卡片（`sync-dashboard`） | 外部接口定时同步、汇总播报、异常告警 |
+| **`L3` 请求函数与零拷贝流式透传** | `/_fn/{slug}/*`、`ctx.crypto`、`ctx.conn(name)`、Go `ctx.proxyStream`、`kind: "script"` MCP 与 `mcp_gateway`（`ai-chat`、`webhook-bot`、`mcp-hub`） | 流式 AI 助手、飞书/GitHub 实时机器人、远程 Streamable HTTP MCP 聚合管控台 |
+| **`L4` 持久化轻工作流** | SQLite 步骤日志（`step.run` / `step.sleep` / `step.waitForEvent`，休眠 0 内存）（`toolbay wf`） | 跨小时延迟提醒、人工点击审批与异步补偿 |
+| **边界外（`Tier 2` 外部重服务）** | 独立部署后经 `conn`（`upstream_mcp`/`llm_provider`/`external_http`）纳管凭据与代理 | 本地 `stdio` 版 MCPHub（`npx`/`uvx`）、Playwright、Python/ML、FFmpeg、WS 长连 |
 
 ```mermaid
 flowchart LR
-    Creator["创作者 / AI Agent<br/>(浏览器, toolbay CLI, MCP)"] -->|":6080 HTTPS / HTTP"| Console["控制面 (:6080)<br/>Studio UI · 认证与 OAuth2 · 管理 API · /mcp"]
-    Viewer["访问者<br/>(浏览器)"] -->|":6081 或 *.app.domain"| Sandbox["隔离沙箱 (:6081)<br/>无 Cookie 应用运行面 · /_sdk/ · /_data/{slug}/*"]
+    Creator["创作者 / AI Agent<br/>(浏览器, toolbay CLI, MCP)"] -->|":6080 HTTPS / HTTP"| Console["控制面 (:6080)<br/>Studio UI · 认证与 OAuth2 · 管理 API · /mcp · /mcp/{slug}"]
+    Viewer["访问者 / Webhook<br/>(浏览器, 飞书, GitHub)"] -->|":6081 或 *.app.domain"| Sandbox["隔离沙箱 (:6081)<br/>无 Cookie 应用运行面 · /_sdk/ · /_data/{slug}/* · /_fn/{slug}/*"]
     Console --> Store["/pb_data<br/>SQLite (data.db) + CAS 对象存储 (cas/)"]
     Sandbox --> Store
 ```
 
 | 端口 | 职责 | 核心路由 |
 | :--- | :--- | :--- |
-| **`6080`** | **控制面与数据后台** | `/`（兔贝 ToolBay Studio）、`/_/`（PocketBase 管理台）、`/api/toolbay/*`、`/api/apps/{slug}/*`、`/mcp`、`/mcp/{slug}`、`/skills/toolbay/SKILL.md`、`/downloads/toolbay-cli.tgz` |
-| **`6081`** | **无 Cookie 沙箱运行面** | `/t/{slug}/`、`/t/{slug}/v/{version}/`、自定义域名与泛域名路由、`/_sdk/toolbay.js`、`/_sdk/favicon.png`、`/_sdk/logo.png`、`/_data/{slug}/*` |
+| **`6080`** | **控制面与数据后台** | `/`（兔贝 ToolBay Studio）、`/_/`（PocketBase 管理台）、`/api/toolbay/*`、`/api/v2/apps/{slug}/*`、`/mcp`、`/mcp/{slug}`、`/skills/toolbay/SKILL.md`、`/downloads/toolbay-cli.tgz` |
+| **`6081`** | **无 Cookie 沙箱运行面** | `/t/{slug}/`、`/t/{slug}/v/{version}/`、自定义域名与泛域名路由、`/_sdk/toolbay.js`、`/_sdk/favicon.png`、`/_sdk/logo.png`、`/_data/{slug}/*`、`/_fn/{slug}/*` |
 
 所有应用元数据、结构化数据表、统计指标与不可变静态产物均持久化在同一个目录（`TOOLBAY_DATA_DIR`，默认 `./pb_data`，容器内为 `/pb_data`）下。
 
@@ -228,7 +241,14 @@ window.open(orders.exportUrl('csv'), '_blank');
 ToolBay.track('submit');
 await ToolBay.feedback({ kind: 'idea', rating: 5, content: '希望能按日期筛选' });
 
-// 5. 沙箱认证（含 OIDC/飞书同步头像）、版本化资产托管与安全 GitHub 代理
+// 5. 请求函数（/_fn/{slug}/*）与零拷贝 SSE / Streamable HTTP 流式读取
+const status = await ToolBay.fn.call('/gateway/status', { method: 'GET' });
+await ToolBay.fn.stream('/chat', {
+  json: { messages: [{ role: 'user', content: '你好！' }] },
+  onEvent: (ev) => console.log(ev.data),
+});
+
+// 6. 沙箱认证（含 OIDC/飞书同步头像）、版本化资产托管与安全 GitHub 代理
 const user = await ToolBay.auth.getUser(); // { id, name, handle, avatar } | null
 await ToolBay.blobs.upload('my-pkg', '1.0.0', archiveFile);
 const versions = await ToolBay.blobs.versions('my-pkg');
@@ -300,15 +320,26 @@ ToolBay 同时提供全局 Streamable HTTP MCP 端点 `/mcp`（覆盖读写与 A
 | `TOOLBAY_DISABLE_PASSWORD_LOGIN` | `false` | 设为 `true` 时前端隐藏普通邮箱密码表单，仅展示 OIDC 登录按钮。 |
 | `TOOLBAY_SESSION_TTL_HOURS` | `168` | Studio Session JWT 有效期（小时，默认 7 天）。 |
 | `TOOLBAY_NOTIFY_TICK_SECONDS` | `15` | 定时通知 Cron 调度轮询周期（秒，范围 `5..60`）。 |
+| `TOOLBAY_RUNTIME_PROFILE` | `strict` | 运行时策略档位：`strict`（公网默认）或 `intranet`（企业内网自托管预设，放宽配额并允许空间 `developer` 调试脚本）。 |
 | `TOOLBAY_JOBS_ENABLED` | `true` | 是否启用平台级受控定时脚本（`wazero` + QuickJS WebAssembly 硬内存隔离）。 |
-| `TOOLBAY_JOBS_MIN_INTERVAL_MINUTES` | `15` | 定时脚本相邻触发的最小允许间隔（分钟）。 |
-| `TOOLBAY_JOBS_MAX_CONCURRENT` | `2` | 全局最大并发执行任务数（`1..8`）。 |
+| `TOOLBAY_JOBS_MIN_INTERVAL_MINUTES` | `15` *(intranet: `1`)* | 定时脚本相邻触发的最小允许间隔（分钟）。 |
+| `TOOLBAY_JOBS_MAX_CONCURRENT` | `2` *(intranet: `4`)* | 全局最大并发执行任务数。 |
 | `TOOLBAY_JOBS_MAX_MEMORY_MB` | `32` | 单次执行 Wasm 线性内存硬上限（MiB，`16..256`）。 |
 | `TOOLBAY_JOBS_MAX_TIMEOUT_SECONDS` | `120` | 单次执行硬超时上限（秒，`10..300`，默认 `60`）。 |
-| `TOOLBAY_JOBS_MAX_PER_TOOL` | `3` | 单个微应用最多创建的定时脚本数（`1..20`）。 |
+| `TOOLBAY_JOBS_MAX_PER_TOOL` | `3` *(intranet: `10`)* | 单个微应用最多创建的定时脚本数。 |
 | `TOOLBAY_JOBS_TICK_SECONDS` | `15` | 定时脚本 Cron 调度轮询间隔（秒，范围 `5..60`）。 |
+| `TOOLBAY_FN_ENABLED` | `true` | 是否启用请求触发函数（`/_fn/{slug}/*`）与 `kind: "script"` MCP Action。 |
+| `TOOLBAY_FN_MAX_CONCURRENT` | `8` *(intranet: `16`)* | 实时请求函数并发池上限（与后台定时任务/工作流物理隔离）。 |
+| `TOOLBAY_FN_MAX_MEMORY_MB` | `32` *(intranet: `64`)* | 单次请求函数 Wasm 线性内存硬上限（MiB）。 |
+| `TOOLBAY_FN_MAX_TIMEOUT_SECONDS` | `30` *(intranet: `60`)* | 单次请求函数硬超时上限（秒，默认 `15`）。 |
+| `TOOLBAY_FN_MAX_PER_TOOL` | `10` *(intranet: `30`)* | 单个微应用最多创建的请求函数数。 |
+| `TOOLBAY_STREAM_IDLE_TIMEOUT_SECONDS` | `60` | Go 宿主零拷贝 `ctx.proxyStream` 流式转发空闲断连超时（秒）。 |
+| `TOOLBAY_STREAM_MAX_DURATION_SECONDS` | `300` | Go 宿主零拷贝 `ctx.proxyStream` 流式转发最大总时长（秒）。 |
+| `TOOLBAY_WORKFLOW_ENABLED` | `true` | 是否启用 SQLite 持久化轻工作流（`step.run`/`step.sleep`/`step.waitForEvent`）。 |
+| `TOOLBAY_WORKFLOW_MAX_PER_TOOL` | `5` *(intranet: `20`)* | 单个微应用最多创建的持久化工作流数。 |
+| `TOOLBAY_WORKFLOW_MAX_CONCURRENT` | `2` *(intranet: `4`)* | 全局最大并发工作流步进数。 |
 
-> 定时脚本的内网主机白名单（`jobs_private_host_allowlist`）直接在**「管理后台 → 平台设置」**动态维护（`PATCH /api/toolbay/admin/settings`），实时生效且无需重启服务。
+> 内网主机访问采用两级白名单授权：平台管理员在**「管理后台 → 平台设置」**维护全局内网主机池（`platform_private_host_allowlist` / `jobs_private_host_allowlist`），并通过 `toolbay ws private-hosts set` 为工作区分配子集（运行时强制交集 `workspace_grants ∩ platform_pool`）。云厂商元数据（`169.254.0.0/16`、`fe80::/10`、`fd00:ec2::254`、`100.100.100.200`、`metadata.google.internal`）与回环地址始终硬封禁。
 
 ---
 

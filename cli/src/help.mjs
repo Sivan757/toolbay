@@ -6,7 +6,8 @@ Usage:
   toolbay logout
   toolbay whoami [--json]
 
-  toolbay init <slug> [--template react|html] [--dir <path>] [--name <title>] [--json]
+  toolbay init <slug> [--template react|html|spa-crud|ai-chat|webhook-bot|mcp-hub|sync-dashboard]
+                 [--dir <path>] [--name <title>] [--json]
   toolbay deploy <file-or-dir> [--slug <slug>] [--workspace <ws-slug>] [--name <title>]
                  [--desc <text>] [--category <cat>] [--changelog <text>]
                  [--visibility public|private] [--passcode <code>] [--allow-cdn]
@@ -14,8 +15,8 @@ Usage:
                  [--table-acl <table:mode,...>] [--kv-readonly true|false]
                  [--proxy-allow <pattern|none>]
                  [--og-image <file>] [--thumbnail <file> | --auto-thumbnail | --no-thumbnail]
-                 [--chrome <path>] [--wait <ms>] [--api-spec <file>] [--json]
-                 # optional toolbay.json auto-loaded from bundle/parent dir; flags override it
+                 [--chrome <path>] [--wait <ms>] [--api-spec <file>] [--no-sync] [--json]
+                 # optional toolbay.json auto-loaded (incl. functions/workflows sync unless --no-sync); flags override it
   toolbay ls [--mine] [--workspace <ws-slug>] [--json]
   toolbay pull <slug> [-o <dir-or-file>] [--version <n>] [--zip] [--force] [--json]
   toolbay versions <slug> [--json]
@@ -69,6 +70,8 @@ Usage:
   toolbay ws|workspaces storage <ws-slug> [--json]
   toolbay ws|workspaces update <ws-slug> [--name <name>] [--desc <text>] [--json]
   toolbay ws|workspaces quota <ws-slug> [--max-tools <n>] [--max-versions <n>] [--max-blob-bytes <n>] [--json]
+  toolbay ws|workspaces private-hosts get <ws-slug> [--json]
+  toolbay ws|workspaces private-hosts set <ws-slug> --hosts <h1,h2|none> [--json]
   toolbay ws|workspaces rm <ws-slug> [--json]
   toolbay ws|workspaces members <ws-slug> [--json]
   toolbay ws|workspaces member add <ws-slug> (--email <email>|--user-id <id>) --role <owner|admin|developer|viewer> [--json]
@@ -76,10 +79,15 @@ Usage:
   toolbay ws|workspaces member rm <ws-slug> <user-id> [--json]
 
   toolbay conn|connections ls [--scope user|workspace|platform] [--workspace <ws-id>] [--json]
-  toolbay conn|connections add --name <name> --type <feishu_webhook|generic_webhook>
+  toolbay conn|connections add --name <name> --type <feishu_webhook|generic_webhook|upstream_mcp|llm_provider|external_http>
                                --scope <user|workspace|platform> [--workspace <ws-id>]
                                --url <url> [--secret <secret>] [--hmac-secret <secret>]
-                               [--payload-mode rendered|raw_event] [--desc <text>] [--disable] [--json]
+                               [--payload-mode rendered|raw_event]
+                               [--api-key <key>] [--model <name>] [--protocol openai_compatible|anthropic]
+                               [--auth-type none|bearer|header|basic] [--bearer-token <tok>]
+                               [--auth-header-name <k> --auth-header-value <v>]
+                               [--username <u> --password <p>] [--header "K: V"]
+                               [--desc <text>] [--disable] [--json]
   toolbay conn|connections toggle <id> (--enable|--disable|--enabled true|false) [--json]
   toolbay conn|connections test <id> [--json]
   toolbay conn|connections rm <id> [--json]
@@ -109,6 +117,32 @@ Usage:
   toolbay job|jobs logs <slug> <job-id> [--limit <n>] [--json]
   toolbay job|jobs rm <slug> <job-id> [--json]
 
+  toolbay fn|functions ls <slug> [--json]
+  toolbay fn|functions show|caps <slug> [fn-id] [--json]
+  toolbay fn|functions add <slug> --name <name> --route </path> (--script <file|-> | --code "<js>")
+                           [--methods GET,POST] [--auth public|visitor|workspace|token]
+                           [--allow-host <h1,h2>] [--secret K=V] [--timeout <sec>] [--memory <mb>]
+                           [--max-http <n>] [--rpm <n>] [--debug-logs true|false] [--desc <text>] [--disable] [--json]
+  toolbay fn|functions update <slug> <fn-id> [flags] [--del-secret K] [--enable|--disable] [--json]
+  toolbay fn|functions toggle <slug> <fn-id> (--enable|--disable|--enabled true|false) [--json]
+  toolbay fn|functions test <slug> <fn-id> [--method POST] [--path </subpath>] [--query k=v] [--header K:V]
+                            [--data <json|@file> | --body <text>] [--dry-run] [--json]
+  toolbay fn|functions logs <slug> [fn-id] [--function <fn-id>] [--status <status>] [--limit <n>] [--json]
+  toolbay fn|functions rm <slug> <fn-id> [--json]
+
+  toolbay wf|workflows ls <slug> [--json]
+  toolbay wf|workflows show|caps <slug> [wf-id] [--json]
+  toolbay wf|workflows add <slug> --name <name> (--script <file|-> | --code "<js>")
+                           [--allow-host <h1,h2>] [--secret K=V] [--timeout <sec>] [--memory <mb>]
+                           [--max-http <n>] [--desc <text>] [--disable] [--json]
+  toolbay wf|workflows update <slug> <wf-id> [flags] [--del-secret K] [--enable|--disable] [--json]
+  toolbay wf|workflows toggle <slug> <wf-id> (--enable|--disable|--enabled true|false) [--json]
+  toolbay wf|workflows run <slug> <wf-id> [--input <json|@file>] [--json]
+  toolbay wf|workflows runs <slug> <wf-id> [run-id] [--limit <n>] [--json]
+  toolbay wf|workflows cancel <slug> <wf-id> <run-id> [--json]
+  toolbay wf|workflows signal <slug> --event <event-key> [--payload <json|@file>] [--run <run-id>] [--json]
+  toolbay wf|workflows rm <slug> <wf-id> [--json]
+
   toolbay token ls [--all] [--json]
   toolbay token create [--name "..."] [--slug <slug>] [--scope <s1,s2>] [--json]
   toolbay token revoke <id> [--json]
@@ -117,6 +151,7 @@ Usage:
   toolbay blobs rm <slug> <packageId> <version> [--json]
 
   toolbay admin status [--json]
+  toolbay admin runtime-stats [--hours <1-720>] [--json]
   toolbay admin gc [--min-age-minutes <n>] [--json]
   toolbay admin backup [-o, --output <file>] [--json]
   toolbay admin oidc ls [--json]
@@ -174,9 +209,11 @@ Options:
 export function printSDKGuide() {
   console.log(`window.ToolBay SDK (auto-injected into hosted HTML pages):
 
-  ToolBay.info()                                             -> { slug, toolName, version, readOnly, kvReadOnly, tableAcl, preview, apiBase, blobsBase, proxyBase, proxyAllow, pwa, lifecycle }
+  ToolBay.info()                                             -> { slug, toolName, version, readOnly, kvReadOnly, tableAcl, preview, apiBase, fnBase, blobsBase, proxyBase, proxyAllow, pwa, lifecycle }
     lifecycle: { status, sunsetAt, notice, redirectUrl, allowRemix, backupUrl }
     Backup export (archived/sunsetting): GET /_data/{slug}/backup (also ToolBay.info().lifecycle.backupUrl)
+  await ToolBay.fn.call(route, opts?)                        -> call /_fn/{slug}{route} ({ method='POST', query?, json?, body?, headers?, signal? }) -> JSON | text
+  await ToolBay.fn.stream(route, opts?)                      -> stream SSE/chunked /_fn/{slug}{route} ({ ..., onChunk?, onEvent?, onDone? }) -> { response, reader, events(), text() }
   await ToolBay.kv.get(key)                                  -> any | null
   await ToolBay.kv.set(key, value)                           -> value
   await ToolBay.kv.del(key)                                  -> { deleted: true }

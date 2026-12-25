@@ -1,5 +1,20 @@
 import { ToolBayClient } from '../api.mjs';
-import { VALID_NOTIFY_CONDITION_KINDS, formatBytes, outJSON, parseBoolFlag, parseJSONArg, parseTableWhereFlags, requireToken } from '../args.mjs';
+import {
+  VALID_CONNECTION_PROVIDER_TYPES,
+  VALID_HTTP_AUTH_TYPES,
+  VALID_LLM_PROTOCOLS,
+  VALID_MCP_AUTH_TYPES,
+  VALID_NOTIFY_CONDITION_KINDS,
+  firstStringFlag,
+  formatBytes,
+  outJSON,
+  parseBoolFlag,
+  parseHeaderFlags,
+  parseJSONArg,
+  parseTableWhereFlags,
+  requireToken,
+  splitList,
+} from '../args.mjs';
 
 async function handle_ws({ cmd, positionals, flags, cfg, server }) {
   requireToken(cfg);
@@ -262,8 +277,65 @@ async function handle_ws({ cmd, positionals, flags, cfg, server }) {
     return;
   }
 
+  if (sub === 'private-hosts') {
+    const action = positionals[2];
+    const wsTarget = positionals[3];
+
+    if (action === 'get' && wsTarget) {
+      const res = await client.getWorkspacePrivateHosts(wsTarget);
+      if (flags.json) {
+        outJSON(res);
+        return;
+      }
+      const grants = Array.isArray(res.private_hosts) ? res.private_hosts : [];
+      const effective = Array.isArray(res.effective_hosts) ? res.effective_hosts : [];
+      console.log(`工作空间内网主机白名单 (${res.workspace_slug || wsTarget}, id=${res.workspace_id || '-'})`);
+      console.log(`  已授权主机 (private_hosts):   ${grants.length > 0 ? grants.join(', ') : '(空)'}`);
+      console.log(`  实际生效 (effective_hosts):   ${effective.length > 0 ? effective.join(', ') : '(空)'}`);
+      if (Array.isArray(res.platform_pool)) {
+        console.log(`  平台内网池 (platform_pool):   ${res.platform_pool.length > 0 ? res.platform_pool.join(', ') : '(空)'}`);
+      }
+      return;
+    }
+
+    if (action === 'set' && wsTarget) {
+      const rawHostsFlag = flags.hosts !== undefined ? flags.hosts : flags['allow-host'];
+      const positionalHosts = positionals.slice(4);
+      let hosts;
+      if (rawHostsFlag !== undefined) {
+        const s = String(rawHostsFlag).trim().toLowerCase();
+        hosts = s === 'none' || s === '' ? [] : splitList(rawHostsFlag);
+      } else if (positionalHosts.length > 0) {
+        if (positionalHosts.length === 1 && positionalHosts[0].trim().toLowerCase() === 'none') {
+          hosts = [];
+        } else {
+          hosts = splitList(positionalHosts);
+        }
+      } else {
+        throw new Error(
+          'Usage: toolbay ws private-hosts set <ws-id-or-slug> (--hosts <h1,h2|none> | <h1,h2|none>) [--json]'
+        );
+      }
+      const res = await client.setWorkspacePrivateHosts(wsTarget, hosts);
+      if (flags.json) {
+        outJSON(res);
+        return;
+      }
+      const grants = Array.isArray(res.private_hosts) ? res.private_hosts : hosts;
+      const effective = Array.isArray(res.effective_hosts) ? res.effective_hosts : grants;
+      console.log(`已更新工作空间内网主机白名单 (${res.workspace_slug || wsTarget})：`);
+      console.log(`  已授权: ${grants.length > 0 ? grants.join(', ') : '(空)'}`);
+      console.log(`  生效集: ${effective.length > 0 ? effective.join(', ') : '(空)'}`);
+      return;
+    }
+
+    throw new Error(
+      'Usage:\n  toolbay ws private-hosts get <ws-id-or-slug> [--json]\n  toolbay ws private-hosts set <ws-id-or-slug> (--hosts <h1,h2|none> | <h1,h2|none>) [--json]'
+    );
+  }
+
   throw new Error(
-    'Usage:\n  toolbay ws ls [--all] [--json]\n  toolbay ws create --slug <slug> --name <name> [--desc <text>] [--json]\n  toolbay ws show <ws-slug> [--json]\n  toolbay ws storage <ws-slug> [--json]\n  toolbay ws update <ws-slug> [--name <name>] [--desc <text>] [--json]\n  toolbay ws quota <ws-slug> [--max-tools <n>] [--max-versions <n>] [--max-blob-bytes <n>] [--json]\n  toolbay ws rm <ws-slug> [--json]\n  toolbay ws members <ws-slug> [--json]\n  toolbay ws member add <ws-slug> (--email <email>|--user-id <id>) --role <owner|admin|developer|viewer> [--json]\n  toolbay ws member role <ws-slug> <user-id> --role <owner|admin|developer|viewer> [--json]\n  toolbay ws member rm <ws-slug> <user-id> [--json]'
+    'Usage:\n  toolbay ws ls [--all] [--json]\n  toolbay ws create --slug <slug> --name <name> [--desc <text>] [--json]\n  toolbay ws show <ws-slug> [--json]\n  toolbay ws storage <ws-slug> [--json]\n  toolbay ws update <ws-slug> [--name <name>] [--desc <text>] [--json]\n  toolbay ws quota <ws-slug> [--max-tools <n>] [--max-versions <n>] [--max-blob-bytes <n>] [--json]\n  toolbay ws private-hosts get <ws-slug> [--json]\n  toolbay ws private-hosts set <ws-slug> --hosts <h1,h2|none> [--json]\n  toolbay ws rm <ws-slug> [--json]\n  toolbay ws members <ws-slug> [--json]\n  toolbay ws member add <ws-slug> (--email <email>|--user-id <id>) --role <owner|admin|developer|viewer> [--json]\n  toolbay ws member role <ws-slug> <user-id> --role <owner|admin|developer|viewer> [--json]\n  toolbay ws member rm <ws-slug> <user-id> [--json]'
   );
 }
 
@@ -272,7 +344,7 @@ async function handle_conn({ cmd, positionals, flags, cfg, server }) {
   const sub = positionals[1];
   const client = new ToolBayClient(server, cfg.token);
   const validScopes = ['user', 'workspace', 'platform'];
-  const validProviders = ['feishu_webhook', 'generic_webhook', 'feishu_app_bot'];
+  const validProviders = VALID_CONNECTION_PROVIDER_TYPES;
 
   if (sub === 'ls' || sub === 'list') {
     const scopeVal = typeof flags.scope === 'string' ? flags.scope.trim().toLowerCase() : '';
@@ -292,12 +364,17 @@ async function handle_conn({ cmd, positionals, flags, cfg, server }) {
     }
     const items = res.items || [];
     if (items.length === 0) {
-      console.log('暂无通知连接器');
+      console.log('暂无连接器');
       return;
     }
     for (const c of items) {
       const state = c.enabled === false ? 'disabled' : 'enabled';
-      const preview = c.config_preview?.url_masked ? `  ${c.config_preview.url_masked}` : '';
+      const maskedTarget =
+        c.config_preview?.url_masked ||
+        c.config_preview?.endpoint_url_masked ||
+        c.config_preview?.base_url_masked ||
+        '';
+      const preview = maskedTarget ? `  ${maskedTarget}` : '';
       const wsPart = c.workspace_id ? ` ws=${c.workspace_id}` : '';
       console.log(
         `${c.id}  [${state}]  ${c.provider_type}  scope=${c.scope}${wsPart}  ${c.name}${preview}`
@@ -311,8 +388,11 @@ async function handle_conn({ cmd, positionals, flags, cfg, server }) {
     const providerType = typeof flags.type === 'string' ? flags.type.trim().toLowerCase() : '';
     const scopeVal =
       typeof flags.scope === 'string' ? flags.scope.trim().toLowerCase() : 'user';
-    const urlVal = typeof flags.url === 'string' ? flags.url.trim() : '';
-    const secretVal = typeof flags.secret === 'string' ? flags.secret.trim() : '';
+    const urlVal =
+      firstStringFlag(flags.url) ||
+      firstStringFlag(flags['endpoint-url']) ||
+      firstStringFlag(flags['base-url']);
+    const secretVal = firstStringFlag(flags.secret);
     const wsId =
       typeof flags['workspace-id'] === 'string'
         ? flags['workspace-id'].trim()
@@ -328,7 +408,7 @@ async function handle_conn({ cmd, positionals, flags, cfg, server }) {
 
     if (!name || !providerType) {
       throw new Error(
-        'Usage: toolbay conn add --name <name> --type <feishu_webhook|generic_webhook> --scope <user|workspace|platform> [--workspace <ws-id>] --url <url> [--secret <sec>] [--desc <text>] [--json]'
+        'Usage: toolbay conn add --name <name> --type <feishu_webhook|generic_webhook|upstream_mcp|llm_provider|external_http> --scope <user|workspace|platform> [--workspace <ws-id>] --url <url> [options] [--json]'
       );
     }
     if (!validProviders.includes(providerType)) {
@@ -343,6 +423,17 @@ async function handle_conn({ cmd, positionals, flags, cfg, server }) {
     }
     if (scopeVal === 'workspace' && !wsId) {
       throw new Error('--workspace <ws-id> is required when --scope workspace');
+    }
+
+    let extraHeaders;
+    if (flags.headers !== undefined) {
+      if (typeof flags.headers !== 'string' || !flags.headers.trim()) {
+        throw new Error('--headers requires a JSON object or @file.json');
+      }
+      extraHeaders = await parseJSONArg(flags.headers, { requireObject: true });
+    }
+    if (flags.header !== undefined) {
+      extraHeaders = { ...(extraHeaders || {}), ...parseHeaderFlags(flags.header, '--header') };
     }
 
     let configObj;
@@ -365,6 +456,83 @@ async function handle_conn({ cmd, positionals, flags, cfg, server }) {
         }
         configObj.payload_mode = payloadModeVal;
       }
+    } else if (providerType === 'upstream_mcp') {
+      if (!urlVal) throw new Error('--url <endpoint-url> is required for upstream_mcp');
+      configObj = { endpoint_url: urlVal };
+      const bearerTok = firstStringFlag(flags['bearer-token']) || firstStringFlag(flags.token);
+      const authHeaderName = firstStringFlag(flags['auth-header-name']);
+      const authHeaderVal = firstStringFlag(flags['auth-header-value']);
+      let authType = firstStringFlag(flags['auth-type']).toLowerCase();
+      if (!authType) {
+        if (authHeaderName) authType = 'header';
+        else if (bearerTok || secretVal) authType = 'bearer';
+        else authType = 'none';
+      }
+      if (!VALID_MCP_AUTH_TYPES.includes(authType)) {
+        throw new Error(
+          `Invalid --auth-type "${authType}" for upstream_mcp. Expected one of: ${VALID_MCP_AUTH_TYPES.join(', ')}`
+        );
+      }
+      configObj.auth_type = authType;
+      if (authType === 'bearer') {
+        const tok = bearerTok || secretVal;
+        if (tok) configObj.bearer_token = tok;
+      } else if (authType === 'header') {
+        if (authHeaderName) configObj.auth_header_name = authHeaderName;
+        const val = authHeaderVal || secretVal;
+        if (val) configObj.auth_header_value = val;
+      }
+      if (extraHeaders && Object.keys(extraHeaders).length > 0) configObj.headers = extraHeaders;
+    } else if (providerType === 'llm_provider') {
+      if (!urlVal) throw new Error('--url <base-url> is required for llm_provider');
+      const apiKey = firstStringFlag(flags['api-key']) || secretVal;
+      if (!apiKey) throw new Error('--api-key <key> (or --secret <key>) is required for llm_provider');
+      configObj = { base_url: urlVal, api_key: apiKey };
+      const modelVal = firstStringFlag(flags.model) || firstStringFlag(flags['default-model']);
+      if (modelVal) configObj.default_model = modelVal;
+      const protocolVal = firstStringFlag(flags.protocol).toLowerCase();
+      if (protocolVal) {
+        if (!VALID_LLM_PROTOCOLS.includes(protocolVal)) {
+          throw new Error(
+            `Invalid --protocol "${protocolVal}". Expected one of: ${VALID_LLM_PROTOCOLS.join(', ')}`
+          );
+        }
+        configObj.protocol = protocolVal;
+      }
+      if (extraHeaders && Object.keys(extraHeaders).length > 0) configObj.headers = extraHeaders;
+    } else if (providerType === 'external_http') {
+      if (!urlVal) throw new Error('--url <base-url> is required for external_http');
+      configObj = { base_url: urlVal };
+      const bearerTok = firstStringFlag(flags['bearer-token']) || firstStringFlag(flags.token);
+      const authHeaderName = firstStringFlag(flags['auth-header-name']);
+      const authHeaderVal = firstStringFlag(flags['auth-header-value']);
+      const username = firstStringFlag(flags.username);
+      const password = firstStringFlag(flags.password);
+      let authType = firstStringFlag(flags['auth-type']).toLowerCase();
+      if (!authType) {
+        if (username || password) authType = 'basic';
+        else if (authHeaderName) authType = 'header';
+        else if (bearerTok || secretVal) authType = 'bearer';
+        else authType = 'none';
+      }
+      if (!VALID_HTTP_AUTH_TYPES.includes(authType)) {
+        throw new Error(
+          `Invalid --auth-type "${authType}" for external_http. Expected one of: ${VALID_HTTP_AUTH_TYPES.join(', ')}`
+        );
+      }
+      configObj.auth_type = authType;
+      if (authType === 'bearer') {
+        const tok = bearerTok || secretVal;
+        if (tok) configObj.bearer_token = tok;
+      } else if (authType === 'header') {
+        if (authHeaderName) configObj.auth_header_name = authHeaderName;
+        const val = authHeaderVal || secretVal;
+        if (val) configObj.auth_header_value = val;
+      } else if (authType === 'basic') {
+        if (username) configObj.username = username;
+        if (password || secretVal) configObj.password = password || secretVal;
+      }
+      if (extraHeaders && Object.keys(extraHeaders).length > 0) configObj.headers = extraHeaders;
     } else {
       configObj = {};
       if (urlVal) configObj.url = urlVal;
@@ -386,10 +554,15 @@ async function handle_conn({ cmd, positionals, flags, cfg, server }) {
       return;
     }
     const c = res.connection || res;
-    console.log(`已创建通知连接器：${c.name} (${c.id})`);
+    console.log(`已创建连接器：${c.name} (${c.id})`);
     console.log(`  类型: ${c.provider_type} · 作用域: ${c.scope}`);
-    if (c.config_preview?.url_masked) {
-      console.log(`  目标: ${c.config_preview.url_masked}`);
+    const maskedTarget =
+      c.config_preview?.url_masked ||
+      c.config_preview?.endpoint_url_masked ||
+      c.config_preview?.base_url_masked ||
+      '';
+    if (maskedTarget) {
+      console.log(`  目标: ${maskedTarget}`);
     }
     return;
   }
@@ -442,7 +615,7 @@ async function handle_conn({ cmd, positionals, flags, cfg, server }) {
   }
 
   throw new Error(
-    'Usage:\n  toolbay conn ls [--scope user|workspace|platform] [--workspace <ws-id>] [--json]\n  toolbay conn add --name <name> --type <feishu_webhook|generic_webhook> --scope <user|workspace|platform> [--workspace <ws-id>] --url <url> [--secret <sec>] [--desc <text>] [--disable] [--json]\n  toolbay conn toggle <id> --enable|--disable|--enabled true|false [--json]\n  toolbay conn test <id> [--json]\n  toolbay conn rm <id> [--json]'
+    'Usage:\n  toolbay conn ls [--scope user|workspace|platform] [--workspace <ws-id>] [--json]\n  toolbay conn add --name <name> --type <feishu_webhook|generic_webhook|upstream_mcp|llm_provider|external_http> --scope <user|workspace|platform> [--workspace <ws-id>] --url <url> [--secret <sec>] [--api-key <key>] [--model <m>] [--protocol openai_compatible|anthropic] [--auth-type none|bearer|header|basic] [--bearer-token <tok>] [--auth-header-name <k> --auth-header-value <v>] [--username <u> --password <p>] [--header "K: V"] [--desc <text>] [--disable] [--json]\n  toolbay conn toggle <id> --enable|--disable|--enabled true|false [--json]\n  toolbay conn test <id> [--json]\n  toolbay conn rm <id> [--json]'
   );
 }
 

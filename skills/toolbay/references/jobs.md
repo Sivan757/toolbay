@@ -6,18 +6,18 @@ Load this guide when registering, testing, or operating platform-native schedule
 
 Each job executes inside a brand-new **Wazero + QuickJS WebAssembly** instance with zero filesystem, environment variable, or OS process access:
 
-- **Permissions (v1)**: Platform admins (`is_admin`) and workspace `owner` / `admin` members.
-- **Hard Memory & Time Caps (Defaults)**:
-  - `32 MiB` Wasm linear memory ceiling per run (`TOOLBAY_JOBS_MAX_MEMORY_MB`, `24 MiB` QuickJS heap, `512 KiB` stack)
-  - Global concurrency `2` (`TOOLBAY_JOBS_MAX_CONCURRENT`, locking total Wasm linear memory to `<= 64 MiB`)
+- **Runtime Profiles & RBAC (`TOOLBAY_RUNTIME_PROFILE=strict|intranet`)**:
+  - `strict` (public default): Platform admins (`is_admin`) and workspace `owner` / `admin`; min cron interval `15m`, global concurrency `2`, max `3` jobs/app, `32 MiB` Wasm linear memory (`24 MiB` QuickJS heap, `512 KiB` stack).
+  - `intranet` (enterprise self-hosted preset): Platform admins and workspace `owner` / `admin` / `developer`; min cron interval `1m`, global concurrency `4`, max `10` jobs/app (explicit `TOOLBAY_JOBS_*` env vars override profile defaults).
+- **Hard Memory & Time Caps**:
   - Default timeout `60s`, hard cap `120s` (`TOOLBAY_JOBS_MAX_TIMEOUT_SECONDS`)
-  - Minimum cron interval `15` minutes (`TOOLBAY_JOBS_MIN_INTERVAL_MINUTES`), checked across consecutive firing times
-  - Max `3` jobs per app (`TOOLBAY_JOBS_MAX_PER_TOOL`), `32 KiB` script source, `10` encrypted secrets, `50` retained run logs
+  - `32 KiB` script source, `10` encrypted secrets, `50` retained run logs
   - Manual run cooldown `30s`; concurrent overlapping runs for the same job are skipped (`already_running`)
-- **App-Style Network Permissions (`allowed_hosts`)**:
+- **App-Style Network Permissions (`allowed_hosts`) & Two-Tier Private Allowlist**:
   - Default **deny-all** egress: declare exact target hostnames (no wildcards, max `10`).
   - `ctx.http` enforces SSRF protection (blocks loopback, RFC1918, link-local, CGNAT, ULA, and DNS rebinding) and re-checks both `allowed_hosts` and SSRF on every redirect hop (max `3` redirects).
-  - Intranet targets are configured dynamically by platform admins in **Studio Admin → 平台设置** (`PATCH /api/toolbay/admin/settings` with `jobs_private_host_allowlist: ["host1", "host2"]`) — no env var or restart required.
+  - **Two-tier intranet authorization**: Platform admins maintain the global private host pool (`platform_private_host_allowlist` / `jobs_private_host_allowlist` via **Studio Admin → 平台设置** or `PATCH /api/toolbay/admin/settings`), and grant per-workspace subsets via `toolbay ws private-hosts set <ws-slug> --hosts ...`. Runtime always enforces **`effective = workspace_grants ∩ platform_pool`** — cross-workspace lateral access is blocked.
+  - **Always hard-blocked (even if misconfigured)**: cloud metadata CIDRs/hosts (`169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254`, `100.100.100.200`, `metadata.google.internal`, `metadata.goog`) and loopback/unspecified (`127.0.0.0/8`, `::1`, `localhost`, `0.0.0.0`, `::`).
   - Ephemeral in-memory `CookieJar` per run, discarded immediately when the job finishes.
 - **Host-Side Caps**: Max `100` HTTP requests/run, `1 MiB`/response, `8 MiB` total responses/run, `15s`/request timeout, `5s`/sleep call (`60s` cumulative), `100` rows/table query, `16 KiB` logs (secrets `>= 4` bytes auto-redacted to `***`), `8 KiB` JSON return value.
 - **Lifecycle & Notifications**: Jobs skip automatically when the app is `archived`, `sunsetting`, or `offline`. Non-dry-run completions emit `job.succeeded` or `job.failed` domain events so existing `notify` rules (e.g., Feishu cards) alert automatically.
@@ -34,6 +34,8 @@ ctx.time.weekday(offsetDays = 0)        // 0..6 (Sunday = 0)
 ctx.sleep(ms)                           // 0..5000ms per call, <=60s cumulative, timeout-interruptible
 ctx.log.info(...args)                   // also warn(), error() — known secrets masked as "***"
 ctx.secret(name)                        // AES-256-GCM decrypted secret string (throws if unset)
+ctx.crypto                              // sha256, hmacSha256, hmacSha1, timingSafeEqual, randomUUID, base64Encode/Decode
+ctx.conn(name)                          // host-managed encrypted connector (external_http/llm_provider/upstream_mcp) -> .request(path, opts)
 
 ctx.kv.get(key)                         // value | null (scoped to current app)
 ctx.kv.set(key, value)                  // emits kv.updated event

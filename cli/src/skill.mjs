@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BUNDLED_SKILL_DIR = path.resolve(__dirname, '..', 'skills', 'toolbay');
+const REPO_SKILL_DIR = path.resolve(__dirname, '..', '..', 'skills', 'toolbay');
 const BUNDLED_SKILL_PATH = path.join(BUNDLED_SKILL_DIR, 'SKILL.md');
 
 export const SKILL_SENTINEL = '[toolbay:skill] end of guide';
@@ -37,6 +38,13 @@ export const SKILL_TOPICS = [
     title: 'Sandboxed Scheduled Jobs (Wasm/QuickJS)',
     when: 'Registering, testing, or managing sandboxed scheduled JS sync scripts with hard memory limits, allowed_hosts, secrets, and toolbay job CLI',
     aliases: ['job', 'jobs', 'schedule', 'scheduler', 'quickjs', 'sync'],
+  },
+  {
+    id: 'functions',
+    file: 'references/functions.md',
+    title: 'Request Functions (/_fn), Streaming Proxy, Script MCP & Durable Workflows',
+    when: 'Building backend request functions (/_fn), SSE/LLM streaming via ctx.proxyStream, ctx.conn(name) connectors, kind:"script" MCP actions, remote mcp_gateway, or durable workflows (toolbay fn / wf)',
+    aliases: ['fn', 'function', 'functions', 'wf', 'workflow', 'workflows', 'stream', 'proxystream', 'mcphub', 'gateway'],
   },
   {
     id: 'ops-lifecycle-stack',
@@ -116,7 +124,19 @@ export async function readSkillContent(server = '', topic = '', opts = {}) {
   }
 
   const localPath = resolved ? path.join(BUNDLED_SKILL_DIR, 'references', `${resolved}.md`) : BUNDLED_SKILL_PATH;
-  const raw = await fs.readFile(localPath, 'utf8');
+  let raw;
+  try {
+    raw = await fs.readFile(localPath, 'utf8');
+  } catch (err) {
+    if (err && err.code === 'ENOENT') {
+      const repoPath = resolved
+        ? path.join(REPO_SKILL_DIR, 'references', `${resolved}.md`)
+        : path.join(REPO_SKILL_DIR, 'SKILL.md');
+      raw = await fs.readFile(repoPath, 'utf8');
+    } else {
+      throw err;
+    }
+  }
   return rewriteServerOrigin(raw, server);
 }
 

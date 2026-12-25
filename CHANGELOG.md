@@ -11,6 +11,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### English
 
 #### Added
+- **Unified Sandbox Runtime (`internal/sandboxjs`), Request Functions (`/_fn`) & Programmable MCP (Phases 0–1)**:
+  - Extracted reusable pure-Go `wazero` + QuickJS WebAssembly engine (`internal/sandboxjs`) with process-wide prewarmed `CompilationCache`, decoupled realtime vs background concurrency pools, `ctx.req`, `ctx.crypto` (`sha256`, `hmacSha256`, `hmacSha1`, `timingSafeEqual`, `randomUUID`, `base64Encode`/`Decode`), `ctx.conn(name)`, and `BenchmarkEngineRun` latency/memory benchmarks.
+  - Added request-triggered functions (`tb_functions` + 5s async-batched `tb_function_logs`, bounded 200 rows/tool) mounted on `/_fn/{slug}/{route...}` and wildcard `/_fn/{route...}` with exact + longest-prefix `/prefix/*` routing, 4 auth modes (`public`, `visitor`, `workspace`, `token`), per-app RPM rate limiting, `/api/toolbay/tools/{slug}/functions...` management endpoints, and `window.ToolBay.fn.call(...)` / `ToolBay.fn.stream(...)` in `sdk.js`.
+  - Extended `toolbay.api.json`, OpenAPI 3.1 (`x-toolbay-kind: "script"`), `/api/v2/apps/{slug}/actions/{action}`, and `/mcp/{slug}` to support `kind: "script"` actions and remote Streamable HTTP `mcp_gateway` upstream aggregation.
+- **Dual Runtime Profiles (`strict` | `intranet`), Two-Tier Workspace Private Hosts & Runtime Telemetry (Phase 2)**:
+  - Added `TOOLBAY_RUNTIME_PROFILE=strict|intranet` environment presets (`TOOLBAY_FN_*`, `TOOLBAY_STREAM_*`, `TOOLBAY_WORKFLOW_*`) and RBAC profiles (`owner`/`admin` in `strict`; `owner`/`admin`/`developer` in `intranet`).
+  - Added two-tier private host authorization (`effective = workspace_grants ∩ platform_pool`) via `GET/PUT /api/toolbay/workspaces/{id}/private-hosts` while permanently hard-blocking cloud metadata CIDRs/hosts (`169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254`, `100.100.100.200`, `metadata.google.internal`, `metadata.goog`) and loopback/unspecified addresses.
+  - Added `GET /api/toolbay/admin/runtime-stats?hours=24` telemetry across jobs, functions, and workflows.
+- **Zero-Copy Go Streaming Proxy & Extended External Connectors (Phase 3)**:
+  - Added two-stage `ctx.proxyStream(...)` backed by Go's native `StreamProxy` (Wasm instance is destroyed BEFORE upstream streaming begins; bypasses gzip buffering, sets `X-Accel-Buffering: no`, extends write deadlines up to `TOOLBAY_STREAM_MAX_DURATION_SECONDS`, and redacts headers in dry-run `/test` responses).
+  - Extended `tb_connections` with `upstream_mcp`, `llm_provider`, and `external_http` encrypted connectors resolved via `ctx.conn(name)` with relative-path origin pinning, host-side auth header injection, and automatic secret redaction.
+- **SQLite Durable Workflows, CLI `v0.14.0`, 5 AI-First Golden Templates & Progressive Skills (Phase 4)**:
+  - Added SQLite-journaled workflows (`tb_workflows`, `tb_workflow_runs`, `tb_workflow_steps`) supporting `step.run`, `step.sleep`, and `step.waitForEvent` with zero idle RAM while sleeping/waiting and `/api/toolbay/tools/{slug}/workflows...` endpoints (including `/signal` and `/cancel`).
+  - Released `toolbay-cli@0.14.0` with `toolbay fn`, `toolbay wf`, extended `toolbay conn add` (`upstream_mcp`/`llm_provider`/`external_http`), `toolbay ws private-hosts get|set`, `toolbay admin runtime-stats`, declarative `functions`/`workflows` sync on `toolbay deploy` (`--no-sync`), and 5 ready-to-deploy AI-first templates (`toolbay init <slug> --template spa-crud|ai-chat|webhook-bot|mcp-hub|sync-dashboard`).
+  - Updated canonical progressive Agent Skills with an AI Architecture Decision Tree in `skills/toolbay/SKILL.md`, new `skills/toolbay/references/functions.md`, synced reference modules, `deploy/.env.example`, and bilingual READMEs.
 - **Sandboxed Scheduled Jobs (`wazero` + QuickJS WebAssembly)**:
   - Added pure-Go, zero-CGO `internal/jobs` runtime executing user JavaScript sync scripts inside fresh `wazero` + embedded MIT-licensed `qjs.wasm` instances with hard Wasm linear memory page caps (`32 MiB` default, `<= 64 MiB` total at `2` concurrency), hard context-cancellation timeouts (`60s` default / `120s` max), and zero WASI filesystem, environment, or OS process access.
   - Added `tb_jobs` and `tb_job_runs` collections (`internal/schema/schema_jobs.go`, migration v14), AES-256-GCM encrypted secrets with automatic log redaction, minimum cron interval validation (`>= 15m`), per-job overlap mutex, `30s` manual run cooldown, app-style `allowed_hosts` outbound HTTP allowlist with `netguard` SSRF protection and per-run ephemeral `CookieJar`, and live DB-backed admin `jobs_private_host_allowlist` setting (`tb_settings` + `PATCH /api/toolbay/admin/settings` + Admin UI).
@@ -25,6 +40,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### 中文
 
 #### 新增
+- **统一轻量沙箱内核（`internal/sandboxjs`）、请求触发函数（`/_fn`）与可编程 MCP（Phase 0–1）**：
+  - 抽离可复用的纯 Go `wazero` + QuickJS WebAssembly 执行内核（`internal/sandboxjs`），支持启动异步预热 `CompilationCache`、实时池与后台任务池物理隔离、`ctx.req`、`ctx.crypto`（`sha256`、`hmacSha256`、`hmacSha1`、`timingSafeEqual`、`randomUUID`、`base64Encode`/`Decode`）、`ctx.conn(name)` 以及 `BenchmarkEngineRun` 基准压测。
+  - 新增请求触发函数（`tb_functions` 与 5 秒异步批量刷盘的 `tb_function_logs`，单应用保留最近 200 条），挂载于沙箱 `/_fn/{slug}/{route...}` 与泛域名 `/_fn/{route...}`，支持精确与最长前缀 `/prefix/*` 路由、`public`/`visitor`/`workspace`/`token` 四种鉴权模式、单应用 RPM 限流、`/api/toolbay/tools/{slug}/functions...` 管理端点以及 `sdk.js` 的 `window.ToolBay.fn.call(...)` / `ToolBay.fn.stream(...)`。
+  - 扩展 `toolbay.api.json`、OpenAPI 3.1（`x-toolbay-kind: "script"`）、`/api/v2/apps/{slug}/actions/{action}` 与 `/mcp/{slug}`，原生支持 `kind: "script"` 自定义脚本 Action 与远程 Streamable HTTP `mcp_gateway` 聚合网关。
+- **双环境策略档位（`strict` | `intranet`）、工作区两级内网授权与运行时遥测（Phase 2）**：
+  - 新增 `TOOLBAY_RUNTIME_PROFILE=strict|intranet` 运行档位与 `TOOLBAY_FN_*`、`TOOLBAY_STREAM_*`、`TOOLBAY_WORKFLOW_*` 环境变量（`strict` 限管理员及空间 `owner`/`admin`，`intranet` 放宽配额并允许空间 `developer` 调试）。
+  - 新增两级内网白名单授权（运行时强制交集 `workspace_grants ∩ platform_pool`）与 `GET/PUT /api/toolbay/workspaces/{id}/private-hosts` 接口，永久硬封禁云元数据段（`169.254.0.0/16`、`fe80::/10`、`fd00:ec2::254`、`100.100.100.200`、`metadata.google.internal`、`metadata.goog`）及回环/未指定地址。
+  - 新增平台管理员运行时遥测接口 `GET /api/toolbay/admin/runtime-stats?hours=24`，汇总定时任务、函数与工作流调用量、错误率及 Top 异常排行。
+- **Go 宿主零拷贝流式透传与外部重服务连接器（Phase 3）**：
+  - 新增两段式 `ctx.proxyStream(...)` 与 Go 原生 `StreamProxy`（Wasm 在上游建连流式传输前立即销毁释放内存；流式响应绕过 Gzip 缓冲、输出 `X-Accel-Buffering: no`、动态延长写超时至 `TOOLBAY_STREAM_MAX_DURATION_SECONDS`，且 `/test` 仅返回脱敏指令元数据）。
+  - 扩展 `tb_connections` 支持 `upstream_mcp`、`llm_provider` 与 `external_http` 加密连接器，通过 `ctx.conn(name)` 强制相对路径同源绑定、在 Go 宿主侧注入鉴权头并自动脱敏密钥（向脚本零暴露原始凭据）。
+- **SQLite 持久化轻工作流、CLI `v0.14.0`、5 套黄金模板与渐进式 Skill（Phase 4）**：
+  - 新增基于 SQLite 步骤日志的轻工作流引擎（`tb_workflows`、`tb_workflow_runs`、`tb_workflow_steps`），支持 `step.run`、`step.sleep`、`step.waitForEvent`（休眠/等待期间 0 内存且跨重启恢复）与 `/api/toolbay/tools/{slug}/workflows...` 全套接口（含 `/signal` 与 `/cancel`）。
+  - 发布 `toolbay-cli@0.14.0`：新增 `toolbay fn`、`toolbay wf`、扩展 `toolbay conn add`（`upstream_mcp`/`llm_provider`/`external_http`）、`toolbay ws private-hosts get|set`、`toolbay admin runtime-stats`、`toolbay deploy` 对 `toolbay.json` 声明式 `functions`/`workflows` 的自动同步（`--no-sync` 可跳过），以及 5 套开箱即用的 AI 黄金模板（`toolbay init <slug> --template spa-crud|ai-chat|webhook-bot|mcp-hub|sync-dashboard`）。
+  - 同步更新权威渐进式 Agent Skill：在 `skills/toolbay/SKILL.md` 加入 AI 架构选型决策树，新增 `skills/toolbay/references/functions.md`，同步全部参考文档、`deploy/.env.example` 与中英文 README。
 - **平台级受控定时脚本（`wazero` + QuickJS WebAssembly）**：
   - 新增纯 Go 零 CGO 的 `internal/jobs` 执行引擎，在每次独立创建的 `wazero` + 内嵌 MIT 许可 `qjs.wasm` 实例中运行用户 JavaScript 同步脚本；通过 Wasm 线性内存页硬上限（默认 `32 MiB`，全局并发 `2` 锁死峰值 `<= 64 MiB`）与 `WithCloseOnContextDone` 超时硬中断（默认 `60s`、上限 `120s`）隔离异常脚本，彻底不挂载文件系统、环境变量或进程执行权限。
   - 新增 `tb_jobs` 与 `tb_job_runs` 集合（`internal/schema/schema_jobs.go`，迁移 v14）、AES-256-GCM 密钥托管与日志自动脱敏、最小 Cron 间隔校验（`>= 15` 分钟）、同任务重入互斥、`30s` 手动试跑冷却、类 App 权限模式的 `allowed_hosts` 出站域名白名单（叠加 `netguard` SSRF 防护、每跳重定向复核与按次隔离 `CookieJar`）以及后台动态可配的 `jobs_private_host_allowlist`（存储于 `tb_settings`，免重启实时生效）。
