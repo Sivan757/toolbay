@@ -126,6 +126,43 @@ async function handle_deploy({ cmd, positionals, flags, cfg, server }) {
   const sandboxURL = buildToolURL(pubCfg, deployed.tool, 0, server);
   const pinnedURL = buildToolURL(pubCfg, deployed.version || deployed.tool, deployed.version.version, server);
 
+  const syncedFunctions = [];
+  const syncedWorkflows = [];
+  if (!flags['no-sync']) {
+    if (Array.isArray(m.functions) && m.functions.length > 0) {
+      const existingRes = await client.listFunctions(deployed.tool.slug);
+      const existingList = existingRes?.items || [];
+      for (const spec of m.functions) {
+        const match = existingList.find((x) => x.route === spec.route || x.name === spec.name);
+        if (match) {
+          const updated = await client.updateFunction(deployed.tool.slug, match.id, spec);
+          const fn = updated?.function || updated || match;
+          syncedFunctions.push({ action: 'updated', id: fn.id || match.id, name: fn.name || spec.name, route: fn.route || spec.route });
+        } else {
+          const created = await client.createFunction(deployed.tool.slug, spec);
+          const fn = created?.function || created || {};
+          syncedFunctions.push({ action: 'created', id: fn.id || '', name: fn.name || spec.name, route: fn.route || spec.route });
+        }
+      }
+    }
+    if (Array.isArray(m.workflows) && m.workflows.length > 0) {
+      const existingRes = await client.listWorkflows(deployed.tool.slug);
+      const existingList = existingRes?.items || [];
+      for (const spec of m.workflows) {
+        const match = existingList.find((x) => x.name === spec.name);
+        if (match) {
+          const updated = await client.updateWorkflow(deployed.tool.slug, match.id, spec);
+          const wf = updated?.workflow || updated || match;
+          syncedWorkflows.push({ action: 'updated', id: wf.id || match.id, name: wf.name || spec.name });
+        } else {
+          const created = await client.createWorkflow(deployed.tool.slug, spec);
+          const wf = created?.workflow || created || {};
+          syncedWorkflows.push({ action: 'created', id: wf.id || '', name: wf.name || spec.name });
+        }
+      }
+    }
+  }
+
   let thumbnailCaptured;
   let thumbnailWarning = '';
   const hasPasscode = Boolean(deployed.tool?.has_passcode) || flags.passcode !== undefined;
@@ -175,11 +212,29 @@ async function handle_deploy({ cmd, positionals, flags, cfg, server }) {
     if (assetTips.length > 0) {
       jsonOut.asset_tips = assetTips;
     }
+    if (syncedFunctions.length > 0) {
+      jsonOut.synced_functions = syncedFunctions;
+    }
+    if (syncedWorkflows.length > 0) {
+      jsonOut.synced_workflows = syncedWorkflows;
+    }
     outJSON(jsonOut);
   } else {
     console.log(`发布成功：${deployed.tool.name} (${deployed.tool.slug} v${deployed.version.version})`);
     console.log(`访问地址：${sandboxURL}`);
     console.log(`固定版本：${pinnedURL}`);
+    if (syncedFunctions.length > 0) {
+      console.log(`同步请求函数（${syncedFunctions.length} 个）：`);
+      for (const sf of syncedFunctions) {
+        console.log(`  - [${sf.action}] ${sf.name} (${sf.route})`);
+      }
+    }
+    if (syncedWorkflows.length > 0) {
+      console.log(`同步持久化工作流（${syncedWorkflows.length} 个）：`);
+      for (const sw of syncedWorkflows) {
+        console.log(`  - [${sw.action}] ${sw.name}`);
+      }
+    }
     if (thumbPath) {
       console.log(`卡片缩略图：已上传并缓存 (${path.basename(thumbPath)})`);
     } else if (thumbnailCaptured === true) {

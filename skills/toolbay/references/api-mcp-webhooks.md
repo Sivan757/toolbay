@@ -15,7 +15,9 @@ Declare up to `128 KiB` of typed API actions through any of three channels:
 - Each item in `actions[]`:
   - `name`: `^[a-z][a-z0-9_]{0,63}$` (unique)
   - `title`, `description`
-  - `kind`: `list_rows` | `get_row` | `create_row` | `update_row` | `delete_row` | `get_kv` | `set_kv`
+  - `kind`: `list_rows` | `get_row` | `create_row` | `update_row` | `delete_row` | `get_kv` | `set_kv` | `script`
+  - For `kind: "script"`: `function` (tool function name/ID) **or** inline `script` (max `32 KiB`, mutually exclusive), plus optional `read_only` (default `false`; `true` checks `data:read`, `false` checks `data:write`), `allowed_hosts`, `timeout_seconds`, `memory_limit_mb`
+  - Optional top-level `mcp_gateway`: `{ enabled, list_function?, call_function?, upstreams: [{ name, connection, prefix?, allow_tools?, deny_tools?, enabled? }] }` for remote Streamable HTTP MCP aggregation (see **`functions`** reference for full examples)
   - `table` (required for `*_row`), `key` (optional fixed key for `*_kv`), `id_param` (default `"id"`)
   - `defaults`: merged before caller params on create/update
   - `fixed`: enforced after caller params (e.g. locking `status: "approved"`)
@@ -72,9 +74,9 @@ Declare up to `128 KiB` of typed API actions through any of three channels:
 
 ## 3. OpenAPI 3.1, REST Actions, Per-App MCP (`/mcp/{slug}`) & Global `/mcp`
 
-- **OpenAPI 3.1**: `GET /api/v2/apps/{slug}/openapi.json` (`toolbay api openapi <slug>`).
+- **OpenAPI 3.1**: `GET /api/v2/apps/{slug}/openapi.json` (`toolbay api openapi <slug>`). `kind: "script"` actions are emitted under `/api/v2/apps/{slug}/actions/{action}` with `x-toolbay-kind: "script"` and `x-toolbay-read-only`.
 - **Semantic REST Actions**: `GET /api/v2/apps/{slug}/actions` and `POST /api/v2/apps/{slug}/actions/{action}`.
-- **Per-App MCP (`POST /mcp/{slug}`)**: Streamable HTTP MCP server exposing every declared action plus app-scoped fallback tools (`data_summary`, `query_table`, `add_row`, `update_row`, `delete_row`, `kv_get`, `kv_set`). Run `toolbay api mcp <slug>` for ready-to-paste client JSON.
+- **Per-App MCP (`POST /mcp/{slug}`)**: Streamable HTTP MCP server exposing every declared action (including `kind: "script"`), aggregated `mcp_gateway` upstream tools when enabled, plus app-scoped fallback tools (`data_summary`, `query_table`, `add_row`, `update_row`, `delete_row`, `kv_get`, `kv_set`). Run `toolbay api mcp <slug>` for ready-to-paste client JSON.
 - **Global MCP (`POST /mcp`)**: Exposes `toolbay_list_tools`, `toolbay_publish_html`, `toolbay_list_versions`, `toolbay_activate_version`, `toolbay_query_table`, `toolbay_add_row`, `toolbay_update_row`, `toolbay_delete_row`, `toolbay_kv_get`, `toolbay_kv_set`, `toolbay_call_app_action`, and `toolbay_sdk_guide`, enforcing token scopes and slug allowlists.
 
 ```bash
@@ -91,12 +93,26 @@ toolbay api mcp team-lunch
 
 Connections (`user` | `workspace` | `platform` scopes) store AES-256-GCM encrypted destination credentials and enforce SSRF protection (loopback, link-local, RFC1918, CGNAT, ULA, and `3xx` redirects are blocked unless `TOOLBAY_ALLOW_PRIVATE_WEBHOOKS=true`). Rules bind a connection to either a 5-field IANA `cron` schedule or domain `events`.
 
-- **Provider Types**: `feishu_webhook` (supports interactive cards, sign secret, `--mention-all`), `generic_webhook` (JSON delivery with `--payload-mode rendered|raw_event` and optional `--hmac-secret`), and reserved `feishu_app_bot`.
+- **Provider Types (`--type`)**:
+  - **Notifications / Webhooks**: `feishu_webhook` (interactive cards, sign secret, `--mention-all`), `generic_webhook` (JSON delivery with `--payload-mode rendered|raw_event` and optional `--hmac-secret`), and reserved `feishu_app_bot`.
+  - **Runtime External Connectors (`ctx.conn(name)` / `mcp_gateway`)**:
+    - `upstream_mcp`: remote Streamable HTTP MCP or external Tier-2 `stdio` MCPHub bridge (`endpoint_url`, `auth_type: none|bearer|header`, `bearer_token`, `auth_header_name`/`auth_header_value`, `headers`).
+    - `llm_provider`: enterprise LLM gateway (`base_url`, `api_key`, `default_model`, `protocol: openai_compatible|anthropic`, `headers`).
+    - `external_http`: internal/external REST backend (`base_url`, `auth_type: none|bearer|header|basic`, `bearer_token`, `auth_header_name`/`auth_header_value`, `username`/`password`, `headers`).
+  - All secret fields are encrypted via AES-256-GCM (`secretbox`) and never returned to the frontend, CLI, or QuickJS sandbox — only masked `config_preview` metadata is exposed. Workspace/user connections enforce `workspace_grants ∩ platform_pool`; platform connections enforce `platform_pool` + hard-blocked metadata/loopback targets.
 - **Template Placeholders**: `{{app.slug}}`, `{{app.name}}`, `{{app.url}}`, `{{now.date}}`, `{{now.time}}`, `{{now.weekday}}`, `{{now.iso}}`, `{{tomorrow.date}}`, `{{tomorrow.weekday}}`, `{{trigger.type}}`, `{{trigger.event}}`, `{{kv.<key>}}`, `{{table.count}}`, `{{table.summary}}`.
 - **Dynamic Table Filters (`--table-where`)**: Interpolate `{{now.date}}` and `{{tomorrow.date}}` in the rule's timezone (e.g. `--table orders --table-where "day:{{tomorrow.date}}"`).
 - **Conditions (`--condition`)**: `always`, `kv_equals`, `kv_contains_today_weekday`, `kv_contains_tomorrow_weekday`, `row_count_gt`.
 
 ```bash
+# Runtime external connectors for ctx.conn(name) & mcp_gateway (secrets stay in Go host)
+toolbay conn add --name corp-llm --type llm_provider --scope workspace --workspace <ws-id> \
+  --url https://api.openai.com/v1 --api-key "<sk-...>" --model gpt-4o-mini --protocol openai_compatible --json
+toolbay conn add --name corp-mcp --type upstream_mcp --scope workspace --workspace <ws-id> \
+  --url https://mcp.corp.example.com/mcp --auth-type bearer --bearer-token "<tok>" --json
+toolbay conn add --name corp-erp --type external_http --scope workspace --workspace <ws-id> \
+  --url https://erp.corp.example.com/api --auth-type header --auth-header-name X-API-Key --auth-header-value "<key>" --json
+
 # Feishu group bot connection + scheduled card reminder
 toolbay conn add --name "Ops Alerts" --type feishu_webhook --scope workspace --workspace <ws-id> \
   --url "https://open.feishu.cn/open-apis/bot/v2/hook/..." --secret "<optional-sign-secret>" --json

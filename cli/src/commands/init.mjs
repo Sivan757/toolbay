@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { outJSON } from '../args.mjs';
+import { GOLDEN_TEMPLATE_BUILDERS, VALID_INIT_TEMPLATES } from '../templates.mjs';
 
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
@@ -30,6 +31,7 @@ export interface ToolBayInfo {
   tableAcl: Record<string, 'read_write' | 'append_only' | 'read_only'>;
   preview: boolean;
   apiBase: string;
+  fnBase: string;
   blobsBase: string;
   proxyBase: string;
   proxyAllow: string[];
@@ -83,10 +85,42 @@ export interface ToolBayBlobUploadOptions {
   description?: string;
 }
 
+export interface ToolBayFnCallOptions {
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  query?: Record<string, string | number | boolean>;
+  json?: unknown;
+  body?: BodyInit | null;
+  headers?: Record<string, string>;
+  signal?: AbortSignal;
+}
+
+export interface ToolBayFnStreamEvent {
+  event: string;
+  data: string;
+  id?: string;
+}
+
+export interface ToolBayFnStreamOptions extends ToolBayFnCallOptions {
+  onChunk?: (chunk: string) => void;
+  onEvent?: (ev: ToolBayFnStreamEvent) => void;
+  onDone?: () => void;
+}
+
+export interface ToolBayFnStreamHandle {
+  response: Response;
+  reader: ReadableStreamDefaultReader<Uint8Array> | null;
+  events(): AsyncGenerator<ToolBayFnStreamEvent, void, unknown>;
+  text(): Promise<string>;
+}
+
 export interface ToolBaySDK {
   info(): ToolBayInfo;
   track(eventName: string, props?: Record<string, unknown>): Promise<unknown>;
   feedback(payload: ToolBayFeedbackPayload): Promise<unknown>;
+  fn: {
+    call<T = unknown>(route: string, opts?: ToolBayFnCallOptions): Promise<T>;
+    stream(route: string, opts?: ToolBayFnStreamOptions): Promise<ToolBayFnStreamHandle>;
+  };
   kv: {
     list<T = unknown>(): Promise<ToolBayKVEntry<T>[]>;
     get<T = unknown>(key: string): Promise<T | null>;
@@ -520,13 +554,13 @@ async function handle_init({ positionals, flags }) {
   const slug = String(positionals[1] || '').trim().toLowerCase();
   if (!slug || !SLUG_RE.test(slug)) {
     throw new Error(
-      'Usage: toolbay init <slug> [--template react|html] [--dir <path>] [--name <title>] [--json]'
+      `Usage: toolbay init <slug> [--template ${VALID_INIT_TEMPLATES.join('|')}] [--dir <path>] [--name <title>] [--json]`
     );
   }
 
   const template = typeof flags.template === 'string' ? flags.template.trim().toLowerCase() : 'react';
-  if (template !== 'react' && template !== 'html') {
-    throw new Error(`Invalid --template "${template}". Must be react or html`);
+  if (!VALID_INIT_TEMPLATES.includes(template)) {
+    throw new Error(`Invalid --template "${template}". Must be one of: ${VALID_INIT_TEMPLATES.join(', ')}`);
   }
 
   if (flags.dir === true) {
@@ -543,7 +577,14 @@ async function handle_init({ positionals, flags }) {
 
   await assertEmptyTargetDir(targetDir);
 
-  const files = template === 'html' ? buildHtmlFiles(slug, name) : buildReactFiles(slug, name);
+  let files;
+  if (template === 'html') {
+    files = buildHtmlFiles(slug, name);
+  } else if (template === 'react') {
+    files = buildReactFiles(slug, name);
+  } else {
+    files = GOLDEN_TEMPLATE_BUILDERS[template](slug, name);
+  }
   const written = [];
   for (const [relPath, content] of Object.entries(files)) {
     const dest = path.join(targetDir, relPath);
@@ -554,7 +595,7 @@ async function handle_init({ positionals, flags }) {
   written.sort();
 
   const deployCommand =
-    template === 'html' ? 'toolbay deploy ./index.html' : 'npm run build && toolbay deploy ./dist';
+    template === 'react' ? 'npm run build && toolbay deploy ./dist' : 'toolbay deploy ./index.html';
 
   if (flags.json) {
     outJSON({

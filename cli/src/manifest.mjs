@@ -1,6 +1,12 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { formatBytes, parseProxyAllowFlag, validateTableAclFlag } from './args.mjs';
+import {
+  VALID_FUNCTION_AUTH_MODES,
+  VALID_FUNCTION_METHODS,
+  formatBytes,
+  parseProxyAllowFlag,
+  validateTableAclFlag,
+} from './args.mjs';
 
 export const MANIFEST_FILENAME = 'toolbay.json';
 export const ASSET_WARN_BYTES = 300 * 1024;
@@ -78,6 +84,179 @@ async function normalizeApiSpec(raw, manifestDir, manifestPath) {
     return JSON.stringify(raw);
   }
   throw new Error(`Invalid toolbay.json (${manifestPath}): "api_spec" must be a file path string or JSON object`);
+}
+
+function assertPositiveIntField(raw, fieldName, manifestPath) {
+  if (!Number.isInteger(raw) || raw <= 0) {
+    throw new Error(`Invalid toolbay.json (${manifestPath}): "${fieldName}" must be a positive integer`);
+  }
+  return raw;
+}
+
+function assertStringArrayField(raw, fieldName, manifestPath) {
+  if (!Array.isArray(raw)) {
+    throw new Error(`Invalid toolbay.json (${manifestPath}): "${fieldName}" must be an array of strings`);
+  }
+  const out = [];
+  for (const item of raw) {
+    if (typeof item !== 'string' || !item.trim()) {
+      throw new Error(`Invalid toolbay.json (${manifestPath}): "${fieldName}" entries must be non-empty strings`);
+    }
+    out.push(item.trim());
+  }
+  return out;
+}
+
+async function resolveDeclarativeScript(entry, label, manifestDir, manifestPath) {
+  const hasFile = entry.script_file !== undefined;
+  const hasInline = entry.script !== undefined;
+  if (hasFile && hasInline) {
+    throw new Error(
+      `Invalid toolbay.json (${manifestPath}): ${label} cannot specify both "script_file" and "script"`
+    );
+  }
+  if (!hasFile && !hasInline) {
+    throw new Error(
+      `Invalid toolbay.json (${manifestPath}): ${label} requires either "script_file" or "script"`
+    );
+  }
+  if (hasFile) {
+    const rel = assertStringField(entry.script_file, `${label}.script_file`, manifestPath).trim();
+    if (!rel) {
+      throw new Error(`Invalid toolbay.json (${manifestPath}): ${label}.script_file cannot be empty`);
+    }
+    return fs.readFile(path.resolve(manifestDir, rel), 'utf8');
+  }
+  const inline = assertStringField(entry.script, `${label}.script`, manifestPath);
+  if (!inline.trim()) {
+    throw new Error(`Invalid toolbay.json (${manifestPath}): ${label}.script cannot be empty`);
+  }
+  return inline;
+}
+
+async function normalizeFunctionsManifest(raw, manifestDir, manifestPath) {
+  if (!Array.isArray(raw)) {
+    throw new Error(`Invalid toolbay.json (${manifestPath}): "functions" must be an array`);
+  }
+  const out = [];
+  for (let i = 0; i < raw.length; i++) {
+    const entry = raw[i];
+    const label = `functions[${i}]`;
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new Error(`Invalid toolbay.json (${manifestPath}): ${label} must be an object`);
+    }
+    const name = assertStringField(entry.name, `${label}.name`, manifestPath).trim();
+    if (!name) {
+      throw new Error(`Invalid toolbay.json (${manifestPath}): ${label}.name cannot be empty`);
+    }
+    const route = assertStringField(entry.route, `${label}.route`, manifestPath).trim();
+    if (!route.startsWith('/') || route.length > 128) {
+      throw new Error(
+        `Invalid toolbay.json (${manifestPath}): ${label}.route must start with "/" and be <= 128 chars`
+      );
+    }
+    const script = await resolveDeclarativeScript(entry, label, manifestDir, manifestPath);
+    const item = { name, route, script };
+    if (entry.description !== undefined) {
+      item.description = assertStringField(entry.description, `${label}.description`, manifestPath);
+    }
+    if (entry.enabled !== undefined) {
+      item.enabled = assertBooleanField(entry.enabled, `${label}.enabled`, manifestPath);
+    }
+    if (entry.methods !== undefined) {
+      const methods = assertStringArrayField(entry.methods, `${label}.methods`, manifestPath).map((m) =>
+        m.toUpperCase()
+      );
+      if (methods.length === 0) {
+        throw new Error(`Invalid toolbay.json (${manifestPath}): ${label}.methods cannot be empty`);
+      }
+      for (const m of methods) {
+        if (!VALID_FUNCTION_METHODS.includes(m)) {
+          throw new Error(
+            `Invalid toolbay.json (${manifestPath}): ${label}.methods contains invalid method "${m}"`
+          );
+        }
+      }
+      item.methods = methods;
+    }
+    if (entry.auth_mode !== undefined) {
+      const auth = assertStringField(entry.auth_mode, `${label}.auth_mode`, manifestPath).trim().toLowerCase();
+      if (!VALID_FUNCTION_AUTH_MODES.includes(auth)) {
+        throw new Error(
+          `Invalid toolbay.json (${manifestPath}): ${label}.auth_mode must be one of ${VALID_FUNCTION_AUTH_MODES.join(', ')}`
+        );
+      }
+      item.auth_mode = auth;
+    }
+    if (entry.allowed_hosts !== undefined) {
+      item.allowed_hosts = assertStringArrayField(entry.allowed_hosts, `${label}.allowed_hosts`, manifestPath);
+    }
+    if (entry.timeout_seconds !== undefined) {
+      item.timeout_seconds = assertPositiveIntField(entry.timeout_seconds, `${label}.timeout_seconds`, manifestPath);
+    }
+    if (entry.memory_limit_mb !== undefined) {
+      item.memory_limit_mb = assertPositiveIntField(entry.memory_limit_mb, `${label}.memory_limit_mb`, manifestPath);
+    }
+    if (entry.max_http_requests !== undefined) {
+      item.max_http_requests = assertPositiveIntField(
+        entry.max_http_requests,
+        `${label}.max_http_requests`,
+        manifestPath
+      );
+    }
+    if (entry.rate_limit_rpm !== undefined) {
+      item.rate_limit_rpm = assertPositiveIntField(entry.rate_limit_rpm, `${label}.rate_limit_rpm`, manifestPath);
+    }
+    if (entry.debug_logs !== undefined) {
+      item.debug_logs = assertBooleanField(entry.debug_logs, `${label}.debug_logs`, manifestPath);
+    }
+    out.push(item);
+  }
+  return out;
+}
+
+async function normalizeWorkflowsManifest(raw, manifestDir, manifestPath) {
+  if (!Array.isArray(raw)) {
+    throw new Error(`Invalid toolbay.json (${manifestPath}): "workflows" must be an array`);
+  }
+  const out = [];
+  for (let i = 0; i < raw.length; i++) {
+    const entry = raw[i];
+    const label = `workflows[${i}]`;
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new Error(`Invalid toolbay.json (${manifestPath}): ${label} must be an object`);
+    }
+    const name = assertStringField(entry.name, `${label}.name`, manifestPath).trim();
+    if (!name) {
+      throw new Error(`Invalid toolbay.json (${manifestPath}): ${label}.name cannot be empty`);
+    }
+    const script = await resolveDeclarativeScript(entry, label, manifestDir, manifestPath);
+    const item = { name, script };
+    if (entry.description !== undefined) {
+      item.description = assertStringField(entry.description, `${label}.description`, manifestPath);
+    }
+    if (entry.enabled !== undefined) {
+      item.enabled = assertBooleanField(entry.enabled, `${label}.enabled`, manifestPath);
+    }
+    if (entry.allowed_hosts !== undefined) {
+      item.allowed_hosts = assertStringArrayField(entry.allowed_hosts, `${label}.allowed_hosts`, manifestPath);
+    }
+    if (entry.timeout_seconds !== undefined) {
+      item.timeout_seconds = assertPositiveIntField(entry.timeout_seconds, `${label}.timeout_seconds`, manifestPath);
+    }
+    if (entry.memory_limit_mb !== undefined) {
+      item.memory_limit_mb = assertPositiveIntField(entry.memory_limit_mb, `${label}.memory_limit_mb`, manifestPath);
+    }
+    if (entry.max_http_requests !== undefined) {
+      item.max_http_requests = assertPositiveIntField(
+        entry.max_http_requests,
+        `${label}.max_http_requests`,
+        manifestPath
+      );
+    }
+    out.push(item);
+  }
+  return out;
 }
 
 async function findManifestPath(targetPath) {
@@ -166,6 +345,12 @@ export async function loadProjectManifest(targetPath) {
   }
   if (parsed.api_spec !== undefined) {
     values.apiSpec = await normalizeApiSpec(parsed.api_spec, manifestDir, manifestPath);
+  }
+  if (parsed.functions !== undefined) {
+    values.functions = await normalizeFunctionsManifest(parsed.functions, manifestDir, manifestPath);
+  }
+  if (parsed.workflows !== undefined) {
+    values.workflows = await normalizeWorkflowsManifest(parsed.workflows, manifestDir, manifestPath);
   }
 
   return { path: manifestPath, values };

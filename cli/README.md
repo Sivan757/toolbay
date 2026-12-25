@@ -38,10 +38,15 @@ ToolBay enforces security capability boundaries, not framework restrictions. Bun
 # Scaffold React 19 + Vite + Tailwind + Lucide starter (default, includes src/toolbay.d.ts)
 toolbay init team-dashboard --name "Team Dashboard"
 
-# Scaffold single-file HTML starter
+# Scaffold single-file HTML starter or any of the 5 AI-first golden templates
 toolbay init quick-calc --template html --dir ./calc
+toolbay init team-board --template spa-crud
+toolbay init corp-ai --template ai-chat
+toolbay init feishu-bot --template webhook-bot
+toolbay init corp-mcphub --template mcp-hub
+toolbay init ops-sync --template sync-dashboard
 
-# Deploy (reads optional toolbay.json from entry dir, bundle dir, or parent of ./dist; CLI flags always override)
+# Deploy (reads optional toolbay.json including declarative functions/workflows unless --no-sync; CLI flags override)
 toolbay deploy ./dist
 toolbay deploy ./index.html --slug team-lunch --workspace zealwon --name "Team Lunch" --allow-index true
 toolbay deploy ./dist --slug plugin-market --table-acl "submissions:append_only" --kv-readonly true \
@@ -51,7 +56,7 @@ toolbay deploy ./dist --slug wasm-studio --cross-origin-isolated true --no-thumb
 
 - Single-threaded Wasm works out of the box. Enable `--cross-origin-isolated true` only when an app needs `SharedArrayBuffer` / Wasm threads (emits COOP/COEP headers, which can restrict cross-origin iframe embedding and non-CORP external media).
 - When deploying a directory bundle, any image over `300 KB` emits a non-blocking WebP optimization tip (`asset_tips` in `--json`). Target compressed WebP images `<= 150 KB`.
-- Supported optional `toolbay.json` fields: `slug`, `name`, `desc`/`description`, `category`, `visibility`, `allow_cdn`, `allow_index`, `table_acl`, `kv_readonly`, `proxy_allow`, `cross_origin_isolated`, `api_spec`.
+- Supported optional `toolbay.json` fields: `slug`, `name`, `desc`/`description`, `category`, `visibility`, `allow_cdn`, `allow_index`, `table_acl`, `kv_readonly`, `proxy_allow`, `cross_origin_isolated`, `api_spec`, `functions`, `workflows`.
 
 ## Manage Apps, Versions, Thumbnails & Sharing
 
@@ -116,12 +121,18 @@ toolbay api actions team-lunch
 toolbay api call team-lunch approve_order --params '{"id":"row_1"}'
 toolbay api mcp team-lunch
 
-# Reusable notification connections (feishu_webhook | generic_webhook)
+# Reusable connections (feishu_webhook | generic_webhook | upstream_mcp | llm_provider | external_http)
 toolbay conn ls --scope workspace --workspace <ws-id> --json
 toolbay conn add --name "Alerts" --type feishu_webhook --scope workspace --workspace <ws-id> \
   --url "https://open.feishu.cn/open-apis/bot/v2/hook/..." --secret "<optional-sign-secret>" --json
 toolbay conn add --name "Orders Hook" --type generic_webhook --scope workspace --workspace <ws-id> \
   --url https://hooks.example.com/toolbay --hmac-secret "<secret>" --payload-mode raw_event --json
+toolbay conn add --name corp-llm --type llm_provider --scope workspace --workspace <ws-id> \
+  --url https://api.openai.com/v1 --api-key "<sk-...>" --model gpt-4o-mini --protocol openai_compatible --json
+toolbay conn add --name corp-mcp --type upstream_mcp --scope workspace --workspace <ws-id> \
+  --url https://mcp.corp.example.com/mcp --auth-type bearer --bearer-token "<tok>" --json
+toolbay conn add --name corp-erp --type external_http --scope workspace --workspace <ws-id> \
+  --url https://erp.corp.example.com/api --auth-type header --auth-header-name X-API-Key --auth-header-value "<key>" --json
 toolbay conn test <conn-id> --json
 toolbay conn toggle <conn-id> --disable --json
 toolbay conn rm <conn-id> --json
@@ -151,6 +162,28 @@ toolbay job logs meal <job-id> --limit 20 --json
 toolbay job update meal <job-id> --allow-host zealwon.example.com --del-secret old_key --json
 toolbay job toggle meal <job-id> --disable --json
 toolbay job rm meal <job-id> --json
+
+# Request functions (/_fn/{slug}/*) with ctx.crypto, ctx.conn(name) & zero-copy ctx.proxyStream
+toolbay fn caps corp-ai --json
+toolbay fn ls corp-ai --json
+toolbay fn add corp-ai --name chat --route /chat --methods POST --auth visitor \
+  --script ./functions/chat.js --timeout 15 --memory 32 --rpm 30 --json
+toolbay fn test corp-ai <fn-id> --method POST --data '{"messages":[{"role":"user","content":"hi"}]}' --dry-run --json
+toolbay fn logs corp-ai [fn-id] --status error --limit 50 --json
+toolbay fn update corp-ai <fn-id> --debug-logs true --del-secret old_key --json
+toolbay fn toggle corp-ai <fn-id> --disable --json
+toolbay fn rm corp-ai <fn-id> --json
+
+# Durable SQLite workflows (step.run / step.sleep / step.waitForEvent, 0 idle RAM)
+toolbay wf caps ops-sync --json
+toolbay wf ls ops-sync --json
+toolbay wf add ops-sync --name approval --script ./workflows/approval.js --timeout 30 --json
+toolbay wf run ops-sync <wf-id> --input '{"order_id":"ord_1"}' --json
+toolbay wf runs ops-sync <wf-id> [run-id] --limit 30 --json
+toolbay wf signal ops-sync --event approve:ord_1 --payload '{"approved":true}' --json
+toolbay wf cancel ops-sync <wf-id> <run-id> --json
+toolbay wf toggle ops-sync <wf-id> --disable --json
+toolbay wf rm ops-sync <wf-id> --json
 ```
 
 ## Workspaces, Storage, Quotas, Tokens, Blobs & Admin
@@ -162,6 +195,8 @@ toolbay ws show zealwon --json
 toolbay ws storage zealwon --json
 toolbay ws update zealwon --name "Zealwon Core" --desc "Internal tools" --json
 toolbay ws quota zealwon --max-tools 20 --max-versions 10 --max-blob-bytes 52428800 --json
+toolbay ws private-hosts get zealwon --json
+toolbay ws private-hosts set zealwon --hosts git.corp.local,jira.corp.local --json
 toolbay ws rm zealwon --json
 toolbay ws members zealwon --json
 toolbay ws member add zealwon --email bob@example.com --role developer --json
@@ -177,6 +212,7 @@ toolbay blobs ls plugin-market --json
 toolbay blobs rm plugin-market eslint-helper 1.0.0 --json
 
 toolbay admin status --json
+toolbay admin runtime-stats --hours 24 --json
 toolbay admin gc --min-age-minutes 60 --json
 toolbay admin backup -o ./toolbay-backup.db --json
 toolbay admin oidc ls --json
@@ -202,7 +238,8 @@ toolbay stack stop|restart|upgrade|down --dir ./toolbay-stack [--volumes] [--no-
 
 Run `toolbay sdk` to print the quick reference matching the bundled runtime:
 
-- `ToolBay.info()` — `{ slug, toolName, version, readOnly, kvReadOnly, tableAcl, preview, apiBase, blobsBase, proxyBase, proxyAllow, pwa, lifecycle }`
+- `ToolBay.info()` — `{ slug, toolName, version, readOnly, kvReadOnly, tableAcl, preview, apiBase, fnBase, blobsBase, proxyBase, proxyAllow, pwa, lifecycle }`
+- `ToolBay.fn` — `call(route, opts?)`, `stream(route, opts?)` (`/_fn/{slug}{route}` JSON/text & SSE/Streamable HTTP helpers)
 - `ToolBay.kv` — `get(key)`, `set(key, value)`, `del(key)`, `list()`
 - `ToolBay.table(name)` — `list(limit?)`, `add(obj)`, `update(id, patch)`, `remove(id)`, `clear()`, `exportUrl('csv'|'json')`
 - `ToolBay.track(event, props?)` — record interaction events with structured properties

@@ -2072,7 +2072,8 @@ test('CLI skill show/list, whoami version check, and upgrade --dry-run work clea
   const listRes = await runCLI(['skill', 'list', '--offline', '--json']);
   assert.equal(listRes.code, 0, listRes.stderr);
   const manifest = JSON.parse(listRes.stdout);
-  assert.equal(manifest.topics.length, 5);
+  assert.equal(manifest.topics.length, 6);
+  assert.ok(manifest.topics.some((topic) => topic.id === 'functions'));
 
   const whoamiRes = await runCLI(['whoami', '--json']);
   assert.equal(whoamiRes.code, 0, whoamiRes.stderr);
@@ -3036,7 +3037,7 @@ test('toolbay init scaffolds react and html templates and guards non-empty direc
   assert.equal(badSlug.code, 1);
   const badTpl = await runCLI(['init', 'valid-slug', '--template', 'svelte'], { cwd: workDir });
   assert.equal(badTpl.code, 1);
-  assert.match(badTpl.stderr, /react or html/i);
+  assert.match(badTpl.stderr, /react, html, spa-crud/i);
 });
 
 test('toolbay deploy loads optional toolbay.json with CLI override precedence and emits non-blocking image tips', async (t) => {
@@ -3377,4 +3378,753 @@ test('CLI job ls/add/update/toggle/run/logs/rm and jobs skill topic', async (t) 
   const skillRes = await runCLI(['skill', 'show', 'jobs', '--offline']);
   assert.equal(skillRes.code, 0, skillRes.stderr);
   assert.match(skillRes.stdout, /Sandboxed Scheduled Jobs/);
+});
+
+test('CLI fn ls/show/caps/add/update/toggle/test/logs/rm match Phase 1-3 contract', async (t) => {
+  const { requests, runCLI } = await withMockCLI(t, (req, res) => {
+    if (req.method === 'GET' && req.url === '/api/toolbay/tools/corp-ai/functions/capabilities') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          capabilities: {
+            enabled: true,
+            runtime_profile: 'intranet',
+            max_concurrent: 16,
+            max_memory_mb: 64,
+            default_timeout_seconds: 15,
+            max_timeout_seconds: 60,
+            max_per_tool: 30,
+            max_allowed_hosts: 10,
+            max_secrets_per_function: 20,
+            max_script_bytes: 65536,
+            max_http_requests: 25,
+            max_rate_limit_rpm: 600,
+            stream_idle_timeout_seconds: 60,
+            stream_max_duration_seconds: 300,
+            has_private_allowlist: true,
+            workspace_private_hosts: ['llm.corp.local'],
+          },
+        })
+      );
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/api/toolbay/tools/corp-ai/functions') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          can_manage: true,
+          items: [
+            {
+              id: 'fn_1',
+              name: 'chat',
+              route: '/chat',
+              methods: ['POST'],
+              auth_mode: 'visitor',
+              enabled: true,
+              last_status: 'streamed',
+            },
+          ],
+        })
+      );
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/api/toolbay/tools/corp-ai/functions/fn_1') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          function: {
+            id: 'fn_1',
+            name: 'chat',
+            route: '/chat',
+            methods: ['POST'],
+            auth_mode: 'visitor',
+            enabled: true,
+            timeout_seconds: 15,
+            memory_limit_mb: 32,
+            rate_limit_rpm: 60,
+            max_http_requests: 25,
+            allowed_hosts: ['api.openai.com'],
+            last_status: 'streamed',
+            last_duration_ms: 18,
+          },
+        })
+      );
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/toolbay/tools/corp-ai/functions') {
+      res.writeHead(201, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ function: { id: 'fn_1', ...req.json } }));
+      return;
+    }
+    if (req.method === 'PATCH' && req.url === '/api/toolbay/tools/corp-ai/functions/fn_1') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ function: { id: 'fn_1', name: req.json.name || 'chat', ...req.json } }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/toolbay/tools/corp-ai/functions/fn_1/test') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          result: {
+            status: 'streamed',
+            http_status: 200,
+            duration_ms: 17,
+            memory_peak_kb: 3200,
+            http_requests: 0,
+            stream_directive: {
+              url: 'https://api.openai.com/v1/chat/completions',
+              method: 'POST',
+              mode: 'sse',
+              header_names: ['Authorization', 'Content-Type'],
+              timeout_ms: 300000,
+              idle_timeout_ms: 60000,
+            },
+            logs: '[INFO] ready\n',
+          },
+        })
+      );
+      return;
+    }
+    if (req.method === 'GET' && req.url.startsWith('/api/toolbay/tools/corp-ai/functions/fn_1/logs')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          items: [
+            {
+              id: 'log_1',
+              function_id: 'fn_1',
+              route: '/chat',
+              method: 'POST',
+              status: 'streamed',
+              http_status: 200,
+              duration_ms: 18,
+              memory_peak_kb: 3100,
+              streamed: true,
+              created: '2026-12-25T10:00:00Z',
+            },
+          ],
+        })
+      );
+      return;
+    }
+    if (req.method === 'GET' && req.url.startsWith('/api/toolbay/tools/corp-ai/functions/logs')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          items: [
+            {
+              id: 'log_err',
+              function_id: 'fn_1',
+              route: '/chat',
+              method: 'POST',
+              status: 'error',
+              http_status: 500,
+              duration_ms: 42,
+              memory_peak_kb: 4000,
+              streamed: false,
+              error: 'upstream timeout',
+              created: '2026-12-25T10:01:00Z',
+            },
+          ],
+        })
+      );
+      return;
+    }
+    if (req.method === 'DELETE' && req.url === '/api/toolbay/tools/corp-ai/functions/fn_1') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ deleted: true }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  // caps
+  const capsRes = await runCLI(['fn', 'caps', 'corp-ai']);
+  assert.equal(capsRes.code, 0, capsRes.stderr);
+  assert.match(capsRes.stdout, /profile=intranet/);
+  assert.match(capsRes.stdout, /llm\.corp\.local/);
+
+  // add with repeatable secrets & hosts + full flags
+  const addRes = await runCLI([
+    'fn', 'add', 'corp-ai',
+    '--name', 'chat',
+    '--route', '/chat',
+    '--methods', 'post,get',
+    '--auth', 'visitor',
+    '--code', 'return { status: 200, json: { ok: true } };',
+    '--allow-host', 'api.openai.com',
+    '--allow-host', 'llm.corp.local',
+    '--secret', 'k1=v1',
+    '--secret', 'k2=v2',
+    '--timeout', '20',
+    '--memory', '32',
+    '--max-http', '10',
+    '--rpm', '60',
+    '--debug-logs', 'true',
+    '--json',
+  ]);
+  assert.equal(addRes.code, 0, addRes.stderr);
+  const postReq = requests.find((r) => r.method === 'POST' && r.url.endsWith('/functions'));
+  assert.deepEqual(postReq.json.methods, ['POST', 'GET']);
+  assert.equal(postReq.json.auth_mode, 'visitor');
+  assert.deepEqual(postReq.json.allowed_hosts, ['api.openai.com', 'llm.corp.local']);
+  assert.deepEqual(postReq.json.secrets, { k1: 'v1', k2: 'v2' });
+  assert.equal(postReq.json.timeout_seconds, 20);
+  assert.equal(postReq.json.memory_limit_mb, 32);
+  assert.equal(postReq.json.max_http_requests, 10);
+  assert.equal(postReq.json.rate_limit_rpm, 60);
+  assert.equal(postReq.json.debug_logs, true);
+
+  // ls & show
+  const lsRes = await runCLI(['fn', 'ls', 'corp-ai']);
+  assert.equal(lsRes.code, 0, lsRes.stderr);
+  assert.match(lsRes.stdout, /\/chat/);
+  const showRes = await runCLI(['fn', 'show', 'corp-ai', 'fn_1']);
+  assert.equal(showRes.code, 0, showRes.stderr);
+  assert.match(showRes.stdout, /api\.openai\.com/);
+
+  // update & toggle
+  const updRes = await runCLI([
+    'fn', 'update', 'corp-ai', 'fn_1',
+    '--allow-host', 'none',
+    '--del-secret', 'k1',
+    '--debug-logs', 'false',
+    '--json',
+  ]);
+  assert.equal(updRes.code, 0, updRes.stderr);
+  const patchReq = requests.find((r) => r.method === 'PATCH' && r.url.endsWith('/functions/fn_1'));
+  assert.deepEqual(patchReq.json.allowed_hosts, []);
+  assert.deepEqual(patchReq.json.delete_secrets, ['k1']);
+  assert.equal(patchReq.json.debug_logs, false);
+
+  const toggleRes = await runCLI(['fn', 'toggle', 'corp-ai', 'fn_1', '--disable', '--json']);
+  assert.equal(toggleRes.code, 0, toggleRes.stderr);
+
+  // test with query, headers, json data, dry-run
+  const testRes = await runCLI([
+    'fn', 'test', 'corp-ai', 'fn_1',
+    '--method', 'POST',
+    '--path', '/chat',
+    '--query', 'v=1',
+    '--header', 'X-Trace: abc',
+    '--data', '{"messages":[{"role":"user","content":"hi"}]}',
+    '--dry-run',
+  ]);
+  assert.equal(testRes.code, 0, testRes.stderr);
+  assert.match(testRes.stdout, /Stream Directive: POST https:\/\/api\.openai\.com\/v1\/chat\/completions/);
+  const testReq = requests.find((r) => r.method === 'POST' && r.url.endsWith('/functions/fn_1/test'));
+  assert.equal(testReq.json.method, 'POST');
+  assert.deepEqual(testReq.json.query, { v: '1' });
+  assert.deepEqual(testReq.json.headers, { 'X-Trace': 'abc' });
+  assert.equal(testReq.json.dry_run, true);
+  assert.equal(testReq.json.json.messages[0].content, 'hi');
+
+  // logs (per-function & app-wide)
+  const fnLogs = await runCLI(['fn', 'logs', 'corp-ai', 'fn_1', '--limit', '10']);
+  assert.equal(fnLogs.code, 0, fnLogs.stderr);
+  assert.match(fnLogs.stdout, /\[stream\]/);
+
+  const appLogs = await runCLI(['fn', 'logs', 'corp-ai', '--status', 'error', '--limit', '20']);
+  assert.equal(appLogs.code, 0, appLogs.stderr);
+  assert.match(appLogs.stdout, /upstream timeout/);
+  assert.ok(requests.some((r) => r.url === '/api/toolbay/tools/corp-ai/functions/logs?limit=20&status=error'));
+
+  // rm
+  const rmRes = await runCLI(['fn', 'rm', 'corp-ai', 'fn_1', '--json']);
+  assert.equal(rmRes.code, 0, rmRes.stderr);
+  assert.equal(JSON.parse(rmRes.stdout).deleted, true);
+
+  // validation guards
+  const badRoute = await runCLI(['fn', 'add', 'corp-ai', '--name', 'x', '--route', 'no-slash', '--code', 'return 1']);
+  assert.equal(badRoute.code, 1);
+  assert.match(badRoute.stderr, /must start with "\/"/);
+  const badAuth = await runCLI(['fn', 'add', 'corp-ai', '--name', 'x', '--route', '/x', '--auth', 'root', '--code', 'return 1']);
+  assert.equal(badAuth.code, 1);
+  assert.match(badAuth.stderr, /public, visitor, workspace, token/);
+});
+
+test('CLI wf ls/show/caps/add/update/toggle/run/runs/cancel/signal/rm match Phase 4 contract', async (t) => {
+  const { requests, runCLI } = await withMockCLI(t, (req, res) => {
+    if (req.method === 'GET' && req.url === '/api/toolbay/tools/ops/workflows/capabilities') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          capabilities: {
+            enabled: true,
+            runtime_profile: 'strict',
+            max_per_tool: 5,
+            max_concurrent: 2,
+            max_timeout_seconds: 60,
+            max_memory_mb: 32,
+            max_script_bytes: 32768,
+            max_steps_per_run: 50,
+            max_sleep_days: 30,
+          },
+        })
+      );
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/api/toolbay/tools/ops/workflows') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          can_manage: true,
+          items: [{ id: 'wf_1', name: 'approval', enabled: true, last_status: 'waiting_event', last_run_at: '2026-12-25T10:00:00Z' }],
+        })
+      );
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/api/toolbay/tools/ops/workflows/wf_1') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ workflow: { id: 'wf_1', name: 'approval', enabled: true, last_status: 'waiting_event', allowed_hosts: [] } }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/toolbay/tools/ops/workflows') {
+      res.writeHead(201, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ workflow: { id: 'wf_1', ...req.json } }));
+      return;
+    }
+    if (req.method === 'PATCH' && req.url === '/api/toolbay/tools/ops/workflows/wf_1') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ workflow: { id: 'wf_1', name: req.json.name || 'approval', ...req.json } }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/toolbay/tools/ops/workflows/wf_1/run') {
+      res.writeHead(201, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          run: { id: 'run_1', workflow_id: 'wf_1', status: 'waiting_event', steps_completed: 2, waiting_event_key: 'approve:ord_1' },
+        })
+      );
+      return;
+    }
+    if (req.method === 'GET' && req.url.startsWith('/api/toolbay/tools/ops/workflows/wf_1/runs/run_1')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          run: { id: 'run_1', status: 'waiting_event', steps_completed: 2, waiting_event_key: 'approve:ord_1' },
+          steps: [
+            { id: 'st_1', step_key: 'prepare', kind: 'run', status: 'succeeded', duration_ms: 12, attempts: 1 },
+            { id: 'st_2', step_key: 'wait', kind: 'wait_event', status: 'waiting_event', event_key: 'approve:ord_1', duration_ms: 0, attempts: 1 },
+          ],
+        })
+      );
+      return;
+    }
+    if (req.method === 'GET' && req.url.startsWith('/api/toolbay/tools/ops/workflows/wf_1/runs')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          items: [{ id: 'run_1', status: 'waiting_event', steps_completed: 2, waiting_event_key: 'approve:ord_1', created: '2026-12-25T10:00:00Z' }],
+        })
+      );
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/toolbay/tools/ops/workflows/wf_1/runs/run_1/cancel') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ run: { id: 'run_1', status: 'cancelled' } }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/toolbay/tools/ops/workflows/signal') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ matched: 1, resumed_runs: [{ id: 'run_1', status: 'succeeded' }] }));
+      return;
+    }
+    if (req.method === 'DELETE' && req.url === '/api/toolbay/tools/ops/workflows/wf_1') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ deleted: true }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  const caps = await runCLI(['wf', 'caps', 'ops']);
+  assert.equal(caps.code, 0, caps.stderr);
+  assert.match(caps.stdout, /最长休眠 30 天/);
+
+  const add = await runCLI([
+    'wf', 'add', 'ops',
+    '--name', 'approval',
+    '--code', 'return step.run("ok", () => true);',
+    '--timeout', '30',
+    '--memory', '32',
+    '--json',
+  ]);
+  assert.equal(add.code, 0, add.stderr);
+
+  const ls = await runCLI(['wf', 'ls', 'ops']);
+  assert.equal(ls.code, 0, ls.stderr);
+  assert.match(ls.stdout, /waiting_event/);
+
+  const show = await runCLI(['wf', 'show', 'ops', 'wf_1']);
+  assert.equal(show.code, 0, show.stderr);
+
+  const upd = await runCLI(['wf', 'update', 'ops', 'wf_1', '--del-secret', 'old', '--json']);
+  assert.equal(upd.code, 0, upd.stderr);
+
+  const tog = await runCLI(['wf', 'toggle', 'ops', 'wf_1', '--disable', '--json']);
+  assert.equal(tog.code, 0, tog.stderr);
+
+  const runRes = await runCLI(['wf', 'run', 'ops', 'wf_1', '--input', '{"order_id":"ord_1"}', '--json']);
+  assert.equal(runRes.code, 0, runRes.stderr);
+  assert.equal(JSON.parse(runRes.stdout).run.waiting_event_key, 'approve:ord_1');
+  const runPost = requests.find((r) => r.method === 'POST' && r.url.endsWith('/workflows/wf_1/run'));
+  assert.deepEqual(runPost.json, { input: { order_id: 'ord_1' } });
+
+  const runsList = await runCLI(['wf', 'runs', 'ops', 'wf_1', '--limit', '10']);
+  assert.equal(runsList.code, 0, runsList.stderr);
+  assert.match(runsList.stdout, /wait=approve:ord_1/);
+
+  const runDetail = await runCLI(['wf', 'runs', 'ops', 'wf_1', 'run_1']);
+  assert.equal(runDetail.code, 0, runDetail.stderr);
+  assert.match(runDetail.stdout, /prepare\s+\[run\/succeeded\]/);
+  assert.match(runDetail.stdout, /event=approve:ord_1/);
+
+  const sig = await runCLI([
+    'wf', 'signal', 'ops',
+    '--event', 'approve:ord_1',
+    '--payload', '{"approved":true}',
+    '--run', 'run_1',
+    '--json',
+  ]);
+  assert.equal(sig.code, 0, sig.stderr);
+  assert.equal(JSON.parse(sig.stdout).matched, 1);
+  const sigReq = requests.find((r) => r.method === 'POST' && r.url.endsWith('/workflows/signal'));
+  assert.deepEqual(sigReq.json, {
+    event_key: 'approve:ord_1',
+    payload: { approved: true },
+    run_id: 'run_1',
+  });
+
+  const cancel = await runCLI(['wf', 'cancel', 'ops', 'wf_1', 'run_1', '--json']);
+  assert.equal(cancel.code, 0, cancel.stderr);
+  assert.equal(JSON.parse(cancel.stdout).run.status, 'cancelled');
+
+  const rm = await runCLI(['wf', 'rm', 'ops', 'wf_1', '--json']);
+  assert.equal(rm.code, 0, rm.stderr);
+  assert.equal(JSON.parse(rm.stdout).deleted, true);
+});
+
+test('CLI conn add (upstream_mcp|llm_provider|external_http), ws private-hosts, and admin runtime-stats', async (t) => {
+  const { requests, runCLI } = await withMockCLI(t, (req, res) => {
+    if (req.method === 'POST' && req.url === '/api/toolbay/connections') {
+      res.writeHead(201, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          connection: {
+            id: 'conn_new',
+            name: req.json.name,
+            provider_type: req.json.provider_type,
+            scope: req.json.scope,
+            config_preview: {
+              base_url_masked: 'https://api.example.com/...',
+              endpoint_url_masked: 'https://mcp.example.com/...',
+            },
+          },
+        })
+      );
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/api/toolbay/workspaces/zealwon/private-hosts') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          workspace_id: 'ws_1',
+          workspace_slug: 'zealwon',
+          private_hosts: ['git.corp.local'],
+          effective_hosts: ['git.corp.local'],
+          platform_pool: ['git.corp.local', 'jira.corp.local'],
+          can_manage: true,
+        })
+      );
+      return;
+    }
+    if (req.method === 'PUT' && req.url === '/api/toolbay/workspaces/zealwon/private-hosts') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          workspace_id: 'ws_1',
+          workspace_slug: 'zealwon',
+          private_hosts: req.json.private_hosts,
+          effective_hosts: req.json.private_hosts,
+        })
+      );
+      return;
+    }
+    if (req.method === 'GET' && req.url.startsWith('/api/toolbay/admin/runtime-stats')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          runtime_profile: 'intranet',
+          window_hours: 48,
+          generated_at: '2026-12-25T11:00:00Z',
+          jobs: {
+            total_runs: 20,
+            success_runs: 19,
+            failed_runs: 1,
+            timeout_runs: 0,
+            oom_runs: 0,
+            error_rate: 0.05,
+            top_failing: [
+              { job_id: 'j1', name: 'sync', tool_slug: 'meal', total_runs: 5, error_runs: 1, timeout_runs: 0, oom_runs: 0, avg_duration_ms: 140, last_error: '502' },
+            ],
+          },
+          functions: {
+            total_logs: 100,
+            ok_count: 80,
+            streamed_count: 18,
+            error_count: 2,
+            timeout_count: 1,
+            oom_count: 0,
+            error_rate: 0.02,
+            top_failing: [
+              { function_id: 'f1', name: 'chat', route: '/chat', tool_slug: 'corp-ai', total_logs: 10, error_count: 2, timeout_count: 1, oom_count: 0, avg_duration_ms: 21, last_error: 'timeout' },
+            ],
+          },
+          workflows: {
+            total_runs: 6,
+            running_runs: 0,
+            sleeping_runs: 1,
+            waiting_event_runs: 2,
+            succeeded_runs: 3,
+            failed_runs: 0,
+          },
+        })
+      );
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  // 1. llm_provider
+  const llmRes = await runCLI([
+    'conn', 'add',
+    '--name', 'corp-llm',
+    '--type', 'llm_provider',
+    '--scope', 'workspace',
+    '--workspace', 'ws_1',
+    '--url', 'https://api.openai.com/v1',
+    '--api-key', 'sk-test-123',
+    '--model', 'gpt-4o-mini',
+    '--protocol', 'openai_compatible',
+    '--header', 'X-Org: acme',
+    '--json',
+  ]);
+  assert.equal(llmRes.code, 0, llmRes.stderr);
+  const llmReq = requests.find((r) => r.json?.provider_type === 'llm_provider');
+  assert.deepEqual(llmReq.json.config, {
+    base_url: 'https://api.openai.com/v1',
+    api_key: 'sk-test-123',
+    default_model: 'gpt-4o-mini',
+    protocol: 'openai_compatible',
+    headers: { 'X-Org': 'acme' },
+  });
+
+  // 2. upstream_mcp
+  const mcpRes = await runCLI([
+    'conn', 'add',
+    '--name', 'corp-mcp',
+    '--type', 'upstream_mcp',
+    '--scope', 'platform',
+    '--url', 'https://mcp.corp.example.com/mcp',
+    '--auth-type', 'bearer',
+    '--bearer-token', 'tok_mcp',
+    '--json',
+  ]);
+  assert.equal(mcpRes.code, 0, mcpRes.stderr);
+  const mcpReq = requests.find((r) => r.json?.provider_type === 'upstream_mcp');
+  assert.deepEqual(mcpReq.json.config, {
+    endpoint_url: 'https://mcp.corp.example.com/mcp',
+    auth_type: 'bearer',
+    bearer_token: 'tok_mcp',
+  });
+
+  // 3. external_http with basic auth
+  const httpRes = await runCLI([
+    'conn', 'add',
+    '--name', 'corp-erp',
+    '--type', 'external_http',
+    '--scope', 'workspace',
+    '--workspace', 'ws_1',
+    '--url', 'https://erp.corp.example.com',
+    '--username', 'svc',
+    '--password', 'pw123',
+    '--json',
+  ]);
+  assert.equal(httpRes.code, 0, httpRes.stderr);
+  const httpReq = requests.find((r) => r.json?.provider_type === 'external_http');
+  assert.deepEqual(httpReq.json.config, {
+    base_url: 'https://erp.corp.example.com',
+    auth_type: 'basic',
+    username: 'svc',
+    password: 'pw123',
+  });
+
+  // 4. ws private-hosts get & set & clear
+  const phGet = await runCLI(['ws', 'private-hosts', 'get', 'zealwon']);
+  assert.equal(phGet.code, 0, phGet.stderr);
+  assert.match(phGet.stdout, /git\.corp\.local/);
+  assert.match(phGet.stdout, /jira\.corp\.local/);
+
+  const phSet = await runCLI(['ws', 'private-hosts', 'set', 'zealwon', '--hosts', 'git.corp.local,jira.corp.local', '--json']);
+  assert.equal(phSet.code, 0, phSet.stderr);
+  assert.deepEqual(JSON.parse(phSet.stdout).private_hosts, ['git.corp.local', 'jira.corp.local']);
+
+  const phClear = await runCLI(['ws', 'private-hosts', 'set', 'zealwon', '--hosts', 'none', '--json']);
+  assert.equal(phClear.code, 0, phClear.stderr);
+  assert.deepEqual(JSON.parse(phClear.stdout).private_hosts, []);
+
+  // 5. admin runtime-stats
+  const rsRes = await runCLI(['admin', 'runtime-stats', '--hours', '48']);
+  assert.equal(rsRes.code, 0, rsRes.stderr);
+  assert.match(rsRes.stdout, /profile=intranet, window=48h/);
+  assert.match(rsRes.stdout, /meal\/sync/);
+  assert.match(rsRes.stdout, /corp-ai\/chat/);
+  assert.ok(requests.some((r) => r.url === '/api/toolbay/admin/runtime-stats?hours=48'));
+
+  const badHours = await runCLI(['admin', 'runtime-stats', '--hours', '999']);
+  assert.equal(badHours.code, 1);
+  assert.match(badHours.stderr, /between 1 and 720/);
+});
+
+test('Phase 4 golden templates (5 templates) and declarative toolbay.json functions/workflows deploy sync', async (t) => {
+  const createdFns = [];
+  const updatedFns = [];
+  const createdWfs = [];
+  const { runCLI } = await withMockCLI(t, (req, res) => {
+    if (req.method === 'GET' && req.url === '/api/toolbay/public/config') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ sandbox_base_url: 'http://127.0.0.1:6081' }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/toolbay/tools/publish') {
+      res.writeHead(201, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ tool: { slug: 'demo-ai', name: 'Demo AI' }, version: { version: 1 } }));
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/api/toolbay/tools/demo-ai/functions') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ items: [{ id: 'fn_existing', name: 'existing', route: '/existing' }] }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/toolbay/tools/demo-ai/functions') {
+      createdFns.push(req.json);
+      res.writeHead(201, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ function: { id: 'fn_new', ...req.json } }));
+      return;
+    }
+    if (req.method === 'PATCH' && req.url === '/api/toolbay/tools/demo-ai/functions/fn_existing') {
+      updatedFns.push(req.json);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ function: { id: 'fn_existing', ...req.json } }));
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/api/toolbay/tools/demo-ai/workflows') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ items: [] }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/toolbay/tools/demo-ai/workflows') {
+      createdWfs.push(req.json);
+      res.writeHead(201, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ workflow: { id: 'wf_new', ...req.json } }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tb-golden-'));
+  t.after(() => fs.rm(workDir, { recursive: true, force: true }));
+
+  const expectations = {
+    'spa-crud': ['README.md', 'index.html', 'toolbay.api.json', 'toolbay.json'],
+    'ai-chat': ['README.md', 'functions/chat.js', 'index.html', 'toolbay.json'],
+    'webhook-bot': ['README.md', 'functions/webhook.js', 'index.html', 'toolbay.json'],
+    'mcp-hub': ['README.md', 'functions/gateway.js', 'index.html', 'toolbay.api.json', 'toolbay.json'],
+    'sync-dashboard': ['README.md', 'index.html', 'jobs/sync.js', 'toolbay.json', 'workflows/approval.js'],
+  };
+
+  for (const [tpl, expectedFiles] of Object.entries(expectations)) {
+    const slug = `demo-${tpl}`;
+    const res = await runCLI(['init', slug, '--template', tpl, '--json'], { cwd: workDir });
+    assert.equal(res.code, 0, `${tpl}: ${res.stderr}`);
+    const info = JSON.parse(res.stdout);
+    assert.equal(info.template, tpl);
+    assert.deepEqual(info.files, expectedFiles);
+    const dir = path.join(workDir, slug);
+    const html = await fs.readFile(path.join(dir, 'index.html'), 'utf8');
+    assert.equal(/https?:\/\//.test(html), false, `${tpl}/index.html must not contain external URLs`);
+    const manifest = JSON.parse(await fs.readFile(path.join(dir, 'toolbay.json'), 'utf8'));
+    assert.equal(manifest.slug, slug);
+  }
+
+  // Verify mcp-hub toolbay.api.json has kind:"script" and mcp_gateway
+  const mcpSpec = JSON.parse(await fs.readFile(path.join(workDir, 'demo-mcp-hub', 'toolbay.api.json'), 'utf8'));
+  assert.equal(mcpSpec.mcp_gateway.enabled, true);
+  assert.equal(mcpSpec.actions[0].kind, 'script');
+
+  // Declarative deploy sync for functions (create + update) and workflows
+  const syncDir = path.join(workDir, 'sync-app');
+  await fs.mkdir(path.join(syncDir, 'functions'), { recursive: true });
+  await fs.mkdir(path.join(syncDir, 'workflows'), { recursive: true });
+  await fs.writeFile(path.join(syncDir, 'index.html'), '<h1>AI</h1>', 'utf8');
+  await fs.writeFile(path.join(syncDir, 'functions', 'chat.js'), 'return { status: 200, json: { ok: 1 } };', 'utf8');
+  await fs.writeFile(path.join(syncDir, 'workflows', 'flow.js'), 'return step.run("a", () => 1);', 'utf8');
+  await fs.writeFile(
+    path.join(syncDir, 'toolbay.json'),
+    JSON.stringify({
+      slug: 'demo-ai',
+      name: 'Demo AI',
+      functions: [
+        { name: 'chat', route: '/chat', methods: ['POST'], auth_mode: 'visitor', script_file: './functions/chat.js' },
+        { name: 'existing', route: '/existing', methods: ['GET'], auth_mode: 'public', script: 'return { status: 200 };' },
+      ],
+      workflows: [
+        { name: 'approval', script_file: './workflows/flow.js', timeout_seconds: 30 },
+      ],
+    }),
+    'utf8'
+  );
+
+  const depRes = await runCLI(['deploy', path.join(syncDir, 'index.html'), '--json']);
+  assert.equal(depRes.code, 0, depRes.stderr);
+  const depOut = JSON.parse(depRes.stdout);
+  assert.equal(createdFns.length, 1);
+  assert.equal(createdFns[0].route, '/chat');
+  assert.equal(updatedFns.length, 1);
+  assert.equal(updatedFns[0].route, '/existing');
+  assert.equal(createdWfs.length, 1);
+  assert.equal(createdWfs[0].name, 'approval');
+  assert.equal(depOut.synced_functions.length, 2);
+  assert.equal(depOut.synced_workflows.length, 1);
+
+  // --no-sync skips declarative function/workflow sync
+  const beforeFnCount = createdFns.length;
+  const noSyncRes = await runCLI(['deploy', path.join(syncDir, 'index.html'), '--no-sync', '--json']);
+  assert.equal(noSyncRes.code, 0, noSyncRes.stderr);
+  assert.equal(createdFns.length, beforeFnCount);
+  assert.equal(JSON.parse(noSyncRes.stdout).synced_functions, undefined);
+
+  // New functions skill topic, lean SKILL.md <= 3500 bytes, SDK guide & help parity
+  const fnSkill = await runCLI(['skill', 'show', 'functions', '--offline']);
+  assert.equal(fnSkill.code, 0, fnSkill.stderr);
+  assert.match(fnSkill.stdout, /ctx\.proxyStream/);
+  assert.match(fnSkill.stdout, /step\.waitForEvent/);
+
+  const canonSkill = await fs.readFile(path.resolve(path.dirname(CLI_BIN), '..', '..', 'skills', 'toolbay', 'SKILL.md'));
+  assert.ok(canonSkill.length <= 3500, `SKILL.md must be <= 3500 bytes, got ${canonSkill.length}`);
+
+  const sdkOut = await runCLI(['sdk']);
+  assert.equal(sdkOut.code, 0, sdkOut.stderr);
+  assert.match(sdkOut.stdout, /ToolBay\.fn\.call/);
+  assert.match(sdkOut.stdout, /ToolBay\.fn\.stream/);
+  assert.match(sdkOut.stdout, /fnBase/);
+
+  const helpOut = await runCLI(['--help']);
+  assert.equal(helpOut.code, 0, helpOut.stderr);
+  assert.match(helpOut.stdout, /toolbay fn\|functions ls <slug>/);
+  assert.match(helpOut.stdout, /toolbay wf\|workflows ls <slug>/);
+  assert.match(helpOut.stdout, /toolbay ws\|workspaces private-hosts/);
+  assert.match(helpOut.stdout, /toolbay admin runtime-stats/);
+  assert.match(helpOut.stdout, /spa-crud\|ai-chat\|webhook-bot\|mcp-hub\|sync-dashboard/);
 });

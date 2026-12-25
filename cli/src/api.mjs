@@ -665,6 +665,22 @@ export class ToolBayClient {
     });
   }
 
+  getWorkspacePrivateHosts(idOrSlug) {
+    return this.request(
+      `/api/toolbay/workspaces/${encodeURIComponent(idOrSlug)}/private-hosts`
+    );
+  }
+
+  setWorkspacePrivateHosts(idOrSlug, privateHosts) {
+    return this.request(
+      `/api/toolbay/workspaces/${encodeURIComponent(idOrSlug)}/private-hosts`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ private_hosts: privateHosts }),
+      }
+    );
+  }
+
   listWorkspaceMembers(idOrSlug) {
     return this.request(`/api/toolbay/workspaces/${encodeURIComponent(idOrSlug)}/members`);
   }
@@ -831,8 +847,159 @@ export class ToolBayClient {
     );
   }
 
+  getFunctionCapabilities(slug) {
+    return this.request(`/api/toolbay/tools/${encodeURIComponent(slug)}/functions/capabilities`);
+  }
+
+  listFunctions(slug) {
+    return this.request(`/api/toolbay/tools/${encodeURIComponent(slug)}/functions`);
+  }
+
+  getFunction(slug, id) {
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/functions/${encodeURIComponent(id)}`
+    );
+  }
+
+  createFunction(slug, payload) {
+    return this.request(`/api/toolbay/tools/${encodeURIComponent(slug)}/functions`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  updateFunction(slug, id, patch) {
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/functions/${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      }
+    );
+  }
+
+  deleteFunction(slug, id) {
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/functions/${encodeURIComponent(id)}`,
+      { method: 'DELETE' }
+    );
+  }
+
+  testFunction(slug, id, payload = {}) {
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/functions/${encodeURIComponent(id)}/test`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    );
+  }
+
+  listFunctionLogs(slug, id = '', { limit = 50, functionId = '', status = '' } = {}) {
+    const params = new URLSearchParams();
+    if (Number.isInteger(limit) && limit > 0) {
+      params.set('limit', String(limit));
+    }
+    if (id && String(id).trim()) {
+      const qs = params.toString();
+      return this.request(
+        `/api/toolbay/tools/${encodeURIComponent(slug)}/functions/${encodeURIComponent(String(id).trim())}/logs${qs ? `?${qs}` : ''}`
+      );
+    }
+    if (functionId && String(functionId).trim()) {
+      params.set('function_id', String(functionId).trim());
+    }
+    if (status && String(status).trim()) {
+      params.set('status', String(status).trim());
+    }
+    const qs = params.toString();
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/functions/logs${qs ? `?${qs}` : ''}`
+    );
+  }
+
+  getWorkflowCapabilities(slug) {
+    return this.request(`/api/toolbay/tools/${encodeURIComponent(slug)}/workflows/capabilities`);
+  }
+
+  listWorkflows(slug) {
+    return this.request(`/api/toolbay/tools/${encodeURIComponent(slug)}/workflows`);
+  }
+
+  getWorkflow(slug, id) {
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/workflows/${encodeURIComponent(id)}`
+    );
+  }
+
+  createWorkflow(slug, payload) {
+    return this.request(`/api/toolbay/tools/${encodeURIComponent(slug)}/workflows`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  updateWorkflow(slug, id, patch) {
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/workflows/${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      }
+    );
+  }
+
+  deleteWorkflow(slug, id) {
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/workflows/${encodeURIComponent(id)}`,
+      { method: 'DELETE' }
+    );
+  }
+
+  runWorkflow(slug, id, payload = {}) {
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/workflows/${encodeURIComponent(id)}/run`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    );
+  }
+
+  listWorkflowRuns(slug, id, limit = 30) {
+    const qs = Number.isInteger(limit) && limit > 0 ? `?limit=${encodeURIComponent(limit)}` : '';
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/workflows/${encodeURIComponent(id)}/runs${qs}`
+    );
+  }
+
+  getWorkflowRun(slug, id, runId) {
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/workflows/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}`
+    );
+  }
+
+  cancelWorkflowRun(slug, id, runId) {
+    return this.request(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/workflows/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/cancel`,
+      { method: 'POST' }
+    );
+  }
+
+  signalWorkflow(slug, payload) {
+    return this.request(`/api/toolbay/tools/${encodeURIComponent(slug)}/workflows/signal`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
   getAdminSystem() {
     return this.request('/api/toolbay/admin/system');
+  }
+
+  getAdminRuntimeStats({ hours } = {}) {
+    const qs = Number.isInteger(hours) && hours > 0 ? `?hours=${encodeURIComponent(hours)}` : '';
+    return this.request(`/api/toolbay/admin/runtime-stats${qs}`);
   }
 
   runAdminGC(minAgeMinutes) {

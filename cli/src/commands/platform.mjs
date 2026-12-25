@@ -4,7 +4,7 @@ import path from 'node:path';
 import { ToolBayClient } from '../api.mjs';
 import { compareSemver, installSkill, readSkillContent, readSkillManifest, SKILL_SENTINEL } from '../skill.mjs';
 import { runStackAction, VALID_STACK_ACTIONS } from '../stack.mjs';
-import { formatBytes, outJSON, readCliVersion, requireToken } from '../args.mjs';
+import { formatBytes, outJSON, parsePositiveIntFlag, readCliVersion, requireToken } from '../args.mjs';
 import { printSDKGuide, printStackHelp } from '../help.mjs';
 
 async function handle_admin({ cmd, positionals, flags, cfg, server }) {
@@ -132,7 +132,52 @@ async function handle_admin({ cmd, positionals, flags, cfg, server }) {
     );
   }
 
-  throw new Error('Usage: toolbay admin <status|gc|backup|oidc> [options]');
+  if (sub === 'runtime-stats') {
+    let hours;
+    if (flags.hours !== undefined) {
+      hours = parsePositiveIntFlag(flags.hours, '--hours', { min: 1, max: 720 });
+    }
+    const res = await client.getAdminRuntimeStats({ hours });
+    if (flags.json) {
+      outJSON(res);
+      return;
+    }
+    const jobs = res.jobs || {};
+    const fns = res.functions || {};
+    const wfs = res.workflows || {};
+    const fmtRate = (r) => (typeof r === 'number' ? `${(r * 100).toFixed(1)}%` : '-');
+    console.log(
+      `运行时健康与遥测 [profile=${res.runtime_profile || 'strict'}, window=${res.window_hours ?? hours ?? 24}h]`
+    );
+    console.log(
+      `  Scheduled Jobs: total=${jobs.total_runs ?? 0}  ok=${jobs.success_runs ?? 0}  failed=${jobs.failed_runs ?? 0}  timeout=${jobs.timeout_runs ?? 0}  oom=${jobs.oom_runs ?? 0}  err_rate=${fmtRate(jobs.error_rate)}`
+    );
+    if (Array.isArray(jobs.top_failing) && jobs.top_failing.length > 0) {
+      console.log('    Top failing jobs:');
+      for (const j of jobs.top_failing) {
+        console.log(
+          `      - ${j.tool_slug}/${j.name} (${j.job_id}): errors=${j.error_runs ?? 0} timeout=${j.timeout_runs ?? 0} oom=${j.oom_runs ?? 0} avg=${j.avg_duration_ms ?? 0}ms${j.last_error ? ` err="${j.last_error}"` : ''}`
+        );
+      }
+    }
+    console.log(
+      `  Functions:      total=${fns.total_logs ?? 0}  ok=${fns.ok_count ?? 0}  streamed=${fns.streamed_count ?? 0}  err=${fns.error_count ?? 0}  timeout=${fns.timeout_count ?? 0}  oom=${fns.oom_count ?? 0}  err_rate=${fmtRate(fns.error_rate)}`
+    );
+    if (Array.isArray(fns.top_failing) && fns.top_failing.length > 0) {
+      console.log('    Top failing functions:');
+      for (const f of fns.top_failing) {
+        console.log(
+          `      - ${f.tool_slug}${f.route || ''} (${f.name}): errors=${f.error_count ?? 0} timeout=${f.timeout_count ?? 0} oom=${f.oom_count ?? 0} avg=${f.avg_duration_ms ?? 0}ms${f.last_error ? ` err="${f.last_error}"` : ''}`
+        );
+      }
+    }
+    console.log(
+      `  Workflows:      total=${wfs.total_runs ?? 0}  running=${wfs.running_runs ?? 0}  sleeping=${wfs.sleeping_runs ?? 0}  waiting=${wfs.waiting_event_runs ?? 0}  succeeded=${wfs.succeeded_runs ?? 0}  failed=${wfs.failed_runs ?? 0}`
+    );
+    return;
+  }
+
+  throw new Error('Usage: toolbay admin <status|runtime-stats|gc|backup|oidc> [options]');
 }
 
 async function handle_stack({ cmd, positionals, flags, cfg, server }) {

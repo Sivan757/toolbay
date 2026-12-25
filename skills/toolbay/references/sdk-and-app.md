@@ -10,6 +10,11 @@ Load this guide when scaffolding or building micro-apps, choosing frontend frame
 |---|---|---|---|
 | Simple single-screen utility | Single self-contained `index.html` (inline CSS + JS) | Zero external CDNs; semantic `<h1>` and visible initial content | `toolbay init <slug> --template html`<br>`toolbay deploy ./index.html` |
 | Multi-view, rich UI, charts, or Wasm app | **Vite + React 19 (or Vue / Svelte) + Tailwind CSS + Lucide / chart libs** | `base: './'` in `vite.config.ts`; hash routing (`#/path`); bundle assets locally; compress images to WebP `<= 150 KB` | `toolbay init <slug>`<br>`npm run build && toolbay deploy ./dist` |
+| Collaborative CRUD board / form (L1 zero-function) | Self-contained HTML + `ToolBay.table` + `toolbay.api.json` | Declarative CRUD + optimistic locking (`409 Conflict`) | `toolbay init <slug> --template spa-crud`<br>`toolbay deploy ./index.html` |
+| Streaming AI assistant (L3 `proxyStream` + `conn`) | HTML + `functions/chat.js` + `ToolBay.fn.stream` | Uses `ctx.conn('corp-llm')` (zero leaked API keys, 0 idle Wasm RAM) | `toolbay init <slug> --template ai-chat`<br>`toolbay deploy ./index.html` |
+| Inbound webhook bot (L3 `ctx.crypto`) | HTML + `functions/webhook.js` (`auth_mode: "public"`) | HMAC-SHA256 verification + `webhook_events` table | `toolbay init <slug> --template webhook-bot`<br>`toolbay deploy ./index.html` |
+| Remote Streamable HTTP MCP Hub (L3 `mcp_gateway`) | HTML + `functions/gateway.js` + `toolbay.api.json` | `mcp_gateway` + `kind: "script"` + `upstream_mcp` `conn` | `toolbay init <slug> --template mcp-hub`<br>`toolbay deploy ./index.html` |
+| Scheduled sync + durable approval (L2 + L4) | HTML + `jobs/sync.js` + `workflows/approval.js` | Scheduled sync + `notify` alerts + durable `step.sleep`/`waitForEvent` | `toolbay init <slug> --template sync-dashboard`<br>`toolbay deploy ./index.html` |
 
 Static asset caching & MIME guarantees on the sandbox runtime:
 - `.wasm` files are served with `Content-Type: application/wasm`.
@@ -42,11 +47,29 @@ Static asset caching & MIME guarantees on the sandbox runtime:
   "kv_readonly": false,
   "proxy_allow": ["api.github.com/repos/*"],
   "cross_origin_isolated": false,
-  "api_spec": "./toolbay.api.json"
+  "api_spec": "./toolbay.api.json",
+  "functions": [
+    {
+      "name": "chat",
+      "route": "/chat",
+      "methods": ["POST"],
+      "auth_mode": "visitor",
+      "script_file": "./functions/chat.js",
+      "timeout_seconds": 15,
+      "rate_limit_rpm": 30
+    }
+  ],
+  "workflows": [
+    {
+      "name": "approval",
+      "script_file": "./workflows/approval.js",
+      "timeout_seconds": 30
+    }
+  ]
 }
 ```
 
-Precedence: **explicit CLI flags always override `toolbay.json`** (including explicit `false` values such as `--allow-index false` or `--cross-origin-isolated false`, and `--proxy-allow none`). `desc` and `description` are both accepted; `api_spec` accepts either a relative JSON path or an inline object. Canonical `category` values are `效率`, `协作`, `创意`, `互动`, and `官方` (legacy aliases normalize automatically; custom labels group under `其他` in Explore).
+Precedence: **explicit CLI flags always override `toolbay.json`** (including explicit `false` values such as `--allow-index false` or `--cross-origin-isolated false`, and `--proxy-allow none`). `desc` and `description` are both accepted; `api_spec` accepts either a relative JSON path or an inline object; `functions` and `workflows` are declaratively upserted after publish unless `--no-sync` is passed (never store secrets in `toolbay.json`). Canonical `category` values are `效率`, `协作`, `创意`, `互动`, and `官方` (legacy aliases normalize automatically; custom labels group under `其他` in Explore).
 
 ## 4. Sandbox Runtime & `window.ToolBay` SDK
 
@@ -59,9 +82,19 @@ ToolBay automatically injects `window.ToolBay`, strict CSP headers, and a defaul
 const info = ToolBay.info();
 // {
 //   slug, toolName, version, readOnly, kvReadOnly, tableAcl, preview,
-//   apiBase, blobsBase, proxyBase, proxyAllow, pwa,
+//   apiBase, fnBase, blobsBase, proxyBase, proxyAllow, pwa,
 //   lifecycle: { status, sunsetAt, notice, redirectUrl, allowRemix, backupUrl }
 // }
+
+// Request functions (/_fn/{slug}{route}) — JSON/text call & SSE/Streamable HTTP streaming
+const reply = await ToolBay.fn.call('/status', { method: 'GET', query: { full: '1' } });
+const stream = await ToolBay.fn.stream('/chat', {
+  method: 'POST',
+  json: { messages },
+  onEvent(ev) { console.log(ev.event, ev.data); },
+  onDone() { console.log('done'); },
+});
+// Or: for await (const ev of stream.events()) { ... }
 
 // Key-value storage (namespaced to this app)
 await ToolBay.kv.set('settings', { cutoff: '11:45', note: 'No onions' });
@@ -134,9 +167,14 @@ For public catalogs or submission boards, pair `--kv-readonly true` (CI updates 
 ## 6. Scaffold, Deploy, Pull, Rename, Thumbnails & Sharing CLI
 
 ```bash
-# Scaffold a React + Vite + Tailwind starter (default) or single-file HTML starter
+# Scaffold React (default), single-file HTML, or one of the 5 AI-first golden templates
 toolbay init team-dashboard --name "Team Dashboard" --json
 toolbay init quick-calc --template html --dir ./calc --json
+toolbay init team-board --template spa-crud --json
+toolbay init corp-ai --template ai-chat --json
+toolbay init feishu-bot --template webhook-bot --json
+toolbay init corp-mcphub --template mcp-hub --json
+toolbay init ops-sync --template sync-dashboard --json
 
 # Deploy (reads optional toolbay.json; explicit flags override it)
 toolbay deploy ./dist --json
