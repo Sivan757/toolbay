@@ -284,6 +284,10 @@ func TestJobsServiceRBACSecretsLifecycleAndEvents(t *testing.T) {
 	if _, ok := eff["unauthorized.corp.internal"]; ok {
 		t.Fatalf("expected unauthorized.corp.internal excluded when not in platform pool, got %v", eff)
 	}
+	// Empty workspace ID must fail closed when WorkspacePrivateHostAllowlistProvider is configured.
+	if emptyEff := intraSvc.resolvePrivateHostsForWorkspace(""); len(emptyEff) != 0 {
+		t.Fatalf("expected empty workspaceID to fail closed with 0 hosts, got %v", emptyEff)
+	}
 
 	// Cascade delete removes both job and runs.
 	svc.DeleteToolJobs(toolRec.Id)

@@ -355,12 +355,17 @@ func (s *Service) resolvePrivateHosts() (map[string]struct{}, []string) {
 }
 
 // resolvePrivateHostsForWorkspace computes workspace_grants ∩ platform_pool (always excluding hard-blocked targets).
+// When workspacePrivateHostProvider is configured, an empty workspaceID fails closed (returns empty map).
 func (s *Service) resolvePrivateHostsForWorkspace(workspaceID string) map[string]struct{} {
 	platformMap, _ := s.resolvePrivateHosts()
-	if s.workspacePrivateHostProvider == nil || strings.TrimSpace(workspaceID) == "" {
+	if s.workspacePrivateHostProvider == nil {
 		return platformMap
 	}
-	wsList := netguard.FilterPrivateHostAllowlist(s.workspacePrivateHostProvider(strings.TrimSpace(workspaceID)))
+	wsID := strings.TrimSpace(workspaceID)
+	if wsID == "" {
+		return map[string]struct{}{}
+	}
+	wsList := netguard.FilterPrivateHostAllowlist(s.workspacePrivateHostProvider(wsID))
 	if len(wsList) == 0 || len(platformMap) == 0 {
 		return map[string]struct{}{}
 	}

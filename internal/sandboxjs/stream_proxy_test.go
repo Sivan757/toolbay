@@ -267,11 +267,21 @@ func TestStreamProxyIdleTimeoutAndMaxDuration(t *testing.T) {
 }
 
 func TestStreamProxySSRFAndMetadataHardBlocked(t *testing.T) {
-	// Production StreamProxy (Transport == nil) must ALWAYS block metadata and loopback even if AllowPrivate is true.
+	// Production StreamProxy (Transport == nil) must reuse shared clients (no per-request Transport leak)
+	// and ALWAYS block metadata and loopback even if AllowPrivate is true.
 	proxy := NewStreamProxy(StreamProxyConfig{
 		IdleTimeout: time.Second,
 		MaxDuration: 2 * time.Second,
 	})
+	if proxy.publicClient == nil || proxy.privateClient == nil || proxy.publicClient == proxy.privateClient {
+		t.Fatal("expected distinct shared publicClient and privateClient on StreamProxy")
+	}
+	if proxy.clientFor(&ProxyStreamDirective{AllowPrivate: false}) != proxy.publicClient {
+		t.Fatal("expected public directive to use shared publicClient")
+	}
+	if proxy.clientFor(&ProxyStreamDirective{AllowPrivate: true}) != proxy.privateClient {
+		t.Fatal("expected private directive to use shared privateClient")
+	}
 	for _, target := range []string{
 		"http://169.254.169.254/latest/meta-data/",
 		"http://[fd00:ec2::254]/latest/meta-data/",

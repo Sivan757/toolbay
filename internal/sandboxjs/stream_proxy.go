@@ -62,6 +62,13 @@ var (
 	}
 )
 
+type streamDialScopeKey struct{}
+
+type streamDialScope struct {
+	allowPrivate bool
+	allowedHost  string
+}
+
 // StreamProxyConfig configures the Go-native zero-copy HTTP/SSE/Streamable HTTP proxy.
 type StreamProxyConfig struct {
 	IdleTimeout  time.Duration     // default 60s
@@ -86,12 +93,14 @@ type StreamResult struct {
 // StreamProxy executes a validated ProxyStreamDirective using Go's native net/http transport
 // after the QuickJS/Wasm sandbox instance has already been destroyed.
 type StreamProxy struct {
-	idleTimeout  time.Duration
-	maxDuration  time.Duration
-	dialTimeout  time.Duration
-	blockedPorts []int
-	userAgent    string
-	transport    http.RoundTripper
+	idleTimeout   time.Duration
+	maxDuration   time.Duration
+	dialTimeout   time.Duration
+	blockedPorts  []int
+	userAgent     string
+	transport     http.RoundTripper // optional test override
+	publicClient  *http.Client      // shared pooled transport for public targets (strict SSRF)
+	privateClient *http.Client      // shared non-keepalive transport for allowlisted private targets (per-request dial policy)
 }
 
 // NewStreamProxy creates a StreamProxy with safe defaults (60s idle timeout, 5m hard cap).
@@ -112,48 +121,76 @@ func NewStreamProxy(cfg StreamProxyConfig) *StreamProxy {
 	if ua == "" {
 		ua = "ToolBay-StreamProxy/1.0"
 	}
-	return &StreamProxy{
+	blockedPorts := append([]int(nil), cfg.BlockedPorts...)
+	p := &StreamProxy{
 		idleTimeout:  idle,
 		maxDuration:  maxDur,
 		dialTimeout:  dialTO,
-		blockedPorts: append([]int(nil), cfg.BlockedPorts...),
+		blockedPorts: blockedPorts,
 		userAgent:    ua,
 		transport:    cfg.Transport,
 	}
-}
-
-func (p *StreamProxy) buildClient(directive *ProxyStreamDirective) *http.Client {
-	transport := p.transport
-	if transport == nil {
-		dialer := &net.Dialer{Timeout: p.dialTimeout}
-		allowPriv := directive.AllowPrivate
-		allowedHost := strings.ToLower(strings.TrimRight(strings.TrimSpace(directive.AllowedHost), "."))
-		transport = &http.Transport{
+	if cfg.Transport == nil {
+		dialer := &net.Dialer{Timeout: dialTO}
+		noRedirect := func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		}
+		publicTr := &http.Transport{
 			Proxy:                 nil,
 			ForceAttemptHTTP2:     true,
-			MaxIdleConns:          32,
-			IdleConnTimeout:       60 * time.Second,
+			MaxIdleConns:          64,
+			MaxIdleConnsPerHost:   16,
+			IdleConnTimeout:       30 * time.Second,
 			TLSHandshakeTimeout:   5 * time.Second,
 			ExpectContinueTimeout: 1 * time.Second,
 			DialContext: netguard.SafeDialContextWithPolicy(dialer, net.DefaultResolver, netguard.DialPolicy{
-				AllowPrivateHost: func(host string) bool {
-					if !allowPriv || allowedHost == "" {
-						return false
-					}
-					clean := strings.ToLower(strings.TrimRight(strings.TrimSpace(host), "."))
-					return clean == allowedHost
-				},
-				AllowLoopback: false,
-				BlockedPorts:  p.blockedPorts,
+				AllowPrivateHost: nil,
+				AllowLoopback:    false,
+				BlockedPorts:     blockedPorts,
 			}),
 		}
+		// DisableKeepAlives prevents cross-workspace reuse of private connections and ensures
+		// zero idle FD/goroutine retention for private-allowlisted streams.
+		privateTr := &http.Transport{
+			Proxy:                 nil,
+			DisableKeepAlives:     true,
+			TLSHandshakeTimeout:   5 * time.Second,
+			ExpectContinueTimeout: 1 * time.Second,
+			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+				scope, _ := ctx.Value(streamDialScopeKey{}).(streamDialScope)
+				dialFn := netguard.SafeDialContextWithPolicy(dialer, net.DefaultResolver, netguard.DialPolicy{
+					AllowPrivateHost: func(host string) bool {
+						if !scope.allowPrivate || scope.allowedHost == "" {
+							return false
+						}
+						clean := strings.ToLower(strings.TrimRight(strings.TrimSpace(host), "."))
+						return clean == scope.allowedHost
+					},
+					AllowLoopback: false,
+					BlockedPorts:  blockedPorts,
+				})
+				return dialFn(ctx, network, addr)
+			},
+		}
+		p.publicClient = &http.Client{Transport: publicTr, CheckRedirect: noRedirect}
+		p.privateClient = &http.Client{Transport: privateTr, CheckRedirect: noRedirect}
 	}
-	return &http.Client{
-		Transport: transport,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
+	return p
+}
+
+func (p *StreamProxy) clientFor(directive *ProxyStreamDirective) *http.Client {
+	if p.transport != nil {
+		return &http.Client{
+			Transport: p.transport,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		}
 	}
+	if directive.AllowPrivate {
+		return p.privateClient
+	}
+	return p.publicClient
 }
 
 func parseConnectionTokens(vals []string) map[string]struct{} {
@@ -215,6 +252,16 @@ func (p *StreamProxy) Forward(ctx context.Context, w http.ResponseWriter, direct
 
 	reqCtx, cancelReq := context.WithCancel(maxCtx)
 	defer cancelReq()
+	if directive.AllowPrivate {
+		allowedHost := strings.ToLower(strings.TrimRight(strings.TrimSpace(directive.AllowedHost), "."))
+		if allowedHost == "" {
+			allowedHost = strings.ToLower(strings.TrimRight(strings.TrimSpace(parsedURL.Hostname()), "."))
+		}
+		reqCtx = context.WithValue(reqCtx, streamDialScopeKey{}, streamDialScope{
+			allowPrivate: true,
+			allowedHost:  allowedHost,
+		})
+	}
 
 	var timedOutIdle atomic.Bool
 	idleTimer := time.AfterFunc(idleTO, func() {
@@ -266,7 +313,7 @@ func (p *StreamProxy) Forward(ctx context.Context, w http.ResponseWriter, direct
 		req.Header.Set("Accept-Encoding", "identity")
 	}
 
-	client := p.buildClient(directive)
+	client := p.clientFor(directive)
 	resp, err := client.Do(req)
 	if err != nil {
 		res := StreamResult{DurationMs: time.Since(start).Milliseconds()}

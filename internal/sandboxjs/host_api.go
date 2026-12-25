@@ -1234,8 +1234,9 @@ func (b *HostBridge) consumeHTTPBudget() error {
 	return nil
 }
 
-func (b *HostBridge) newHTTPClient(timeout time.Duration, followRedirects bool, connSpec *ConnSpec) *http.Client {
+func (b *HostBridge) newHTTPClient(timeout time.Duration, followRedirects bool, connSpec *ConnSpec) (*http.Client, func()) {
 	transport := b.meta.HTTPTransport
+	cleanup := func() {}
 	if transport == nil {
 		dialer := &net.Dialer{Timeout: 5 * time.Second}
 		connAllowPrivate := connSpec != nil && connSpec.AllowPrivate
@@ -1245,11 +1246,9 @@ func (b *HostBridge) newHTTPClient(timeout time.Duration, followRedirects bool, 
 				connHost = strings.ToLower(strings.TrimRight(strings.TrimSpace(u.Hostname()), "."))
 			}
 		}
-		transport = &http.Transport{
+		ownedTr := &http.Transport{
 			Proxy:                 nil,
-			ForceAttemptHTTP2:     true,
-			MaxIdleConns:          8,
-			IdleConnTimeout:       30 * time.Second,
+			DisableKeepAlives:     true,
 			TLSHandshakeTimeout:   5 * time.Second,
 			ExpectContinueTimeout: 1 * time.Second,
 			DialContext: netguard.SafeDialContextWithPolicy(dialer, net.DefaultResolver, netguard.DialPolicy{
@@ -1263,6 +1262,8 @@ func (b *HostBridge) newHTTPClient(timeout time.Duration, followRedirects bool, 
 				AllowLoopback: false,
 			}),
 		}
+		transport = ownedTr
+		cleanup = ownedTr.CloseIdleConnections
 	}
 	return &http.Client{
 		Timeout:   timeout,
@@ -1283,7 +1284,7 @@ func (b *HostBridge) newHTTPClient(timeout time.Duration, followRedirects bool, 
 			}
 			return nil
 		},
-	}
+	}, cleanup
 }
 
 func encodeRequestBody(hasForm bool, form map[string]string, hasJSON bool, jsonBody any, rawBody string, maxBody int) ([]byte, string, error) {
@@ -1422,7 +1423,8 @@ func (b *HostBridge) handleHTTP(ctx context.Context, payloadJSON string) (any, e
 		req.Header.Set("User-Agent", "ToolBay-Sandbox/1.0")
 	}
 
-	client := b.newHTTPClient(timeout, followRedirects, connSpec)
+	client, closeTransport := b.newHTTPClient(timeout, followRedirects, connSpec)
+	defer closeTransport()
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
