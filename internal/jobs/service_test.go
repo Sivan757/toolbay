@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pocketbase/pocketbase"
-	"github.com/pocketbase/pocketbase/core"
 	"github.com/Sivan757/toolbay/internal/auth"
 	"github.com/Sivan757/toolbay/internal/config"
 	"github.com/Sivan757/toolbay/internal/schema"
+	"github.com/pocketbase/pocketbase"
+	"github.com/pocketbase/pocketbase/core"
 )
 
 type stubAccess struct {
@@ -240,16 +240,49 @@ func TestJobsServiceRBACSecretsLifecycleAndEvents(t *testing.T) {
 		t.Fatalf("expected archived cron skip, got %+v err=%v", runs, err)
 	}
 
-	// Dynamic private host allowlist reflects live updates without recreating Service.
+	// Dynamic private host allowlist reflects live updates without recreating Service,
+	// and automatically strips hard-blocked cloud metadata/loopback hosts.
 	if caps := svc.Capabilities(platAdmin); caps.HasPrivateAllowlist || len(caps.PrivateHostAllowlist) != 0 {
 		t.Fatalf("expected empty private allowlist initially, got %+v", caps)
 	}
-	dynamicAllowlist = []string{"zealwon.internal"}
+	dynamicAllowlist = []string{"zealwon.internal", "169.254.169.254", "metadata.google.internal", "127.0.0.1"}
 	if caps := svc.Capabilities(platAdmin); !caps.HasPrivateAllowlist || len(caps.PrivateHostAllowlist) != 1 || caps.PrivateHostAllowlist[0] != "zealwon.internal" {
-		t.Fatalf("expected dynamic allowlist for admin, got %+v", caps)
+		t.Fatalf("expected dynamic allowlist filtered to zealwon.internal for admin, got %+v", caps)
 	}
 	if caps := svc.Capabilities(ownerActor); !caps.HasPrivateAllowlist || len(caps.PrivateHostAllowlist) != 0 {
 		t.Fatalf("expected private hostnames hidden from non-admin, got %+v", caps)
+	}
+
+	// Intranet runtime profile allows workspace developers to manage jobs and enforces workspace_grants ∩ platform_pool.
+	intraSvc := NewService(app, ServiceOptions{
+		Secret:                       "0123456789abcdef0123456789abcdef",
+		Enabled:                      true,
+		RuntimeProfile:               config.RuntimeProfileIntranet,
+		MinIntervalMinutes:           1,
+		MaxConcurrent:                4,
+		MaxPerTool:                   10,
+		PrivateHostAllowlistProvider: func() []string { return []string{"gitlab.corp.internal", "erp.corp.internal"} },
+		WorkspacePrivateHostAllowlistProvider: func(wsID string) []string {
+			if wsID == "ws_team" {
+				return []string{"gitlab.corp.internal", "unauthorized.corp.internal"}
+			}
+			return nil
+		},
+		Access: access,
+		Data:   newMemDataStore(),
+	})
+	if !intraSvc.CanManageJobs(devActor, toolRec) {
+		t.Fatal("expected developer to be allowed to manage jobs under intranet profile")
+	}
+	eff := intraSvc.resolvePrivateHostsForWorkspace("ws_team")
+	if _, ok := eff["gitlab.corp.internal"]; !ok {
+		t.Fatalf("expected gitlab.corp.internal in intersection, got %v", eff)
+	}
+	if _, ok := eff["erp.corp.internal"]; ok {
+		t.Fatalf("expected erp.corp.internal excluded when not granted to workspace, got %v", eff)
+	}
+	if _, ok := eff["unauthorized.corp.internal"]; ok {
+		t.Fatalf("expected unauthorized.corp.internal excluded when not in platform pool, got %v", eff)
 	}
 
 	// Cascade delete removes both job and runs.

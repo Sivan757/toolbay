@@ -190,6 +190,29 @@ func TestEngineSSRFAndAllowlistEnforcement(t *testing.T) {
 	if res2.Status != StatusFailed || !strings.Contains(res2.Error, "安全策略拦截") {
 		t.Fatalf("expected SSRF block on loopback, got %q: %s", res2.Status, res2.Error)
 	}
+
+	// Cloud metadata and loopback MUST remain blocked in production even if misconfigured in PrivateHostAllowlist.
+	for _, target := range []struct {
+		host string
+		url  string
+	}{
+		{host: "169.254.169.254", url: "http://169.254.169.254/latest/meta-data/"},
+		{host: "fd00:ec2::254", url: "http://[fd00:ec2::254]/latest/meta-data/"},
+		{host: "metadata.google.internal", url: "http://metadata.google.internal/computeMetadata/v1/"},
+		{host: "127.0.0.1", url: "http://127.0.0.1:6080/api/toolbay/admin/settings"},
+	} {
+		b := NewHostBridge(JobExecMeta{
+			JobID:                "j_meta",
+			ToolSlug:             "demo",
+			TriggerSource:        "manual",
+			AllowedHosts:         []string{target.host},
+			PrivateHostAllowlist: map[string]struct{}{target.host: {}},
+		}, nil)
+		r := eng.Run(context.Background(), `ctx.http.get("`+target.url+`");`, 32, 5*time.Second, b)
+		if r.Status != StatusFailed || !strings.Contains(r.Error, "安全策略拦截") {
+			t.Fatalf("expected hard block for %s even when allowlisted, got %q: %s", target.url, r.Status, r.Error)
+		}
+	}
 }
 
 func TestCronMinIntervalGuard(t *testing.T) {
@@ -290,6 +313,7 @@ func TestPinhaofanSyncLunchEndToEnd(t *testing.T) {
 		PrivateHostAllowlist: map[string]struct{}{u.Hostname(): {}},
 		Secrets:              map[string]string{"zealwon_code": "meal-code-8888"},
 		MaxHTTPRequests:      100,
+		HTTPTransport:        srv.Client().Transport,
 	}, store)
 
 	script := `

@@ -14,14 +14,17 @@ import (
 	"sync"
 	"time"
 
-	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/core"
 	"github.com/Sivan757/toolbay/internal/auth"
+	"github.com/Sivan757/toolbay/internal/config"
 	"github.com/Sivan757/toolbay/internal/errcode"
+	"github.com/Sivan757/toolbay/internal/netguard"
 	"github.com/Sivan757/toolbay/internal/notify"
+	"github.com/Sivan757/toolbay/internal/sandboxjs"
 	"github.com/Sivan757/toolbay/internal/schema"
 	"github.com/Sivan757/toolbay/internal/secretbox"
 	"github.com/Sivan757/toolbay/internal/service"
+	"github.com/pocketbase/dbx"
+	"github.com/pocketbase/pocketbase/core"
 )
 
 var (
@@ -42,25 +45,30 @@ type AccessChecker interface {
 
 // ServiceOptions configures the sandboxed Scheduled Jobs service.
 type ServiceOptions struct {
-	Secret               string
-	Enabled              bool
-	MinIntervalMinutes   int
-	MaxConcurrent        int
-	MaxMemoryMB          int
-	MaxTimeoutSeconds    int
-	MaxPerTool           int
-	TickInterval                 time.Duration
-	PrivateHostAllowlist         []string
-	PrivateHostAllowlistProvider func() []string
-	Access                       AccessChecker
-	Data                 DataAccessor
-	EventEmitter         func(toolID, slug, eventName string, data map[string]any)
-	HTTPTransport        http.RoundTripper // optional test override
+	Secret                                string
+	Enabled                               bool
+	RuntimeProfile                        string
+	MinIntervalMinutes                    int
+	MaxConcurrent                         int
+	MaxMemoryMB                           int
+	MaxTimeoutSeconds                     int
+	MaxPerTool                            int
+	TickInterval                          time.Duration
+	PrivateHostAllowlist                  []string
+	PrivateHostAllowlistProvider          func() []string
+	WorkspacePrivateHostAllowlistProvider func(workspaceID string) []string
+	Engine                                *sandboxjs.Engine
+	Pool                                  *sandboxjs.Pool
+	Access                                AccessChecker
+	Data                                  DataAccessor
+	EventEmitter                          func(toolID, slug, eventName string, data map[string]any)
+	HTTPTransport                         http.RoundTripper // optional test override
 }
 
 // CapabilitiesDTO exposes active server limits and policy flags for Studio UI and CLI.
 type CapabilitiesDTO struct {
 	Enabled              bool     `json:"enabled"`
+	RuntimeProfile       string   `json:"runtime_profile,omitempty"`
 	MinIntervalMinutes   int      `json:"min_interval_minutes"`
 	MaxConcurrent        int      `json:"max_concurrent"`
 	MaxMemoryMB          int      `json:"max_memory_mb"`
@@ -157,29 +165,31 @@ type UpdateJobInput struct {
 
 // Service manages sandboxed scheduled jobs, encrypted secrets, cron ticks, and execution logs.
 type Service struct {
-	app            core.App
-	box            *secretbox.Box
-	engine         *Engine
-	enabled        bool
-	minInterval    time.Duration
-	maxConcurrent  int
-	maxMemoryMB    int
-	maxTimeout     time.Duration
-	defaultTimeout time.Duration
-	maxPerTool          int
-	tickInterval        time.Duration
-	privateHosts        map[string]struct{}
-	privateList         []string
-	privateHostProvider func() []string
-	access              AccessChecker
-	data           DataAccessor
-	emitEvent      func(toolID, slug, eventName string, data map[string]any)
-	httpTransport  http.RoundTripper
+	app                          core.App
+	box                          *secretbox.Box
+	engine                       *Engine
+	enabled                      bool
+	runtimeProfile               string
+	minInterval                  time.Duration
+	maxConcurrent                int
+	maxMemoryMB                  int
+	maxTimeout                   time.Duration
+	defaultTimeout               time.Duration
+	maxPerTool                   int
+	tickInterval                 time.Duration
+	privateHosts                 map[string]struct{}
+	privateList                  []string
+	privateHostProvider          func() []string
+	workspacePrivateHostProvider func(workspaceID string) []string
+	access                       AccessChecker
+	data                         DataAccessor
+	emitEvent                    func(toolID, slug, eventName string, data map[string]any)
+	httpTransport                http.RoundTripper
 
 	workerMu sync.Mutex
 	cancel   context.CancelFunc
 	wg       sync.WaitGroup
-	sem      chan struct{}
+	pool     *sandboxjs.Pool
 
 	cronMu       sync.Mutex
 	runStateMu   sync.Mutex
@@ -203,8 +213,8 @@ func NewService(app core.App, opts ServiceOptions) *Service {
 	if maxConc <= 0 {
 		maxConc = 2
 	}
-	if maxConc > 8 {
-		maxConc = 8
+	if maxConc > 16 {
+		maxConc = 16
 	}
 	maxMem := opts.MaxMemoryMB
 	if maxMem < 16 {
@@ -233,44 +243,47 @@ func NewService(app core.App, opts ServiceOptions) *Service {
 		tick = notify.DefaultTickSeconds * time.Second
 	}
 
-	privMap := make(map[string]struct{}, len(opts.PrivateHostAllowlist))
-	privList := make([]string, 0, len(opts.PrivateHostAllowlist))
-	for _, raw := range opts.PrivateHostAllowlist {
-		h := strings.ToLower(strings.TrimRight(strings.TrimSpace(raw), "."))
-		if h == "" {
-			continue
-		}
-		if _, dup := privMap[h]; dup {
-			continue
-		}
-		privMap[h] = struct{}{}
-		privList = append(privList, h)
-	}
+	privList := netguard.FilterPrivateHostAllowlist(opts.PrivateHostAllowlist)
 	sort.Strings(privList)
+	privMap := make(map[string]struct{}, len(privList))
+	for _, h := range privList {
+		privMap[h] = struct{}{}
+	}
+
+	eng := opts.Engine
+	if eng == nil {
+		eng = NewEngine()
+	}
+	pool := opts.Pool
+	if pool == nil {
+		pool = sandboxjs.NewBackgroundPool(maxConc)
+	}
 
 	return &Service{
-		app:            app,
-		box:            box,
-		engine:         NewEngine(),
-		enabled:        opts.Enabled,
-		minInterval:    time.Duration(minInt) * time.Minute,
-		maxConcurrent:  maxConc,
-		maxMemoryMB:    maxMem,
-		maxTimeout:     time.Duration(maxTimeoutSec) * time.Second,
-		defaultTimeout: time.Duration(defaultTimeoutSec) * time.Second,
-		maxPerTool:     maxPerTool,
-		tickInterval:   tick,
-		privateHosts:        privMap,
-		privateList:         privList,
-		privateHostProvider: opts.PrivateHostAllowlistProvider,
-		access:              opts.Access,
-		data:           opts.Data,
-		emitEvent:      opts.EventEmitter,
-		httpTransport:  opts.HTTPTransport,
-		sem:            make(chan struct{}, maxConc),
-		runningJobs:    make(map[string]struct{}),
-		lastManualAt:   make(map[string]time.Time),
-		clockFunc:      func() time.Time { return time.Now().UTC() },
+		app:                          app,
+		box:                          box,
+		engine:                       eng,
+		enabled:                      opts.Enabled,
+		runtimeProfile:               config.ParseRuntimeProfile(opts.RuntimeProfile),
+		minInterval:                  time.Duration(minInt) * time.Minute,
+		maxConcurrent:                maxConc,
+		maxMemoryMB:                  maxMem,
+		maxTimeout:                   time.Duration(maxTimeoutSec) * time.Second,
+		defaultTimeout:               time.Duration(defaultTimeoutSec) * time.Second,
+		maxPerTool:                   maxPerTool,
+		tickInterval:                 tick,
+		privateHosts:                 privMap,
+		privateList:                  privList,
+		privateHostProvider:          opts.PrivateHostAllowlistProvider,
+		workspacePrivateHostProvider: opts.WorkspacePrivateHostAllowlistProvider,
+		access:                       opts.Access,
+		data:                         opts.Data,
+		emitEvent:                    opts.EventEmitter,
+		httpTransport:                opts.HTTPTransport,
+		pool:                         pool,
+		runningJobs:                  make(map[string]struct{}),
+		lastManualAt:                 make(map[string]time.Time),
+		clockFunc:                    func() time.Time { return time.Now().UTC() },
 	}
 }
 
@@ -332,22 +345,32 @@ func (s *Service) resolvePrivateHosts() (map[string]struct{}, []string) {
 	if s.privateHostProvider == nil {
 		return s.privateHosts, s.privateList
 	}
-	raw := s.privateHostProvider()
-	m := make(map[string]struct{}, len(raw))
-	list := make([]string, 0, len(raw))
-	for _, item := range raw {
-		h := strings.ToLower(strings.TrimRight(strings.TrimSpace(item), "."))
-		if h == "" {
-			continue
-		}
-		if _, dup := m[h]; dup {
-			continue
-		}
-		m[h] = struct{}{}
-		list = append(list, h)
-	}
+	list := netguard.FilterPrivateHostAllowlist(s.privateHostProvider())
 	sort.Strings(list)
+	m := make(map[string]struct{}, len(list))
+	for _, h := range list {
+		m[h] = struct{}{}
+	}
 	return m, list
+}
+
+// resolvePrivateHostsForWorkspace computes workspace_grants ∩ platform_pool (always excluding hard-blocked targets).
+func (s *Service) resolvePrivateHostsForWorkspace(workspaceID string) map[string]struct{} {
+	platformMap, _ := s.resolvePrivateHosts()
+	if s.workspacePrivateHostProvider == nil || strings.TrimSpace(workspaceID) == "" {
+		return platformMap
+	}
+	wsList := netguard.FilterPrivateHostAllowlist(s.workspacePrivateHostProvider(strings.TrimSpace(workspaceID)))
+	if len(wsList) == 0 || len(platformMap) == 0 {
+		return map[string]struct{}{}
+	}
+	effective := make(map[string]struct{}, len(wsList))
+	for _, h := range wsList {
+		if _, allowed := platformMap[h]; allowed {
+			effective[h] = struct{}{}
+		}
+	}
+	return effective
 }
 
 // Capabilities returns active limits; private hostnames are disclosed only to unscoped platform admins.
@@ -355,6 +378,7 @@ func (s *Service) Capabilities(actor *auth.Actor) CapabilitiesDTO {
 	_, privList := s.resolvePrivateHosts()
 	out := CapabilitiesDTO{
 		Enabled:              s.enabled,
+		RuntimeProfile:       s.runtimeProfile,
 		MinIntervalMinutes:   int(s.minInterval / time.Minute),
 		MaxConcurrent:        s.maxConcurrent,
 		MaxMemoryMB:          s.maxMemoryMB,
@@ -392,6 +416,9 @@ func (s *Service) CanManageJobs(actor *auth.Actor, toolRec *core.Record) bool {
 	role, err := s.access.WorkspaceRole(actor, wsID)
 	if err != nil {
 		return false
+	}
+	if s.runtimeProfile == config.RuntimeProfileIntranet {
+		return role == "owner" || role == "admin" || role == "developer"
 	}
 	return role == "owner" || role == "admin"
 }
@@ -782,14 +809,14 @@ func (s *Service) RunManual(ctx context.Context, slug, jobID string, dryRun bool
 		s.runStateMu.Unlock()
 	}()
 
-	select {
-	case s.sem <- struct{}{}:
-		defer func() { <-s.sem }()
-	case <-time.After(5 * time.Second):
-		return nil, fmt.Errorf("%w: 当前任务执行队列繁忙，请稍后再试", ErrConflict)
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	release, acqErr := s.pool.AcquireTimeout(ctx, 5*time.Second)
+	if acqErr != nil {
+		if errors.Is(acqErr, sandboxjs.ErrPoolBusy) {
+			return nil, fmt.Errorf("%w: 当前任务执行队列繁忙，请稍后再试", ErrConflict)
+		}
+		return nil, acqErr
 	}
+	defer release()
 
 	return s.executeJob(ctx, rec, toolRec, "manual", dryRun, now, actorLabelFromActor(actor)), nil
 }
@@ -882,11 +909,8 @@ func (s *Service) ProcessDueJobs(ctx context.Context, now time.Time) {
 			}
 			continue
 		}
-		select {
-		case s.sem <- struct{}{}:
-			s.runningJobs[rec.Id] = struct{}{}
-			s.runStateMu.Unlock()
-		default:
+		releaseSlot, acquired := s.pool.TryAcquire()
+		if !acquired {
 			s.runStateMu.Unlock()
 			rec.Set("last_status", "skipped")
 			rec.Set("last_error", "concurrency_limit")
@@ -895,13 +919,15 @@ func (s *Service) ProcessDueJobs(ctx context.Context, now time.Time) {
 			}
 			continue
 		}
+		s.runningJobs[rec.Id] = struct{}{}
+		s.runStateMu.Unlock()
 
 		rec.Set("last_run_at", nowStr)
 		if err := s.app.Save(rec); err != nil {
 			s.runStateMu.Lock()
 			delete(s.runningJobs, rec.Id)
 			s.runStateMu.Unlock()
-			<-s.sem
+			releaseSlot()
 			slog.Warn("toolbay jobs failed to persist watermark", "job_id", rec.Id, "error", err)
 			continue
 		}
@@ -911,7 +937,7 @@ func (s *Service) ProcessDueJobs(ctx context.Context, now time.Time) {
 		s.wg.Add(1)
 		go func() {
 			defer s.wg.Done()
-			defer func() { <-s.sem }()
+			defer releaseSlot()
 			defer func() {
 				s.runStateMu.Lock()
 				delete(s.runningJobs, jobID)
@@ -964,7 +990,11 @@ func (s *Service) executeJob(
 	memMB := s.clampMemoryMB(rec.GetInt("memory_limit_mb"))
 	maxHTTP := clampMaxHTTP(rec.GetInt("max_http_requests"))
 
-	privHosts, _ := s.resolvePrivateHosts()
+	wsID := rec.GetString("workspace_id")
+	if toolRec != nil && strings.TrimSpace(toolRec.GetString("workspace_id")) != "" {
+		wsID = toolRec.GetString("workspace_id")
+	}
+	privHosts := s.resolvePrivateHostsForWorkspace(wsID)
 	bridge := NewHostBridge(JobExecMeta{
 		JobID:                rec.Id,
 		JobName:              rec.GetString("name"),
