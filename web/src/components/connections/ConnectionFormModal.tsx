@@ -128,7 +128,7 @@ export const ConnectionFormModal: React.FC<{ ctrl: ConnectionsPanelController }>
               {editing ? `编辑连接：${editing.name}` : '新建外部连接或通知通道'}
             </h3>
             <p className="t-sm mt-1 text-[var(--ink-secondary)]">
-              凭据使用 AES-256-GCM 加密保存；运行时由 Go 宿主代为注入请求头，脚本与前端永远不可见明文密钥。
+              凭据将加密保存，调用时由平台自动注入鉴权头，脚本与前端均不可见明文密钥。
             </p>
           </div>
           <button

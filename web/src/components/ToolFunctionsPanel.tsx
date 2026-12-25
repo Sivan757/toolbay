@@ -346,7 +346,7 @@ export const ToolFunctionsPanel: React.FC<ToolFunctionsPanelProps> = ({
               </span>
             </h2>
             <p className="t-sm mt-1 text-[var(--ink-secondary)]">
-              按请求即时触发轻量 Wasm/JS 函数，支持隐藏密钥调外部 API、接收 Webhook 验签及零拷贝流式透传大模型 SSE。
+              按请求即时触发受控服务端函数，支持隐藏密钥调用外部接口、接收 Webhook 验签及流式透传大模型对话。
             </p>
             {caps && (
               <div className="mt-2.5 flex flex-wrap items-center gap-2">
@@ -415,7 +415,7 @@ export const ToolFunctionsPanel: React.FC<ToolFunctionsPanelProps> = ({
         {!loading && caps && !caps.enabled && (
           <div className="t-sm mt-4 flex items-center gap-2 rounded-xl border border-[var(--amber)]/35 bg-[var(--amber-soft)] px-4 py-3 text-[var(--ink-primary)]">
             <AlertCircle className="h-4 w-4 shrink-0 text-[var(--warn)]" />
-            <span>平台当前未启用请求函数运行时（TOOLBAY_FN_ENABLED=false）。</span>
+            <span>平台当前未启用请求函数功能，请联系管理员开启。</span>
           </div>
         )}
 

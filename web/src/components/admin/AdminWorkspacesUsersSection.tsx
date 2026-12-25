@@ -52,6 +52,9 @@ export const AdminWorkspacesUsersSection: React.FC<{ ctrl: AdminPanelViewControl
   };
 
   const effectiveModalPool = modalPool.length > 0 ? modalPool : platformPool;
+  const hasStaleGrants = Boolean(
+    (grantTargetWs?.private_host_allowlist?.length ?? 0) > 0 || selectedHosts.length > 0
+  );
 
   const handleSaveGrants = async () => {
     if (!grantTargetWs) return;
@@ -482,12 +485,12 @@ export const AdminWorkspacesUsersSection: React.FC<{ ctrl: AdminPanelViewControl
             </button>
             <button
               type="button"
-              disabled={savingGrants || loadingGrants || effectiveModalPool.length === 0}
+              disabled={savingGrants || loadingGrants || (effectiveModalPool.length === 0 && !hasStaleGrants)}
               onClick={() => void handleSaveGrants()}
               className="t-sm inline-flex items-center gap-1.5 rounded-lg bg-[var(--ink-primary)] px-4 py-2 font-medium text-white hover:opacity-90 disabled:opacity-45"
             >
               {savingGrants && <Loader2 className="h-4 w-4 animate-spin" />}
-              保存授权
+              {effectiveModalPool.length === 0 && hasStaleGrants ? '清空失效授权' : '保存授权'}
             </button>
           </div>
         </div>

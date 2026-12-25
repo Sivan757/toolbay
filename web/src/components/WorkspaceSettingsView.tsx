@@ -582,8 +582,26 @@ export const WorkspaceSettingsView: React.FC<WorkspaceSettingsViewProps> = ({
           ) : privateHostsInfo.can_manage ? (
             <>
               {(!privateHostsInfo.platform_pool || privateHostsInfo.platform_pool.length === 0) ? (
-                <div className="t-sm rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)] px-4 py-3 text-[var(--ink-secondary)]">
-                  平台内网主机允许池当前为空。如需为本空间开放内网访问，请先在「管理后台 → 运维」添加允许池主机。
+                <div className="space-y-3">
+                  <div className="t-sm rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)] px-4 py-3 text-[var(--ink-secondary)]">
+                    平台内网主机允许池当前为空。如需为本空间开放内网访问，请先在「管理后台 → 运维」添加允许池主机。
+                  </div>
+                  {privateHostsInfo.private_hosts.length > 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="t-sm text-[var(--ink-muted)]">
+                        当前存在历史授权项：{privateHostsInfo.private_hosts.join(', ')}（未在平台池中，已自动失效）
+                      </span>
+                      <button
+                        type="button"
+                        disabled={savingPrivateHosts}
+                        onClick={() => void handleSavePrivateHosts()}
+                        className="t-sm inline-flex items-center gap-1.5 rounded-lg bg-[var(--ink-primary)] px-3.5 py-1.5 font-medium text-white hover:opacity-90 disabled:opacity-50"
+                      >
+                        {savingPrivateHosts && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                        清空失效授权
+                      </button>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <>

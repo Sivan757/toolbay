@@ -335,8 +335,8 @@ export const ToolWorkflowsPanel: React.FC<ToolWorkflowsPanelProps> = ({
               </span>
             </h2>
             <p className="t-sm mt-1 text-[var(--ink-secondary)]">
-              基于 SQLite 持久化步骤日志的跨时编排引擎：支持 <code className="t-mono">step.run</code>、
-              <code className="t-mono">step.sleep</code> 与 <code className="t-mono">step.waitForEvent</code>，休眠期 0 内存且重启不丢状态。
+              支持跨小时与跨天持久执行的步骤编排：提供 <code className="t-mono">step.run</code>、
+              <code className="t-mono">step.sleep</code> 与 <code className="t-mono">step.waitForEvent</code>，等待期间自动休眠且重启不丢进度。
             </p>
             {caps && (
               <div className="mt-2.5 flex flex-wrap items-center gap-2">
@@ -399,7 +399,7 @@ export const ToolWorkflowsPanel: React.FC<ToolWorkflowsPanelProps> = ({
         {!loading && caps && !caps.enabled && (
           <div className="t-sm mt-4 flex items-center gap-2 rounded-xl border border-[var(--amber)]/35 bg-[var(--amber-soft)] px-4 py-3 text-[var(--ink-primary)]">
             <AlertCircle className="h-4 w-4 shrink-0 text-[var(--warn)]" />
-            <span>平台当前未启用持久化工作流（TOOLBAY_WORKFLOW_ENABLED=false）。</span>
+            <span>平台当前未启用持久化工作流功能，请联系管理员开启。</span>
           </div>
         )}
 
@@ -427,7 +427,7 @@ export const ToolWorkflowsPanel: React.FC<ToolWorkflowsPanelProps> = ({
           <div className="mt-5 rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)] px-5 py-10 text-center">
             <p className="t-body font-medium text-[var(--ink-primary)]">尚未创建持久化轻工作流</p>
             <p className="t-sm mx-auto mt-1.5 max-w-lg text-[var(--ink-secondary)]">
-              适用于跨小时/跨天人工审批、延迟提醒与多步补偿编排；休眠或等待事件期间不占任何沙箱内存。
+              适用于跨小时/跨天人工审批、延迟提醒与多步补偿编排；休眠或等待事件期间自动持久化进度。
             </p>
             {canManage && (
               <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
@@ -755,8 +755,8 @@ export const ToolWorkflowsPanel: React.FC<ToolWorkflowsPanelProps> = ({
             </div>
             {showApiHelp && (
               <pre className="t-sm t-mono overflow-x-auto rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 text-[var(--ink-secondary)]">
-{`step.run(key, () => result)                     -> 幂等步骤，结果持久化到 SQLite，重放时直接复用
-step.sleep(key, durationMs)                     -> 休眠指定毫秒（释放 Wasm，占 0 内存）
+{`step.run(key, () => result)                     -> 幂等步骤，结果自动持久化，恢复重放时直接复用
+step.sleep(key, durationMs)                     -> 休眠指定毫秒，到期后自动唤醒继续执行
 step.waitForEvent(key, eventKey, timeoutMs?)    -> 挂起等待事件信号，超时返回 null
 ctx.input                                       -> 触发工作流时传入的 JSON 参数
 ctx.kv / ctx.table / ctx.http / ctx.conn / ctx.crypto / ctx.secret / ctx.log`}

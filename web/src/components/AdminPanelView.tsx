@@ -304,7 +304,7 @@ export const AdminPanelView: React.FC = () => {
               className="t-sm t-mono w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
             />
             <p className="t-sm mt-1 text-[var(--ink-muted)]">
-              此列表作为平台级可授权内网主机池；具体工作空间需在「空间与用户」中勾选授权子集后方可访问（云元数据 169.254.0.0/16 与本机回环永远硬封禁）。
+              此列表作为平台级可授权内网主机池；具体工作空间需在「空间与用户」中勾选授权子集后方可访问（云元数据地址与本机回环地址始终禁止访问）。
             </p>
           </div>
 

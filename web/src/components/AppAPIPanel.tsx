@@ -363,7 +363,7 @@ export const AppAPIPanel: React.FC<AppAPIPanelProps> = (props) => {
                             <Zap className="h-3.5 w-3.5" />
                             {selectedAction.function
                               ? `绑定函数：${selectedAction.function}`
-                              : '内联 Wasm/JS 脚本'}
+                              : '内联函数脚本'}
                           </span>
                           <span
                             className={`t-sm rounded px-2 py-0.5 font-medium ${

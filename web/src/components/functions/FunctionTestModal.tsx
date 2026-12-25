@@ -329,7 +329,7 @@ export const FunctionTestModal: React.FC<FunctionTestModalProps> = ({
                 <div className="space-y-1.5 rounded-xl border border-[var(--accent)]/25 bg-[var(--accent-soft)] p-3">
                   <div className="t-sm flex items-center gap-1.5 font-semibold text-[var(--accent)]">
                     <Radio className="h-4 w-4" />
-                    <span>两段式流式透传指令（Wasm 已释放，生产请求将由 Go 零拷贝流式转发）</span>
+                    <span>流式透传指令（生产请求将直接建立流式转发，仅展示脱敏元数据）</span>
                   </div>
                   <pre className="t-sm t-mono max-h-44 overflow-auto rounded-lg bg-[var(--bg-surface)] p-2.5 text-[var(--ink-primary)]">
                     {JSON.stringify(result.stream_directive, null, 2)}

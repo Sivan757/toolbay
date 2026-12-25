@@ -28,7 +28,7 @@ export const WORKFLOW_STEP_STATUS_META: Record<
     dotCls: 'bg-[var(--accent)]',
   },
   sleeping: {
-    label: '休眠中 (0 RAM)',
+    label: '休眠中',
     cls: 'bg-[var(--violet-soft)] text-[var(--violet)]',
     dotCls: 'bg-[var(--violet)]',
   },
@@ -75,9 +75,9 @@ export const WORKFLOW_STARTER_TEMPLATES: WorkflowStarterTemplate[] = [
   {
     id: 'approval_flow',
     label: '人工审批编排',
-    summary: '创建工单 -> 挂起等待审批事件（0 内存休眠）-> 按审批结果落库收尾',
+    summary: '创建工单 -> 挂起等待审批事件 -> 按审批结果落库收尾',
     name: '异步审批工作流',
-    script: `// 持久化轻工作流示例：等待人工审批事件（休眠期销毁 Wasm，占 0 内存）
+    script: `// 持久化轻工作流示例：等待人工审批事件，休眠期间自动持久保存进度
 const input = ctx.input || {};
 const ticketId = String(input.ticket_id || ctx.crypto.randomUUID().slice(0, 8));
 
@@ -91,7 +91,7 @@ const ticket = step.run('create-ticket', () => {
   });
 });
 
-// 暂停并持久化到 SQLite，等待外部或控制台发送 event_key = "approve:" + ticketId 的唤醒信号（超时 24 小时）
+// 挂起等待外部或控制台发送 event_key = "approve:" + ticketId 的唤醒信号（超时 24 小时）
 const decision = step.waitForEvent('wait-approval', 'approve:' + ticketId, 24 * 60 * 60 * 1000);
 
 const finalStatus = decision && decision.approved ? 'approved' : decision ? 'rejected' : 'timed_out';
@@ -114,7 +114,7 @@ return { ticketId, status: finalStatus, decision };
     label: '延时跟进与补偿',
     summary: '执行初始化步骤 -> 休眠等待指定时长 -> 自动触发二次检查与记录',
     name: '延时巡检跟进流',
-    script: `// 延时休眠工作流示例：step.sleep 落库 wake_at 后释放 Wasm，到期自动唤醒继续执行
+    script: `// 延时休眠工作流示例：step.sleep 保存唤醒时间后自动挂起，到期继续执行
 const input = ctx.input || {};
 const target = String(input.target || 'daily-check');
 const waitMs = Number(input.wait_ms || 60000);

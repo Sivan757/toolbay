@@ -87,13 +87,13 @@ export const FUNCTION_STARTER_TEMPLATES: FunctionStarterTemplate[] = [
   {
     id: 'llm_proxy_stream',
     label: 'LLM 流式代理',
-    summary: '鉴权后经 ctx.proxyStream 零内存透传大模型 SSE 流',
+    summary: '鉴权后经 ctx.proxyStream 直接流式透传大模型对话响应',
     name: 'AI 对话流式代理',
     route: '/chat',
     methods: ['POST'],
     auth_mode: 'visitor',
     allowed_hosts: [],
-    script: `// LLM 流式代理模板：毫秒级鉴权后返回代理指令，Wasm 立即销毁，由 Go 宿主零拷贝转发 SSE 流
+    script: `// LLM 流式代理模板：完成鉴权后返回代理指令，由平台直接流式转发大模型 SSE 响应
 // 推荐先在「工作台 → 连接与通知」创建类型为 llm_provider、名称为 corp-llm 的连接
 const body = ctx.req.json() || {};
 const messages = Array.isArray(body.messages) ? body.messages : [];
