@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useState } from 'react';
-import { BarChart3, Bell, Bot, Code2, Eye, GitBranch, MessageSquare, Monitor, Plus, RefreshCw, Smartphone, Terminal } from 'lucide-react';
+import { BarChart3, Bell, Bot, Code2, Eye, GitBranch, MessageSquare, Monitor, Plus, RefreshCw, Smartphone, Terminal, Workflow, Zap } from 'lucide-react';
 
 import { SpringTabs } from './motion';
 import type { ToolLifecycleStatus } from '../types';
@@ -14,6 +14,8 @@ const loadToolAnalyticsPanel = () => import('./ToolAnalyticsPanel');
 const loadToolFeedbackPanel = () => import('./ToolFeedbackPanel');
 const loadToolNotificationsPanel = () => import('./ToolNotificationsPanel');
 const loadToolJobsPanel = () => import('./ToolJobsPanel');
+const loadToolFunctionsPanel = () => import('./ToolFunctionsPanel');
+const loadToolWorkflowsPanel = () => import('./ToolWorkflowsPanel');
 const loadToolVersionsPanel = () => import('./ToolVersionsPanel');
 const loadToolSettingsPanel = () => import('./ToolSettingsPanel');
 const loadLiveSplitSourceEditor = () => import('./workspace/LiveSplitSourceEditor');
@@ -37,6 +39,12 @@ const ToolNotificationsPanel = lazy(() =>
 );
 const ToolJobsPanel = lazy(() =>
   loadToolJobsPanel().then((m) => ({ default: m.ToolJobsPanel }))
+);
+const ToolFunctionsPanel = lazy(() =>
+  loadToolFunctionsPanel().then((m) => ({ default: m.ToolFunctionsPanel }))
+);
+const ToolWorkflowsPanel = lazy(() =>
+  loadToolWorkflowsPanel().then((m) => ({ default: m.ToolWorkflowsPanel }))
 );
 const ToolVersionsPanel = lazy(() =>
   loadToolVersionsPanel().then((m) => ({ default: m.ToolVersionsPanel }))
@@ -126,7 +134,10 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
       void loadToolFeedbackPanel();
     } else if (pillar === 'automation') {
       void loadAppAPIPanel();
+      void loadToolFunctionsPanel();
+      void loadToolWorkflowsPanel();
       void loadToolNotificationsPanel();
+      void loadToolJobsPanel();
     } else if (pillar === 'settings') {
       void loadToolSettingsPanel();
     }
@@ -315,33 +326,52 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
 
               {activePillar === 'automation' && (
                 <>
-                  <SpringTabs
-                    layoutId="sub-automation"
-                    size="sm"
-                    value={tab === 'notifications' || tab === 'jobs' ? tab : 'api'}
-                    onChange={(v) => setTab(v)}
-                    options={[
-                      {
-                        value: 'api',
-                        label: tool.api_action_count
-                          ? `AI 接口契约 (${tool.api_action_count} Actions)`
-                          : 'AI 接口契约 (MCP & OpenAPI)',
-                        icon: <Bot className="h-3.5 w-3.5" />,
-                      },
-                      {
-                        value: 'notifications',
-                        label: '消息推送与提醒',
-                        icon: <Bell className="h-3.5 w-3.5" />,
-                      },
-                      {
-                        value: 'jobs',
-                        label: '定时脚本',
-                        icon: <Terminal className="h-3.5 w-3.5" />,
-                      },
-                    ]}
-                  />
-                  <span className="t-sm hidden lg:inline truncate text-[var(--ink-muted)]">
-                    管理 AI 接口、消息推送与定时脚本
+                  <div className="no-scrollbar max-w-full overflow-x-auto">
+                    <SpringTabs
+                      layoutId="sub-automation"
+                      size="sm"
+                      value={
+                        tab === 'functions' ||
+                        tab === 'workflows' ||
+                        tab === 'notifications' ||
+                        tab === 'jobs'
+                          ? tab
+                          : 'api'
+                      }
+                      onChange={(v) => setTab(v)}
+                      options={[
+                        {
+                          value: 'api',
+                          label: tool.api_action_count
+                            ? `AI 接口契约 (${tool.api_action_count})`
+                            : 'AI 接口契约',
+                          icon: <Bot className="h-3.5 w-3.5" />,
+                        },
+                        {
+                          value: 'functions',
+                          label: '请求函数',
+                          icon: <Zap className="h-3.5 w-3.5" />,
+                        },
+                        {
+                          value: 'workflows',
+                          label: '轻工作流',
+                          icon: <Workflow className="h-3.5 w-3.5" />,
+                        },
+                        {
+                          value: 'notifications',
+                          label: '消息推送',
+                          icon: <Bell className="h-3.5 w-3.5" />,
+                        },
+                        {
+                          value: 'jobs',
+                          label: '定时脚本',
+                          icon: <Terminal className="h-3.5 w-3.5" />,
+                        },
+                      ]}
+                    />
+                  </div>
+                  <span className="t-sm hidden xl:inline truncate text-[var(--ink-muted)]">
+                    管理 AI 接口、请求函数、轻工作流、推送与定时脚本
                   </span>
                 </>
               )}
@@ -482,6 +512,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
             <AppAPIPanel
               slug={slug}
               toolName={tool.name}
+              onOpenFunctions={() => setTab('functions')}
               onOpenNotifications={() => setTab('notifications')}
               onSpecUpdated={(spec) =>
                 setTool((prev) =>
@@ -494,6 +525,31 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
                     : prev
                 )
               }
+            />
+          </Suspense>
+        </div>
+      )}
+
+      {tab === 'functions' && canManage && (
+        <div key="tab-functions" className="tb-animate-slide-up">
+          <Suspense fallback={<PanelSuspenseFallback label="正在加载请求函数..." />}>
+            <ToolFunctionsPanel
+              slug={slug}
+              tool={tool}
+              config={config}
+              onOpenConnections={onOpenConsoleConnections}
+            />
+          </Suspense>
+        </div>
+      )}
+
+      {tab === 'workflows' && canManage && (
+        <div key="tab-workflows" className="tb-animate-slide-up">
+          <Suspense fallback={<PanelSuspenseFallback label="正在加载轻工作流..." />}>
+            <ToolWorkflowsPanel
+              slug={slug}
+              tool={tool}
+              onOpenConnections={onOpenConsoleConnections}
             />
           </Suspense>
         </div>

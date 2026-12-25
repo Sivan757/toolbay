@@ -7,6 +7,7 @@ import { SpringTabs } from './motion';
 import { useAdminPanelViewController } from './admin/useAdminPanelViewController';
 import { formatBytes, formatDateTime, formatVersion } from './admin/useAdminPanelViewController';
 import { AdminInviteCodesSection } from './admin/AdminInviteCodesSection';
+import { AdminRuntimeTelemetrySection } from './admin/AdminRuntimeTelemetrySection';
 import { AdminWorkspacesUsersSection } from './admin/AdminWorkspacesUsersSection';
 
 export const AdminPanelView: React.FC = () => {
@@ -59,7 +60,7 @@ export const AdminPanelView: React.FC = () => {
               { value: 'oidc', label: '登录', icon: <KeyRound className="h-3.5 w-3.5" /> },
               {
                 value: 'connections',
-                label: '通知',
+                label: '连接与通知',
                 icon: <MessageSquare className="h-3.5 w-3.5" />,
               },
               {
@@ -194,6 +195,9 @@ export const AdminPanelView: React.FC = () => {
         )}
       </section>
 
+      {/* Section 0.5: Runtime Profile & Telemetry (Phase 2) */}
+      <AdminRuntimeTelemetrySection ctrl={ctrl} />
+
       {/* Section 1: Access & Default Quotas */}
       <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
@@ -278,18 +282,29 @@ export const AdminPanelView: React.FC = () => {
           </div>
 
           <div>
-            <label className="t-sm mb-1.5 block font-medium text-[var(--ink-primary)]">
-              定时脚本允许访问的内网域名
-            </label>
+            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+              <label className="t-sm block font-medium text-[var(--ink-primary)]">
+                平台内网主机允许池（Platform Private Host Allowlist Pool）
+              </label>
+              <span
+                className={`t-sm rounded-md px-2 py-0.5 font-medium ${
+                  (settings?.runtime_profile || 'strict') === 'intranet'
+                    ? 'bg-[var(--mint-soft)] text-[var(--ok)]'
+                    : 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                }`}
+              >
+                当前运行策略：{settings?.runtime_profile || 'strict'}
+              </span>
+            </div>
             <input
               type="text"
               value={jobsPrivateHosts}
               onChange={(e) => setJobsPrivateHosts(e.target.value)}
-              placeholder="例如：api.internal, sync.corp.local（逗号分隔）"
+              placeholder="例如：gitlab.internal, jira.corp.local, llm.internal（逗号分隔）"
               className="t-sm t-mono w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
             />
             <p className="t-sm mt-1 text-[var(--ink-muted)]">
-              公网域名由各任务自行配置；此处仅用于放行需要访问的内网地址，保存后立即生效。
+              此列表作为平台级可授权内网主机池；具体工作空间需在「空间与用户」中勾选授权子集后方可访问（云元数据 169.254.0.0/16 与本机回环永远硬封禁）。
             </p>
           </div>
 

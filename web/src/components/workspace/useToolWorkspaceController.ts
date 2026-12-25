@@ -18,6 +18,8 @@ export function tabToPillar(tab: WorkspaceTab): WorkspacePillar {
     case 'feedback':
       return 'insights';
     case 'api':
+    case 'functions':
+    case 'workflows':
     case 'notifications':
     case 'jobs':
       return 'automation';

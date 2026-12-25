@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 
 import { api } from '../../api';
-import type { AdminSettings, AdminUserProfile, APITokenItem, InviteCodeItem, SystemHealthStats, WorkspaceDTO } from '../../types';
+import type { AdminRuntimeStatsResponse, AdminSettings, AdminUserProfile, APITokenItem, InviteCodeItem, SystemHealthStats, WorkspaceDTO } from '../../types';
 import { useToast } from '../Toast';
 
 export function formatDateTime(value?: string): string {
@@ -52,6 +52,11 @@ export function useAdminPanelViewController() {
   const [runningGC, setRunningGC] = useState(false);
   const [downloadingBackup, setDownloadingBackup] = useState(false);
 
+  // Section 0.5: Runtime Telemetry (Phase 2)
+  const [runtimeStats, setRuntimeStats] = useState<AdminRuntimeStatsResponse | null>(null);
+  const [telemetryHours, setTelemetryHours] = useState(24);
+  const [refreshingTelemetry, setRefreshingTelemetry] = useState(false);
+
   // Section 1: Settings
   const [settings, setSettings] = useState<AdminSettings | null>(null);
   const [requireInvite, setRequireInvite] = useState(false);
@@ -98,19 +103,24 @@ export function useAdminPanelViewController() {
     setLoading(true);
     setError('');
     try {
-      const [settingsRes, invitesRes, usersRes, systemRes, wsRes, tokensRes] = await Promise.all([
+      const [settingsRes, invitesRes, usersRes, systemRes, wsRes, tokensRes, telemetryRes] = await Promise.all([
         api.getAdminSettings(),
         api.listAdminInvites(),
         api.listAdminUsers(),
         api.getAdminSystem().catch(() => null),
         api.listWorkspaces(true).catch(() => ({ items: [] as WorkspaceDTO[] })),
         api.listTokens(true).catch(() => ({ items: [] as APITokenItem[] })),
+        api.getAdminRuntimeStats(24).catch(() => null),
       ]);
       setSettings(settingsRes);
       setRequireInvite(settingsRes.require_invite);
       setDefaultMaxTools(String(settingsRes.default_max_tools));
       setDefaultMaxVersions(String(settingsRes.default_max_versions));
-      setJobsPrivateHosts((settingsRes.jobs_private_host_allowlist || []).join(', '));
+      const pool =
+        settingsRes.platform_private_host_allowlist ??
+        settingsRes.jobs_private_host_allowlist ??
+        [];
+      setJobsPrivateHosts(pool.join(', '));
       setInvites(invitesRes.items || []);
       const userItems = usersRes.items || [];
       setUsers(userItems);
@@ -118,6 +128,7 @@ export function useAdminPanelViewController() {
       setSystemStats(systemRes);
       setAllWorkspaces(wsRes.items || []);
       setAllTokens(tokensRes.items || []);
+      setRuntimeStats(telemetryRes);
     } catch (err) {
       setError(err instanceof Error ? err.message : '加载管理面板失败');
     } finally {
@@ -136,6 +147,34 @@ export function useAdminPanelViewController() {
       setRefreshingSystem(false);
     }
   }, [notify]);
+
+  const refreshRuntimeTelemetry = useCallback(
+    async (hours = telemetryHours) => {
+      setRefreshingTelemetry(true);
+      try {
+        const next = await api.getAdminRuntimeStats(hours);
+        setRuntimeStats(next);
+      } catch (err) {
+        notify(err instanceof Error ? err.message : '获取运行时遥测失败', 'error');
+      } finally {
+        setRefreshingTelemetry(false);
+      }
+    },
+    [telemetryHours, notify]
+  );
+
+  const handleUpdateWorkspacePrivateHosts = useCallback(
+    async (workspaceId: string, privateHosts: string[]) => {
+      const res = await api.updateWorkspacePrivateHosts(workspaceId, privateHosts);
+      setAllWorkspaces((prev) =>
+        prev.map((ws) =>
+          ws.id === workspaceId ? { ...ws, private_host_allowlist: res.private_hosts } : ws
+        )
+      );
+      return res;
+    },
+    []
+  );
 
   const handleRunGC = async () => {
     setRunningGC(true);
@@ -199,12 +238,17 @@ export function useAdminPanelViewController() {
         default_max_tools: Math.trunc(parsedMaxTools),
         default_max_versions: Math.trunc(parsedMaxVersions),
         jobs_private_host_allowlist: parsedPrivateHosts,
+        platform_private_host_allowlist: parsedPrivateHosts,
       });
       setSettings(updated);
       setRequireInvite(updated.require_invite);
       setDefaultMaxTools(String(updated.default_max_tools));
       setDefaultMaxVersions(String(updated.default_max_versions));
-      setJobsPrivateHosts((updated.jobs_private_host_allowlist || []).join(', '));
+      const updatedPool =
+        updated.platform_private_host_allowlist ??
+        updated.jobs_private_host_allowlist ??
+        [];
+      setJobsPrivateHosts(updatedPool.join(', '));
       // Refresh user effective limits after global default changes
       const usersRes = await api.listAdminUsers();
       const userItems = usersRes.items || [];
@@ -344,6 +388,12 @@ export function useAdminPanelViewController() {
     setSystemStats,
     refreshingSystem,
     setRefreshingSystem,
+    runtimeStats,
+    telemetryHours,
+    setTelemetryHours,
+    refreshingTelemetry,
+    refreshRuntimeTelemetry,
+    handleUpdateWorkspacePrivateHosts,
     gcConfirmOpen,
     setGcConfirmOpen,
     runningGC,

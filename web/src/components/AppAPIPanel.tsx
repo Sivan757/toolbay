@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, Bot, Check, CheckCircle2, Code2, Copy, FileJson, Play, Sparkles, Trash2, XCircle } from 'lucide-react';
+import { AlertTriangle, Bot, Check, CheckCircle2, Code2, Copy, FileJson, Globe, Layers, Play, Sparkles, Trash2, XCircle, Zap } from 'lucide-react';
 
 import { ConfirmDialog } from './ConfirmDialog';
 import { useAppAPIPanelController } from './app-api/useAppAPIPanelController';
@@ -8,7 +8,10 @@ import type { AppAPIPanelProps } from './app-api/appApiHelpers';
 
 export const AppAPIPanel: React.FC<AppAPIPanelProps> = (props) => {
   const ctrl = useAppAPIPanelController(props);
-  const { slug, toolName, copiedId, specLoading, savedSpec, rawSpec, setRawSpec, specSaving, specClearing, specSaveError, setSpecSaveError, confirmClearSpecOpen, setConfirmClearSpecOpen, selectedActionName, actionInputRaw, setActionInputRaw, invoking, invokeResult, mcpEndpoint, openApiUrl, actionsEndpoint, mcpClientSnippet, copyText, draftParse, runnerActions, selectedAction, handleSelectAction, handleLoadTemplate, handleSaveSpec, handleConfirmClearSpec, handleInvokeAction, hasUnsavedSpecChanges, savedActionCount } = ctrl;
+  const { slug, toolName, copiedId, specLoading, savedSpec, rawSpec, setRawSpec, specSaving, specClearing, specSaveError, setSpecSaveError, confirmClearSpecOpen, setConfirmClearSpecOpen, selectedActionName, actionInputRaw, setActionInputRaw, invoking, invokeResult, mcpEndpoint, openApiUrl, actionsEndpoint, mcpClientSnippet, copyText, draftParse, runnerActions, selectedAction, handleSelectAction, handleLoadTemplate, handleLoadScriptTemplate, handleSaveSpec, handleConfirmClearSpec, handleInvokeAction, hasUnsavedSpecChanges, savedActionCount } = ctrl;
+  const activeSpec = draftParse.spec || savedSpec;
+  const scriptActionCount = runnerActions.filter((a) => a.kind === 'script').length;
+  const mcpGateway = activeSpec?.mcp_gateway;
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
       <div className="border-b border-[var(--border-hairline)] pb-4">
@@ -130,7 +133,7 @@ export const AppAPIPanel: React.FC<AppAPIPanelProps> = (props) => {
               声明式接口契约 (toolbay.api.json)
             </h3>
             <p className="t-sm mt-1 text-[var(--ink-secondary)]">
-              通过声明 Action、默认参数、固定字段（fixed）和状态前置条件（expect），将底层表格收敛为安全可控的业务接口。
+              通过声明 CRUD Action 或 <span className="t-mono">kind: &quot;script&quot;</span> 可编程脚本 Action（绑定函数或内联逻辑），并支持 <span className="t-mono">mcp_gateway</span> 聚合远程 Streamable HTTP MCP。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -140,7 +143,15 @@ export const AppAPIPanel: React.FC<AppAPIPanelProps> = (props) => {
               className="t-sm inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]"
             >
               <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
-              载入任务看板示例模板
+              载入任务看板模板
+            </button>
+            <button
+              type="button"
+              onClick={handleLoadScriptTemplate}
+              className="t-sm inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]"
+            >
+              <Zap className="h-3.5 w-3.5 text-[var(--violet)]" />
+              载入脚本 / MCP 网关模板
             </button>
             <button
               type="button"
@@ -168,6 +179,83 @@ export const AppAPIPanel: React.FC<AppAPIPanelProps> = (props) => {
             </button>
           </div>
         </div>
+
+        {/* Actions Overview Badges (CRUD vs Script + MCP Gateway) */}
+        {(runnerActions.length > 0 || mcpGateway?.enabled) && (
+          <div className="mt-4 space-y-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
+            {runnerActions.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="t-sm mr-1 font-medium text-[var(--ink-secondary)]">
+                  已声明 Action（{runnerActions.length}，其中脚本 {scriptActionCount}）：
+                </span>
+                {runnerActions.map((act) => {
+                  const isScript = act.kind === 'script';
+                  const isSelected = act.name === selectedActionName;
+                  return (
+                    <button
+                      key={act.name}
+                      type="button"
+                      onClick={() => handleSelectAction(act.name)}
+                      className={`t-sm inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 transition-colors ${
+                        isSelected
+                          ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--ink-primary)]'
+                          : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]'
+                      }`}
+                    >
+                      <span
+                        className={`rounded px-1.5 py-0.2 font-mono font-medium ${
+                          isScript
+                            ? 'bg-[var(--violet-soft)] text-[var(--violet)]'
+                            : 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)]'
+                        }`}
+                      >
+                        {act.kind}
+                      </span>
+                      <span className="t-mono font-medium text-[var(--ink-primary)]">{act.name}</span>
+                      {isScript && (
+                        <span className="text-[var(--ink-muted)]">
+                          {act.function ? `→ fn:${act.function}` : '· 内联脚本'}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {mcpGateway?.enabled && (
+              <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-hairline)] pt-2.5">
+                <span className="t-sm inline-flex items-center gap-1 rounded-md bg-[var(--mint-soft)] px-2 py-0.5 font-medium text-[var(--ok)]">
+                  <Layers className="h-3.5 w-3.5" />
+                  MCP Gateway 聚合已启用
+                </span>
+                {mcpGateway.list_function && (
+                  <span className="t-sm t-mono rounded-md bg-[var(--bg-surface)] px-2 py-0.5 text-[var(--ink-secondary)]">
+                    list: {mcpGateway.list_function}
+                  </span>
+                )}
+                {mcpGateway.call_function && (
+                  <span className="t-sm t-mono rounded-md bg-[var(--bg-surface)] px-2 py-0.5 text-[var(--ink-secondary)]">
+                    call: {mcpGateway.call_function}
+                  </span>
+                )}
+                {(mcpGateway.upstreams || []).map((up) => (
+                  <span
+                    key={up.name}
+                    className={`t-sm t-mono rounded-md border px-2 py-0.5 ${
+                      up.enabled === false
+                        ? 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-muted)]'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    {up.name} → conn:{up.connection}
+                    {up.prefix ? ` (${up.prefix}*)` : ''}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="mt-4 grid grid-cols-1 gap-5 lg:grid-cols-[1.15fr_1fr]">
           {/* JSON Editor */}
@@ -219,9 +307,21 @@ export const AppAPIPanel: React.FC<AppAPIPanelProps> = (props) => {
                 在线接口调试器 (Action Runner)
               </span>
               {selectedAction && (
-                <span className="t-sm t-mono rounded-md bg-[var(--bg-surface)] px-2 py-0.5 text-[var(--ink-secondary)]">
+                <span
+                  className={`t-sm t-mono rounded-md px-2 py-0.5 font-medium ${
+                    selectedAction.kind === 'script'
+                      ? 'bg-[var(--violet-soft)] text-[var(--violet)]'
+                      : 'bg-[var(--bg-surface)] text-[var(--ink-secondary)]'
+                  }`}
+                >
                   {selectedAction.kind}
-                  {selectedAction.table ? ` · ${selectedAction.table}` : ''}
+                  {selectedAction.kind === 'script'
+                    ? selectedAction.function
+                      ? ` · fn:${selectedAction.function}`
+                      : ' · 内联脚本'
+                    : selectedAction.table
+                      ? ` · ${selectedAction.table}`
+                      : ''}
                 </span>
               )}
             </div>
@@ -257,6 +357,31 @@ export const AppAPIPanel: React.FC<AppAPIPanelProps> = (props) => {
                       <p className="t-sm text-[var(--ink-secondary)]">{selectedAction.description}</p>
                     )}
                     <div className="flex flex-wrap gap-1.5">
+                      {selectedAction.kind === 'script' && (
+                        <>
+                          <span className="t-sm inline-flex items-center gap-1 rounded bg-[var(--violet-soft)] px-2 py-0.5 font-medium text-[var(--violet)]">
+                            <Zap className="h-3.5 w-3.5" />
+                            {selectedAction.function
+                              ? `绑定函数：${selectedAction.function}`
+                              : '内联 Wasm/JS 脚本'}
+                          </span>
+                          <span
+                            className={`t-sm rounded px-2 py-0.5 font-medium ${
+                              selectedAction.read_only
+                                ? 'bg-[var(--mint-soft)] text-[var(--ok)]'
+                                : 'bg-[var(--amber-soft)] text-[var(--warn)]'
+                            }`}
+                          >
+                            {selectedAction.read_only ? '只读 (data:read)' : '可写 (data:write)'}
+                          </span>
+                          {selectedAction.allowed_hosts && selectedAction.allowed_hosts.length > 0 && (
+                            <span className="t-sm t-mono inline-flex items-center gap-1 rounded bg-[var(--bg-canvas)] px-2 py-0.5 text-[var(--ink-secondary)]">
+                              <Globe className="h-3.5 w-3.5 text-[var(--accent)]" />
+                              {selectedAction.allowed_hosts.join(', ')}
+                            </span>
+                          )}
+                        </>
+                      )}
                       {selectedAction.expect && Object.keys(selectedAction.expect).length > 0 && (
                         <span className="t-sm t-mono rounded bg-[var(--amber-soft)] px-2 py-0.5 text-[var(--warn)]">
                           expect: {JSON.stringify(selectedAction.expect)}
@@ -357,21 +482,34 @@ export const AppAPIPanel: React.FC<AppAPIPanelProps> = (props) => {
         </div>
       </section>
 
-      {props.onOpenNotifications && (
+      {(props.onOpenFunctions || props.onOpenNotifications) && (
         <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-6 py-4">
           <div>
-            <h3 className="t-heading">事件 Webhook 与定时消息推送</h3>
+            <h3 className="t-heading">请求函数与事件推送联动</h3>
             <p className="t-sm mt-0.5 text-[var(--ink-secondary)]">
-              支持共享通知通道、签名 Webhook 与飞书群卡片。
+              可先在「请求函数」中编写并调试业务逻辑，再通过 <span className="t-mono">kind: &quot;script&quot;</span> 暴露为 MCP / OpenAPI Action。
             </p>
           </div>
-          <button
-            type="button"
-            onClick={props.onOpenNotifications}
-            className="t-sm shrink-0 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2 font-medium text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-subtle)]"
-          >
-            前往消息推送与提醒
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {props.onOpenFunctions && (
+              <button
+                type="button"
+                onClick={props.onOpenFunctions}
+                className="t-sm shrink-0 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2 font-medium text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-subtle)]"
+              >
+                前往请求函数 (/_fn)
+              </button>
+            )}
+            {props.onOpenNotifications && (
+              <button
+                type="button"
+                onClick={props.onOpenNotifications}
+                className="t-sm shrink-0 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2 font-medium text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-subtle)]"
+              >
+                前往消息推送与提醒
+              </button>
+            )}
+          </div>
         </section>
       )}
 

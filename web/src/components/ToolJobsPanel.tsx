@@ -306,6 +306,19 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
             </p>
             {caps && (
               <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                {caps.runtime_profile && (
+                  <span
+                    className={`t-sm inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-medium ${
+                      caps.runtime_profile === 'intranet'
+                        ? 'bg-[var(--mint-soft)] text-[var(--ok)]'
+                        : 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                    }`}
+                  >
+                    {caps.runtime_profile === 'intranet'
+                      ? '内网策略 (intranet)'
+                      : '严格公网策略 (strict)'}
+                  </span>
+                )}
                 <span className="t-sm inline-flex items-center gap-1 rounded-full bg-[var(--bg-canvas)] px-2.5 py-0.5 text-[var(--ink-secondary)] border border-[var(--border-hairline)]">
                   <ShieldCheck className="h-3.5 w-3.5 text-[var(--ok)]" />
                   单次 ≤ {caps.max_memory_mb} MB · 并发 ≤ {caps.max_concurrent} · 间隔 ≥ {caps.min_interval_minutes} 分钟
@@ -357,7 +370,12 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
         {!loading && caps?.enabled && !canManage && (
           <div className="mt-4 flex items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-3 text-[var(--ink-secondary)] t-sm">
             <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--ink-muted)]" />
-            <span>当前为只读视图：仅平台管理员或工作区 owner / admin 可创建、修改或触发定时脚本。</span>
+            <span>
+              当前为只读视图：
+              {caps.runtime_profile === 'intranet'
+                ? '仅平台管理员或工作区 owner / admin / developer 可创建、修改或触发定时脚本。'
+                : '仅平台管理员或工作区 owner / admin 可创建、修改或触发定时脚本。'}
+            </span>
           </div>
         )}
 
@@ -662,9 +680,17 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
                   className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 font-mono text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
                 />
                 <p className="t-sm text-[var(--ink-muted)]">
-                  默认仅支持公网域名；如需访问内网地址，请在「管理后台 → 平台设置」中添加。
-                  {caps?.private_host_allowlist && caps.private_host_allowlist.length > 0 && (
-                    <span> 当前已放行：{caps.private_host_allowlist.join(', ')}</span>
+                  默认仅支持公网域名；如需访问内网地址，需在平台允许池添加并授权给当前工作空间。
+                  {((caps?.workspace_private_hosts && caps.workspace_private_hosts.length > 0) ||
+                    (caps?.private_host_allowlist && caps.private_host_allowlist.length > 0)) && (
+                    <span>
+                      {' '}
+                      当前已放行：
+                      {(caps.workspace_private_hosts && caps.workspace_private_hosts.length > 0
+                        ? caps.workspace_private_hosts
+                        : caps.private_host_allowlist || []
+                      ).join(', ')}
+                    </span>
                   )}
                 </p>
               </div>

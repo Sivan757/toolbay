@@ -1,15 +1,72 @@
-import React, { useMemo } from 'react';
-import { Building2, KeyRound, RefreshCw, ShieldCheck, Trash2, User, Users } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Building2, Globe, KeyRound, Loader2, RefreshCw, ShieldCheck, Trash2, User, Users, X } from 'lucide-react';
+import { api } from '../../api';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { ModalDialog } from '../ModalDialog';
+import type { WorkspaceDTO } from '../../types';
 import type { AdminPanelViewController } from './useAdminPanelViewController';
 import { formatDateTime } from './useAdminPanelViewController';
 
 export const AdminWorkspacesUsersSection: React.FC<{ ctrl: AdminPanelViewController }> = ({ ctrl }) => {
-  const { sectionTab, allWorkspaces, users, userDrafts, setUserDrafts, savingUserId, allTokens, revokeTokenTarget, setRevokeTokenTarget, revokingToken, handleRevokeAdminToken, loadAll, handleSaveUserQuota } = ctrl;
+  const { sectionTab, settings, notify, allWorkspaces, users, userDrafts, setUserDrafts, savingUserId, allTokens, revokeTokenTarget, setRevokeTokenTarget, revokingToken, handleRevokeAdminToken, loadAll, handleSaveUserQuota, handleUpdateWorkspacePrivateHosts } = ctrl;
   const workspaceMap = useMemo(
     () => new Map(allWorkspaces.map((ws) => [ws.id, ws])),
     [allWorkspaces]
   );
+  const platformPool = useMemo(
+    () =>
+      settings?.platform_private_host_allowlist ??
+      settings?.jobs_private_host_allowlist ??
+      [],
+    [settings]
+  );
+
+  const [grantTargetWs, setGrantTargetWs] = useState<WorkspaceDTO | null>(null);
+  const [selectedHosts, setSelectedHosts] = useState<string[]>([]);
+  const [modalPool, setModalPool] = useState<string[]>([]);
+  const [loadingGrants, setLoadingGrants] = useState(false);
+  const [savingGrants, setSavingGrants] = useState(false);
+
+  const openGrantModal = async (ws: WorkspaceDTO) => {
+    setGrantTargetWs(ws);
+    setSelectedHosts([...(ws.private_host_allowlist || [])]);
+    setModalPool(platformPool);
+    setLoadingGrants(true);
+    try {
+      const res = await api.getWorkspacePrivateHosts(ws.id);
+      setSelectedHosts(res.private_hosts || []);
+      if (Array.isArray(res.platform_pool)) {
+        setModalPool(res.platform_pool);
+      }
+    } catch {
+      // fallback to locally loaded workspace/settings state
+    } finally {
+      setLoadingGrants(false);
+    }
+  };
+
+  const toggleHost = (host: string) => {
+    setSelectedHosts((prev) =>
+      prev.includes(host) ? prev.filter((h) => h !== host) : [...prev, host]
+    );
+  };
+
+  const effectiveModalPool = modalPool.length > 0 ? modalPool : platformPool;
+
+  const handleSaveGrants = async () => {
+    if (!grantTargetWs) return;
+    setSavingGrants(true);
+    try {
+      const validSelection = selectedHosts.filter((h) => effectiveModalPool.includes(h));
+      await handleUpdateWorkspacePrivateHosts(grantTargetWs.id, validSelection);
+      notify(`已更新工作空间「${grantTargetWs.name}」的内网主机授权`, 'success');
+      setGrantTargetWs(null);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '保存内网主机授权失败', 'error');
+    } finally {
+      setSavingGrants(false);
+    }
+  };
   return (
     <>
       {sectionTab === 'workspaces_users' && (
@@ -74,6 +131,30 @@ export const AdminWorkspacesUsersSection: React.FC<{ ctrl: AdminPanelViewControl
                         {ws.description}
                       </p>
                     )}
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-2.5">
+                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                        <Globe className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+                        {(ws.private_host_allowlist || []).length > 0 ? (
+                          (ws.private_host_allowlist || []).map((host) => (
+                            <span
+                              key={host}
+                              className="t-sm t-mono rounded bg-[var(--bg-surface)] px-1.5 py-0.5 text-[var(--ink-primary)] border border-[var(--border-hairline)]"
+                            >
+                              {host}
+                            </span>
+                          ))
+                        ) : (
+                          <span className="t-sm text-[var(--ink-muted)]">未授权内网主机</span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void openGrantModal(ws)}
+                        className="t-sm shrink-0 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 font-medium text-[var(--accent)] hover:border-[var(--accent)]"
+                      >
+                        配置内网授权
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -328,6 +409,89 @@ export const AdminWorkspacesUsersSection: React.FC<{ ctrl: AdminPanelViewControl
         onCancel={() => setRevokeTokenTarget(null)}
         onConfirm={() => void handleRevokeAdminToken()}
       />
+
+      {/* Workspace Private Host Grants Modal */}
+      <ModalDialog
+        open={Boolean(grantTargetWs)}
+        onClose={() => setGrantTargetWs(null)}
+        lightDismiss={!savingGrants}
+        preventClose={savingGrants}
+        ariaLabelledBy="ws-private-hosts-title"
+        className="w-full max-w-lg"
+      >
+        <div className="space-y-4 p-5 sm:p-6">
+          <div className="flex items-start justify-between gap-3 border-b border-[var(--border-hairline)] pb-3">
+            <div className="min-w-0">
+              <h3 id="ws-private-hosts-title" className="t-heading truncate">
+                工作空间内网主机授权：{grantTargetWs?.name ?? ''}
+              </h3>
+              <p className="t-sm mt-1 text-[var(--ink-secondary)]">
+                生效列表 = 工作空间授权 ∩ 平台允许池（跨空间严格隔离）
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={savingGrants}
+              onClick={() => setGrantTargetWs(null)}
+              aria-label="关闭"
+              className="rounded-lg p-1 text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          {loadingGrants ? (
+            <div className="t-sm py-6 text-center text-[var(--ink-muted)]">正在读取当前授权状态...</div>
+          ) : effectiveModalPool.length === 0 ? (
+            <div className="t-sm rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)] p-4 text-[var(--ink-secondary)]">
+              平台内网主机允许池当前为空。请先前往「管理后台 → 运维 → 平台内网主机允许池」添加允许的内网域名。
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {effectiveModalPool.map((host) => {
+                const checked = selectedHosts.includes(host);
+                return (
+                  <label
+                    key={host}
+                    className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 transition-colors ${
+                      checked
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] hover:border-[var(--border-strong)]'
+                    }`}
+                  >
+                    <span className="t-sm t-mono break-all text-[var(--ink-primary)]">{host}</span>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleHost(host)}
+                    />
+                  </label>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2 border-t border-[var(--border-hairline)] pt-3">
+            <button
+              type="button"
+              disabled={savingGrants}
+              onClick={() => setGrantTargetWs(null)}
+              className="t-sm rounded-lg border border-[var(--border-hairline)] px-4 py-2 text-[var(--ink-secondary)]"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              disabled={savingGrants || loadingGrants || effectiveModalPool.length === 0}
+              onClick={() => void handleSaveGrants()}
+              className="t-sm inline-flex items-center gap-1.5 rounded-lg bg-[var(--ink-primary)] px-4 py-2 font-medium text-white hover:opacity-90 disabled:opacity-45"
+            >
+              {savingGrants && <Loader2 className="h-4 w-4 animate-spin" />}
+              保存授权
+            </button>
+          </div>
+        </div>
+      </ModalDialog>
         </>
       )}
     </>

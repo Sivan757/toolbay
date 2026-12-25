@@ -29,6 +29,8 @@ const VALID_WORKSPACE_TABS = new Set<StudioWorkspaceTab>([
   'feedback',
   'data',
   'api',
+  'functions',
+  'workflows',
   'notifications',
   'jobs',
   'versions',

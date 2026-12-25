@@ -82,7 +82,11 @@ export function useToolNotificationsPanelController({ slug, tool, config, onOpen
   );
 
   const usableConnections = useMemo(
-    () => connections.filter((c) => c.provider_type !== 'feishu_app_bot'),
+    () =>
+      connections.filter(
+        (c) =>
+          c.provider_type === 'feishu_webhook' || c.provider_type === 'generic_webhook'
+      ),
     [connections]
   );
 

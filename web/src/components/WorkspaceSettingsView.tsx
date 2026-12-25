@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Building2,
+  Globe,
   Loader2,
   RefreshCw,
   ShieldCheck,
@@ -11,7 +12,13 @@ import {
   Users,
 } from 'lucide-react';
 import { api } from '../api';
-import type { UserActor, WorkspaceDTO, WorkspaceMemberDTO, WorkspaceRole } from '../types';
+import type {
+  UserActor,
+  WorkspaceDTO,
+  WorkspaceMemberDTO,
+  WorkspacePrivateHostsResponse,
+  WorkspaceRole,
+} from '../types';
 import { ConfirmDialog } from './ConfirmDialog';
 import { useToast } from './Toast';
 import { WORKSPACE_ROLE_LABELS } from './WorkspaceSwitcher';
@@ -58,6 +65,13 @@ export const WorkspaceSettingsView: React.FC<WorkspaceSettingsViewProps> = ({
   const [deleteWsConfirm, setDeleteWsConfirm] = useState(false);
   const [deletingWs, setDeletingWs] = useState(false);
 
+  // Phase 2: Workspace Private Host Grants
+  const [privateHostsInfo, setPrivateHostsInfo] =
+    useState<WorkspacePrivateHostsResponse | null>(null);
+  const [privateHostDraft, setPrivateHostDraft] = useState<string[]>([]);
+  const [loadingPrivateHosts, setLoadingPrivateHosts] = useState(false);
+  const [savingPrivateHosts, setSavingPrivateHosts] = useState(false);
+
   useEffect(() => {
     setName(workspace?.name || '');
     setDescription(workspace?.description || '');
@@ -80,6 +94,49 @@ export const WorkspaceSettingsView: React.FC<WorkspaceSettingsViewProps> = ({
   useEffect(() => {
     void loadMembers();
   }, [loadMembers]);
+
+  const loadPrivateHosts = useCallback(async () => {
+    if (!workspace?.id) return;
+    setLoadingPrivateHosts(true);
+    try {
+      const res = await api.getWorkspacePrivateHosts(workspace.id);
+      setPrivateHostsInfo(res);
+      setPrivateHostDraft(res.private_hosts || []);
+    } catch {
+      setPrivateHostsInfo(null);
+    } finally {
+      setLoadingPrivateHosts(false);
+    }
+  }, [workspace?.id]);
+
+  useEffect(() => {
+    void loadPrivateHosts();
+  }, [loadPrivateHosts]);
+
+  const handleSavePrivateHosts = async () => {
+    if (!workspace || !privateHostsInfo?.can_manage) return;
+    setSavingPrivateHosts(true);
+    try {
+      const pool = privateHostsInfo.platform_pool || [];
+      const filtered = privateHostDraft.filter((h) => pool.includes(h));
+      const res = await api.updateWorkspacePrivateHosts(workspace.id, filtered);
+      setPrivateHostsInfo((prev) =>
+        prev
+          ? {
+              ...prev,
+              private_hosts: res.private_hosts,
+              effective_hosts: res.effective_hosts,
+            }
+          : prev
+      );
+      setPrivateHostDraft(res.private_hosts || []);
+      notify('工作空间内网主机授权已更新', 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '更新内网主机授权失败', 'error');
+    } finally {
+      setSavingPrivateHosts(false);
+    }
+  };
 
   const myRole = workspace?.my_role;
   const canEditWorkspace = Boolean(
@@ -490,6 +547,107 @@ export const WorkspaceSettingsView: React.FC<WorkspaceSettingsViewProps> = ({
                 </div>
               );
             })
+          )}
+        </div>
+      </section>
+
+      {/* Workspace Private Host Grants (Phase 2) */}
+      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
+          <div className="min-w-0">
+            <h2 className="t-heading flex items-center gap-2">
+              <Globe className="h-4 w-4 text-[var(--accent)]" />
+              <span>内网主机访问授权（Private Host Grants）</span>
+            </h2>
+            <p className="t-sm mt-1 text-[var(--ink-secondary)]">
+              本空间内的请求函数、定时脚本、工作流与受管连接仅可访问以下已授权的内网域名（需同时位于平台允许池内）
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={loadingPrivateHosts}
+            onClick={() => void loadPrivateHosts()}
+            className="t-sm inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 font-medium text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)] disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loadingPrivateHosts ? 'animate-spin' : ''}`} />
+            刷新
+          </button>
+        </div>
+
+        <div className="mt-4 space-y-3">
+          {loadingPrivateHosts && !privateHostsInfo ? (
+            <p className="t-sm text-[var(--ink-muted)]">正在加载内网授权信息...</p>
+          ) : !privateHostsInfo ? (
+            <p className="t-sm text-[var(--ink-muted)]">暂无法获取当前空间的内网授权配置。</p>
+          ) : privateHostsInfo.can_manage ? (
+            <>
+              {(!privateHostsInfo.platform_pool || privateHostsInfo.platform_pool.length === 0) ? (
+                <div className="t-sm rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)] px-4 py-3 text-[var(--ink-secondary)]">
+                  平台内网主机允许池当前为空。如需为本空间开放内网访问，请先在「管理后台 → 运维」添加允许池主机。
+                </div>
+              ) : (
+                <>
+                  <div className="flex flex-wrap gap-2">
+                    {privateHostsInfo.platform_pool.map((host) => {
+                      const checked = privateHostDraft.includes(host);
+                      return (
+                        <label
+                          key={host}
+                          className={`t-sm t-mono inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 transition-colors ${
+                            checked
+                              ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                              : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setPrivateHostDraft((prev) =>
+                                prev.includes(host)
+                                  ? prev.filter((h) => h !== host)
+                                  : [...prev, host]
+                              )
+                            }
+                          />
+                          <span>{host}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <span className="t-sm text-[var(--ink-muted)]">
+                      当前生效：{privateHostsInfo.effective_hosts.length > 0 ? privateHostsInfo.effective_hosts.join(', ') : '无（仅允许公网）'}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={savingPrivateHosts}
+                      onClick={() => void handleSavePrivateHosts()}
+                      className="t-sm inline-flex items-center gap-1.5 rounded-lg bg-[var(--ink-primary)] px-4 py-1.5 font-medium text-white hover:opacity-90 disabled:opacity-50"
+                    >
+                      {savingPrivateHosts && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                      保存内网授权
+                    </button>
+                  </div>
+                </>
+              )}
+            </>
+          ) : privateHostsInfo.effective_hosts.length === 0 ? (
+            <div className="t-sm rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-3 text-[var(--ink-secondary)]">
+              当前工作空间未授权访问内网主机（仅允许公网白名单域名）。如需申请访问内网系统，请联系平台管理员授权。
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              {privateHostsInfo.effective_hosts.map((host) => (
+                <span
+                  key={host}
+                  className="t-sm t-mono inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[var(--ink-primary)]"
+                >
+                  <Globe className="h-3.5 w-3.5 text-[var(--accent)]" />
+                  {host}
+                </span>
+              ))}
+            </div>
           )}
         </div>
       </section>
