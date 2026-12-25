@@ -13,13 +13,22 @@ import (
 
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/router"
+	"github.com/Sivan757/toolbay/internal/config"
 	"github.com/Sivan757/toolbay/internal/service"
 )
+
+func activeRuntimeProfile(cfg *config.Config) string {
+	if cfg == nil {
+		return config.RuntimeProfileStrict
+	}
+	return config.ParseRuntimeProfile(cfg.RuntimeProfile)
+}
 
 func registerManagementAdminRoutes(
 	adminGroup *router.RouterGroup[*core.RequestEvent],
 	svc *service.Service,
 	antiSpam *AntiSpam,
+	cfg *config.Config,
 ) {
 	adminGroup.GET("/settings", func(e *core.RequestEvent) error {
 		settings := svc.GetRuntimeSettings()
@@ -28,12 +37,14 @@ func registerManagementAdminRoutes(
 			privHosts = []string{}
 		}
 		return e.JSON(http.StatusOK, map[string]any{
-			"require_invite":              settings.RequireInvite,
-			"default_max_tools":           settings.DefaultMaxTools,
-			"default_max_versions":        settings.DefaultMaxVersions,
-			"jobs_private_host_allowlist": privHosts,
-			"turnstile_enabled":           antiSpam.TurnstileEnabled(),
-			"turnstile_site_key":          antiSpam.TurnstileSiteKey(),
+			"runtime_profile":                activeRuntimeProfile(cfg),
+			"require_invite":                 settings.RequireInvite,
+			"default_max_tools":              settings.DefaultMaxTools,
+			"default_max_versions":           settings.DefaultMaxVersions,
+			"jobs_private_host_allowlist":    privHosts,
+			"platform_private_host_allowlist": privHosts,
+			"turnstile_enabled":              antiSpam.TurnstileEnabled(),
+			"turnstile_site_key":             antiSpam.TurnstileSiteKey(),
 		})
 	})
 
@@ -51,12 +62,14 @@ func registerManagementAdminRoutes(
 			privHosts = []string{}
 		}
 		return e.JSON(http.StatusOK, map[string]any{
-			"require_invite":              settings.RequireInvite,
-			"default_max_tools":           settings.DefaultMaxTools,
-			"default_max_versions":        settings.DefaultMaxVersions,
-			"jobs_private_host_allowlist": privHosts,
-			"turnstile_enabled":           antiSpam.TurnstileEnabled(),
-			"turnstile_site_key":          antiSpam.TurnstileSiteKey(),
+			"runtime_profile":                activeRuntimeProfile(cfg),
+			"require_invite":                 settings.RequireInvite,
+			"default_max_tools":              settings.DefaultMaxTools,
+			"default_max_versions":           settings.DefaultMaxVersions,
+			"jobs_private_host_allowlist":    privHosts,
+			"platform_private_host_allowlist": privHosts,
+			"turnstile_enabled":              antiSpam.TurnstileEnabled(),
+			"turnstile_site_key":             antiSpam.TurnstileSiteKey(),
 		})
 	})
 
@@ -134,6 +147,36 @@ func registerManagementAdminRoutes(
 			return handleServiceError(e, err, "workspace not found")
 		}
 		return e.JSON(http.StatusOK, map[string]any{"workspace": ws})
+	})
+
+	adminGroup.PATCH("/workspaces/{id}/private-hosts", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		wsRef := e.Request.PathValue("id")
+		var body struct {
+			PrivateHosts []string `json:"private_hosts"`
+		}
+		if err := json.NewDecoder(io.LimitReader(e.Request.Body, 32*1024)).Decode(&body); err != nil {
+			return e.BadRequestError("invalid JSON payload", err)
+		}
+		dto, err := svc.SetWorkspacePrivateHosts(wsRef, body.PrivateHosts, actor)
+		if err != nil {
+			return handleServiceError(e, err, "workspace not found")
+		}
+		return e.JSON(http.StatusOK, dto)
+	})
+
+	adminGroup.GET("/runtime-stats", func(e *core.RequestEvent) error {
+		hours := 24
+		if raw := strings.TrimSpace(e.Request.URL.Query().Get("hours")); raw != "" {
+			if parsed, err := strconv.Atoi(raw); err == nil {
+				hours = parsed
+			}
+		}
+		stats, err := svc.GetAdminRuntimeStats(hours, activeRuntimeProfile(cfg))
+		if err != nil {
+			return e.InternalServerError("failed to collect runtime telemetry", err)
+		}
+		return e.JSON(http.StatusOK, stats)
 	})
 
 	adminGroup.GET("/system", func(e *core.RequestEvent) error {

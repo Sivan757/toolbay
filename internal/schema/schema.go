@@ -86,6 +86,12 @@ func EnsureSchema(app core.App, cfg *config.Config) error {
 	if err := EnsureJobsSchema(app); err != nil {
 		return err
 	}
+	if err := EnsureFunctionsSchema(app); err != nil {
+		return err
+	}
+	if err := EnsureWorkflowsSchema(app); err != nil {
+		return err
+	}
 	if _, err := RunMigrations(app, BuiltinSchemaMigrations()); err != nil {
 		return err
 	}
@@ -113,6 +119,18 @@ func EnsureSchema(app core.App, cfg *config.Config) error {
 		return err
 	}
 	if _, err := RunOnce(app, MigrationVersionVersionPublisher, "20261221_v2_version_publisher_attribution", MigrateVersionPublisherFields); err != nil {
+		return err
+	}
+	if _, err := RunOnce(app, MigrationVersionFunctions, "20261225_v2_functions_runtime", EnsureFunctionsSchema); err != nil {
+		return err
+	}
+	if _, err := RunOnce(app, MigrationVersionWorkspacePrivateHosts, "20261225_v2_workspace_private_hosts", MigrateWorkspacePrivateHosts); err != nil {
+		return err
+	}
+	if _, err := RunOnce(app, MigrationVersionExtendedConnections, "20261225_v2_extended_connection_types", MigrateExtendedConnections); err != nil {
+		return err
+	}
+	if _, err := RunOnce(app, MigrationVersionDurableWorkflows, "20261225_v2_durable_workflows", EnsureWorkflowsSchema); err != nil {
 		return err
 	}
 	if cfg.AuthPBURL == "" {

@@ -45,6 +45,7 @@ func ensureWorkspacesCollection(app core.App) error {
 		&core.NumberField{Name: "max_tools", OnlyInt: true},
 		&core.NumberField{Name: "max_versions", OnlyInt: true},
 		&core.NumberField{Name: "max_blob_bytes", OnlyInt: true},
+		&core.JSONField{Name: "private_host_allowlist", MaxSize: 8192},
 		&core.AutodateField{Name: "created", OnCreate: true},
 		&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
 	)

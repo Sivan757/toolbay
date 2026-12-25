@@ -20,15 +20,18 @@ import (
 	"github.com/Sivan757/toolbay/internal/cas"
 	"github.com/Sivan757/toolbay/internal/config"
 	"github.com/Sivan757/toolbay/internal/events"
+	"github.com/Sivan757/toolbay/internal/functions"
 	"github.com/Sivan757/toolbay/internal/jobs"
 	"github.com/Sivan757/toolbay/internal/mcp"
 	"github.com/Sivan757/toolbay/internal/notify"
+	"github.com/Sivan757/toolbay/internal/sandboxjs"
 	"github.com/Sivan757/toolbay/internal/schema"
 	"github.com/Sivan757/toolbay/internal/seed"
 	"github.com/Sivan757/toolbay/internal/service"
 	"github.com/Sivan757/toolbay/internal/token"
 	"github.com/Sivan757/toolbay/internal/urlresolver"
 	"github.com/Sivan757/toolbay/internal/webui"
+	"github.com/Sivan757/toolbay/internal/workflows"
 )
 
 func main() {
@@ -67,6 +70,8 @@ func main() {
 		sandboxSrv *http.Server
 		notifySvc  *notify.Service
 		jobsSvc    *jobs.Service
+		fnSvc      *functions.Service
+		wfSvc      *workflows.Service
 	)
 
 	app.OnBootstrap().BindFunc(func(e *core.BootstrapEvent) error {
@@ -91,40 +96,95 @@ func main() {
 	})
 
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
+		// Prewarm shared QuickJS Wasm compilation cache asynchronously to eliminate first-request latency spike.
+		go func() {
+			prewarmCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			if err := sandboxjs.Prewarm(prewarmCtx); err != nil {
+				log.Printf("ToolBay sandboxjs prewarm warning: %v", err)
+			}
+		}()
+
+		sharedSandboxEngine := sandboxjs.NewEngine()
 		notifySvc = notify.NewService(app, notify.ServiceOptions{
 			Secret:               cfg.Secret,
 			AllowPrivateWebhooks: cfg.AllowPrivateWebhooks,
 			TickInterval:         notify.ClampTickSeconds(cfg.NotifyTickSeconds),
 			Access:               svc,
-			ToolURLBuilder:       urlResolver.ToolURL,
+			PrivateHostProvider: func(scope, workspaceID string) []string {
+				if scope == "platform" {
+					return svc.GetJobsPrivateHostAllowlist()
+				}
+				return svc.ResolveEffectivePrivateHosts(workspaceID)
+			},
+			ToolURLBuilder: urlResolver.ToolURL,
 		})
 		jobsSvc = jobs.NewService(app, jobs.ServiceOptions{
-			Secret:               cfg.Secret,
-			Enabled:              cfg.JobsEnabled,
-			MinIntervalMinutes:   cfg.JobsMinIntervalMinutes,
-			MaxConcurrent:        cfg.JobsMaxConcurrent,
-			MaxMemoryMB:          cfg.JobsMaxMemoryMB,
-			MaxTimeoutSeconds:    cfg.JobsMaxTimeoutSeconds,
-			MaxPerTool:           cfg.JobsMaxPerTool,
-			TickInterval:                 time.Duration(cfg.JobsTickSeconds) * time.Second,
-			PrivateHostAllowlistProvider: svc.GetJobsPrivateHostAllowlist,
-			Access:                       svc,
-			Data:                 svc,
-			EventEmitter:         svc.PublishDomainEvent,
+			Secret:                                cfg.Secret,
+			Enabled:                               cfg.JobsEnabled,
+			RuntimeProfile:                        cfg.RuntimeProfile,
+			MinIntervalMinutes:                    cfg.JobsMinIntervalMinutes,
+			MaxConcurrent:                         cfg.JobsMaxConcurrent,
+			MaxMemoryMB:                           cfg.JobsMaxMemoryMB,
+			MaxTimeoutSeconds:                     cfg.JobsMaxTimeoutSeconds,
+			MaxPerTool:                            cfg.JobsMaxPerTool,
+			TickInterval:                          time.Duration(cfg.JobsTickSeconds) * time.Second,
+			PrivateHostAllowlistProvider:          svc.GetJobsPrivateHostAllowlist,
+			WorkspacePrivateHostAllowlistProvider: svc.ResolveEffectivePrivateHosts,
+			Engine:                                sharedSandboxEngine,
+			Access:                                svc,
+			Data:                                  svc,
+			EventEmitter:                          svc.PublishDomainEvent,
 		})
+		fnSvc = functions.NewService(app, functions.ServiceOptions{
+			Secret:                   cfg.Secret,
+			Enabled:                  cfg.FnEnabled,
+			RuntimeProfile:           cfg.RuntimeProfile,
+			MaxConcurrent:            cfg.FnMaxConcurrent,
+			MaxMemoryMB:              cfg.FnMaxMemoryMB,
+			MaxTimeoutSeconds:        cfg.FnMaxTimeoutSeconds,
+			MaxPerTool:               cfg.FnMaxPerTool,
+			StreamIdleTimeoutSeconds: cfg.StreamIdleTimeoutSeconds,
+			StreamMaxDurationSeconds: cfg.StreamMaxDurationSeconds,
+			Access:                   svc,
+			Data:                     svc,
+			Connections:              notifySvc,
+			EventEmitter:             svc.PublishDomainEvent,
+		})
+		wfSvc = workflows.NewService(app, workflows.ServiceOptions{
+			Secret:            cfg.Secret,
+			Enabled:           cfg.WorkflowEnabled,
+			RuntimeProfile:    cfg.RuntimeProfile,
+			MaxPerTool:        cfg.WorkflowMaxPerTool,
+			MaxConcurrent:     cfg.WorkflowMaxConcurrent,
+			MaxTimeoutSeconds: cfg.FnMaxTimeoutSeconds,
+			MaxMemoryMB:       cfg.FnMaxMemoryMB,
+			Access:            svc,
+			Data:              svc,
+			Connections:       notifySvc,
+			EventEmitter:      svc.PublishDomainEvent,
+		})
+		svc.SetScriptActionExecutor(fnSvc.ExecuteScriptAction)
 		svc.EventBus().Subscribe(func(ev events.Event) {
 			notifySvc.EmitEvent(ev.ToolID, ev.ToolSlug, ev.Name, ev.Data)
 		})
 		svc.SetToolDeleteHook(func(toolID string) {
 			notifySvc.DeleteToolNotifications(toolID)
 			jobsSvc.DeleteToolJobs(toolID)
+			fnSvc.DeleteToolFunctions(toolID)
+			wfSvc.DeleteToolWorkflows(toolID)
 		})
 
 		api.RegisterManagementRoutes(se.Router, svc, authProvider, signer, cfg)
 		api.RegisterNotificationRoutes(se.Router, notifySvc, authProvider, svc)
 		api.RegisterJobsRoutes(se.Router, jobsSvc, authProvider, svc)
+		api.RegisterFunctionsRoutes(se.Router, fnSvc, authProvider, svc)
+		api.RegisterWorkflowsRoutes(se.Router, wfSvc, authProvider, svc)
 		api.RegisterStudioSEORoutes(se.Router, svc, cfg)
-		mcp.RegisterMCPRoutes(se.Router, svc, authProvider, cfg)
+		mcp.RegisterMCPRoutesWithOptions(se.Router, svc, authProvider, cfg, mcp.RouteOptions{
+			NotifyService:         notifySvc,
+			GatewayFunctionRunner: fnSvc.ExecuteGatewayFunction,
+		})
 
 		// Serve embedded ToolBay Studio SPA without shadowing PocketBase /_/ or API/MCP routes.
 		staticHandler := apis.Static(webui.DistFS(), true)
@@ -191,10 +251,12 @@ func main() {
 			wildcardArg = cfg.SandboxWildcardScheme + "://" + wildcardArg
 		}
 		sandboxSrv = api.NewSandboxServerWithOptions(sandboxAddr, svc, signer, api.SandboxOptions{
-			WildcardDomain: wildcardArg,
-			StudioURL:      cfg.StudioURL,
-			CustomDomains:  cfg.CustomDomains,
-			GitHubToken:    cfg.GitHubToken,
+			WildcardDomain:   wildcardArg,
+			StudioURL:        cfg.StudioURL,
+			CustomDomains:    cfg.CustomDomains,
+			GitHubToken:      cfg.GitHubToken,
+			AuthProvider:     authProvider,
+			FunctionsService: fnSvc,
 		})
 		go func() {
 			log.Printf("ToolBay Sandbox listening on http://%s", sandboxAddr)
@@ -210,11 +272,23 @@ func main() {
 		if jobsSvc != nil {
 			jobsSvc.Start(context.Background())
 		}
+		if fnSvc != nil {
+			fnSvc.Start(context.Background())
+		}
+		if wfSvc != nil {
+			wfSvc.Start(context.Background())
+		}
 
 		return se.Next()
 	})
 
 	app.OnTerminate().BindFunc(func(te *core.TerminateEvent) error {
+		if wfSvc != nil {
+			wfSvc.Stop()
+		}
+		if fnSvc != nil {
+			fnSvc.Stop()
+		}
 		if jobsSvc != nil {
 			jobsSvc.Stop()
 		}

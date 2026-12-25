@@ -76,6 +76,7 @@ type ServiceOptions struct {
 	AllowPrivateWebhooks bool
 	TickInterval         time.Duration
 	Access               AccessChecker
+	PrivateHostProvider  func(scope, workspaceID string) []string
 	ToolURLBuilder       func(slug string) string
 	HTTPClient           *http.Client
 	RetryBackoffs        []time.Duration
@@ -242,12 +243,13 @@ type deliveryJob struct {
 // Service manages reusable notification channels, cron/event notification rules,
 // background delivery workers, and delivery audit logs.
 type Service struct {
-	app            core.App
-	box            *secretbox.Box
-	allowPrivate   bool
-	tickInterval   time.Duration
-	access         AccessChecker
-	toolURLBuilder func(slug string) string
+	app                 core.App
+	box                 *secretbox.Box
+	allowPrivate        bool
+	tickInterval        time.Duration
+	access              AccessChecker
+	privateHostProvider func(scope, workspaceID string) []string
+	toolURLBuilder      func(slug string) string
 	httpClient     *http.Client
 	retryBackoffs  []time.Duration
 
@@ -285,16 +287,17 @@ func NewService(app core.App, opts ServiceOptions) *Service {
 	}
 	box, _ := secretbox.New(opts.Secret)
 	return &Service{
-		app:            app,
-		box:            box,
-		allowPrivate:   opts.AllowPrivateWebhooks,
-		tickInterval:   tick,
-		access:         opts.Access,
-		toolURLBuilder: opts.ToolURLBuilder,
-		httpClient:     opts.HTTPClient,
-		retryBackoffs:  backoffs,
-		queue:          make(chan deliveryJob, notifyQueueCapacity),
-		clockFunc:      func() time.Time { return time.Now().UTC() },
+		app:                 app,
+		box:                 box,
+		allowPrivate:        opts.AllowPrivateWebhooks,
+		tickInterval:        tick,
+		access:              opts.Access,
+		privateHostProvider: opts.PrivateHostProvider,
+		toolURLBuilder:      opts.ToolURLBuilder,
+		httpClient:          opts.HTTPClient,
+		retryBackoffs:       backoffs,
+		queue:               make(chan deliveryJob, notifyQueueCapacity),
+		clockFunc:           func() time.Time { return time.Now().UTC() },
 	}
 }
 
@@ -508,7 +511,15 @@ func (s *Service) CreateConnection(in CreateConnectionInput, actor *auth.Actor) 
 	if err != nil {
 		return nil, err
 	}
-	normalizedCfg, preview, err := adapter.ValidateAndNormalize(in.Config, nil, s.allowPrivate)
+	var (
+		normalizedCfg map[string]any
+		preview       map[string]any
+	)
+	if aware, ok := adapter.(privateHostAwareAdapter); ok {
+		normalizedCfg, preview, err = aware.ValidateWithPrivateHosts(in.Config, nil, s.allowPrivate, s.allowedPrivateHostsForScope(scope, workspaceID))
+	} else {
+		normalizedCfg, preview, err = adapter.ValidateAndNormalize(in.Config, nil, s.allowPrivate)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -587,7 +598,15 @@ func (s *Service) UpdateConnection(id string, in UpdateConnectionInput, actor *a
 		if decErr := s.box.DecryptJSON(rec.GetString("config_enc"), &existingCfg); decErr != nil {
 			return nil, fmt.Errorf("decrypt existing config: %w", decErr)
 		}
-		normalizedCfg, preview, err := adapter.ValidateAndNormalize(in.Config, existingCfg, s.allowPrivate)
+		var (
+			normalizedCfg map[string]any
+			preview       map[string]any
+		)
+		if aware, ok := adapter.(privateHostAwareAdapter); ok {
+			normalizedCfg, preview, err = aware.ValidateWithPrivateHosts(in.Config, existingCfg, s.allowPrivate, s.allowedPrivateHostsForScope(rec.GetString("scope"), rec.GetString("workspace_id")))
+		} else {
+			normalizedCfg, preview, err = adapter.ValidateAndNormalize(in.Config, existingCfg, s.allowPrivate)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -673,7 +692,8 @@ func (s *Service) TestConnection(id string, actor *auth.Actor) (*NotifyDeliveryD
 	defer cancel()
 
 	started := time.Now()
-	res := adapter.Send(ctx, s.outboundHTTPClient(), cfg, msg)
+	client := s.outboundHTTPClientForConnection(rec)
+	res := adapter.Send(ctx, client, cfg, msg)
 	durationMs := time.Since(started).Milliseconds()
 
 	status := "failed"
@@ -783,6 +803,9 @@ func (s *Service) CreateRule(slug string, in CreateRuleInput, actor *auth.Actor)
 	}
 	if !s.canReadOrBindConnection(actor, connRec, toolRec.GetString("workspace_id")) {
 		return nil, fmt.Errorf("%w: you do not have permission to bind connection %q", ErrForbidden, connRec.Id)
+	}
+	if !IsNotificationProvider(connRec.GetString("provider_type")) {
+		return nil, fmt.Errorf("%w: connection type %q cannot be used as a notification channel", ErrValidation, connRec.GetString("provider_type"))
 	}
 
 	enabled := true
@@ -918,6 +941,9 @@ func (s *Service) UpdateRule(slug, ruleID string, in UpdateRuleInput, actor *aut
 	}
 	if in.ConnectionID != nil && !s.canReadOrBindConnection(actor, connRec, toolRec.GetString("workspace_id")) {
 		return nil, fmt.Errorf("%w: you do not have permission to bind connection %q", ErrForbidden, connRec.Id)
+	}
+	if !IsNotificationProvider(connRec.GetString("provider_type")) {
+		return nil, fmt.Errorf("%w: connection type %q cannot be used as a notification channel", ErrValidation, connRec.GetString("provider_type"))
 	}
 
 	enabled := curDTO.Enabled

@@ -140,7 +140,7 @@ func registerManagementAppAPIRoutes(
 		if err != nil {
 			return handleServiceError(e, err, "action not found")
 		}
-		if service.IsReadOnlyActionKind(actionSpec.Kind) {
+		if service.IsReadOnlyAction(*actionSpec) {
 			if actor == nil || !actor.HasScope("data:read") {
 				return e.ForbiddenError("当前 API Token 缺少 data:read 权限", nil)
 			}
@@ -153,7 +153,7 @@ func registerManagementAppAPIRoutes(
 		if err != nil {
 			return e.BadRequestError(err.Error(), err)
 		}
-		res, err := svc.ExecuteAppAction(normSlug, actionName, input, actorLabel(actor))
+		res, err := svc.ExecuteAppActionWithContext(e.Request.Context(), normSlug, actionName, input, actor, actorLabel(actor))
 		if err != nil {
 			return handleServiceError(e, err, "action or target record not found")
 		}

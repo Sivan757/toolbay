@@ -41,6 +41,18 @@ const (
 
 	// MigrationVersionVersionPublisher adds published_by_id, published_by_name, and published_via to tb_versions.
 	MigrationVersionVersionPublisher = 15
+
+	// MigrationVersionFunctions creates tb_functions and tb_function_logs for request-triggered sandbox functions.
+	MigrationVersionFunctions = 17
+
+	// MigrationVersionWorkspacePrivateHosts adds per-workspace private_host_allowlist grants on tb_workspaces.
+	MigrationVersionWorkspacePrivateHosts = 18
+
+	// MigrationVersionExtendedConnections extends tb_connections.provider_type with upstream_mcp, llm_provider, and external_http.
+	MigrationVersionExtendedConnections = 19
+
+	// MigrationVersionDurableWorkflows creates tb_workflows, tb_workflow_runs, and tb_workflow_steps for durable workflows.
+	MigrationVersionDurableWorkflows = 20
 )
 
 // Migration defines a versioned, idempotent schema or data migration step.
@@ -1013,6 +1025,49 @@ func MigrateVersionPublisherFields(app core.App) error {
 	}
 	if existing.Fields.GetByName("published_via") == nil {
 		existing.Fields.Add(&core.TextField{Name: "published_via", Max: 120})
+		changed = true
+	}
+	if changed {
+		return app.Save(existing)
+	}
+	return nil
+}
+
+// MigrateWorkspacePrivateHosts idempotently adds private_host_allowlist to tb_workspaces.
+func MigrateWorkspacePrivateHosts(app core.App) error {
+	existing, err := app.FindCollectionByNameOrId(ColWorkspaces)
+	if err != nil {
+		return nil
+	}
+	if existing.Fields.GetByName("private_host_allowlist") != nil {
+		return nil
+	}
+	existing.Fields.Add(&core.JSONField{Name: "private_host_allowlist", MaxSize: 8192})
+	return app.Save(existing)
+}
+
+// MigrateExtendedConnections idempotently extends tb_connections.provider_type with upstream_mcp, llm_provider, and external_http.
+func MigrateExtendedConnections(app core.App) error {
+	existing, err := app.FindCollectionByNameOrId(ColConnections)
+	if err != nil {
+		return nil
+	}
+	changed := false
+	if f, ok := existing.Fields.GetByName("provider_type").(*core.SelectField); ok && f != nil {
+		want := []string{"feishu_webhook", "generic_webhook", "feishu_app_bot", "upstream_mcp", "llm_provider", "external_http"}
+		have := make(map[string]struct{}, len(f.Values))
+		for _, v := range f.Values {
+			have[v] = struct{}{}
+		}
+		for _, v := range want {
+			if _, ok := have[v]; !ok {
+				f.Values = append(f.Values, v)
+				changed = true
+			}
+		}
+	}
+	if tf, ok := existing.Fields.GetByName("config_enc").(*core.TextField); ok && tf != nil && tf.Max < 16384 {
+		tf.Max = 16384
 		changed = true
 	}
 	if changed {

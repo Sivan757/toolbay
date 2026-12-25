@@ -165,4 +165,38 @@ func registerManagementWorkspaceRoutes(
 		}
 		return e.JSON(http.StatusOK, map[string]bool{"deleted": true})
 	})
+
+	authGroup.GET("/workspaces/{idOrSlug}/private-hosts", func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || (!actor.HasScope("read") && !actor.HasScope("data:read") && !actor.HasScope("deploy")) {
+			return e.ForbiddenError("当前 API Token 缺少读取权限", nil)
+		}
+		idOrSlug := e.Request.PathValue("idOrSlug")
+		dto, err := svc.GetWorkspacePrivateHosts(idOrSlug, actor)
+		if err != nil {
+			return handleServiceError(e, err, "workspace not found")
+		}
+		return e.JSON(http.StatusOK, dto)
+	})
+
+	setWorkspacePrivateHostsHandler := func(e *core.RequestEvent) error {
+		actor := ActorFromEvent(e)
+		if actor == nil || !actor.IsAdmin || actor.IsScopedToken() || actor.WorkspaceID != "" {
+			return e.ForbiddenError("仅平台管理员可分配工作空间内网主机白名单", nil)
+		}
+		idOrSlug := e.Request.PathValue("idOrSlug")
+		var body struct {
+			PrivateHosts []string `json:"private_hosts"`
+		}
+		if err := json.NewDecoder(io.LimitReader(e.Request.Body, 32*1024)).Decode(&body); err != nil {
+			return e.BadRequestError("invalid JSON payload", err)
+		}
+		dto, err := svc.SetWorkspacePrivateHosts(idOrSlug, body.PrivateHosts, actor)
+		if err != nil {
+			return handleServiceError(e, err, "workspace not found")
+		}
+		return e.JSON(http.StatusOK, dto)
+	}
+	authGroup.PUT("/workspaces/{idOrSlug}/private-hosts", setWorkspacePrivateHostsHandler)
+	authGroup.PATCH("/workspaces/{idOrSlug}/private-hosts", setWorkspacePrivateHostsHandler)
 }

@@ -136,13 +136,14 @@ type OpsWebhookService struct {
 
 // Service composes ToolBay's five orthogonal domain sub-services behind a unified facade.
 type Service struct {
-	app            core.App
-	cas            *cas.Store
-	eventBus       *events.Bus
-	hookMu         sync.RWMutex
-	eventHookUnsub func()
-	toolDeleteHook func(toolID string)
-	urlResolver    urlresolver.Resolver
+	app                  core.App
+	cas                  *cas.Store
+	eventBus             *events.Bus
+	hookMu               sync.RWMutex
+	eventHookUnsub       func()
+	toolDeleteHook       func(toolID string)
+	scriptActionExecutor ScriptActionExecutor
+	urlResolver          urlresolver.Resolver
 
 	*CatalogService
 	*RuntimeDataService
@@ -299,6 +300,27 @@ func (s *Service) SetEventHook(fn func(toolID, slug, event string, data map[stri
 		})
 	}
 	s.hookMu.Unlock()
+}
+
+// SetScriptActionExecutor registers the runtime handler for `kind: "script"` declarative App API actions.
+func (s *Service) SetScriptActionExecutor(fn ScriptActionExecutor) {
+	if s == nil {
+		return
+	}
+	s.hookMu.Lock()
+	s.scriptActionExecutor = fn
+	s.hookMu.Unlock()
+}
+
+// ScriptActionExecutor returns the registered script action executor, if any.
+func (s *Service) ScriptActionExecutor() ScriptActionExecutor {
+	if s == nil {
+		return nil
+	}
+	s.hookMu.RLock()
+	fn := s.scriptActionExecutor
+	s.hookMu.RUnlock()
+	return fn
 }
 
 // SetToolDeleteHook registers an optional callback invoked when a tool is deleted.

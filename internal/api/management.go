@@ -159,7 +159,7 @@ func RegisterManagementRoutes(
 	registerManagementToolRoutes(authGroup, v2ToolsGroup, svc, signer, limiter)
 	registerManagementDataRoutes(authGroup, v2AppsGroup, svc, cfg)
 	registerManagementAppAPIRoutes(authGroup, v2AppsGroup, svc)
-	registerManagementAdminRoutes(adminGroup, svc, antiSpam)
+	registerManagementAdminRoutes(adminGroup, svc, antiSpam, cfg)
 }
 
 // RequireActor authenticates either a `tb_...` API token or a remote/local PocketBase JWT.
@@ -309,6 +309,7 @@ func buildPublicConfigMap(cfg *config.Config, svc *service.Service) map[string]a
 		"sandbox_wildcard_scheme": sandboxWildcardScheme,
 		"custom_domains":          customDomains,
 		"version":                 config.AppVersion,
+		"runtime_profile":         activeRuntimeProfile(cfg),
 		"auth_mode":               authMode,
 		"registration_enabled":    passwordLoginEnabled,
 		"password_login_enabled":  passwordLoginEnabled,

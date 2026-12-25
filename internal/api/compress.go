@@ -350,6 +350,7 @@ func GzipMiddleware(next http.Handler) http.Handler {
 			!acceptsEncoding(r, "gzip") ||
 			strings.HasPrefix(r.URL.Path, "/downloads/") ||
 			strings.HasPrefix(r.URL.Path, "/_blobs/") ||
+			strings.HasPrefix(r.URL.Path, "/_fn/") ||
 			strings.EqualFold(r.Header.Get("Upgrade"), "websocket") ||
 			strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/event-stream") {
 			next.ServeHTTP(w, r)

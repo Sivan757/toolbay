@@ -332,6 +332,7 @@ func injectSDKContext(html []byte, selfOrigin, studioURL, canonicalURL string, t
 		"apiBase":    selfOrigin + "/api/v2/apps/" + slug,
 		"blobsBase":  selfOrigin + "/_blobs/" + slug,
 		"proxyBase":  selfOrigin + "/_proxy/" + slug,
+		"fnBase":     selfOrigin + "/_fn/" + slug,
 		"proxyAllow": proxyAllow,
 		"token":      tok,
 		"pwa": map[string]any{

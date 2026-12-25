@@ -87,6 +87,9 @@ var defaultAdapters = map[string]ChannelAdapter{
 	ProviderTypeFeishuWebhook:  &FeishuWebhookAdapter{},
 	ProviderTypeGenericWebhook: &GenericWebhookAdapter{},
 	ProviderTypeFeishuAppBot:   &FeishuAppBotAdapter{},
+	ProviderTypeUpstreamMCP:    &UpstreamMCPAdapter{},
+	ProviderTypeLLMProvider:    &LLMProviderAdapter{},
+	ProviderTypeExternalHTTP:   &ExternalHTTPAdapter{},
 }
 
 // GetAdapter resolves the ChannelAdapter registered for providerType.

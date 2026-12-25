@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -10,6 +11,8 @@ import (
 	"strings"
 
 	"github.com/pocketbase/dbx"
+	"github.com/pocketbase/pocketbase/core"
+	"github.com/Sivan757/toolbay/internal/auth"
 	"github.com/Sivan757/toolbay/internal/cas"
 	"github.com/Sivan757/toolbay/internal/schema"
 )
@@ -28,6 +31,7 @@ var (
 		"delete_row": {},
 		"get_kv":     {},
 		"set_kv":     {},
+		"script":     {},
 	}
 	validParamTypes = map[string]struct{}{
 		"string":  {},
@@ -49,7 +53,7 @@ type AppActionParam struct {
 	Default     any    `json:"default,omitempty"`
 }
 
-// AppActionSpec defines one declarative semantic action backed by ToolBay tables or KV.
+// AppActionSpec defines one declarative semantic action backed by ToolBay tables, KV, or sandbox scripts.
 type AppActionSpec struct {
 	Name                 string           `json:"name"`
 	Title                string           `json:"title,omitempty"`
@@ -64,6 +68,31 @@ type AppActionSpec struct {
 	AllowExpectedUpdated bool             `json:"allow_expected_updated,omitempty"`
 	Params               []AppActionParam `json:"params,omitempty"`
 	InputSchema          map[string]any   `json:"input_schema,omitempty"`
+	// Phase 1/3 script action fields (when Kind == "script"):
+	Function       string   `json:"function,omitempty"`
+	Script         string   `json:"script,omitempty"`
+	ReadOnly       bool     `json:"read_only,omitempty"`
+	AllowedHosts   []string `json:"allowed_hosts,omitempty"`
+	TimeoutSeconds int      `json:"timeout_seconds,omitempty"`
+	MemoryLimitMB  int      `json:"memory_limit_mb,omitempty"`
+}
+
+// MCPGatewayUpstream declares one remote Streamable HTTP MCP upstream bound via a ToolBay connection.
+type MCPGatewayUpstream struct {
+	Name       string   `json:"name"`
+	Connection string   `json:"connection"`
+	Prefix     string   `json:"prefix,omitempty"`
+	AllowTools []string `json:"allow_tools,omitempty"`
+	DenyTools  []string `json:"deny_tools,omitempty"`
+	Enabled    *bool    `json:"enabled,omitempty"`
+}
+
+// MCPGatewaySpec configures optional dynamic Streamable HTTP MCP aggregation for /mcp/{slug}.
+type MCPGatewaySpec struct {
+	Enabled      bool                 `json:"enabled"`
+	ListFunction string               `json:"list_function,omitempty"`
+	CallFunction string               `json:"call_function,omitempty"`
+	Upstreams    []MCPGatewayUpstream `json:"upstreams,omitempty"`
 }
 
 // AppAPISpec holds a micro-app's declarative API manifest.
@@ -72,7 +101,20 @@ type AppAPISpec struct {
 	Title       string          `json:"title,omitempty"`
 	Description string          `json:"description,omitempty"`
 	Actions     []AppActionSpec `json:"actions"`
+	MCPGateway  *MCPGatewaySpec `json:"mcp_gateway,omitempty"`
 }
+
+// ScriptActionRequest describes a `kind: "script"` action invocation handed to the sandbox functions runtime.
+type ScriptActionRequest struct {
+	ToolRec    *core.Record
+	Action     AppActionSpec
+	Input      map[string]any
+	Actor      *auth.Actor
+	ActorLabel string
+}
+
+// ScriptActionExecutor executes a `kind: "script"` action and returns a JSON-serializable map.
+type ScriptActionExecutor func(ctx context.Context, req ScriptActionRequest) (map[string]any, error)
 
 // IsReadOnlyActionKind reports whether an action kind only performs reads.
 func IsReadOnlyActionKind(kind string) bool {
@@ -82,6 +124,14 @@ func IsReadOnlyActionKind(kind string) bool {
 	default:
 		return false
 	}
+}
+
+// IsReadOnlyAction reports whether a specific AppActionSpec only performs reads (including read_only script actions).
+func IsReadOnlyAction(action AppActionSpec) bool {
+	if IsReadOnlyActionKind(action.Kind) {
+		return true
+	}
+	return strings.EqualFold(strings.TrimSpace(action.Kind), "script") && action.ReadOnly
 }
 
 // ExtractAPISpecFromHTML extracts an embedded <script type="application/toolbay-api+json"> manifest.
@@ -160,6 +210,36 @@ func ValidateAndNormalizeAppAPISpec(rawJSON string) (*AppAPISpec, string, error)
 				}
 				a.Key = k
 			}
+		case "script":
+			a.Table = ""
+			a.Key = ""
+			a.Function = strings.TrimSpace(a.Function)
+			a.Script = strings.TrimSpace(a.Script)
+			if a.Function == "" && a.Script == "" {
+				return nil, "", fmt.Errorf("%w: script action %q must specify either function or script", ErrValidation, a.Name)
+			}
+			if a.Function != "" && a.Script != "" {
+				return nil, "", fmt.Errorf("%w: script action %q cannot specify both function and script", ErrValidation, a.Name)
+			}
+			if len(a.Script) > 32768 {
+				return nil, "", fmt.Errorf("%w: script action %q inline script exceeds 32 KiB", ErrValidation, a.Name)
+			}
+			if a.TimeoutSeconds < 0 || a.TimeoutSeconds > 60 {
+				return nil, "", fmt.Errorf("%w: script action %q timeout_seconds must be between 0 and 60", ErrValidation, a.Name)
+			}
+			if a.MemoryLimitMB < 0 || a.MemoryLimitMB > 64 {
+				return nil, "", fmt.Errorf("%w: script action %q memory_limit_mb must be between 0 and 64", ErrValidation, a.Name)
+			}
+			if len(a.AllowedHosts) > 10 {
+				return nil, "", fmt.Errorf("%w: script action %q allowed_hosts cannot exceed 10 entries", ErrValidation, a.Name)
+			}
+			for hi, rawH := range a.AllowedHosts {
+				h := strings.ToLower(strings.TrimRight(strings.TrimSpace(rawH), "."))
+				if h == "" || strings.ContainsAny(h, "/*?#\\ \t") {
+					return nil, "", fmt.Errorf("%w: script action %q has invalid allowed_hosts entry %q", ErrValidation, a.Name, rawH)
+				}
+				a.AllowedHosts[hi] = h
+			}
 		}
 
 		if a.Kind == "get_row" || a.Kind == "update_row" || a.Kind == "delete_row" {
@@ -198,6 +278,31 @@ func ValidateAndNormalizeAppAPISpec(rawJSON string) (*AppAPISpec, string, error)
 		if len(a.InputSchema) > 0 {
 			if err := validateInputSchemaObject(a.Name, a.InputSchema); err != nil {
 				return nil, "", err
+			}
+		}
+	}
+
+	if spec.MCPGateway != nil {
+		spec.MCPGateway.ListFunction = strings.TrimSpace(spec.MCPGateway.ListFunction)
+		spec.MCPGateway.CallFunction = strings.TrimSpace(spec.MCPGateway.CallFunction)
+		if len(spec.MCPGateway.Upstreams) > 20 {
+			return nil, "", fmt.Errorf("%w: mcp_gateway.upstreams cannot exceed 20 entries", ErrValidation)
+		}
+		seenUpstream := make(map[string]struct{}, len(spec.MCPGateway.Upstreams))
+		for i := range spec.MCPGateway.Upstreams {
+			up := &spec.MCPGateway.Upstreams[i]
+			up.Name = strings.TrimSpace(up.Name)
+			up.Connection = strings.TrimSpace(up.Connection)
+			up.Prefix = strings.TrimSpace(up.Prefix)
+			if up.Name == "" || len(up.Name) > 64 {
+				return nil, "", fmt.Errorf("%w: mcp_gateway upstream name must be 1-64 characters", ErrValidation)
+			}
+			if _, dup := seenUpstream[up.Name]; dup {
+				return nil, "", fmt.Errorf("%w: duplicate mcp_gateway upstream name %q", ErrValidation, up.Name)
+			}
+			seenUpstream[up.Name] = struct{}{}
+			if up.Connection == "" {
+				return nil, "", fmt.Errorf("%w: mcp_gateway upstream %q must specify connection", ErrValidation, up.Name)
 			}
 		}
 	}
@@ -493,6 +598,11 @@ func (s *RuntimeDataService) GetAppAction(slug, actionName string) (*AppActionSp
 
 // ExecuteAppAction validates caller input against the declarative action and executes it atomically.
 func (s *RuntimeDataService) ExecuteAppAction(slug, actionName string, rawInput map[string]any, actor string) (map[string]any, error) {
+	return s.ExecuteAppActionWithContext(context.Background(), slug, actionName, rawInput, nil, actor)
+}
+
+// ExecuteAppActionWithContext validates caller input and executes a declarative CRUD or script action with context.
+func (s *RuntimeDataService) ExecuteAppActionWithContext(ctx context.Context, slug, actionName string, rawInput map[string]any, authActor *auth.Actor, actor string) (map[string]any, error) {
 	toolRec, err := s.svc.FindToolRecord(slug)
 	if err != nil {
 		return nil, err
@@ -743,6 +853,30 @@ func (s *RuntimeDataService) ExecuteAppAction(slug, actionName string, rawInput 
 			"entry":  entry,
 		}
 
+	case "script":
+		execFn := s.svc.ScriptActionExecutor()
+		if execFn == nil {
+			return nil, fmt.Errorf("%w: script action runtime is unavailable", ErrNotImplemented)
+		}
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		out, sErr := execFn(ctx, ScriptActionRequest{
+			ToolRec:    toolRec,
+			Action:     *action,
+			Input:      input,
+			Actor:      authActor,
+			ActorLabel: actor,
+		})
+		if sErr != nil {
+			return nil, sErr
+		}
+		result = map[string]any{
+			"action": action.Name,
+			"kind":   action.Kind,
+			"result": out,
+		}
+
 	default:
 		return nil, fmt.Errorf("%w: unsupported action kind %q", ErrValidation, action.Kind)
 	}
@@ -793,9 +927,11 @@ func (s *RuntimeDataService) BuildOpenAPI31Spec(slug, baseURL string) (map[strin
 		actionPath := fmt.Sprintf("/api/v2/apps/%s/actions/%s", normSlug, action.Name)
 		paths[actionPath] = map[string]any{
 			"post": map[string]any{
-				"operationId": action.Name,
-				"summary":     summary,
-				"description": action.Description,
+				"operationId":        action.Name,
+				"summary":            summary,
+				"description":        action.Description,
+				"x-toolbay-kind":     action.Kind,
+				"x-toolbay-read-only": IsReadOnlyAction(action),
 				"requestBody": map[string]any{
 					"required": true,
 					"content": map[string]any{

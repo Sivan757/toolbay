@@ -6,8 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
-	"regexp"
+	"net/netip"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/Sivan757/toolbay/internal/auth"
+	"github.com/Sivan757/toolbay/internal/netguard"
 	"github.com/Sivan757/toolbay/internal/schema"
 )
 
@@ -55,10 +57,11 @@ type RuntimeSettings struct {
 
 // UpdateRuntimeSettingsInput captures partial updates to global runtime settings.
 type UpdateRuntimeSettingsInput struct {
-	RequireInvite            *bool     `json:"require_invite"`
-	DefaultMaxTools          *int      `json:"default_max_tools"`
-	DefaultMaxVersions       *int      `json:"default_max_versions"`
-	JobsPrivateHostAllowlist *[]string `json:"jobs_private_host_allowlist"`
+	RequireInvite               *bool     `json:"require_invite"`
+	DefaultMaxTools             *int      `json:"default_max_tools"`
+	DefaultMaxVersions          *int      `json:"default_max_versions"`
+	JobsPrivateHostAllowlist    *[]string `json:"jobs_private_host_allowlist"`
+	PlatformPrivateHostAllowlist *[]string `json:"platform_private_host_allowlist"`
 }
 
 // InviteCodeUser represents a user who registered with a specific invite code.
@@ -160,18 +163,54 @@ func (s *IdentityQuotaService) GetRuntimeSettings() RuntimeSettings {
 	return stored
 }
 
-// GetJobsPrivateHostAllowlist returns the live admin-configured intranet host allowlist for scheduled jobs.
+// GetJobsPrivateHostAllowlist returns the live admin-configured intranet host allowlist pool.
 func (s *IdentityQuotaService) GetJobsPrivateHostAllowlist() []string {
 	hosts := s.GetRuntimeSettings().JobsPrivateHostAllowlist
 	if len(hosts) == 0 {
 		return nil
 	}
-	out := make([]string, len(hosts))
-	copy(out, hosts)
+	out := make([]string, 0, len(hosts))
+	for _, h := range hosts {
+		if IsHardBlockedPrivateHost(h) {
+			continue
+		}
+		out = append(out, h)
+	}
 	return out
 }
 
-func normalizeJobsPrivateHosts(raw []string) ([]string, error) {
+// IsHardBlockedPrivateHost reports whether rawHost is an always-forbidden cloud metadata,
+// link-local, loopback, or unspecified address that can NEVER be allowlisted.
+func IsHardBlockedPrivateHost(rawHost string) bool {
+	if netguard.IsHardBlockedAllowlistHost(rawHost) {
+		return true
+	}
+	h := strings.ToLower(strings.TrimRight(strings.TrimSpace(rawHost), "."))
+	h = strings.Trim(h, "[]")
+	if h == "" {
+		return true
+	}
+	if addr, err := netip.ParseAddr(h); err == nil {
+		addr = addr.Unmap()
+		if addr.IsLoopback() || addr.IsUnspecified() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() || addr.IsMulticast() {
+			return true
+		}
+		if addr == netip.MustParseAddr("100.100.100.200") || addr == netip.MustParseAddr("fd00:ec2::254") {
+			return true
+		}
+		if netip.MustParsePrefix("169.254.0.0/16").Contains(addr) || netip.MustParsePrefix("fe80::/10").Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+
+// NormalizePrivateHostList validates, normalizes, deduplicates, and sorts a list of bare hostnames,
+// rejecting wildcards and hard-blocked metadata/loopback targets.
+func NormalizePrivateHostList(raw []string, fieldName string) ([]string, error) {
+	if fieldName == "" {
+		fieldName = "private_host_allowlist"
+	}
 	seen := make(map[string]struct{}, len(raw))
 	out := make([]string, 0, len(raw))
 	for _, item := range raw {
@@ -182,22 +221,25 @@ func normalizeJobsPrivateHosts(raw []string) ([]string, error) {
 		if strings.Contains(h, "://") {
 			u, err := url.Parse(h)
 			if err != nil || u.Hostname() == "" {
-				return nil, fmt.Errorf("%w: invalid jobs_private_host_allowlist entry %q", ErrValidation, item)
+				return nil, fmt.Errorf("%w: invalid %s entry %q", ErrValidation, fieldName, item)
 			}
 			h = strings.ToLower(u.Hostname())
 		} else {
 			h = strings.TrimRight(h, "/")
 			if strings.ContainsAny(h, "/?#\\ \t") {
-				return nil, fmt.Errorf("%w: jobs_private_host_allowlist entry %q must be a bare hostname", ErrValidation, item)
+				return nil, fmt.Errorf("%w: %s entry %q must be a bare hostname", ErrValidation, fieldName, item)
 			}
 			if u, err := url.Parse("https://" + h); err == nil && u.Hostname() != "" {
 				h = strings.ToLower(u.Hostname())
 			}
 		}
 		if h == "" || strings.Contains(h, "*") {
-			return nil, fmt.Errorf("%w: jobs_private_host_allowlist entry %q cannot use wildcards", ErrValidation, item)
+			return nil, fmt.Errorf("%w: %s entry %q cannot use wildcards", ErrValidation, fieldName, item)
 		}
 		h = strings.TrimRight(h, ".")
+		if IsHardBlockedPrivateHost(h) {
+			return nil, fmt.Errorf("%w: %s entry %q is permanently blocked (loopback/link-local/cloud metadata)", ErrValidation, fieldName, item)
+		}
 		if _, dup := seen[h]; dup {
 			continue
 		}
@@ -205,10 +247,14 @@ func normalizeJobsPrivateHosts(raw []string) ([]string, error) {
 		out = append(out, h)
 	}
 	if len(out) > 50 {
-		return nil, fmt.Errorf("%w: jobs_private_host_allowlist cannot exceed 50 entries", ErrValidation)
+		return nil, fmt.Errorf("%w: %s cannot exceed 50 entries", ErrValidation, fieldName)
 	}
 	sort.Strings(out)
 	return out, nil
+}
+
+func normalizeJobsPrivateHosts(raw []string) ([]string, error) {
+	return NormalizePrivateHostList(raw, "jobs_private_host_allowlist")
 }
 
 // UpdateRuntimeSettings persists updated global runtime settings into tb_settings.
@@ -230,8 +276,12 @@ func (s *IdentityQuotaService) UpdateRuntimeSettings(in UpdateRuntimeSettingsInp
 	if in.DefaultMaxVersions != nil {
 		cur.DefaultMaxVersions = *in.DefaultMaxVersions
 	}
-	if in.JobsPrivateHostAllowlist != nil {
-		normHosts, hErr := normalizeJobsPrivateHosts(*in.JobsPrivateHostAllowlist)
+	privateList := in.JobsPrivateHostAllowlist
+	if privateList == nil && in.PlatformPrivateHostAllowlist != nil {
+		privateList = in.PlatformPrivateHostAllowlist
+	}
+	if privateList != nil {
+		normHosts, hErr := normalizeJobsPrivateHosts(*privateList)
 		if hErr != nil {
 			return RuntimeSettings{}, hErr
 		}

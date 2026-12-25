@@ -96,6 +96,12 @@ func (s *CatalogService) RenameToolSlug(oldSlug, rawNewSlug string, actor *auth.
 		schema.ColBlobPackages,
 		schema.ColBlobReleases,
 		schema.ColNotifyRules,
+		schema.ColJobs,
+		schema.ColJobRuns,
+		schema.ColFunctions,
+		schema.ColFunctionLogs,
+		schema.ColWorkflows,
+		schema.ColWorkflowRuns,
 	}
 	for _, tbl := range childTables {
 		if _, colErr := s.app.FindCollectionByNameOrId(tbl); colErr != nil {

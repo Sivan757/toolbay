@@ -4,6 +4,7 @@
   var apiBase = ctx.apiBase || ('/api/v2/apps/' + encodeURIComponent(slug));
   var blobsBase = ctx.blobsBase || ('/_blobs/' + encodeURIComponent(slug));
   var proxyBase = ctx.proxyBase || ('/_proxy/' + encodeURIComponent(slug));
+  var fnBase = ctx.fnBase || ('/_fn/' + encodeURIComponent(slug));
   var studioUrl = String(ctx.studioUrl || '').replace(/\/+$/, '');
   var token = ctx.token || '';
 
@@ -95,6 +96,7 @@
         apiBase: apiBase,
         blobsBase: blobsBase,
         proxyBase: proxyBase,
+        fnBase: fnBase,
         proxyAllow: ctx.proxyAllow || [],
         pwa: ctx.pwa || null,
         lifecycle: ctx.lifecycle || { status: 'active' }
@@ -370,6 +372,198 @@
           throw new Error('ToolBay SDK (' + res.status + '): ' + errMsg);
         }
         return res.json();
+      }
+    },
+
+    fn: {
+      url: function (route, query) {
+        var clean = String(route || '').trim();
+        if (!clean) clean = '/';
+        if (clean.charAt(0) !== '/') clean = '/' + clean;
+        var target = fnBase + clean;
+        if (query && typeof query === 'object') {
+          var qs = new URLSearchParams();
+          Object.keys(query).forEach(function (k) {
+            if (query[k] !== undefined && query[k] !== null) {
+              qs.set(k, String(query[k]));
+            }
+          });
+          var qStr = qs.toString();
+          if (qStr) target += (target.indexOf('?') === -1 ? '?' : '&') + qStr;
+        }
+        return target;
+      },
+      call: async function (route, opts) {
+        var o = opts || {};
+        var method = String(o.method || 'POST').toUpperCase();
+        var headers = Object.assign({}, o.headers || {});
+        if (token && !headers['X-ToolBay-Token']) {
+          headers['X-ToolBay-Token'] = token;
+        }
+        var body;
+        if (o.json !== undefined) {
+          body = JSON.stringify(o.json);
+          if (!headers['Content-Type'] && !headers['content-type']) {
+            headers['Content-Type'] = 'application/json';
+          }
+        } else if (o.body !== undefined) {
+          body = o.body;
+        }
+        var fetchOpts = {
+          method: method,
+          credentials: 'same-origin',
+          headers: headers
+        };
+        if (o.signal) fetchOpts.signal = o.signal;
+        if (body !== undefined && method !== 'GET' && method !== 'HEAD') {
+          fetchOpts.body = body;
+        }
+        var res = await fetch(ToolBay.fn.url(route, o.query), fetchOpts);
+        if (!res.ok) {
+          var errMsg = res.statusText;
+          try {
+            var errJson = await res.json();
+            errMsg = errJson.error || errJson.message || errMsg;
+          } catch (_) {
+            try {
+              var errTxt = await res.text();
+              if (errTxt) errMsg = errTxt.slice(0, 300);
+            } catch (__) {}
+          }
+          throw new Error('ToolBay SDK (' + res.status + '): ' + errMsg);
+        }
+        if (res.status === 204) return null;
+        var ct = String(res.headers.get('content-type') || '').toLowerCase();
+        if (ct.indexOf('application/json') !== -1 || ct.indexOf('+json') !== -1) {
+          return res.json();
+        }
+        return res.text();
+      },
+      stream: async function (route, opts) {
+        var o = opts || {};
+        var method = String(o.method || 'POST').toUpperCase();
+        var headers = Object.assign({ Accept: 'text/event-stream, application/json' }, o.headers || {});
+        if (token && !headers['X-ToolBay-Token']) {
+          headers['X-ToolBay-Token'] = token;
+        }
+        var body;
+        if (o.json !== undefined) {
+          body = JSON.stringify(o.json);
+          if (!headers['Content-Type'] && !headers['content-type']) {
+            headers['Content-Type'] = 'application/json';
+          }
+        } else if (o.body !== undefined) {
+          body = o.body;
+        }
+        var fetchOpts = {
+          method: method,
+          credentials: 'same-origin',
+          headers: headers
+        };
+        if (o.signal) fetchOpts.signal = o.signal;
+        if (body !== undefined && method !== 'GET' && method !== 'HEAD') {
+          fetchOpts.body = body;
+        }
+        var res = await fetch(ToolBay.fn.url(route, o.query), fetchOpts);
+        if (!res.ok) {
+          var errMsg = res.statusText;
+          try {
+            var errJson = await res.json();
+            errMsg = errJson.error || errJson.message || errMsg;
+          } catch (_) {}
+          throw new Error('ToolBay SDK (' + res.status + '): ' + errMsg);
+        }
+
+        function parseSSEBlock(block) {
+          var lines = block.split(/\r?\n/);
+          var evName = 'message';
+          var evId = '';
+          var dataLines = [];
+          for (var i = 0; i < lines.length; i++) {
+            var line = lines[i];
+            if (!line || line.charAt(0) === ':') continue;
+            var colon = line.indexOf(':');
+            var field = colon === -1 ? line : line.slice(0, colon);
+            var val = colon === -1 ? '' : line.slice(colon + 1);
+            if (val.charAt(0) === ' ') val = val.slice(1);
+            if (field === 'event') evName = val || 'message';
+            else if (field === 'id') evId = val;
+            else if (field === 'data') dataLines.push(val);
+          }
+          if (dataLines.length === 0) return null;
+          return { event: evName, data: dataLines.join('\n'), id: evId };
+        }
+
+        var reader = res.body ? res.body.getReader() : null;
+        var decoder = typeof global.TextDecoder !== 'undefined' ? new global.TextDecoder('utf-8') : null;
+
+        function createEventIterator() {
+          var buf = '';
+          var queue = [];
+          var done = false;
+          return {
+            next: async function () {
+              while (queue.length === 0 && !done) {
+                if (!reader) {
+                  done = true;
+                  break;
+                }
+                var step = await reader.read();
+                if (step.done) {
+                  done = true;
+                  if (buf.trim()) {
+                    var tailEv = parseSSEBlock(buf);
+                    if (tailEv) queue.push(tailEv);
+                  }
+                  buf = '';
+                  break;
+                }
+                var chunk = decoder ? decoder.decode(step.value, { stream: true }) : String(step.value || '');
+                if (typeof o.onChunk === 'function') o.onChunk(chunk);
+                buf += chunk;
+                var sepIdx;
+                while ((sepIdx = buf.search(/\r?\n\r?\n/)) !== -1) {
+                  var block = buf.slice(0, sepIdx);
+                  var sepLen = buf.slice(sepIdx).indexOf('\r\n\r\n') === 0 ? 4 : 2;
+                  buf = buf.slice(sepIdx + sepLen);
+                  var parsed = parseSSEBlock(block);
+                  if (parsed) queue.push(parsed);
+                }
+              }
+              if (queue.length > 0) {
+                var item = queue.shift();
+                if (typeof o.onEvent === 'function') o.onEvent(item);
+                return { value: item, done: false };
+              }
+              if (typeof o.onDone === 'function') o.onDone();
+              return { value: undefined, done: true };
+            }
+          };
+        }
+
+        var eventsIterable = function () {
+          var iter = {};
+          if (typeof global.Symbol !== 'undefined' && global.Symbol.asyncIterator) {
+            iter[global.Symbol.asyncIterator] = createEventIterator;
+          }
+          iter.next = createEventIterator;
+          return iter;
+        };
+
+        if (typeof o.onEvent === 'function' || typeof o.onChunk === 'function' || typeof o.onDone === 'function') {
+          var pump = createEventIterator();
+          while (true) {
+            var n = await pump.next();
+            if (n.done) break;
+          }
+        }
+
+        return {
+          response: res,
+          reader: reader,
+          events: eventsIterable,
+          text: function () { return res.text(); }
+        };
       }
     },
 

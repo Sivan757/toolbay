@@ -13,7 +13,9 @@ import (
 	"time"
 
 	"github.com/pocketbase/pocketbase/core"
+	"github.com/Sivan757/toolbay/internal/auth"
 	"github.com/Sivan757/toolbay/internal/config"
+	"github.com/Sivan757/toolbay/internal/functions"
 	"github.com/Sivan757/toolbay/internal/service"
 	"github.com/Sivan757/toolbay/internal/token"
 )
@@ -43,11 +45,13 @@ func computeSDKHash(raw []byte) string {
 
 // SandboxOptions configures optional capabilities for the ToolBay sandbox server.
 type SandboxOptions struct {
-	WildcardDomain string
-	StudioURL      string
-	CustomDomains  map[string]string
-	GitHubToken    string
-	GitHubProxy    *SafeGitHubProxy
+	WildcardDomain   string
+	StudioURL        string
+	CustomDomains    map[string]string
+	GitHubToken      string
+	GitHubProxy      *SafeGitHubProxy
+	AuthProvider     *auth.Provider
+	FunctionsService *functions.Service
 }
 
 // NewSandboxServer builds the isolated HTTP server for running tools and tool-scoped data APIs.
@@ -93,8 +97,10 @@ func NewSandboxServerWithOptions(addr string, svc *service.Service, signer *toke
 			WildcardDomain: wDomain,
 			CustomDomains:  normalizedDomains,
 		}),
-		limiter: newRateLimiter(),
-		ghProxy: ghProxy,
+		limiter:      newRateLimiter(),
+		ghProxy:      ghProxy,
+		authProvider: opts.AuthProvider,
+		fnSvc:        opts.FunctionsService,
 	}
 
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
@@ -135,6 +141,7 @@ func NewSandboxServerWithOptions(addr string, svc *service.Service, signer *toke
 	mux.HandleFunc("/api/v2/apps/", h.handleData)
 	mux.HandleFunc("/_blobs/", h.handleBlobs)
 	mux.HandleFunc("/_proxy/", h.handleProxy)
+	mux.HandleFunc("/_fn/", h.handleFunction)
 	mux.HandleFunc("/t/", h.handleTool)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if slug, ok := h.extractWildcardSlug(r.Host); ok {
@@ -175,6 +182,8 @@ type sandboxHandler struct {
 	urlResolver             URLResolver
 	limiter                 *rateLimiter
 	ghProxy                 *SafeGitHubProxy
+	authProvider            *auth.Provider
+	fnSvc                   *functions.Service
 }
 
 func normalizeWildcardHost(raw string) string {

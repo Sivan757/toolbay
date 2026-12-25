@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"github.com/Sivan757/toolbay/internal/auth"
 	"github.com/Sivan757/toolbay/internal/config"
 	"github.com/Sivan757/toolbay/internal/errcode"
+	"github.com/Sivan757/toolbay/internal/notify"
 	"github.com/Sivan757/toolbay/internal/service"
 )
 
@@ -37,6 +39,12 @@ type rpcError struct {
 	Message string `json:"message"`
 }
 
+// RouteOptions configures optional MCP Gateway capabilities when mounting MCP routes.
+type RouteOptions struct {
+	NotifyService         *notify.Service
+	GatewayFunctionRunner GatewayFunctionRunner
+}
+
 // RegisterMCPRoutes mounts the global Streamable HTTP MCP endpoint at /mcp
 // and per-app semantic MCP endpoints at /mcp/{slug}.
 func RegisterMCPRoutes(
@@ -45,7 +53,20 @@ func RegisterMCPRoutes(
 	authProvider *auth.Provider,
 	cfg *config.Config,
 ) {
+	RegisterMCPRoutesWithOptions(r, svc, authProvider, cfg, RouteOptions{})
+}
+
+// RegisterMCPRoutesWithOptions mounts MCP endpoints with optional MCP Gateway upstream & script hooks.
+func RegisterMCPRoutesWithOptions(
+	r *router.Router[*core.RequestEvent],
+	svc *service.Service,
+	authProvider *auth.Provider,
+	cfg *config.Config,
+	opts RouteOptions,
+) {
 	handler := NewHandler(svc, cfg)
+	handler.SetNotifyService(opts.NotifyService)
+	handler.SetGatewayFunctionRunner(opts.GatewayFunctionRunner)
 
 	r.GET("/mcp", func(e *core.RequestEvent) error {
 		return e.JSON(http.StatusOK, map[string]any{
@@ -123,8 +144,11 @@ func RegisterMCPRoutes(
 
 // Handler processes MCP JSON-RPC 2.0 payloads.
 type Handler struct {
-	svc *service.Service
-	cfg *config.Config
+	svc           *service.Service
+	cfg           *config.Config
+	notifySvc     *notify.Service
+	gatewayFn     GatewayFunctionRunner
+	httpTransport http.RoundTripper
 }
 
 // NewHandler creates an MCP Handler.
@@ -187,7 +211,7 @@ func (h *Handler) handleJSONRPCWithScope(appSlug string, body []byte, host strin
 	case "tools/list":
 		var tools []map[string]any
 		if appSlug != "" {
-			tools = h.appToolDefinitions(appSlug)
+			tools = h.appToolDefinitions(context.Background(), appSlug, actor)
 		} else {
 			tools = toolDefinitions()
 		}
@@ -347,6 +371,8 @@ func (h *Handler) callTool(name string, args map[string]any, host string, actor 
 				"table_update": "await ToolBay.table(name).update(id, patchObj) -> { id, data, ... }",
 				"table_remove": "await ToolBay.table(name).remove(id)",
 				"table_export": "ToolBay.table(name).exportUrl('csv' | 'json')",
+				"fn_call":      "await ToolBay.fn.call('/route', { method, query, json, headers })",
+				"fn_stream":    "await ToolBay.fn.stream('/chat', { json, onEvent }) -> { response, events() }",
 			},
 		}, false
 
@@ -356,11 +382,17 @@ func (h *Handler) callTool(name string, args map[string]any, host string, actor 
 }
 
 func (h *Handler) callAppTool(slug, name string, args map[string]any, actor *auth.Actor) (any, bool) {
-	if _, err := h.svc.RequireManage(slug, actor); err != nil {
+	toolRec, err := h.svc.RequireManage(slug, actor)
+	if err != nil {
 		return map[string]string{"error": err.Error()}, true
 	}
 	if actionSpec, err := h.svc.GetAppAction(slug, name); err == nil && actionSpec != nil {
 		return h.execCallAppAction(slug, name, args, actor)
+	}
+	if spec, _, sErr := h.svc.GetAppAPISpec(toolRec.GetString("slug")); sErr == nil && spec != nil && spec.MCPGateway != nil && spec.MCPGateway.Enabled {
+		if res, isErr, handled := h.callGatewayTool(context.Background(), toolRec, spec.MCPGateway, name, args, actor); handled {
+			return res, isErr
+		}
 	}
 	switch name {
 	case "data_summary":
@@ -537,7 +569,7 @@ func (h *Handler) execCallAppAction(slug, actionName string, params map[string]a
 	if err != nil {
 		return map[string]string{"error": err.Error()}, true
 	}
-	if service.IsReadOnlyActionKind(actionSpec.Kind) {
+	if service.IsReadOnlyAction(*actionSpec) {
 		if actor == nil || !actor.HasScope("data:read") {
 			return map[string]string{"error": "forbidden: missing data:read scope"}, true
 		}
@@ -546,14 +578,14 @@ func (h *Handler) execCallAppAction(slug, actionName string, params map[string]a
 			return map[string]string{"error": "forbidden: missing data:write scope"}, true
 		}
 	}
-	res, err := h.svc.ExecuteAppAction(normSlug, actionName, params, mcpActorLabel(actor))
+	res, err := h.svc.ExecuteAppActionWithContext(context.Background(), normSlug, actionName, params, actor, mcpActorLabel(actor))
 	if err != nil {
 		return map[string]string{"error": err.Error()}, true
 	}
 	return res, false
 }
 
-func (h *Handler) appToolDefinitions(slug string) []map[string]any {
+func (h *Handler) appToolDefinitions(ctx context.Context, slug string, actor *auth.Actor) []map[string]any {
 	tools := make([]map[string]any, 0)
 	usedNames := make(map[string]struct{})
 
@@ -573,6 +605,21 @@ func (h *Handler) appToolDefinitions(slug string) []map[string]any {
 					"inputSchema": service.ActionInputSchema(action),
 				})
 				usedNames[action.Name] = struct{}{}
+			}
+			if spec.MCPGateway != nil && spec.MCPGateway.Enabled {
+				if toolRec, tErr := h.svc.FindToolRecord(slug); tErr == nil && toolRec != nil {
+					for _, gwTool := range h.gatewayToolDefinitions(ctx, toolRec, spec.MCPGateway, actor) {
+						name, _ := gwTool["name"].(string)
+						if name == "" {
+							continue
+						}
+						if _, exists := usedNames[name]; exists {
+							continue
+						}
+						tools = append(tools, gwTool)
+						usedNames[name] = struct{}{}
+					}
+				}
 			}
 		}
 	}

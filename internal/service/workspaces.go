@@ -34,21 +34,32 @@ var workspaceSlugRegex = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,63}$`)
 
 // WorkspaceDTO represents a ToolBay explicit workspace (personal or team) per ADR-0002 §5.2.
 type WorkspaceDTO struct {
-	ID          string `json:"id"`
-	Slug        string `json:"slug"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Kind        string `json:"kind"` // "personal" | "team"
-	OwnerUserID string `json:"owner_user_id"`
-	IsSystem    bool   `json:"is_system"`
-	MaxTools     int   `json:"max_tools,omitempty"`
-	MaxVersions  int   `json:"max_versions,omitempty"`
-	MaxBlobBytes int64 `json:"max_blob_bytes,omitempty"`
-	MyRole      string `json:"my_role,omitempty"` // "owner" | "admin" | "developer" | "viewer"
-	MemberCount int    `json:"member_count,omitempty"`
-	ToolCount   int    `json:"tool_count,omitempty"`
-	Created     string `json:"created"`
-	Updated     string `json:"updated"`
+	ID                   string   `json:"id"`
+	Slug                 string   `json:"slug"`
+	Name                 string   `json:"name"`
+	Description          string   `json:"description"`
+	Kind                 string   `json:"kind"` // "personal" | "team"
+	OwnerUserID          string   `json:"owner_user_id"`
+	IsSystem             bool     `json:"is_system"`
+	MaxTools             int      `json:"max_tools,omitempty"`
+	MaxVersions          int      `json:"max_versions,omitempty"`
+	MaxBlobBytes         int64    `json:"max_blob_bytes,omitempty"`
+	PrivateHostAllowlist []string `json:"private_host_allowlist,omitempty"`
+	MyRole               string   `json:"my_role,omitempty"` // "owner" | "admin" | "developer" | "viewer"
+	MemberCount          int      `json:"member_count,omitempty"`
+	ToolCount            int      `json:"tool_count,omitempty"`
+	Created              string   `json:"created"`
+	Updated              string   `json:"updated"`
+}
+
+// WorkspacePrivateHostsDTO reports a workspace's granted private hosts and effective intersection with the platform pool.
+type WorkspacePrivateHostsDTO struct {
+	WorkspaceID    string   `json:"workspace_id"`
+	WorkspaceSlug  string   `json:"workspace_slug"`
+	PrivateHosts   []string `json:"private_hosts"`
+	EffectiveHosts []string `json:"effective_hosts"`
+	PlatformPool   []string `json:"platform_pool,omitempty"`
+	CanManage      bool     `json:"can_manage"`
 }
 
 // WorkspaceMemberDTO represents one member and their RBAC role inside a workspace.
@@ -1287,22 +1298,183 @@ func (s *WorkspaceService) batchWorkspaceBriefs(workspaceIDs []string) map[strin
 	return out
 }
 
+func parseWorkspacePrivateHosts(rec *core.Record) []string {
+	if rec == nil {
+		return []string{}
+	}
+	var hosts []string
+	_ = rec.UnmarshalJSONField("private_host_allowlist", &hosts)
+	if len(hosts) == 0 {
+		return []string{}
+	}
+	seen := make(map[string]struct{}, len(hosts))
+	out := make([]string, 0, len(hosts))
+	for _, raw := range hosts {
+		h := strings.ToLower(strings.TrimRight(strings.TrimSpace(raw), "."))
+		if h == "" || IsHardBlockedPrivateHost(h) {
+			continue
+		}
+		if _, dup := seen[h]; dup {
+			continue
+		}
+		seen[h] = struct{}{}
+		out = append(out, h)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func intersectPrivateHosts(workspaceHosts, platformPool []string) []string {
+	if len(workspaceHosts) == 0 || len(platformPool) == 0 {
+		return []string{}
+	}
+	poolSet := make(map[string]struct{}, len(platformPool))
+	for _, h := range platformPool {
+		norm := strings.ToLower(strings.TrimRight(strings.TrimSpace(h), "."))
+		if norm == "" || IsHardBlockedPrivateHost(norm) {
+			continue
+		}
+		poolSet[norm] = struct{}{}
+	}
+	out := make([]string, 0, len(workspaceHosts))
+	seen := make(map[string]struct{}, len(workspaceHosts))
+	for _, h := range workspaceHosts {
+		norm := strings.ToLower(strings.TrimRight(strings.TrimSpace(h), "."))
+		if norm == "" || IsHardBlockedPrivateHost(norm) {
+			continue
+		}
+		if _, ok := poolSet[norm]; !ok {
+			continue
+		}
+		if _, dup := seen[norm]; dup {
+			continue
+		}
+		seen[norm] = struct{}{}
+		out = append(out, norm)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// ResolveEffectivePrivateHosts returns the effective private hosts allowed for workspaceID:
+// the intersection of workspace grants and the live platform private host pool (with hard-blocked targets stripped).
+func (s *WorkspaceService) ResolveEffectivePrivateHosts(workspaceID string) []string {
+	if s == nil || s.app == nil || s.svc == nil {
+		return nil
+	}
+	wsID := strings.TrimSpace(workspaceID)
+	if wsID == "" {
+		return nil
+	}
+	pool := s.svc.GetJobsPrivateHostAllowlist()
+	if len(pool) == 0 {
+		return nil
+	}
+	rec, err := s.app.FindRecordById(schema.ColWorkspaces, wsID)
+	if err != nil || rec == nil {
+		return nil
+	}
+	eff := intersectPrivateHosts(parseWorkspacePrivateHosts(rec), pool)
+	if len(eff) == 0 {
+		return nil
+	}
+	return eff
+}
+
+// GetWorkspacePrivateHosts returns a workspace's granted private hosts and effective allowlist.
+func (s *WorkspaceService) GetWorkspacePrivateHosts(idOrSlug string, actor *auth.Actor) (*WorkspacePrivateHostsDTO, error) {
+	if actor == nil {
+		return nil, ErrForbidden
+	}
+	rec, err := s.FindWorkspaceRecord(idOrSlug)
+	if err != nil {
+		return nil, err
+	}
+	if !s.CanViewWorkspace(actor, rec.Id) {
+		return nil, ErrForbidden
+	}
+	pool := s.svc.GetJobsPrivateHostAllowlist()
+	if pool == nil {
+		pool = []string{}
+	}
+	granted := parseWorkspacePrivateHosts(rec)
+	effective := intersectPrivateHosts(granted, pool)
+	isPlatformAdmin := actor.IsAdmin && !actor.IsScopedToken() && strings.TrimSpace(actor.WorkspaceID) == ""
+
+	dto := &WorkspacePrivateHostsDTO{
+		WorkspaceID:    rec.Id,
+		WorkspaceSlug:  rec.GetString("slug"),
+		PrivateHosts:   granted,
+		EffectiveHosts: effective,
+		CanManage:      isPlatformAdmin,
+	}
+	if isPlatformAdmin {
+		dto.PlatformPool = pool
+	}
+	return dto, nil
+}
+
+// SetWorkspacePrivateHosts updates a workspace's granted private hosts (Platform Admin only).
+// Every requested host must already exist in the platform private host pool and must not be hard-blocked.
+func (s *WorkspaceService) SetWorkspacePrivateHosts(idOrSlug string, rawHosts []string, actor *auth.Actor) (*WorkspacePrivateHostsDTO, error) {
+	if actor == nil || !actor.IsAdmin || actor.IsScopedToken() || strings.TrimSpace(actor.WorkspaceID) != "" {
+		return nil, fmt.Errorf("%w: 仅平台管理员可分配工作空间内网主机白名单", ErrForbidden)
+	}
+	rec, err := s.FindWorkspaceRecord(idOrSlug)
+	if err != nil {
+		return nil, err
+	}
+	normHosts, err := NormalizePrivateHostList(rawHosts, "private_hosts")
+	if err != nil {
+		return nil, err
+	}
+	pool := s.svc.GetJobsPrivateHostAllowlist()
+	poolSet := make(map[string]struct{}, len(pool))
+	for _, h := range pool {
+		poolSet[strings.ToLower(strings.TrimRight(strings.TrimSpace(h), "."))] = struct{}{}
+	}
+	for _, h := range normHosts {
+		if _, ok := poolSet[h]; !ok {
+			return nil, fmt.Errorf("%w: 主机 %q 不在平台内网主机池（platform_private_host_allowlist）中，请先在平台设置中添加", ErrValidation, h)
+		}
+	}
+
+	rec.Set("private_host_allowlist", normHosts)
+	if err := s.app.Save(rec); err != nil {
+		return nil, err
+	}
+	effective := intersectPrivateHosts(normHosts, pool)
+	return &WorkspacePrivateHostsDTO{
+		WorkspaceID:    rec.Id,
+		WorkspaceSlug:  rec.GetString("slug"),
+		PrivateHosts:   normHosts,
+		EffectiveHosts: effective,
+		PlatformPool:   pool,
+		CanManage:      true,
+	}, nil
+}
+
 func recordToWorkspaceDTO(rec *core.Record, myRole string, memberCount, toolCount int) WorkspaceDTO {
+	privHosts := parseWorkspacePrivateHosts(rec)
+	if len(privHosts) == 0 {
+		privHosts = nil
+	}
 	return WorkspaceDTO{
-		ID:          rec.Id,
-		Slug:        rec.GetString("slug"),
-		Name:        rec.GetString("name"),
-		Description: rec.GetString("description"),
-		Kind:        rec.GetString("kind"),
-		OwnerUserID: rec.GetString("owner_user_id"),
-		IsSystem:    rec.GetBool("is_system"),
-		MaxTools:     rec.GetInt("max_tools"),
-		MaxVersions:  rec.GetInt("max_versions"),
-		MaxBlobBytes: int64(rec.GetInt("max_blob_bytes")),
-		MyRole:      myRole,
-		MemberCount: memberCount,
-		ToolCount:   toolCount,
-		Created:     rec.GetDateTime("created").String(),
-		Updated:     rec.GetDateTime("updated").String(),
+		ID:                   rec.Id,
+		Slug:                 rec.GetString("slug"),
+		Name:                 rec.GetString("name"),
+		Description:          rec.GetString("description"),
+		Kind:                 rec.GetString("kind"),
+		OwnerUserID:          rec.GetString("owner_user_id"),
+		IsSystem:             rec.GetBool("is_system"),
+		MaxTools:             rec.GetInt("max_tools"),
+		MaxVersions:          rec.GetInt("max_versions"),
+		MaxBlobBytes:         int64(rec.GetInt("max_blob_bytes")),
+		PrivateHostAllowlist: privHosts,
+		MyRole:               myRole,
+		MemberCount:          memberCount,
+		ToolCount:            toolCount,
+		Created:              rec.GetDateTime("created").String(),
+		Updated:              rec.GetDateTime("updated").String(),
 	}
 }
