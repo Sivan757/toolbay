@@ -94,7 +94,7 @@ func TestSandboxFunctionsAllAuthModesWildcardPinningAndOffline(t *testing.T) {
 			Route:    "/pub",
 			Methods:  []string{"GET"},
 			AuthMode: functions.AuthModePublic,
-			Script:   `return { mode: "public", q: ctx.req.query.x || "" };`,
+			Script:   `return { mode: "public", q: ctx.req.query.x || "", auth: ctx.req.header("authorization"), apiKey: ctx.req.header("x-toolbay-api-key") };`,
 		},
 		{
 			Name:     "fn-visitor",
@@ -108,14 +108,14 @@ func TestSandboxFunctionsAllAuthModesWildcardPinningAndOffline(t *testing.T) {
 			Route:    "/ws",
 			Methods:  []string{"POST"},
 			AuthMode: functions.AuthModeWorkspace,
-			Script:   `return { mode: "workspace", actor: ctx.req.actor.id };`,
+			Script:   `return { mode: "workspace", actor: ctx.req.actor.id, auth: ctx.req.header("authorization"), apiKey: ctx.req.header("x-toolbay-api-key") };`,
 		},
 		{
 			Name:     "fn-token",
 			Route:    "/tok",
 			Methods:  []string{"POST"},
 			AuthMode: functions.AuthModeToken,
-			Script:   `return { mode: "token", actor: ctx.req.actor.id };`,
+			Script:   `return { mode: "token", actor: ctx.req.actor.id, auth: ctx.req.header("authorization"), apiKey: ctx.req.header("x-toolbay-api-key") };`,
 		},
 	} {
 		if _, err := fnSvc.CreateFunction("app-a", def, admin); err != nil {
@@ -197,13 +197,17 @@ func TestSandboxFunctionsAllAuthModesWildcardPinningAndOffline(t *testing.T) {
 	}
 	reqRW := httptest.NewRequest(http.MethodPost, "http://sandbox.local/_fn/app-a/tok", nil)
 	reqRW.Header.Set("Authorization", "Bearer "+writeTok.RawToken)
+	reqRW.Header.Set("X-ToolBay-API-Key", writeTok.RawToken)
 	recRW := httptest.NewRecorder()
 	handler.ServeHTTP(recRW, reqRW)
 	if recRW.Code != http.StatusOK || !strings.Contains(recRW.Body.String(), `"mode":"token"`) {
 		t.Fatalf("expected 200 for data:write token, got %d: %s", recRW.Code, recRW.Body.String())
 	}
+	if strings.Contains(recRW.Body.String(), writeTok.RawToken) {
+		t.Fatalf("SECURITY FAILURE: tb_ API token leaked into ctx.req.headers on token route: %s", recRW.Body.String())
+	}
 
-	// 5. Workspace mode: outsider token -> 403; workspace member/admin -> 200
+	// 5. Workspace mode: outsider token -> 403; workspace member/admin -> 200 (and auth headers stripped!)
 	outsiderTok, err := svc.CreateAPIToken("out-tok", []string{"data:write"}, outsider)
 	if err != nil {
 		t.Fatal(err)
@@ -217,10 +221,31 @@ func TestSandboxFunctionsAllAuthModesWildcardPinningAndOffline(t *testing.T) {
 	}
 	reqWSOK := httptest.NewRequest(http.MethodPost, "http://sandbox.local/_fn/app-a/ws", nil)
 	reqWSOK.Header.Set("Authorization", "Bearer "+writeTok.RawToken)
+	reqWSOK.Header.Set("X-ToolBay-API-Key", writeTok.RawToken)
 	recWSOK := httptest.NewRecorder()
 	handler.ServeHTTP(recWSOK, reqWSOK)
 	if recWSOK.Code != http.StatusOK || !strings.Contains(recWSOK.Body.String(), `"mode":"workspace"`) {
 		t.Fatalf("expected 200 for workspace member, got %d: %s", recWSOK.Code, recWSOK.Body.String())
+	}
+	if strings.Contains(recWSOK.Body.String(), writeTok.RawToken) {
+		t.Fatalf("SECURITY FAILURE: credentials leaked into ctx.req.headers on workspace route: %s", recWSOK.Body.String())
+	}
+
+	// Public route strips tb_ bearer & X-ToolBay-API-Key, while preserving custom webhook Authorization headers
+	reqPubStrip := httptest.NewRequest(http.MethodGet, "http://sandbox.local/_fn/app-a/pub", nil)
+	reqPubStrip.Header.Set("Authorization", "Bearer tb_should_not_leak")
+	reqPubStrip.Header.Set("X-ToolBay-API-Key", "tb_should_not_leak_2")
+	recPubStrip := httptest.NewRecorder()
+	handler.ServeHTTP(recPubStrip, reqPubStrip)
+	if strings.Contains(recPubStrip.Body.String(), "tb_should_not_leak") {
+		t.Fatalf("SECURITY FAILURE: tb_ credentials leaked into public ctx.req.headers: %s", recPubStrip.Body.String())
+	}
+	reqPubCustom := httptest.NewRequest(http.MethodGet, "http://sandbox.local/_fn/app-a/pub", nil)
+	reqPubCustom.Header.Set("Authorization", "WebhookSig custom-hmac-123")
+	recPubCustom := httptest.NewRecorder()
+	handler.ServeHTTP(recPubCustom, reqPubCustom)
+	if !strings.Contains(recPubCustom.Body.String(), `"auth":"WebhookSig custom-hmac-123"`) {
+		t.Fatalf("expected non-tb_ webhook Authorization preserved on public route, got %s", recPubCustom.Body.String())
 	}
 
 	// 6. Wildcard host isolation: app-b.app.toolbay.test/_fn/app-a/pub MUST NOT invoke app-a!

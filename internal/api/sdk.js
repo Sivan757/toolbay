@@ -494,21 +494,28 @@
           return { event: evName, data: dataLines.join('\n'), id: evId };
         }
 
-        var reader = res.body ? res.body.getReader() : null;
+        var activeReader = null;
+        function acquireReader() {
+          if (!activeReader && res.body && typeof res.body.getReader === 'function') {
+            activeReader = res.body.getReader();
+          }
+          return activeReader;
+        }
         var decoder = typeof global.TextDecoder !== 'undefined' ? new global.TextDecoder('utf-8') : null;
 
         function createEventIterator() {
           var buf = '';
           var queue = [];
           var done = false;
+          var rdr = acquireReader();
           return {
             next: async function () {
               while (queue.length === 0 && !done) {
-                if (!reader) {
+                if (!rdr) {
                   done = true;
                   break;
                 }
-                var step = await reader.read();
+                var step = await rdr.read();
                 if (step.done) {
                   done = true;
                   if (buf.trim()) {
@@ -542,11 +549,10 @@
         }
 
         var eventsIterable = function () {
-          var iter = {};
+          var iter = createEventIterator();
           if (typeof global.Symbol !== 'undefined' && global.Symbol.asyncIterator) {
-            iter[global.Symbol.asyncIterator] = createEventIterator;
+            iter[global.Symbol.asyncIterator] = function () { return iter; };
           }
-          iter.next = createEventIterator;
           return iter;
         };
 
@@ -558,12 +564,16 @@
           }
         }
 
-        return {
+        var handle = {
           response: res,
-          reader: reader,
           events: eventsIterable,
           text: function () { return res.text(); }
         };
+        Object.defineProperty(handle, 'reader', {
+          enumerable: true,
+          get: function () { return acquireReader(); }
+        });
+        return handle;
       }
     },
 

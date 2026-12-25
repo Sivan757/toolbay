@@ -1,7 +1,6 @@
 package notify
 
 import (
-	"context"
 	"fmt"
 	"net"
 	"net/http"
@@ -50,7 +49,6 @@ func (s *Service) outboundHTTPClientForConnection(rec *core.Record) *http.Client
 		allowedSet[h] = struct{}{}
 	}
 	dialer := &net.Dialer{Timeout: 5 * time.Second}
-	safeDial := netguard.SafeDialContext(dialer, net.DefaultResolver)
 	transport := &http.Transport{
 		Proxy:                 nil,
 		DisableKeepAlives:     true,
@@ -58,20 +56,14 @@ func (s *Service) outboundHTTPClientForConnection(rec *core.Record) *http.Client
 		MaxIdleConns:          1,
 		TLSHandshakeTimeout:   5 * time.Second,
 		ExpectContinueTimeout: 1 * time.Second,
-		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			host, _, err := net.SplitHostPort(addr)
-			if err != nil {
-				return nil, err
-			}
-			norm := strings.ToLower(strings.TrimRight(strings.TrimSpace(host), "."))
-			if isHardBlockedConnHost(norm) {
-				return nil, fmt.Errorf("%w: host %s is permanently blocked", netguard.ErrBlockedTarget, norm)
-			}
-			if _, ok := allowedSet[norm]; ok {
-				return dialer.DialContext(ctx, network, addr)
-			}
-			return safeDial(ctx, network, addr)
-		},
+		DialContext: netguard.SafeDialContextWithPolicy(dialer, net.DefaultResolver, netguard.DialPolicy{
+			AllowPrivateHost: func(host string) bool {
+				norm := strings.ToLower(strings.TrimRight(strings.TrimSpace(host), "."))
+				_, ok := allowedSet[norm]
+				return ok
+			},
+			AllowLoopback: false,
+		}),
 	}
 	return &http.Client{
 		Timeout:   deliveryRequestTimeout,

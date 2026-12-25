@@ -189,11 +189,21 @@ func (h *sandboxHandler) handleFunction(w http.ResponseWriter, r *http.Request) 
 			continue
 		}
 		lk := strings.ToLower(k)
-		// Strip Cookie and raw ToolBay credentials from script-visible request headers to avoid accidental leakage.
-		if lk == "cookie" || lk == "x-toolbay-token" {
+		joined := strings.Join(vals, ", ")
+		// Strip Cookie and ToolBay credentials from script-visible request headers to prevent credential exfiltration.
+		if lk == "cookie" || lk == "x-toolbay-token" || lk == "x-toolbay-api-key" {
 			continue
 		}
-		headerMap[lk] = strings.Join(vals, ", ")
+		if lk == "authorization" {
+			if authMode == functions.AuthModeWorkspace || authMode == functions.AuthModeToken {
+				continue
+			}
+			lowerVal := strings.ToLower(strings.TrimSpace(joined))
+			if strings.HasPrefix(lowerVal, "bearer tb_") {
+				continue
+			}
+		}
+		headerMap[lk] = joined
 	}
 
 	invokeReq := functions.InvokeRequest{
