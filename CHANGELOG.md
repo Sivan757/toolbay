@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
-## [Unreleased]
+## [0.14.0] - 2026-12-25
 
 ### English
 
@@ -41,6 +41,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Added `published_by_id`, `published_by_name`, and `published_via` columns on `tb_versions` (migration v15) and propagated `Actor.TokenName` so every publish, hot-edit, and remix records who published the version and through which channel (`web`, `seed`, or CLI/API token name).
   - Surfaced publisher and channel metadata in Studio's `ToolVersionsPanel` and `toolbay versions <slug>`.
 
+#### Changed
+- **Official Website 3-Tab Launch Showcase Redesign (`internal/seed/demos/home.html`)**:
+  - Redesigned the embedded official `home` showcase SPA into a Notion × Arc warm-porcelain 3-tab experience (`首页` / `创意示例` / `AI 指南`) with interactive scenario previews, AI coding tool onboarding tabs, and zero external URLs/scanner warnings.
+  - Eliminated dead mockup URLs and fixed dynamic `lab` and Studio link resolution across custom-domain, wildcard-subdomain, and path topologies (with regression tests in `internal/seed/seed_test.go`).
+- **Bilingual GitHub README Launch Overhaul (`README.md`, `README_zh.md`)**:
+  - Overhauled both English and Chinese READMEs with side-by-side Static Hosting vs ToolBay vs PaaS positioning, 5-minute AI-first golden template recipes, 60-second quickstart flows, and updated AI Agent / MCP integration guides.
+
 ### 中文
 
 #### 新增
@@ -73,6 +80,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **版本发布人追踪（`tb_versions` 迁移 v15）**：
   - 在 `tb_versions` 新增 `published_by_id`、`published_by_name` 与 `published_via` 字段（迁移 v15），并传递 `Actor.TokenName`，在每次发布、在线热改与复刻时自动记录发布人与渠道（`web`、`seed` 或 CLI/API 令牌名）。
   - 在 Studio「版本历史」面板与 `toolbay versions <slug>` 输出中展示发布人与发布渠道。
+
+#### 优化
+- **官方首页 3-Tab 暖瓷展示站全新改版（`internal/seed/demos/home.html`）**：
+  - 将内嵌官方 `home` 微应用重构为 Notion × Arc 暖瓷三标签单页官网（`首页` / `创意示例` / `AI 指南`），内置交互式场景模拟器与主流 AI 编程工具接入引导，保持零外链与零安全扫描告警。
+  - 消除示例卡片中的死链占位 URL，修复自定义域名、泛域名与路径三种部署拓扑下的 `lab` 体验馆与 Studio 控制台动态链接解析（并在 `internal/seed/seed_test.go` 补充回归测试）。
+- **中英双语 GitHub README 推广级重写（`README.md`、`README_zh.md`）**：
+  - 全面重构中英文 README，补充静态托管 / 兔贝 ToolBay / 重型 PaaS 定位对比、5 套黄金模板 5 分钟落地指南、60 秒一键部署与新版 AI Agent / MCP 接入说明。
 
 ---
 
