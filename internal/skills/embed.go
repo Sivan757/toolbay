@@ -71,6 +71,12 @@ var topicSpecs = []TopicSpec{
 		When:  "Registering, testing, or managing sandboxed scheduled JS sync scripts with hard memory limits, allowed_hosts, secrets, and toolbay job CLI",
 	},
 	{
+		ID:    "functions",
+		File:  "references/functions.md",
+		Title: "Request Functions (/_fn), Streaming Proxy, Script MCP & Durable Workflows",
+		When:  "Building backend request functions (/_fn), SSE/LLM streaming via ctx.proxyStream, ctx.conn(name) connectors, kind:\"script\" MCP actions, remote mcp_gateway, or durable workflows (toolbay fn / wf)",
+	},
+	{
 		ID:    "ops-lifecycle-stack",
 		File:  "references/ops-lifecycle-stack.md",
 		Title: "Operations, Lifecycle, Feedback Loop & Self-Hosting",

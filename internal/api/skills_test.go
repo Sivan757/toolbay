@@ -36,6 +36,7 @@ func TestSkillReferenceAndManifestEndpoints(t *testing.T) {
 		{"/skills/toolbay/references/install-and-auth.md", true},
 		{"/skills/toolbay/references/sdk-and-app.md", false},
 		{"/skills/toolbay/references/api-mcp-webhooks", false},
+		{"/skills/toolbay/references/functions.md", false},
 	} {
 		req := httptest.NewRequest(http.MethodGet, "https://custom.toolbay.test"+tc.path, nil)
 		rec := httptest.NewRecorder()
@@ -80,7 +81,7 @@ func TestSkillReferenceAndManifestEndpoints(t *testing.T) {
 	if err := json.Unmarshal(recMan.Body.Bytes(), &manifest); err != nil {
 		t.Fatalf("decode manifest.json: %v", err)
 	}
-	if !manifest.Bootstrap || manifest.Version != config.AppVersion || len(manifest.Topics) != 5 {
+	if !manifest.Bootstrap || manifest.Version != config.AppVersion || len(manifest.Topics) != 6 {
 		t.Fatalf("unexpected manifest payload: %+v", manifest)
 	}
 	if manifest.EntryURL != "https://custom.toolbay.test/skills/toolbay/SKILL.md" {

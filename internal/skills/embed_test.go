@@ -54,8 +54,8 @@ func TestBuildManifest(t *testing.T) {
 	if m.EntryURL != "https://toolbay.example.com/skills/toolbay/SKILL.md" || len(m.EntrySHA256) != 64 {
 		t.Fatalf("unexpected entry metadata: %+v", m)
 	}
-	if len(m.Topics) != 5 {
-		t.Fatalf("expected 5 topics, got %d", len(m.Topics))
+	if len(m.Topics) != 6 {
+		t.Fatalf("expected 6 topics, got %d", len(m.Topics))
 	}
 	for _, topic := range m.Topics {
 		if !strings.HasPrefix(topic.URL, "https://toolbay.example.com/skills/toolbay/references/") {
