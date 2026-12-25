@@ -4,10 +4,14 @@ export type StudioWorkspaceTab =
   | 'feedback'
   | 'data'
   | 'api'
+  | 'functions'
+  | 'workflows'
   | 'notifications'
   | 'jobs'
   | 'versions'
   | 'settings';
+
+export type RuntimeProfile = 'strict' | 'intranet';
 
 export type WorkspaceKind = 'personal' | 'team';
 export type WorkspaceRole = 'owner' | 'admin' | 'developer' | 'viewer';
@@ -23,6 +27,7 @@ export interface WorkspaceDTO {
   max_tools?: number;
   max_versions?: number;
   max_blob_bytes?: number;
+  private_host_allowlist?: string[];
   my_role?: WorkspaceRole;
   member_count?: number;
   tool_count?: number;
@@ -119,7 +124,13 @@ export interface ExternalIdentityDTO {
 }
 
 export type ConnectionScope = 'user' | 'workspace' | 'platform';
-export type ConnectionProviderType = 'feishu_webhook' | 'generic_webhook' | 'feishu_app_bot';
+export type ConnectionProviderType =
+  | 'feishu_webhook'
+  | 'generic_webhook'
+  | 'feishu_app_bot'
+  | 'upstream_mcp'
+  | 'llm_provider'
+  | 'external_http';
 
 export interface ConnectionDTO {
   id: string;
@@ -343,6 +354,7 @@ export interface PublicConfig {
   require_invite: boolean;
   default_max_tools: number;
   default_max_versions: number;
+  runtime_profile?: RuntimeProfile;
   oidc_providers?: PublicOIDCProviderDTO[];
   password_login_enabled?: boolean;
 }
@@ -367,9 +379,85 @@ export interface AdminSettings {
   require_invite: boolean;
   default_max_tools: number;
   default_max_versions: number;
+  runtime_profile?: RuntimeProfile;
   jobs_private_host_allowlist?: string[];
+  platform_private_host_allowlist?: string[];
   turnstile_enabled: boolean;
   turnstile_site_key: string;
+}
+
+export interface WorkspacePrivateHostsResponse {
+  workspace_id: string;
+  workspace_slug: string;
+  private_hosts: string[];
+  effective_hosts: string[];
+  platform_pool?: string[];
+  can_manage: boolean;
+}
+
+export interface UpdateWorkspacePrivateHostsResponse {
+  workspace_id: string;
+  workspace_slug: string;
+  private_hosts: string[];
+  effective_hosts: string[];
+}
+
+export interface RuntimeTelemetryTopJob {
+  job_id: string;
+  name: string;
+  tool_slug: string;
+  total_runs: number;
+  error_runs: number;
+  timeout_runs: number;
+  oom_runs: number;
+  avg_duration_ms: number;
+  last_error?: string;
+}
+
+export interface RuntimeTelemetryTopFunction {
+  function_id: string;
+  name: string;
+  route: string;
+  tool_slug: string;
+  total_logs: number;
+  error_count: number;
+  timeout_count: number;
+  oom_count: number;
+  avg_duration_ms: number;
+  last_error?: string;
+}
+
+export interface AdminRuntimeStatsResponse {
+  runtime_profile: RuntimeProfile;
+  window_hours: number;
+  generated_at: string;
+  jobs: {
+    total_runs: number;
+    success_runs: number;
+    failed_runs: number;
+    timeout_runs: number;
+    oom_runs: number;
+    error_rate: number;
+    top_failing: RuntimeTelemetryTopJob[];
+  };
+  functions: {
+    total_logs: number;
+    ok_count: number;
+    streamed_count: number;
+    error_count: number;
+    timeout_count: number;
+    oom_count: number;
+    error_rate: number;
+    top_failing: RuntimeTelemetryTopFunction[];
+  };
+  workflows: {
+    total_runs: number;
+    running_runs: number;
+    sleeping_runs: number;
+    waiting_event_runs: number;
+    succeeded_runs: number;
+    failed_runs: number;
+  };
 }
 
 export interface InviteRegisteredUser {
@@ -724,6 +812,12 @@ export interface AppActionSpec {
   table?: string;
   key?: string;
   id_param?: string;
+  function?: string;
+  script?: string;
+  read_only?: boolean;
+  allowed_hosts?: string[];
+  timeout_seconds?: number;
+  memory_limit_mb?: number;
   defaults?: Record<string, unknown>;
   fixed?: Record<string, unknown>;
   expect?: Record<string, unknown>;
@@ -731,11 +825,28 @@ export interface AppActionSpec {
   input_schema?: Record<string, unknown>;
 }
 
+export interface AppMCPGatewayUpstream {
+  name: string;
+  connection: string;
+  prefix?: string;
+  allow_tools?: string[];
+  deny_tools?: string[];
+  enabled?: boolean;
+}
+
+export interface AppMCPGatewaySpec {
+  enabled: boolean;
+  list_function?: string;
+  call_function?: string;
+  upstreams?: AppMCPGatewayUpstream[];
+}
+
 export interface AppAPISpec {
   version?: string;
   title?: string;
   description?: string;
   actions: AppActionSpec[];
+  mcp_gateway?: AppMCPGatewaySpec;
 }
 
 export interface AppAPISpecResponse {
@@ -826,6 +937,7 @@ export type JobRunStatus = 'running' | 'success' | 'failed' | 'timeout' | 'oom' 
 
 export interface JobCapabilities {
   enabled: boolean;
+  runtime_profile?: RuntimeProfile;
   min_interval_minutes: number;
   max_concurrent: number;
   max_memory_mb: number;
@@ -839,6 +951,7 @@ export interface JobCapabilities {
   manual_run_cooldown_seconds: number;
   has_private_allowlist: boolean;
   private_host_allowlist?: string[];
+  workspace_private_hosts?: string[];
 }
 
 export interface JobDTO {
@@ -914,4 +1027,276 @@ export interface UpdateJobInput {
   timeout_seconds?: number;
   memory_limit_mb?: number;
   max_http_requests?: number;
+}
+
+export type FunctionAuthMode = 'public' | 'visitor' | 'workspace' | 'token';
+export type FunctionHTTPMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+export type FunctionStatus = 'ok' | 'error' | 'timeout' | 'oom' | 'streamed';
+export type FunctionLastStatus = FunctionStatus | '';
+
+export interface FunctionCapabilitiesDTO {
+  enabled: boolean;
+  runtime_profile: RuntimeProfile;
+  max_concurrent: number;
+  max_memory_mb: number;
+  default_timeout_seconds: number;
+  max_timeout_seconds: number;
+  max_per_tool: number;
+  max_allowed_hosts: number;
+  max_secrets_per_function: number;
+  max_script_bytes: number;
+  max_http_requests: number;
+  max_rate_limit_rpm: number;
+  stream_idle_timeout_seconds: number;
+  stream_max_duration_seconds: number;
+  has_private_allowlist: boolean;
+  private_host_allowlist?: string[];
+  workspace_private_hosts?: string[];
+}
+
+export interface FunctionDTO {
+  id: string;
+  tool_id: string;
+  tool_slug: string;
+  workspace_id?: string;
+  name: string;
+  description: string;
+  enabled: boolean;
+  route: string;
+  methods: FunctionHTTPMethod[];
+  auth_mode: FunctionAuthMode;
+  script: string;
+  script_sha256?: string;
+  allowed_hosts: string[];
+  secrets_preview: string[];
+  timeout_seconds: number;
+  memory_limit_mb: number;
+  max_http_requests: number;
+  rate_limit_rpm: number;
+  debug_logs: boolean;
+  created_by: string;
+  updated_by: string;
+  last_invoked_at?: string;
+  last_status?: FunctionLastStatus;
+  last_error?: string;
+  last_duration_ms: number;
+  created: string;
+  updated: string;
+}
+
+export interface CreateFunctionInput {
+  name: string;
+  description?: string;
+  enabled?: boolean;
+  route: string;
+  methods?: FunctionHTTPMethod[];
+  auth_mode?: FunctionAuthMode;
+  script: string;
+  allowed_hosts?: string[];
+  secrets?: Record<string, string>;
+  timeout_seconds?: number;
+  memory_limit_mb?: number;
+  max_http_requests?: number;
+  rate_limit_rpm?: number;
+  debug_logs?: boolean;
+}
+
+export interface UpdateFunctionInput {
+  name?: string;
+  description?: string;
+  enabled?: boolean;
+  route?: string;
+  methods?: FunctionHTTPMethod[];
+  auth_mode?: FunctionAuthMode;
+  script?: string;
+  allowed_hosts?: string[];
+  secrets?: Record<string, string>;
+  delete_secrets?: string[];
+  timeout_seconds?: number;
+  memory_limit_mb?: number;
+  max_http_requests?: number;
+  rate_limit_rpm?: number;
+  debug_logs?: boolean;
+}
+
+export interface FunctionTestInput {
+  method?: string;
+  path?: string;
+  query?: Record<string, string>;
+  headers?: Record<string, string>;
+  body?: string;
+  json?: unknown;
+  dry_run?: boolean;
+}
+
+export interface FunctionStreamDirectivePreview {
+  url?: string;
+  method?: string;
+  mode?: string;
+  header_names?: string[];
+  timeout_ms?: number;
+  idle_timeout_ms?: number;
+  [key: string]: unknown;
+}
+
+export interface FunctionTestResultDTO {
+  status: FunctionStatus;
+  http_status: number;
+  headers?: Record<string, string>;
+  body?: string;
+  json?: unknown;
+  stream_directive?: FunctionStreamDirectivePreview;
+  duration_ms: number;
+  memory_peak_kb: number;
+  http_requests: number;
+  logs: string;
+  error?: string;
+}
+
+export interface FunctionLogDTO {
+  id: string;
+  function_id: string;
+  function_name?: string;
+  tool_id: string;
+  tool_slug: string;
+  route: string;
+  method: string;
+  status: FunctionStatus;
+  http_status: number;
+  duration_ms: number;
+  memory_peak_kb: number;
+  http_requests: number;
+  streamed: boolean;
+  logs: string;
+  error?: string;
+  triggered_by?: string;
+  created: string;
+}
+
+export type WorkflowRunStatus =
+  | 'pending'
+  | 'running'
+  | 'sleeping'
+  | 'waiting_event'
+  | 'succeeded'
+  | 'failed'
+  | 'cancelled';
+
+export type WorkflowStepKind = 'run' | 'sleep' | 'wait_event';
+
+export type WorkflowStepStatus =
+  | 'running'
+  | 'sleeping'
+  | 'waiting_event'
+  | 'succeeded'
+  | 'failed'
+  | 'timed_out';
+
+export interface WorkflowCapabilitiesDTO {
+  enabled: boolean;
+  runtime_profile: RuntimeProfile;
+  max_per_tool: number;
+  max_concurrent: number;
+  max_timeout_seconds: number;
+  max_memory_mb: number;
+  max_script_bytes: number;
+  max_steps_per_run: number;
+  max_sleep_days: number;
+}
+
+export interface WorkflowDTO {
+  id: string;
+  tool_id: string;
+  tool_slug: string;
+  workspace_id?: string;
+  name: string;
+  description: string;
+  enabled: boolean;
+  script: string;
+  script_sha256?: string;
+  allowed_hosts: string[];
+  secrets_preview: string[];
+  timeout_seconds: number;
+  memory_limit_mb: number;
+  max_http_requests: number;
+  created_by: string;
+  updated_by: string;
+  last_run_at?: string;
+  last_status?: WorkflowRunStatus | '';
+  last_error?: string;
+  created: string;
+  updated: string;
+}
+
+export interface CreateWorkflowInput {
+  name: string;
+  description?: string;
+  enabled?: boolean;
+  script: string;
+  allowed_hosts?: string[];
+  secrets?: Record<string, string>;
+  timeout_seconds?: number;
+  memory_limit_mb?: number;
+  max_http_requests?: number;
+}
+
+export interface UpdateWorkflowInput {
+  name?: string;
+  description?: string;
+  enabled?: boolean;
+  script?: string;
+  allowed_hosts?: string[];
+  secrets?: Record<string, string>;
+  delete_secrets?: string[];
+  timeout_seconds?: number;
+  memory_limit_mb?: number;
+  max_http_requests?: number;
+}
+
+export interface WorkflowRunDTO {
+  id: string;
+  workflow_id: string;
+  workflow_name?: string;
+  tool_id: string;
+  tool_slug: string;
+  status: WorkflowRunStatus;
+  input_json?: unknown;
+  output_json?: unknown;
+  error?: string;
+  wake_at?: string;
+  waiting_event_key?: string;
+  event_timeout_at?: string;
+  triggered_by?: string;
+  steps_completed: number;
+  started_at?: string;
+  completed_at?: string;
+  created: string;
+  updated: string;
+}
+
+export interface WorkflowStepDTO {
+  id: string;
+  run_id: string;
+  step_key: string;
+  kind: WorkflowStepKind;
+  status: WorkflowStepStatus;
+  output_json?: unknown;
+  error?: string;
+  wake_at?: string;
+  event_key?: string;
+  duration_ms: number;
+  attempts: number;
+  created: string;
+  updated: string;
+}
+
+export interface WorkflowSignalInput {
+  event_key: string;
+  payload?: unknown;
+  run_id?: string;
+}
+
+export interface WorkflowSignalResult {
+  matched: number;
+  resumed_runs: WorkflowRunDTO[];
 }

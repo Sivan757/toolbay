@@ -182,7 +182,7 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = (props) => 
                 : activeTab === 'tokens'
                   ? '管理已授权设备与访问令牌'
                   : activeTab === 'connections'
-                    ? '配置可复用的飞书与消息推送通道'
+                    ? '配置可复用的大模型网关、远程 MCP、外部 API 与通知通道'
                     : activeTab === 'workspace_settings'
                       ? '维护空间信息与成员角色权限'
                       : `管理空间应用、近 ${overview?.days ?? 7} 日流量与反馈`}
@@ -219,7 +219,7 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = (props) => 
             { value: 'apps', label: '应用', icon: <Layers className="hidden h-3.5 w-3.5 sm:block" /> },
             { value: 'storage', label: '存储', icon: <HardDrive className="hidden h-3.5 w-3.5 sm:block" /> },
             { value: 'tokens', label: '令牌', icon: <KeyRound className="hidden h-3.5 w-3.5 sm:block" /> },
-            { value: 'connections', label: '通知', icon: <Bell className="hidden h-3.5 w-3.5 sm:block" /> },
+            { value: 'connections', label: '连接与通知', icon: <Bell className="hidden h-3.5 w-3.5 sm:block" /> },
             {
               value: 'workspace_settings',
               label: '成员',

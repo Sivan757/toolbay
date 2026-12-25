@@ -2,6 +2,7 @@ import type {
   AdminOIDCProviderDTO,
   AdminOIDCProviderInput,
   AdminOIDCTestResult,
+  AdminRuntimeStatsResponse,
   AdminSettings,
   AdminUserProfile,
   APITokenItem,
@@ -15,10 +16,17 @@ import type {
   ConnectionScope,
   ConnectionUpdateInput,
   ConsoleOverview,
+  CreateFunctionInput,
+  CreateWorkflowInput,
   DataSummary,
   ExternalIdentityDTO,
   FeedbackItem,
   FeedbackListResponse,
+  FunctionCapabilitiesDTO,
+  FunctionDTO,
+  FunctionLogDTO,
+  FunctionTestInput,
+  FunctionTestResultDTO,
   InviteCodeItem,
   NotifyDeliveryDTO,
   NotifyRuleDTO,
@@ -36,14 +44,24 @@ import type {
   ToolAnalyticsResponse,
   ToolItem,
   ToolLifecycleStatus,
+  UpdateFunctionInput,
   UpdateSelfProfileInput,
+  UpdateWorkflowInput,
+  UpdateWorkspacePrivateHostsResponse,
   UserActor,
   VisitorGrantDTO,
   VersionItem,
   VersionFileContentResponse,
   VersionFilesResponse,
+  WorkflowCapabilitiesDTO,
+  WorkflowDTO,
+  WorkflowRunDTO,
+  WorkflowSignalInput,
+  WorkflowSignalResult,
+  WorkflowStepDTO,
   WorkspaceDTO,
   WorkspaceMemberDTO,
+  WorkspacePrivateHostsResponse,
   WorkspaceRole,
   WorkspaceStorageResponse,
   JobCapabilities,
@@ -888,11 +906,31 @@ export const api = {
     default_max_tools?: number;
     default_max_versions?: number;
     jobs_private_host_allowlist?: string[];
+    platform_private_host_allowlist?: string[];
   }) =>
     req<AdminSettings>('/api/toolbay/admin/settings', {
       method: 'PATCH',
       body: JSON.stringify(patch),
     }),
+
+  getWorkspacePrivateHosts: (workspaceIdOrSlug: string) =>
+    req<WorkspacePrivateHostsResponse>(
+      `/api/toolbay/workspaces/${encodeURIComponent(workspaceIdOrSlug)}/private-hosts`
+    ),
+
+  updateWorkspacePrivateHosts: (workspaceIdOrSlug: string, private_hosts: string[]) =>
+    req<UpdateWorkspacePrivateHostsResponse>(
+      `/api/toolbay/workspaces/${encodeURIComponent(workspaceIdOrSlug)}/private-hosts`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ private_hosts }),
+      }
+    ),
+
+  getAdminRuntimeStats: (hours = 24) =>
+    req<AdminRuntimeStatsResponse>(
+      `/api/toolbay/admin/runtime-stats?hours=${encodeURIComponent(hours)}`
+    ),
 
   listAdminInvites: () => req<{ items: InviteCodeItem[] }>('/api/toolbay/admin/invites'),
 
@@ -1000,6 +1038,141 @@ export const api = {
   listJobRuns: (slug: string, jobId: string, limit = 20) =>
     req<{ items: JobRunDTO[] }>(
       `/api/toolbay/tools/${encodeURIComponent(slug)}/jobs/${encodeURIComponent(jobId)}/runs?limit=${encodeURIComponent(limit)}`
+    ),
+
+  // Phase 1: Request Functions (/_fn)
+  getFunctionsCapabilities: (slug: string) =>
+    req<{ capabilities: FunctionCapabilitiesDTO }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/functions/capabilities`
+    ),
+
+  listFunctions: (slug: string) =>
+    req<{ items: FunctionDTO[]; can_manage: boolean; capabilities: FunctionCapabilitiesDTO }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/functions`
+    ),
+
+  getFunction: (slug: string, fnId: string) =>
+    req<{ function: FunctionDTO }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/functions/${encodeURIComponent(fnId)}`
+    ),
+
+  createFunction: (slug: string, payload: CreateFunctionInput) =>
+    req<{ function: FunctionDTO }>(`/api/toolbay/tools/${encodeURIComponent(slug)}/functions`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateFunction: (slug: string, fnId: string, payload: UpdateFunctionInput) =>
+    req<{ function: FunctionDTO }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/functions/${encodeURIComponent(fnId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  deleteFunction: (slug: string, fnId: string) =>
+    req<{ deleted: boolean }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/functions/${encodeURIComponent(fnId)}`,
+      { method: 'DELETE' }
+    ),
+
+  testFunction: (slug: string, fnId: string, payload: FunctionTestInput = {}) =>
+    req<{ result: FunctionTestResultDTO }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/functions/${encodeURIComponent(fnId)}/test`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  listFunctionLogs: (slug: string, fnId: string, limit = 50) =>
+    req<{ items: FunctionLogDTO[] }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/functions/${encodeURIComponent(fnId)}/logs?limit=${encodeURIComponent(limit)}`
+    ),
+
+  listToolFunctionLogs: (
+    slug: string,
+    opts?: { limit?: number; function_id?: string; status?: string }
+  ) => {
+    const params = new URLSearchParams();
+    params.set('limit', String(opts?.limit ?? 50));
+    if (opts?.function_id) params.set('function_id', opts.function_id);
+    if (opts?.status) params.set('status', opts.status);
+    return req<{ items: FunctionLogDTO[] }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/functions/logs?${params.toString()}`
+    );
+  },
+
+  // Phase 4: Durable Workflows
+  getWorkflowsCapabilities: (slug: string) =>
+    req<{ capabilities: WorkflowCapabilitiesDTO }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/workflows/capabilities`
+    ),
+
+  listWorkflows: (slug: string) =>
+    req<{ items: WorkflowDTO[]; can_manage: boolean; capabilities: WorkflowCapabilitiesDTO }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/workflows`
+    ),
+
+  getWorkflow: (slug: string, wfId: string) =>
+    req<{ workflow: WorkflowDTO }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/workflows/${encodeURIComponent(wfId)}`
+    ),
+
+  createWorkflow: (slug: string, payload: CreateWorkflowInput) =>
+    req<{ workflow: WorkflowDTO }>(`/api/toolbay/tools/${encodeURIComponent(slug)}/workflows`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateWorkflow: (slug: string, wfId: string, payload: UpdateWorkflowInput) =>
+    req<{ workflow: WorkflowDTO }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/workflows/${encodeURIComponent(wfId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  deleteWorkflow: (slug: string, wfId: string) =>
+    req<{ deleted: boolean }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/workflows/${encodeURIComponent(wfId)}`,
+      { method: 'DELETE' }
+    ),
+
+  runWorkflow: (slug: string, wfId: string, input?: unknown) =>
+    req<{ run: WorkflowRunDTO }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/workflows/${encodeURIComponent(wfId)}/run`,
+      {
+        method: 'POST',
+        body: JSON.stringify(input === undefined ? {} : { input }),
+      }
+    ),
+
+  listWorkflowRuns: (slug: string, wfId: string, limit = 30) =>
+    req<{ items: WorkflowRunDTO[] }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/workflows/${encodeURIComponent(wfId)}/runs?limit=${encodeURIComponent(limit)}`
+    ),
+
+  getWorkflowRun: (slug: string, wfId: string, runId: string) =>
+    req<{ run: WorkflowRunDTO; steps: WorkflowStepDTO[] }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/workflows/${encodeURIComponent(wfId)}/runs/${encodeURIComponent(runId)}`
+    ),
+
+  cancelWorkflowRun: (slug: string, wfId: string, runId: string) =>
+    req<{ run: WorkflowRunDTO }>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/workflows/${encodeURIComponent(wfId)}/runs/${encodeURIComponent(runId)}/cancel`,
+      { method: 'POST' }
+    ),
+
+  signalWorkflowEvent: (slug: string, payload: WorkflowSignalInput) =>
+    req<WorkflowSignalResult>(
+      `/api/toolbay/tools/${encodeURIComponent(slug)}/workflows/signal`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
     ),
 
   downloadAdminBackup: async (): Promise<{ blob: Blob; filename: string }> => {
@@ -1119,6 +1292,36 @@ export function buildPreviewURL(
   }
   const sep = base.includes('?') ? '&' : '?';
   return `${base}${sep}${params.toString()}`;
+}
+
+export function buildFunctionURL(
+  cfg: PublicConfig | null,
+  slugOrTool: string | Pick<ToolItem, 'slug' | 'canonical_url'>,
+  route: string
+): string {
+  const normRoute = route.startsWith('/') ? route : `/${route}`;
+  const rawSlug = typeof slugOrTool === 'string' ? slugOrTool : slugOrTool.slug;
+  const normSlug = rawSlug.trim().toLowerCase();
+
+  if (cfg?.custom_domains) {
+    const matchedHosts = Object.entries(cfg.custom_domains)
+      .filter(([, mappedSlug]) => mappedSlug.trim().toLowerCase() === normSlug)
+      .map(([rawHost]) => normalizeCustomDomainHost(rawHost))
+      .filter(Boolean)
+      .sort();
+    if (matchedHosts.length > 0) {
+      const host = matchedHosts[0];
+      const scheme = resolveDomainScheme(host, cfg);
+      return `${scheme}://${host}/_fn${normRoute}`;
+    }
+  }
+  if (cfg?.sandbox_wildcard_domain) {
+    const domain = normalizeCustomDomainHost(cfg.sandbox_wildcard_domain);
+    const scheme = resolveDomainScheme(domain, cfg);
+    return `${scheme}://${encodeURIComponent(normSlug)}.${domain}/_fn${normRoute}`;
+  }
+  const base = resolveSandboxBase(cfg).replace(/\/+$/, '');
+  return `${base}/_fn/${encodeURIComponent(normSlug)}${normRoute}`;
 }
 
 export { API_V2_OPERATIONS, OPENAPI_V2_VERSION, createGeneratedApiClient } from './api.gen';

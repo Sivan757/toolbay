@@ -130,8 +130,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         {
           id: 'nav-console-connections',
           section: '快捷操作与导航',
-          title: '工作台 · 通知',
-          keywords: 'connections feishu webhook 飞书 通知 通道',
+          title: '工作台 · 连接与通知',
+          keywords: 'connections feishu webhook llm mcp external_http 飞书 通知 通道 连接 大模型',
           icon: <Bell className="h-4 w-4 text-[var(--ink-secondary)]" />,
           onRun: () => {
             onClose();

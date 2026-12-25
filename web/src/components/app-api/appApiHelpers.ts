@@ -5,6 +5,7 @@ export interface AppAPIPanelProps {
   toolName?: string;
   onSpecUpdated?: (spec: AppAPISpec | null) => void;
   onOpenNotifications?: () => void;
+  onOpenFunctions?: () => void;
 }
 
 export const WEBHOOK_EVENT_OPTIONS = [
@@ -125,6 +126,54 @@ export const TASK_BOARD_TEMPLATE: AppAPISpec = {
   ],
 };
 
+export const SCRIPT_MCP_TEMPLATE: AppAPISpec = {
+  version: '1',
+  title: '可编程脚本与远程 MCP 聚合 API',
+  description: '通过 kind: "script" 绑定函数或内联逻辑，并可选聚合多个远程 Streamable HTTP MCP 上游',
+  actions: [
+    {
+      name: 'query_upstream_status',
+      title: '调用已绑定函数查询状态',
+      description: '绑定本应用的「请求函数」执行自定义编排，read_only=true 仅要求 data:read 作用域',
+      kind: 'script',
+      function: 'bridge',
+      read_only: true,
+      params: [
+        {
+          name: 'action',
+          type: 'string',
+          description: '子动作名称',
+          default: 'ping',
+        },
+      ],
+    },
+    {
+      name: 'summarize_items',
+      title: '内联脚本统计汇总',
+      description: '使用内联短脚本直接统计表数据并返回语义化摘要',
+      kind: 'script',
+      read_only: true,
+      timeout_seconds: 10,
+      script:
+        "const rows = ctx.table('items').query({ limit: 50 }).rows; return { total: rows.length, at: ctx.time.nowISO() };",
+      params: [],
+    },
+  ],
+  mcp_gateway: {
+    enabled: false,
+    upstreams: [
+      {
+        name: 'jira',
+        connection: 'corp-jira-mcp',
+        prefix: 'jira_',
+        allow_tools: [],
+        deny_tools: [],
+        enabled: true,
+      },
+    ],
+  },
+};
+
 export function formatTemplateJSON(spec: AppAPISpec): string {
   return JSON.stringify(spec, null, 2);
 }
@@ -146,12 +195,17 @@ export function parseAPISpecDraft(raw: string): { spec: AppAPISpec | null; error
       (item): item is AppActionSpec =>
         Boolean(item && typeof item === 'object' && typeof (item as AppActionSpec).name === 'string')
     );
+    const rawGateway =
+      parsed.mcp_gateway && typeof parsed.mcp_gateway === 'object' && !Array.isArray(parsed.mcp_gateway)
+        ? (parsed.mcp_gateway as AppAPISpec['mcp_gateway'])
+        : undefined;
     return {
       spec: {
         version: typeof parsed.version === 'string' ? parsed.version : undefined,
         title: typeof parsed.title === 'string' ? parsed.title : undefined,
         description: typeof parsed.description === 'string' ? parsed.description : undefined,
         actions,
+        ...(rawGateway ? { mcp_gateway: rawGateway } : {}),
       },
       error: '',
     };

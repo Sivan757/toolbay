@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ApiError, api } from '../../api';
 import type { AppActionSpec, AppAPISpec } from '../../types';
 import { useToast } from '../Toast';
-import { TASK_BOARD_TEMPLATE, buildActionDefaultParams, formatTemplateJSON, parseAPISpecDraft } from './appApiHelpers';
+import { SCRIPT_MCP_TEMPLATE, TASK_BOARD_TEMPLATE, buildActionDefaultParams, formatTemplateJSON, parseAPISpecDraft } from './appApiHelpers';
 import type { AppAPIPanelProps } from './appApiHelpers';
 
 export function useAppAPIPanelController({ slug, toolName, onSpecUpdated }: AppAPIPanelProps) {
@@ -136,6 +136,13 @@ export function useAppAPIPanelController({ slug, toolName, onSpecUpdated }: AppA
     setRawSpec(formatted);
     setSpecSaveError('');
     notify('已载入任务看板示例模板，点击「保存接口定义」即可生效', 'info');
+  };
+
+  const handleLoadScriptTemplate = () => {
+    const formatted = formatTemplateJSON(SCRIPT_MCP_TEMPLATE);
+    setRawSpec(formatted);
+    setSpecSaveError('');
+    notify('已载入脚本 Action 与 MCP 网关模板，点击「保存接口定义」即可生效', 'info');
   };
 
   const handleSaveSpec = async () => {
@@ -292,6 +299,7 @@ export function useAppAPIPanelController({ slug, toolName, onSpecUpdated }: AppA
     selectedAction,
     handleSelectAction,
     handleLoadTemplate,
+    handleLoadScriptTemplate,
     handleSaveSpec,
     handleConfirmClearSpec,
     handleInvokeAction,
