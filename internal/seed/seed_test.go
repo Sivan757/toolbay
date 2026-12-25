@@ -128,3 +128,33 @@ func TestEnsureDemosSeedsCleanOfficialMicroApps(t *testing.T) {
 		}
 	}
 }
+
+func TestHomeDemoNoDeadExampleLinks(t *testing.T) {
+	// Hero mockup must never display or copy non-existent *.app.<domain> demo subdomains.
+	deadPatterns := []string{
+		"lunch.app.",
+		"copilot.app.",
+		"bot.app.",
+		`id="mock-copy"`,
+		`!/:\d+$/.test(`,
+	}
+	for _, pat := range deadPatterns {
+		if bytes.Contains(homeHTML, []byte(pat)) {
+			t.Fatalf("home.html must not contain dead/broken link pattern %q", pat)
+		}
+	}
+
+	// Hero preview bar must expose a real live link to lab alongside all other lab anchors.
+	requiredAnchors := []string{
+		`id="mock-lab"`,
+		`id="hero-lab"`,
+		`id="cases-lab"`,
+		`id="ft-lab"`,
+		`'/apps/lab'`,
+	}
+	for _, req := range requiredAnchors {
+		if !bytes.Contains(homeHTML, []byte(req)) {
+			t.Fatalf("home.html missing required live link marker %q", req)
+		}
+	}
+}

@@ -150,18 +150,20 @@
     .dots b{width:8px;height:8px;border-radius:50%;background:#DCD6CA}
     .url-bar{
       flex:1;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:8px;
-      height:32px;padding:0 5px 0 11px;border-radius:999px;background:var(--sf);border:1px solid var(--bd);
+      height:32px;padding:0 4px 0 11px;border-radius:999px;background:var(--sf);border:1px solid var(--bd);
     }
     .url-txt{
-      display:inline-flex;align-items:center;gap:6px;min-width:0;overflow:hidden;
-      text-overflow:ellipsis;white-space:nowrap;font:13px var(--mono);color:var(--ink2);
+      display:inline-flex;align-items:center;gap:6px;min-width:0;flex:1;overflow:hidden;
+      font:600 13px var(--sans);color:var(--ink2);
     }
-    .url-txt svg{width:13px;height:13px;color:var(--mt);flex-shrink:0}
+    .url-txt span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .url-txt svg{width:13px;height:13px;color:var(--cb);flex-shrink:0}
     .url-copy{
-      flex-shrink:0;height:24px;padding:0 10px;border:1px solid var(--bd);
-      background:var(--bg);color:var(--ink2);font-size:13px;font-weight:600;line-height:1;
+      flex-shrink:0;height:24px;padding:0 10px;border:1px solid var(--cbb);
+      background:var(--cbs);color:var(--cb);font-size:13px;font-weight:650;line-height:1;
     }
-    .url-copy:hover,.copy-btn:hover,.chip-btn:hover{border-color:rgba(35,71,229,.45);background:var(--cbs);color:var(--cb)}
+    .url-copy:hover{border-color:var(--cb);background:var(--cb);color:#FFF}
+    .copy-btn:hover,.chip-btn:hover{border-color:rgba(35,71,229,.45);background:var(--cbs);color:var(--cb)}
 
     .mtabs{display:flex;gap:6px;padding:12px 16px 0}
     .mtab{
@@ -555,16 +557,16 @@
 
           <div class="pv-wrap" aria-label="真实团队微应用效果预览">
             <div class="pv-aura" aria-hidden="true"></div>
-            <div class="float-pill pill" aria-hidden="true"><span class="dot-live"></span><span>点开链接即可使用</span></div>
+            <div class="float-pill pill" aria-hidden="true"><span class="dot-live"></span><span>交互预览 · 点击切换体验</span></div>
             <div class="pv-card tr">
               <div class="win-bar">
                 <div class="dots" aria-hidden="true"><b></b><b></b><b></b></div>
                 <div class="url-bar">
                   <span class="url-txt">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
-                    <span id="mock-url">lunch.app.toolbay.local</span>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18"/></svg>
+                    <span id="mock-url">示意预览 · 团队拼好饭</span>
                   </span>
-                  <button type="button" class="url-copy pill tr" id="mock-copy">复制</button>
+                  <a class="url-copy pill tr" id="mock-lab" href="/t/lab/" target="_blank" rel="noopener noreferrer">打开在线体验 ↗</a>
                 </div>
               </div>
 
@@ -1100,19 +1102,62 @@
   <script>
     (function(){
       /* Dynamic origin resolution with zero literal protocol URLs */
-      var ctx=window.__TOOLBAY_CTX__||{},sep='/'+'/',host=location.host||'',bare=host.replace(/^www\./,'').replace(/^[^.]+\.app\./,'');
+      function splitHP(h){
+        h=String(h||'').trim();
+        if(!h)return{h:'',p:''};
+        if(h.charAt(0)==='['){
+          var ci=h.indexOf(']');
+          return ci!==-1?{h:h.slice(0,ci+1),p:h.slice(ci+1)}:{h:h,p:''};
+        }
+        var m=h.match(/^([^:]+)(:\d+)?$/);
+        return m?{h:m[1],p:m[2]||''}:{h:h,p:''};
+      }
+      function isRealDomain(h){
+        if(!h)return false;
+        var l=h.toLowerCase();
+        if(l==='localhost'||l.slice(-10)==='.localhost')return false;
+        if(l.charAt(0)==='['||l.indexOf(':')!==-1)return false;
+        if(/^\d{1,3}(?:\.\d{1,3}){3}$/.test(l))return false;
+        return l.indexOf('.')!==-1;
+      }
+
+      var ctx=window.__TOOLBAY_CTX__||{},sep='/'+'/';
+      var host=location.host||'',path=location.pathname||'/';
       var proto=(location.protocol==='http:'||location.protocol==='https:')?location.protocol:('https'+':');
+      var locHP=splitHP(host);
+      var bareHost=locHP.h.replace(/^www\./i,'').replace(/^[^.]+\.app\./i,'');
+      var bare=bareHost?(bareHost+locHP.p):'';
+      var isPathMode=/^\/t\/[^/]+/.test(path);
       var raw=ctx.studioUrl?String(ctx.studioUrl).replace(/\/+$/,''):'';
-      var origin=raw||(bare?proto+sep+bare:''),home=origin||'/',gOrigin=origin||(proto+sep+(bare||'toolbay.local'));
-      var sHost=raw?raw.replace(/^[a-z]+:\/*/,'').replace(/\/.*$/,''):'',dom=sHost||bare;
-      var real=dom&&dom!=='localhost'&&!/^127\./.test(dom)&&!/:\d+$/.test(dom),sd=real?dom:'toolbay.local';
-      var labUrl=/^\/t\/[^/]+/.test(location.pathname||'/')?'/t/lab/':(real?proto+sep+'lab.app.'+dom:'/t/lab/');
+      var useDefaultStudioPort=locHP.p===':6081'&&(isPathMode||!isRealDomain(bareHost));
+      var inferredOrigin=bare?(useDefaultStudioPort?proto+sep+bareHost+':6080':proto+sep+bare):'';
+      var origin=raw||inferredOrigin;
+      var home=origin||'/';
+      var gOrigin=origin||(proto+sep+(bare||'toolbay.local'));
+
+      var sHost=raw?raw.replace(/^[a-z]+:\/*/i,'').replace(/\/.*$/,''):'';
+      var sHP=splitHP(sHost);
+      var wcMatch=host.match(/^[^.]+\.app\.(.+)$/i);
+      var labUrl;
+      if(isPathMode){
+        labUrl='/t/lab/';
+      }else if(wcMatch&&wcMatch[1]){
+        labUrl=proto+sep+'lab.app.'+wcMatch[1]+'/';
+      }else{
+        var domHost=sHP.h||bareHost;
+        var domPort=host?locHP.p:sHP.p;
+        if(isRealDomain(domHost)){
+          labUrl=proto+sep+'lab.app.'+domHost+domPort+'/';
+        }else{
+          labUrl=origin?(origin+'/apps/lab'):'/t/lab/';
+        }
+      }
 
       var $=function(id){return document.getElementById(id)};
       var sh=function(id,h){var e=$(id);if(e&&h)e.setAttribute('href',h)};
       ['nav-gallery','bridge-gallery','ft-gal'].forEach(function(id){sh(id,home)});
       ['nav-publish','hero-publish'].forEach(function(id){sh(id,origin+'/console')});
-      ['hero-lab','cases-lab','ft-lab'].forEach(function(id){sh(id,labUrl)});
+      ['hero-lab','mock-lab','cases-lab','ft-lab'].forEach(function(id){sh(id,labUrl)});
       ['qs-more','ft-guide'].forEach(function(id){sh(id,origin+'/mcp-guide')});
       sh('ft-terms',origin+'/terms');
       sh('ft-priv',origin+'/privacy');
@@ -1194,9 +1239,9 @@
 
       /* TAB 1: Interactive Browser Mockup */
       var sc={
-        lunch:{u:'lunch.app.'+sd,g:'手机电脑自适应'},
-        ai:{u:'copilot.app.'+sd,g:'支持团队登录后使用'},
-        bot:{u:'bot.app.'+sd,g:'无需自建后端服务器'}
+        lunch:{u:'示意预览 · 团队拼好饭',g:'手机电脑自适应'},
+        ai:{u:'示意预览 · 流式 AI 助手',g:'支持团队登录后使用'},
+        bot:{u:'示意预览 · 飞书事件卡片',g:'无需自建后端服务器'}
       };
       var curSc='lunch',stabs=[].slice.call(document.querySelectorAll('.mtab'));
       function goSc(k,anim){
@@ -1218,9 +1263,6 @@
           var n=(i+(e.key==='ArrowRight'?1:-1)+stabs.length)%stabs.length;
           stabs[n].focus();goSc(stabs[n].getAttribute('data-sc'),1);
         });
-      });
-      if($('mock-copy'))$('mock-copy').addEventListener('click',function(){
-        var b=this;cp(proto+sep+sc[curSc].u).then(function(){fl(b,'已复制')}).catch(function(){});
       });
 
       /* Mockup Scene 1: Team Lunch Poll */
@@ -1356,7 +1398,20 @@
         if($('lbl-prompt'))$('lbl-prompt').textContent=item.pLbl;
         var op=$('out-prompt');
         if(op){op.textContent=item.prompt;op.classList.toggle('mono',curTool==='cli')}
-        if($('copy-prompt'))$('copy-prompt').textContent=curTool==='cli'?'复制安装命令':'复制提示词';
+        var cpBtn=$('copy-prompt');
+        if(cpBtn){
+          var cpLbl=curTool==='cli'?'复制安装命令':'复制提示词';
+          if(cpBtn._t){clearTimeout(cpBtn._t);cpBtn._t=null}
+          cpBtn.classList.remove('is-ok');
+          cpBtn.setAttribute('data-o',cpLbl);
+          cpBtn.textContent=cpLbl;
+        }
+        var ccBtn=$('copy-cmd');
+        if(ccBtn&&ccBtn._t){
+          clearTimeout(ccBtn._t);ccBtn._t=null;
+          ccBtn.classList.remove('is-ok');
+          ccBtn.textContent=ccBtn.getAttribute('data-o')||'复制命令';
+        }
         if($('lbl-cmd'))$('lbl-cmd').textContent=item.cLbl;
         if($('out-cmd'))$('out-cmd').textContent=item.cmd;
       }
