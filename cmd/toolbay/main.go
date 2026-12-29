@@ -24,6 +24,7 @@ import (
 	"github.com/Sivan757/toolbay/internal/jobs"
 	"github.com/Sivan757/toolbay/internal/mcp"
 	"github.com/Sivan757/toolbay/internal/notify"
+	"github.com/Sivan757/toolbay/internal/oauth"
 	"github.com/Sivan757/toolbay/internal/sandboxjs"
 	"github.com/Sivan757/toolbay/internal/schema"
 	"github.com/Sivan757/toolbay/internal/seed"
@@ -190,7 +191,8 @@ func main() {
 			return e.Next()
 		})
 
-		api.RegisterManagementRoutes(se.Router, svc, authProvider, signer, cfg)
+		oauthStore := oauth.NewStore()
+		api.RegisterManagementRoutesWithStore(se.Router, svc, authProvider, signer, cfg, oauthStore)
 		api.RegisterNotificationRoutes(se.Router, notifySvc, authProvider, svc)
 		api.RegisterJobsRoutes(se.Router, jobsSvc, authProvider, svc)
 		api.RegisterFunctionsRoutes(se.Router, fnSvc, authProvider, svc)
@@ -272,6 +274,7 @@ func main() {
 			GitHubToken:      cfg.GitHubToken,
 			AuthProvider:     authProvider,
 			FunctionsService: fnSvc,
+			OAuthStore:       oauthStore,
 		})
 		go func() {
 			log.Printf("ToolBay Sandbox listening on http://%s", sandboxAddr)

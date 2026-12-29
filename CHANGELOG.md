@@ -6,6 +6,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.14.1] - 2026-12-29
+
+### English
+
+#### Added
+- **Google One Tap–Style Micro-App Visitor Login (`ToolBay.auth`)**:
+  - Added an isolated top-right One Tap iframe prompt (`GET /oauth/sandbox-prompt` with per-request CSP nonce and strict `frame-ancestors`) that only appears when a micro-app invokes auth APIs (`getUser()`, `prompt()`, or `login()`).
+  - Enabled silent auto-login for previously authorized apps with a subtle top-right status toast pill (avatar, name, quick logout, and reload hint for legacy apps without `onChange`).
+  - Extended `window.ToolBay.auth` with `prompt(opts?)`, `dismissPrompt()`, and `onChange(cb)` (plus `ToolBay.auth.login({ mode: 'onetap' | 'popup' | 'redirect', scopes, prompt })`), and updated `toolbay-cli@0.14.1` `toolbay.d.ts`, help, README, and Agent Skill docs.
+
+#### Fixed
+- **COOP Popup Login Breakage (`ToolBay login cancelled`)**:
+  - Added server-side short-lived auth handoff transactions (`POST /_data/{slug}/auth/tx`, `POST /_data/{slug}/auth/poll`, `tx_id` in `sandbox-authorize`, `POST /api/toolbay/oauth/sandbox-deny`) backed by a shared `oauth.Store` and `BroadcastChannel('toolbay:sandbox-auth')`.
+  - Prevented external OIDC/Feishu `Cross-Origin-Opener-Policy: same-origin` headers from breaking popup completion or triggering premature `popup.closed` cancellations, with automatic same-tab redirect fallback on mobile/WeChat WebViews.
+  - Updated Studio Service Worker (`sw.js`) to bypass `/oauth/*` routes (`v5`) and immediately hydrate user state on `OIDCCallbackView` return.
+
+### 中文
+
+#### 新增
+- **微应用类 Google One Tap 右上角登录与静默自动登录（`ToolBay.auth`）**：
+  - 新增受控隔离的右上角登录提示页（`GET /oauth/sandbox-prompt`，每次请求独立 CSP nonce 与严格 `frame-ancestors`），仅在微应用主动调用认证接口（`getUser()` / `prompt()` / `login()`）时按需触发，不打扰纯展示应用。
+  - 已授权过的应用支持直接静默自动登录，并在右上角轻提示当前兔贝账号、快捷退出（对未监听 `onChange` 的存量应用提供一键刷新提示）。
+  - 扩展 `window.ToolBay.auth` 支持 `prompt(opts?)`、`dismissPrompt()` 与 `onChange(cb)`（以及 `login({ mode: 'onetap' | 'popup' | 'redirect', scopes, prompt })`），同步升级 `toolbay-cli@0.14.1` 的 `toolbay.d.ts`、帮助文档、README 与 Skill 说明。
+
+#### 修复
+- **飞书 / OIDC 登录弹窗因 COOP 断链导致 `ToolBay login cancelled`**：
+  - 新增管理面与沙箱共享的短效登录事务票据机制（`POST /_data/{slug}/auth/tx`、`POST /_data/{slug}/auth/poll`、`sandbox-authorize` 的 `tx_id`、`POST /api/toolbay/oauth/sandbox-deny`）并辅以 `BroadcastChannel('toolbay:sandbox-auth')` 实时回传。
+  - 彻底消除外部登录源返回 `Cross-Origin-Opener-Policy: same-origin` 后 `window.opener` 被清空、`popup.closed` 误判关闭的问题；移动端/微信内置浏览器及弹窗被拦截时自动回退同标签页跳转。
+  - Studio Service Worker（`sw.js` `v5`）绕过 `/oauth/*` 路径，并在 `OIDCCallbackView` 返回时立即同步用户状态避免闪屏。
+
+---
+
 ## [0.14.0] - 2026-12-25
 
 ### English

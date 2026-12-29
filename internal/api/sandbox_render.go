@@ -220,10 +220,11 @@ func (h *sandboxHandler) serveTool(w http.ResponseWriter, r *http.Request, slug,
 		return
 	}
 
-	w.Header().Set("Content-Security-Policy", scanner.BuildCSPForOrigin(
+	w.Header().Set("Content-Security-Policy", scanner.BuildCSPForOrigins(
 		toolRec.GetBool("strict_csp"),
 		toolRec.GetBool("allow_external_cdn"),
 		selfOrigin,
+		originFromURL(h.studioURL),
 	))
 	if toolRec.GetBool("cross_origin_isolated") {
 		w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")

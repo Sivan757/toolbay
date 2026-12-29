@@ -28,7 +28,22 @@ func RegisterManagementRoutes(
 	signer *token.Signer,
 	cfg *config.Config,
 ) {
-	oauthStore := oauth.NewStore()
+	RegisterManagementRoutesWithStore(r, svc, authProvider, signer, cfg, nil)
+}
+
+// RegisterManagementRoutesWithStore mounts ToolBay REST endpoints using a shared oauth.Store
+// so sandbox visitor login transactions can complete cleanly across COOP redirects.
+func RegisterManagementRoutesWithStore(
+	r *router.Router[*core.RequestEvent],
+	svc *service.Service,
+	authProvider *auth.Provider,
+	signer *token.Signer,
+	cfg *config.Config,
+	oauthStore *oauth.Store,
+) {
+	if oauthStore == nil {
+		oauthStore = oauth.NewStore()
+	}
 	limiter := newRateLimiter()
 	antiSpam := NewAntiSpam(cfg.Secret, cfg.TurnstileSiteKey, cfg.TurnstileSecretKey)
 

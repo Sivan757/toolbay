@@ -71,6 +71,28 @@ export interface ToolBayUser {
   avatar?: string;
 }
 
+export interface ToolBayAuthGetUserOptions {
+  /** Set to false to skip silent One Tap probing when signed out. */
+  prompt?: boolean;
+  /** Set to false to require clicking continue even if previously authorized. */
+  autoSelect?: boolean;
+  scopes?: Array<'id' | 'profile'>;
+}
+
+export interface ToolBayAuthPromptOptions {
+  scopes?: Array<'id' | 'profile'>;
+  prompt?: 'auto' | 'consent';
+  autoSelect?: boolean;
+  showWhenSignedOut?: boolean;
+  force?: boolean;
+}
+
+export interface ToolBayAuthLoginOptions {
+  scopes?: Array<'id' | 'profile'>;
+  prompt?: 'auto' | 'consent';
+  mode?: 'onetap' | 'popup' | 'redirect';
+}
+
 export interface ToolBayFeedbackPayload {
   kind: 'bug' | 'idea' | 'praise' | 'other';
   rating?: number;
@@ -129,8 +151,11 @@ export interface ToolBaySDK {
   };
   table<T = Record<string, unknown>>(tableName: string): ToolBayTableClient<T>;
   auth: {
-    getUser(): Promise<ToolBayUser | null>;
-    login(): Promise<ToolBayUser | null>;
+    getUser(opts?: ToolBayAuthGetUserOptions): Promise<ToolBayUser | null>;
+    prompt(opts?: ToolBayAuthPromptOptions): Promise<ToolBayUser | null>;
+    login(opts?: ToolBayAuthLoginOptions): Promise<ToolBayUser | null>;
+    dismissPrompt(): void;
+    onChange(cb: (user: ToolBayUser | null) => void): () => void;
     logout(): Promise<unknown>;
   };
   blobs: {

@@ -164,3 +164,237 @@ function runScenario(opts, mode) {
 		t.Fatalf("sdk auth harness failed: %v\n%s", err, strings.TrimSpace(string(out)))
 	}
 }
+
+func TestSDKOneTapAndCOOPResilience(t *testing.T) {
+	nodeBin, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not available in PATH")
+	}
+
+	tmpDir := t.TempDir()
+	sdkPath := filepath.Join(tmpDir, "sdk.js")
+	if err := os.WriteFile(sdkPath, sdkJS, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	harness := `
+const fs = require('fs');
+const vm = require('vm');
+const assert = require('assert');
+const sdkCode = fs.readFileSync(process.argv[1], 'utf8');
+
+function makeElement(tag) {
+  return {
+    tagName: tag.toUpperCase(),
+    id: '',
+    className: '',
+    textContent: '',
+    innerHTML: '',
+    style: {},
+    children: [],
+    parentNode: null,
+    classList: {
+      add(c) { this._set.add(c); },
+      remove(c) { this._set.delete(c); },
+      contains(c) { return this._set.has(c); },
+      _set: new Set()
+    },
+    setAttribute(k, v) { this[k] = v; },
+    getAttribute(k) { return this[k] || ''; },
+    addEventListener() {},
+    appendChild(child) {
+      child.parentNode = this;
+      this.children.push(child);
+      if (!this.firstChild) this.firstChild = child;
+      return child;
+    },
+    replaceChild(next, prev) {
+      const idx = this.children.indexOf(prev);
+      if (idx !== -1) this.children[idx] = next;
+      next.parentNode = this;
+      return prev;
+    },
+    attachShadow() {
+      const sr = makeElement('shadow-root');
+      this.shadowRoot = sr;
+      return sr;
+    }
+  };
+}
+
+function createBrowserEnv(fetchImpl) {
+  const listeners = {};
+  const intervals = new Map();
+  let nextId = 1;
+  const body = makeElement('body');
+  const storage = new Map();
+  const popup = { closed: false, close() { this.closed = true; } };
+  let openedUrl = '';
+
+  const env = {
+    __TOOLBAY_CTX__: {
+      slug: 'demo',
+      toolName: 'Demo App',
+      studioUrl: 'https://studio.example.com',
+      apiBase: '/api/v2/apps/demo',
+      token: 'tok-123'
+    },
+    location: {
+      origin: 'https://demo.apps.example.com',
+      href: 'https://demo.apps.example.com/',
+      pathname: '/',
+      search: '',
+      hash: ''
+    },
+    document: {
+      readyState: 'complete',
+      body,
+      createElement: makeElement,
+      addEventListener() {},
+      removeEventListener() {},
+      getElementById(id) {
+        return body.children.find((c) => c.id === id) || null;
+      },
+      querySelectorAll() { return []; },
+      querySelector() { return null; }
+    },
+    sessionStorage: {
+      getItem(k) { return storage.has(k) ? storage.get(k) : null; },
+      setItem(k, v) { storage.set(k, String(v)); },
+      removeItem(k) { storage.delete(k); }
+    },
+    crypto: {
+      getRandomValues(arr) {
+        for (let i = 0; i < arr.length; i++) arr[i] = (i * 7 + 3) & 255;
+        return arr;
+      }
+    },
+    URL,
+    URLSearchParams,
+    screenX: 0,
+    screenY: 0,
+    outerWidth: 1280,
+    outerHeight: 800,
+    open(url) {
+      openedUrl = url;
+      return popup;
+    },
+    addEventListener(type, fn) {
+      (listeners[type] = listeners[type] || []).push(fn);
+    },
+    removeEventListener(type, fn) {
+      if (!listeners[type]) return;
+      listeners[type] = listeners[type].filter((f) => f !== fn);
+    },
+    setTimeout() { return nextId++; },
+    clearTimeout() {},
+    setInterval(fn) {
+      const id = nextId++;
+      intervals.set(id, fn);
+      return id;
+    },
+    clearInterval(id) {
+      intervals.delete(id);
+    },
+    fetch: fetchImpl
+  };
+  env.window = env;
+  env.self = env;
+  env.top = env;
+  vm.runInNewContext(sdkCode, env);
+
+  return {
+    env,
+    popup,
+    body,
+    getOpenedUrl: () => openedUrl,
+    emitMessage(data, origin = 'https://studio.example.com') {
+      const list = (listeners.message || []).slice();
+      for (const fn of list) fn({ origin, data });
+    },
+    async tickIntervals() {
+      for (const fn of Array.from(intervals.values())) {
+        fn();
+      }
+      await new Promise((r) => setImmediate(r));
+      await new Promise((r) => setImmediate(r));
+    },
+    findOneTapIframe() {
+      const host = body.children.find((c) => c.id === 'toolbay-onetap-root');
+      if (!host || !host.shadowRoot) return null;
+      const card = host.shadowRoot.children.find((c) => typeof c.className === 'string' && c.className.includes('ot-card'));
+      if (!card) return null;
+      return card.children.find((c) => c.tagName === 'IFRAME') || null;
+    }
+  };
+}
+
+(async () => {
+  // 1. Popup mode with COOP: popup.closed flips true immediately, yet tx polling resolves user!
+  let pollStep = 0;
+  const b1 = createBrowserEnv((url) => {
+    if (url.endsWith('/auth/tx')) {
+      return Promise.resolve({ ok: true, status: 200, json: async () => ({ ok: true, expires_in: 300 }) });
+    }
+    if (url.endsWith('/auth/poll')) {
+      pollStep += 1;
+      if (pollStep === 1) {
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({ status: 'pending' }) });
+      }
+      return Promise.resolve({ ok: true, status: 200, json: async () => ({ status: 'approved', user: { id: 'u-coop', name: 'COOP User' } }) });
+    }
+    throw new Error('unexpected fetch: ' + url);
+  });
+  const changes1 = [];
+  b1.env.ToolBay.auth.onChange((u) => changes1.push(u));
+  const pLogin = b1.env.ToolBay.auth.login({ mode: 'popup' });
+  await new Promise((r) => setImmediate(r));
+  b1.popup.closed = true; // Simulate external IdP COOP severing window.opener/popup.closed
+  await b1.tickIntervals();
+  await b1.tickIntervals();
+  const coopUser = await pLogin;
+  assert.deepStrictEqual(coopUser, { id: 'u-coop', name: 'COOP User' });
+  assert.deepStrictEqual(changes1, [{ id: 'u-coop', name: 'COOP User' }]);
+  assert.ok(new URL(b1.getOpenedUrl()).searchParams.get('tx'));
+
+  // 2. getUser() passive probe silently logs in previously authorized user
+  const b2 = createBrowserEnv((url) => {
+    if (url.endsWith('/auth/me')) {
+      return Promise.resolve({ ok: true, status: 200, json: async () => ({ user: null }) });
+    }
+    if (url.endsWith('/auth/exchange')) {
+      return Promise.resolve({ ok: true, status: 200, json: async () => ({ user: { id: 'u-silent', name: 'Silent User' } }) });
+    }
+    if (url.endsWith('/auth/logout')) {
+      return Promise.resolve({ ok: true, status: 200, json: async () => ({ ok: true }) });
+    }
+    throw new Error('unexpected fetch: ' + url);
+  });
+  const changes2 = [];
+  b2.env.ToolBay.auth.onChange((u) => changes2.push(u));
+  const pGet = b2.env.ToolBay.auth.getUser();
+  await new Promise((r) => setImmediate(r));
+  const probeFrame = b2.findOneTapIframe();
+  assert.ok(probeFrame, 'expected hidden One Tap probe iframe');
+  const probeState = new URL(probeFrame.src).searchParams.get('state');
+  assert.strictEqual(new URL(probeFrame.src).pathname, '/oauth/sandbox-prompt');
+  b2.emitMessage({ type: 'toolbay:auth-code', slug: 'demo', state: probeState, code: 'silent-code-1', mode: 'silent' });
+  const silentUser = await pGet;
+  assert.deepStrictEqual(silentUser, { id: 'u-silent', name: 'Silent User' });
+  assert.deepStrictEqual(changes2, [{ id: 'u-silent', name: 'Silent User' }]);
+
+  // 3. logout() notifies onChange(null) and sets session logout guard
+  await b2.env.ToolBay.auth.logout();
+  assert.deepStrictEqual(changes2[changes2.length - 1], null);
+  assert.strictEqual(b2.env.sessionStorage.getItem('tb_auth_logged_out:demo'), '1');
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
+`
+	cmd := exec.Command(nodeBin, "-e", harness, sdkPath)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("sdk onetap/COOP harness failed: %v\n%s", err, strings.TrimSpace(string(out)))
+	}
+}

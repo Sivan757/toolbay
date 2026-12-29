@@ -902,6 +902,12 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  oauthSandboxDeny: (payload: { tx_id: string; slug: string; origin: string }) =>
+    req<{ denied: boolean }>('/api/toolbay/oauth/sandbox-deny', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   getAdminSettings: () => req<AdminSettings>('/api/toolbay/admin/settings'),
 
   updateAdminSettings: (patch: {

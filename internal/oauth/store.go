@@ -16,9 +16,11 @@ import (
 )
 
 const (
-	authCodeTTL   = 5 * time.Minute
-	deviceCodeTTL = 10 * time.Minute
-	userCodeChars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+	authCodeTTL       = 5 * time.Minute
+	deviceCodeTTL     = 10 * time.Minute
+	sandboxTxTTL      = 5 * time.Minute
+	maxSandboxTxCount = 4096
+	userCodeChars     = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 )
 
 // AuthCode holds one short-lived PKCE authorization code bound to a validated actor.
@@ -43,20 +45,34 @@ type DeviceRecord struct {
 	ExpiresAt  time.Time
 }
 
-// Store manages short-lived OAuth2 PKCE codes and Device Flow records in memory.
+// SandboxAuthTx holds a short-lived server-side handoff transaction for sandbox visitor login.
+// It decouples popup/OIDC completion from fragile window.opener / popup.closed state across COOP redirects.
+type SandboxAuthTx struct {
+	TxID           string
+	PollSecretHash string
+	Slug           string
+	Origin         string
+	Status         string // "pending", "approved", "denied"
+	Code           string
+	ExpiresAt      time.Time
+}
+
+// Store manages short-lived OAuth2 PKCE codes, Device Flow records, and sandbox auth handoff transactions in memory.
 type Store struct {
-	mu      sync.Mutex
-	codes   map[string]*AuthCode
-	devices map[string]*DeviceRecord // keyed by DeviceCode
-	byUser  map[string]*DeviceRecord // keyed by normalized UserCode (no hyphen)
+	mu         sync.Mutex
+	codes      map[string]*AuthCode
+	devices    map[string]*DeviceRecord // keyed by DeviceCode
+	byUser     map[string]*DeviceRecord // keyed by normalized UserCode (no hyphen)
+	sandboxTxs map[string]*SandboxAuthTx
 }
 
 // NewStore creates a new in-memory OAuth2 session store.
 func NewStore() *Store {
 	return &Store{
-		codes:   make(map[string]*AuthCode),
-		devices: make(map[string]*DeviceRecord),
-		byUser:  make(map[string]*DeviceRecord),
+		codes:      make(map[string]*AuthCode),
+		devices:    make(map[string]*DeviceRecord),
+		byUser:     make(map[string]*DeviceRecord),
+		sandboxTxs: make(map[string]*SandboxAuthTx),
 	}
 }
 
@@ -288,6 +304,140 @@ func (s *Store) deleteDeviceLocked(rec *DeviceRecord) {
 	delete(s.byUser, normalizeUserCode(rec.UserCode))
 }
 
+// ErrDuplicateSandboxTx indicates that a sandbox auth transaction ID is already registered.
+var ErrDuplicateSandboxTx = errors.New("sandbox auth transaction already exists")
+
+// RegisterSandboxAuthTx creates a pending sandbox visitor auth handoff transaction.
+func (s *Store) RegisterSandboxAuthTx(txID, pollSecret, slug, origin string) error {
+	tid := strings.TrimSpace(txID)
+	if len(tid) < 16 || len(tid) > 128 {
+		return errors.New("invalid tx_id")
+	}
+	secret := strings.TrimSpace(pollSecret)
+	if len(secret) < 32 {
+		return errors.New("invalid poll_secret")
+	}
+	normSlug := strings.ToLower(strings.TrimSpace(slug))
+	if normSlug == "" {
+		return errors.New("invalid slug")
+	}
+	normOrigin := strings.TrimRight(strings.TrimSpace(origin), "/")
+	if normOrigin == "" {
+		return errors.New("invalid origin")
+	}
+
+	sum := sha256.Sum256([]byte(secret))
+	secretHash := hex.EncodeToString(sum[:])
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pruneLocked()
+	if _, exists := s.sandboxTxs[tid]; exists {
+		return ErrDuplicateSandboxTx
+	}
+	if len(s.sandboxTxs) >= maxSandboxTxCount {
+		return errors.New("too many pending auth transactions")
+	}
+	s.sandboxTxs[tid] = &SandboxAuthTx{
+		TxID:           tid,
+		PollSecretHash: secretHash,
+		Slug:           normSlug,
+		Origin:         normOrigin,
+		Status:         "pending",
+		ExpiresAt:      time.Now().Add(sandboxTxTTL),
+	}
+	return nil
+}
+
+// CompleteSandboxAuthTx attaches a single-use visitor auth code to a matching pending transaction.
+func (s *Store) CompleteSandboxAuthTx(txID, slug, origin, code string) bool {
+	tid := strings.TrimSpace(txID)
+	normSlug := strings.ToLower(strings.TrimSpace(slug))
+	normOrigin := strings.TrimRight(strings.TrimSpace(origin), "/")
+	c := strings.TrimSpace(code)
+	if tid == "" || normSlug == "" || normOrigin == "" || c == "" {
+		return false
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pruneLocked()
+	rec, ok := s.sandboxTxs[tid]
+	if !ok || time.Now().After(rec.ExpiresAt) || rec.Status != "pending" {
+		return false
+	}
+	if rec.Slug != normSlug || !strings.EqualFold(rec.Origin, normOrigin) {
+		return false
+	}
+	rec.Status = "approved"
+	rec.Code = c
+	return true
+}
+
+// DenySandboxAuthTx marks a matching pending sandbox auth transaction as denied.
+func (s *Store) DenySandboxAuthTx(txID, slug, origin string) bool {
+	tid := strings.TrimSpace(txID)
+	normSlug := strings.ToLower(strings.TrimSpace(slug))
+	normOrigin := strings.TrimRight(strings.TrimSpace(origin), "/")
+	if tid == "" || normSlug == "" || normOrigin == "" {
+		return false
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pruneLocked()
+	rec, ok := s.sandboxTxs[tid]
+	if !ok || time.Now().After(rec.ExpiresAt) || rec.Status != "pending" {
+		return false
+	}
+	if rec.Slug != normSlug || !strings.EqualFold(rec.Origin, normOrigin) {
+		return false
+	}
+	rec.Status = "denied"
+	return true
+}
+
+// PollSandboxAuthTx checks a sandbox auth transaction using its poll_secret.
+// Terminal states ("approved" or "denied") delete the transaction on read (single-use).
+func (s *Store) PollSandboxAuthTx(txID, pollSecret, slug string) (status string, code string) {
+	tid := strings.TrimSpace(txID)
+	secret := strings.TrimSpace(pollSecret)
+	normSlug := strings.ToLower(strings.TrimSpace(slug))
+	if tid == "" || secret == "" || normSlug == "" {
+		return "expired", ""
+	}
+	sum := sha256.Sum256([]byte(secret))
+	secretHash := hex.EncodeToString(sum[:])
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pruneLocked()
+	rec, ok := s.sandboxTxs[tid]
+	if !ok || time.Now().After(rec.ExpiresAt) {
+		return "expired", ""
+	}
+	if rec.Slug != normSlug {
+		return "expired", ""
+	}
+	if subtle.ConstantTimeCompare([]byte(secretHash), []byte(rec.PollSecretHash)) != 1 {
+		return "expired", ""
+	}
+	switch rec.Status {
+	case "pending":
+		return "pending", ""
+	case "denied":
+		delete(s.sandboxTxs, tid)
+		return "denied", ""
+	case "approved":
+		outCode := rec.Code
+		delete(s.sandboxTxs, tid)
+		return "approved", outCode
+	default:
+		delete(s.sandboxTxs, tid)
+		return "expired", ""
+	}
+}
+
 func (s *Store) pruneLocked() {
 	now := time.Now()
 	for k, c := range s.codes {
@@ -299,6 +449,11 @@ func (s *Store) pruneLocked() {
 		if now.After(d.ExpiresAt) {
 			delete(s.devices, k)
 			delete(s.byUser, normalizeUserCode(d.UserCode))
+		}
+	}
+	for k, tx := range s.sandboxTxs {
+		if now.After(tx.ExpiresAt) {
+			delete(s.sandboxTxs, k)
 		}
 	}
 }

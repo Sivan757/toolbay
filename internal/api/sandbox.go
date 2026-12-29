@@ -16,6 +16,7 @@ import (
 	"github.com/Sivan757/toolbay/internal/auth"
 	"github.com/Sivan757/toolbay/internal/config"
 	"github.com/Sivan757/toolbay/internal/functions"
+	"github.com/Sivan757/toolbay/internal/oauth"
 	"github.com/Sivan757/toolbay/internal/service"
 	"github.com/Sivan757/toolbay/internal/token"
 )
@@ -52,6 +53,7 @@ type SandboxOptions struct {
 	GitHubProxy      *SafeGitHubProxy
 	AuthProvider     *auth.Provider
 	FunctionsService *functions.Service
+	OAuthStore       *oauth.Store
 }
 
 // NewSandboxServer builds the isolated HTTP server for running tools and tool-scoped data APIs.
@@ -101,6 +103,7 @@ func NewSandboxServerWithOptions(addr string, svc *service.Service, signer *toke
 		ghProxy:      ghProxy,
 		authProvider: opts.AuthProvider,
 		fnSvc:        opts.FunctionsService,
+		oauthStore:   opts.OAuthStore,
 	}
 
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
@@ -186,6 +189,7 @@ type sandboxHandler struct {
 	ghProxy                 *SafeGitHubProxy
 	authProvider            *auth.Provider
 	fnSvc                   *functions.Service
+	oauthStore              *oauth.Store
 }
 
 func normalizeWildcardHost(raw string) string {

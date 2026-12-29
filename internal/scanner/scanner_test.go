@@ -46,6 +46,20 @@ func TestBuildCSP(t *testing.T) {
 			t.Fatalf("expected CDN CSP to contain %q: %s", directive, withCDN)
 		}
 	}
+	if strings.Contains(strict, "frame-src ") {
+		t.Fatalf("strict CSP without studioOrigin should not emit frame-src: %s", strict)
+	}
+
+	withStudio := BuildCSPForOrigins(true, false, "https://demo.app.example.com", "https://toolbay.example.com/some/path/")
+	wantFrame := "frame-src 'self' https://demo.app.example.com https://toolbay.example.com;"
+	if !strings.Contains(withStudio, wantFrame) {
+		t.Fatalf("expected CSP with studioOrigin to contain %q: %s", wantFrame, withStudio)
+	}
+	withStudioCDN := BuildCSPForOrigins(true, true, "", "https://toolbay.example.com/")
+	wantFrameCDN := "frame-src 'self' https://toolbay.example.com;"
+	if !strings.Contains(withStudioCDN, wantFrameCDN) {
+		t.Fatalf("expected CDN CSP with studioOrigin to contain %q: %s", wantFrameCDN, withStudioCDN)
+	}
 }
 
 func TestScanSecurityWarnings(t *testing.T) {

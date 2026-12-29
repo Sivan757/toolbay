@@ -227,8 +227,11 @@ export function printSDKGuide() {
   ToolBay.track(event, props?)                               -> send custom analytics event (with optional props)
   await ToolBay.feedback({ kind, rating, content, contact }) -> kind: 'bug'|'idea'|'praise'|'other'
 
-  await ToolBay.auth.getUser()                               -> { id, name, handle, avatar } | null
-  await ToolBay.auth.login()                                 -> popup login (redirect fallback) -> { id, name, handle, avatar } | null
+  await ToolBay.auth.getUser(opts?)                          -> { id, name, handle, avatar } | null (triggers silent One Tap probe when unauth unless { prompt: false })
+  await ToolBay.auth.prompt(opts?)                           -> show top-right One Tap card without throwing -> user | null
+  await ToolBay.auth.login(opts?)                            -> One Tap / COOP-safe popup / redirect login -> { id, name, handle, avatar } | null
+  ToolBay.auth.dismissPrompt()                               -> hide active One Tap card for current session
+  ToolBay.auth.onChange(cb)                                  -> subscribe to login/logout state changes; returns unsubscribe fn
   await ToolBay.auth.logout()                                -> clear sandbox auth session
 
   await ToolBay.blobs.upload(file, { packageId, version, changelog?, description? })

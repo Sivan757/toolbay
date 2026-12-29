@@ -124,9 +124,12 @@ await ToolBay.feedback({
   contact: 'alice@example.com', // optional
 });
 
-// Sandbox user identity (popup login with redirect fallback; never exposes Studio cookies)
-const user = await ToolBay.auth.getUser();         // { id, name, handle, avatar } | null
-if (!user) await ToolBay.auth.login();
+// Sandbox user identity (Google One Tap top-right card + silent auto-login + COOP-safe popup/redirect)
+const user = await ToolBay.auth.getUser();         // silent probe on unauth unless { prompt: false }
+const offAuth = ToolBay.auth.onChange((nextUser) => { /* sync UI after One Tap / logout */ });
+await ToolBay.auth.prompt({ showWhenSignedOut: false }); // non-throwing One Tap prompt
+if (!user) await ToolBay.auth.login({ scopes: ['id', 'profile'], mode: 'onetap' }); // 'onetap' | 'popup' | 'redirect'
+ToolBay.auth.dismissPrompt();
 await ToolBay.auth.logout();
 
 // Owner-bound immutable release archives (.zip / .tar.gz / .tgz)

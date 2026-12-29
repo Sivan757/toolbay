@@ -1,6 +1,7 @@
 package scanner
 
 import (
+	"net/url"
 	"path"
 	"regexp"
 	"sort"
@@ -191,12 +192,40 @@ func BuildCSP(strictCSP, allowExternalCDN bool) string {
 // BuildCSPForOrigin returns a CSP header allowing the sandbox host origin (needed when
 // rendered inside a strict opaque-origin sandboxed iframe) while blocking external connect-src.
 func BuildCSPForOrigin(strictCSP, allowExternalCDN bool, selfOrigin string) string {
+	return BuildCSPForOrigins(strictCSP, allowExternalCDN, selfOrigin, "")
+}
+
+func normalizeCSPOrigin(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return ""
+	}
+	if !strings.EqualFold(u.Scheme, "http") && !strings.EqualFold(u.Scheme, "https") {
+		return ""
+	}
+	if strings.TrimSpace(u.Host) == "" {
+		return ""
+	}
+	return strings.ToLower(u.Scheme) + "://" + u.Host
+}
+
+// BuildCSPForOrigins returns a CSP header allowing the sandbox host origin and, when
+// studioOrigin is provided, explicitly allowing ToolBay One Tap login iframes via frame-src.
+func BuildCSPForOrigins(strictCSP, allowExternalCDN bool, selfOrigin, studioOrigin string) string {
 	if !strictCSP {
 		return "default-src * data: blob: 'unsafe-inline' 'unsafe-eval'; frame-ancestors *;"
 	}
 	selfSources := "'self'"
 	if selfOrigin != "" {
 		selfSources = "'self' " + selfOrigin
+	}
+	frameSrcDirective := ""
+	if normStudio := normalizeCSPOrigin(studioOrigin); normStudio != "" {
+		frameSrcDirective = "frame-src " + selfSources + " " + normStudio + "; "
 	}
 	if allowExternalCDN {
 		return "default-src " + selfSources + " data: blob: 'unsafe-inline' 'unsafe-eval'; " +
@@ -205,6 +234,7 @@ func BuildCSPForOrigin(strictCSP, allowExternalCDN bool, selfOrigin string) stri
 			"img-src " + selfSources + " https: data: blob:; " +
 			"font-src " + selfSources + " https: data:; " +
 			"connect-src " + selfSources + "; " +
+			frameSrcDirective +
 			"worker-src " + selfSources + " blob:; " +
 			"manifest-src " + selfSources + "; " +
 			"form-action " + selfSources + "; " +
@@ -214,6 +244,7 @@ func BuildCSPForOrigin(strictCSP, allowExternalCDN bool, selfOrigin string) stri
 	}
 	return "default-src " + selfSources + " data: blob: 'unsafe-inline' 'unsafe-eval'; " +
 		"connect-src " + selfSources + "; " +
+		frameSrcDirective +
 		"worker-src " + selfSources + " blob:; " +
 		"manifest-src " + selfSources + "; " +
 		"img-src " + selfSources + " data: blob:; " +

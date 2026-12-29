@@ -3016,6 +3016,9 @@ test('toolbay init scaffolds react and html templates and guards non-empty direc
   const dts = await fs.readFile(path.join(reactDir, 'src/toolbay.d.ts'), 'utf8');
   assert.match(dts, /blobs:\s*\{[\s\S]*upload\(file:/);
   assert.match(dts, /clear\(\):/);
+  assert.match(dts, /prompt\(opts\?: ToolBayAuthPromptOptions\)/);
+  assert.match(dts, /dismissPrompt\(\): void/);
+  assert.match(dts, /onChange\(cb:/);
 
   // 2. HTML template into custom --dir
   const htmlDir = path.join(workDir, 'custom-calc');

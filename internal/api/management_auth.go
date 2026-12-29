@@ -30,7 +30,39 @@ func registerManagementAuthRoutes(
 	limiter *rateLimiter,
 	antiSpam *AntiSpam,
 ) {
-	// Public OAuth2 Device Flow & Token exchange routes
+	// Public OAuth2 Device Flow, One Tap prompt & Token exchange routes
+	registerOneTapPromptRoute(r, svc, cfg)
+
+	r.POST("/api/toolbay/oauth/sandbox-deny", func(e *core.RequestEvent) error {
+		ip := ClientIP(e.Request)
+		if !limiter.allow("sandbox_deny_ip", ip, 30, 10) {
+			return e.TooManyRequestsError("请求过于频繁，请稍后再试", nil)
+		}
+		var body struct {
+			TxID   string `json:"tx_id"`
+			Slug   string `json:"slug"`
+			Origin string `json:"origin"`
+		}
+		if err := json.NewDecoder(io.LimitReader(e.Request.Body, 16*1024)).Decode(&body); err != nil {
+			return e.BadRequestError("invalid JSON payload", err)
+		}
+		toolRec, err := svc.FindToolRecordCached(body.Slug)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return e.NotFoundError("tool not found", err)
+			}
+			return e.InternalServerError("failed to look up tool", err)
+		}
+		normSlug := toolRec.GetString("slug")
+		if !isAllowedSandboxOrigin(body.Origin, normSlug, cfg) {
+			return e.BadRequestError("origin is not an allowed sandbox origin for this tool", nil)
+		}
+		if oauthStore != nil && strings.TrimSpace(body.TxID) != "" {
+			oauthStore.DenySandboxAuthTx(body.TxID, normSlug, body.Origin)
+		}
+		return e.JSON(http.StatusOK, map[string]bool{"denied": true})
+	})
+
 	r.POST("/api/toolbay/oauth/device/code", func(e *core.RequestEvent) error {
 		var body struct {
 			ClientID   string `json:"client_id"`
@@ -380,6 +412,7 @@ func registerManagementAuthRoutes(
 			Scopes   []string `json:"scopes"`
 			Remember *bool    `json:"remember"`
 			Silent   bool     `json:"silent"`
+			TxID     string   `json:"tx_id"`
 		}
 		if err := json.NewDecoder(io.LimitReader(e.Request.Body, 16*1024)).Decode(&body); err != nil {
 			return e.BadRequestError("invalid JSON payload", err)
@@ -438,12 +471,17 @@ func registerManagementAuthRoutes(
 		if err != nil {
 			return e.InternalServerError("failed to issue visitor auth code", err)
 		}
+		txDelivered := false
+		if strings.TrimSpace(body.TxID) != "" && oauthStore != nil {
+			txDelivered = oauthStore.CompleteSandboxAuthTx(body.TxID, normSlug, body.Origin, code)
+		}
 		return e.JSON(http.StatusOK, map[string]any{
-			"code":      code,
-			"slug":      normSlug,
-			"tool_name": toolRec.GetString("name"),
-			"scopes":    reqScopes,
-			"user":      visUser,
+			"code":         code,
+			"slug":         normSlug,
+			"tool_name":    toolRec.GetString("name"),
+			"scopes":       reqScopes,
+			"user":         visUser,
+			"tx_delivered": txDelivered,
 		})
 	})
 

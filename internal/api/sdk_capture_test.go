@@ -174,7 +174,7 @@ function runScenario(cfg) {
         'input,textarea,select': bodyOrigInputs,
       },
       cloneQueryMap: {
-        'script,noscript,iframe,object,embed,link,meta,#toolbay-floating-root,#toolbay-lifecycle-root': strippedNodes,
+        'script,noscript,iframe,object,embed,link,meta,#toolbay-floating-root,#toolbay-lifecycle-root,#toolbay-onetap-root': strippedNodes,
         'img': imgNodes,
         'input,textarea,select': bodyCloneInputs,
       },

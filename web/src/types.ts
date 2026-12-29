@@ -331,6 +331,7 @@ export interface SandboxAuthorizeInput {
   scopes?: VisitorAuthScope[];
   remember?: boolean;
   silent?: boolean;
+  tx_id?: string;
 }
 
 export interface SandboxAuthorizeResponse {
@@ -339,6 +340,7 @@ export interface SandboxAuthorizeResponse {
   tool_name: string;
   scopes: VisitorAuthScope[];
   user: VisitorIdentity;
+  tx_delivered?: boolean;
 }
 
 export interface PublicConfig {

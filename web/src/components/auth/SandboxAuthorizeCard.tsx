@@ -11,6 +11,7 @@ interface SandboxAuthorizeCardProps {
   targetOrigin: string;
   rawOriginParam: string;
   state: string;
+  txId?: string;
   safeReturnURL: string;
   prompt: 'auto' | 'consent';
   requestedScopes: VisitorAuthScope[];
@@ -36,6 +37,7 @@ export const SandboxAuthorizeCard: React.FC<SandboxAuthorizeCardProps> = ({
   targetOrigin,
   rawOriginParam,
   state,
+  txId,
   safeReturnURL,
   prompt,
   requestedScopes,
@@ -77,15 +79,40 @@ export const SandboxAuthorizeCard: React.FC<SandboxAuthorizeCardProps> = ({
       : '';
 
   const finishRedirect = useCallback(
-    (code: string, authorizedSlug: string, nextToolName?: string) => {
+    (code: string, authorizedSlug: string, nextToolName?: string, txDelivered?: boolean) => {
       if (nextToolName) setToolName(nextToolName);
-      if (window.opener) {
-        window.opener.postMessage(
-          { type: 'toolbay:auth-code', slug: authorizedSlug, state, code },
-          targetOrigin
-        );
+      if (typeof BroadcastChannel === 'function' && authorizedSlug && state) {
+        try {
+          const bc = new BroadcastChannel('toolbay:sandbox-auth');
+          bc.postMessage({
+            type: 'toolbay:auth-code',
+            slug: authorizedSlug,
+            state,
+            code,
+            origin: targetOrigin,
+          });
+          bc.close();
+        } catch {
+          // ignore BroadcastChannel failure
+        }
+      }
+      if (window.opener && targetOrigin) {
+        try {
+          window.opener.postMessage(
+            { type: 'toolbay:auth-code', slug: authorizedSlug, state, code },
+            targetOrigin
+          );
+        } catch {
+          // ignore postMessage failure
+        }
+      }
+      if (window.opener || txDelivered) {
         setSilentAuthorizing(false);
-        onApproved('已授权，若窗口未自动关闭请手动关闭返回应用');
+        onApproved(
+          txDelivered && !window.opener
+            ? '原应用已自动完成登录，可以安全关闭此窗口'
+            : '已授权，若窗口未自动关闭请手动关闭返回应用'
+        );
         window.close();
         return;
       }
@@ -157,14 +184,17 @@ export const SandboxAuthorizeCard: React.FC<SandboxAuthorizeCardProps> = ({
         scopes: requestedScopes,
         remember: true,
         silent: true,
+        tx_id: txId || undefined,
       })
       .then((res) => {
-        if (mountedRef.current) finishRedirect(res.code, res.slug || slug, res.tool_name);
+        if (mountedRef.current) {
+          finishRedirect(res.code, res.slug || slug, res.tool_name, res.tx_delivered);
+        }
       })
       .catch(() => {
         if (mountedRef.current) setSilentAuthorizing(false);
       });
-  }, [finishRedirect, info, prompt, requestedScopes, slug, targetOrigin, userId]);
+  }, [finishRedirect, info, prompt, requestedScopes, slug, targetOrigin, txId, userId]);
 
   const displayUser = useMemo(() => {
     if (profilePatch && profilePatch.id === userId) return profilePatch;
@@ -189,8 +219,9 @@ export const SandboxAuthorizeCard: React.FC<SandboxAuthorizeCardProps> = ({
         scopes: scopesToGrant,
         remember: rememberGrant,
         silent: false,
+        tx_id: txId || undefined,
       });
-      finishRedirect(res.code, res.slug || slug, res.tool_name);
+      finishRedirect(res.code, res.slug || slug, res.tool_name, res.tx_delivered);
     } catch (err) {
       notify(err instanceof Error ? err.message : '授权失败', 'error');
       setSubmitting(false);

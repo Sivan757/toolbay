@@ -197,7 +197,8 @@ function StudioShell() {
     return (
       <Suspense fallback={<ViewFallback />}>
         <OIDCCallbackView
-          onSuccess={(returnTo) => {
+          onSuccess={(returnTo, user) => {
+            session.setUser(user);
             router.navigateToPath(returnTo);
             void session.refresh();
           }}

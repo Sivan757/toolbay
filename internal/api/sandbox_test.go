@@ -29,6 +29,7 @@ import (
 	"github.com/Sivan757/toolbay/internal/auth"
 	"github.com/Sivan757/toolbay/internal/cas"
 	"github.com/Sivan757/toolbay/internal/config"
+	"github.com/Sivan757/toolbay/internal/oauth"
 	"github.com/Sivan757/toolbay/internal/netguard"
 	"github.com/Sivan757/toolbay/internal/schema"
 	"github.com/Sivan757/toolbay/internal/service"
@@ -1680,12 +1681,17 @@ func makeAPITestEnv(t *testing.T) (*service.Service, *auth.Provider, *token.Sign
 	if err != nil {
 		t.Fatalf("new router: %v", err)
 	}
-	RegisterManagementRoutes(r, svc, authProvider, signer, cfg)
+	oauthStore := oauth.NewStore()
+	RegisterManagementRoutesWithStore(r, svc, authProvider, signer, cfg, oauthStore)
 	mux, err := r.BuildMux()
 	if err != nil {
 		t.Fatalf("build mux: %v", err)
 	}
-	sandboxSrv := NewSandboxServer(":0", svc, signer, cfg.SandboxWildcardDomain, cfg.StudioURL, nil)
+	sandboxSrv := NewSandboxServerWithOptions(":0", svc, signer, SandboxOptions{
+		WildcardDomain: cfg.SandboxWildcardDomain,
+		StudioURL:      cfg.StudioURL,
+		OAuthStore:     oauthStore,
+	})
 	return svc, authProvider, signer, mux, sandboxSrv
 }
 

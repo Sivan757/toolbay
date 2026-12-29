@@ -244,7 +244,7 @@ Run `toolbay sdk` to print the quick reference matching the bundled runtime:
 - `ToolBay.table(name)` — `list(limit?)`, `add(obj)`, `update(id, patch)`, `remove(id)`, `clear()`, `exportUrl('csv'|'json')`
 - `ToolBay.track(event, props?)` — record interaction events with structured properties
 - `ToolBay.feedback({ kind, rating, content, contact })` — submit versioned user feedback
-- `ToolBay.auth` — `getUser()`, `login()`, `logout()`
+- `ToolBay.auth` — `getUser(opts?)`, `prompt(opts?)`, `login(opts?)`, `dismissPrompt()`, `onChange(cb)`, `logout()`
 - `ToolBay.blobs` — `upload(file, { packageId, version, changelog?, description? })`, `versions(packageId)`, `list()`, `remove(packageId, version)`
 - `ToolBay.proxy.githubRepo(owner, repo, subPath?)` — cached GitHub metadata proxy (`--proxy-allow`)
 - `ToolBay.pwa` — `isStandalone()`, `canInstall()`, `promptInstall()`, `onInstallable(cb)`

@@ -63,7 +63,8 @@ export const OAuthAuthorizeView: React.FC<OAuthAuthorizeViewProps> = ({
   onUserUpdated,
 }) => {
   const { notify } = useToast();
-  const params = useMemo(() => new URLSearchParams(window.location.search), []);
+  const locationSearch = window.location.search;
+  const params = useMemo(() => new URLSearchParams(locationSearch), [locationSearch]);
 
   const [userCode, setUserCode] = useState(() => (params.get('user_code') || '').toUpperCase());
   const [deviceInfo, setDeviceInfo] = useState<{
@@ -93,6 +94,7 @@ export const OAuthAuthorizeView: React.FC<OAuthAuthorizeViewProps> = ({
   const sandboxInitialName = (params.get('tool_name') || params.get('name') || '').trim();
   const sandboxOriginParam = (params.get('origin') || '').trim();
   const sandboxState = params.get('state') || '';
+  const sandboxTx = (params.get('tx') || '').trim();
   const sandboxReturnURLParam = (params.get('return_url') || '').trim();
   const sandboxPrompt = params.get('prompt') === 'consent' ? 'consent' : 'auto';
   const requestedScopes = useMemo(() => parseRequestedScopes(params.get('scopes')), [params]);
@@ -163,6 +165,27 @@ export const OAuthAuthorizeView: React.FC<OAuthAuthorizeViewProps> = ({
   };
 
   const handleSandboxCancel = () => {
+    if (sandboxTx && sandboxSlug && targetOrigin) {
+      void api
+        .oauthSandboxDeny({ tx_id: sandboxTx, slug: sandboxSlug, origin: targetOrigin })
+        .catch(() => {
+          // ignore network errors on cancel
+        });
+    }
+    if (typeof BroadcastChannel === 'function' && sandboxSlug && sandboxState) {
+      try {
+        const bc = new BroadcastChannel('toolbay:sandbox-auth');
+        bc.postMessage({
+          type: 'toolbay:auth-denied',
+          slug: sandboxSlug,
+          state: sandboxState,
+          origin: targetOrigin,
+        });
+        bc.close();
+      } catch {
+        // ignore BroadcastChannel failure
+      }
+    }
     if (window.opener && targetOrigin) {
       try {
         window.opener.postMessage(
@@ -172,7 +195,9 @@ export const OAuthAuthorizeView: React.FC<OAuthAuthorizeViewProps> = ({
       } catch {
         // ignore postMessage failure
       }
-      setSandboxFallbackMsg('已暂不授权，若窗口未自动关闭请手动关闭返回应用');
+    }
+    if (window.opener || sandboxTx) {
+      setSandboxFallbackMsg('已暂不授权，可以关闭此窗口返回应用');
       setDoneStatus('denied');
       window.close();
       return;
@@ -266,6 +291,15 @@ export const OAuthAuthorizeView: React.FC<OAuthAuthorizeViewProps> = ({
             >
               {mode === 'sandbox' ? '登录 / 注册并继续' : '登录 / 注册并继续授权'}
             </button>
+            {mode === 'sandbox' && (
+              <button
+                type="button"
+                onClick={handleSandboxCancel}
+                className="t-sm w-full rounded-xl border border-[#E8E4DC] bg-white py-2.5 font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]"
+              >
+                取消
+              </button>
+            )}
           </div>
         ) : mode === 'sandbox' ? (
           <SandboxAuthorizeCard
@@ -274,6 +308,7 @@ export const OAuthAuthorizeView: React.FC<OAuthAuthorizeViewProps> = ({
             targetOrigin={targetOrigin}
             rawOriginParam={sandboxOriginParam}
             state={sandboxState}
+            txId={sandboxTx}
             safeReturnURL={safeReturnURL}
             prompt={sandboxPrompt}
             requestedScopes={requestedScopes}

@@ -83,6 +83,695 @@
     }
   }
 
+  function randomAuthSecret() {
+    return randomAuthNonce() + randomAuthNonce();
+  }
+
+  var currentAuthUser = null;
+  var authChangeListeners = [];
+  var oneTapProbeDone = false;
+  var pendingOneTapProbe = null;
+  var activeOneTapSession = null;
+  var oneTapToastTimer = null;
+  var oneTapHostEl = null;
+  var oneTapShadow = null;
+  var oneTapCardWrap = null;
+  var oneTapToastWrap = null;
+  var oneTapStyleMounted = false;
+
+  function authLogoutKey() {
+    return 'tb_auth_logged_out:' + slug;
+  }
+
+  function authDismissKey() {
+    return 'tb_onetap_dismissed:' + slug;
+  }
+
+  function getSessionFlag(key) {
+    try {
+      return Boolean(global.sessionStorage && global.sessionStorage.getItem(key) === '1');
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function setSessionFlag(key, val) {
+    try {
+      if (!global.sessionStorage) return;
+      if (val) global.sessionStorage.setItem(key, '1');
+      else global.sessionStorage.removeItem(key);
+    } catch (_) {}
+  }
+
+  function notifyAuthChange(user) {
+    currentAuthUser = user || null;
+    for (var i = 0; i < authChangeListeners.length; i++) {
+      try {
+        authChangeListeners[i](currentAuthUser);
+      } catch (_) {}
+    }
+    try {
+      if (typeof global.dispatchEvent === 'function' && typeof global.CustomEvent === 'function') {
+        global.dispatchEvent(new global.CustomEvent('toolbay:auth-change', { detail: { user: currentAuthUser } }));
+      }
+    } catch (_) {}
+  }
+
+  function canUseOneTap() {
+    if (!studioUrl || ctx.preview || !global.document || !global.document.createElement) return false;
+    if (global.self !== global.top) return false;
+    if (global.crossOriginIsolated) return false;
+    return true;
+  }
+
+  function normalizeAuthScopes(rawScopes) {
+    if (!Array.isArray(rawScopes) || rawScopes.length === 0) return [];
+    var valid = [];
+    for (var i = 0; i < rawScopes.length; i++) {
+      var sv = String(rawScopes[i] || '').trim().toLowerCase();
+      if ((sv === 'id' || sv === 'profile') && valid.indexOf(sv) === -1) {
+        valid.push(sv);
+      }
+    }
+    if (valid.length > 0 && valid.indexOf('id') === -1) {
+      valid.unshift('id');
+    }
+    return valid;
+  }
+
+  function buildSandboxAuthURL(opts, nonce, txId, includeReturnURL, providerSlug) {
+    var o = (opts && typeof opts === 'object') ? opts : {};
+    var currentOrigin = (global.location && global.location.origin) ? global.location.origin : '';
+    var qs = 'slug=' + encodeURIComponent(slug) +
+      '&origin=' + encodeURIComponent(currentOrigin) +
+      '&state=' + encodeURIComponent(nonce);
+    var validScopes = normalizeAuthScopes(o.scopes);
+    if (validScopes.length > 0) {
+      qs += '&scopes=' + encodeURIComponent(validScopes.join(','));
+    }
+    if (o.prompt === 'auto' || o.prompt === 'consent') {
+      qs += '&prompt=' + encodeURIComponent(o.prompt);
+    }
+    if (txId) {
+      qs += '&tx=' + encodeURIComponent(txId);
+    }
+    if (includeReturnURL && global.location && global.location.href) {
+      qs += '&return_url=' + encodeURIComponent(global.location.href);
+    }
+    if (providerSlug) {
+      var innerPath = '/oauth/sandbox?' + qs;
+      return studioUrl + '/api/toolbay/auth/oidc/' + encodeURIComponent(providerSlug) +
+        '/start?return_to=' + encodeURIComponent(innerPath);
+    }
+    return studioUrl + '/oauth/sandbox?' + qs;
+  }
+
+  function buildOneTapURL(opts, nonce, mode, txId, showSignedOut) {
+    var o = (opts && typeof opts === 'object') ? opts : {};
+    var currentOrigin = (global.location && global.location.origin) ? global.location.origin : '';
+    var qs = 'slug=' + encodeURIComponent(slug) +
+      '&origin=' + encodeURIComponent(currentOrigin) +
+      '&state=' + encodeURIComponent(nonce) +
+      '&mode=' + encodeURIComponent(mode || 'prompt');
+    var validScopes = normalizeAuthScopes(o.scopes);
+    if (validScopes.length > 0) {
+      qs += '&scopes=' + encodeURIComponent(validScopes.join(','));
+    }
+    if (o.prompt === 'auto' || o.prompt === 'consent') {
+      qs += '&prompt=' + encodeURIComponent(o.prompt);
+    }
+    if (o.autoSelect === false) {
+      qs += '&auto_select=0';
+    }
+    if (showSignedOut) {
+      qs += '&show_signed_out=1';
+    }
+    if (txId) {
+      qs += '&tx=' + encodeURIComponent(txId);
+    }
+    if (ctx.toolName) {
+      qs += '&tool_name=' + encodeURIComponent(ctx.toolName);
+    }
+    return studioUrl + '/oauth/sandbox-prompt?' + qs;
+  }
+
+  function ensureOneTapRoot() {
+    if (!global.document || !global.document.body) return null;
+    if (oneTapHostEl && oneTapHostEl.parentNode) return oneTapShadow;
+    var existing = global.document.getElementById('toolbay-onetap-root');
+    if (existing) {
+      oneTapHostEl = existing;
+      oneTapShadow = existing.shadowRoot || existing;
+    } else {
+      oneTapHostEl = global.document.createElement('div');
+      oneTapHostEl.id = 'toolbay-onetap-root';
+      oneTapShadow = oneTapHostEl.attachShadow ? oneTapHostEl.attachShadow({ mode: 'open' }) : oneTapHostEl;
+      global.document.body.appendChild(oneTapHostEl);
+    }
+    if (!oneTapStyleMounted) {
+      var style = global.document.createElement('style');
+      style.textContent = [
+        ':host{all:initial;position:fixed;top:16px;right:16px;z-index:2147483647;width:344px;max-width:calc(100vw - 24px);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif;pointer-events:none}',
+        '@media(max-width:480px){:host{top:12px;right:12px;left:12px;width:auto;max-width:none}}',
+        '.ot-card{pointer-events:auto;width:100%;border-radius:16px;overflow:hidden;transform:translateY(-10px);opacity:0;transition:opacity .2s ease,transform .22s cubic-bezier(.16,1,.3,1)}',
+        '.ot-card.visible{transform:translateY(0);opacity:1}',
+        '.ot-card.hidden{position:fixed;top:-9999px;left:-9999px;width:344px;height:1px;opacity:0;pointer-events:none;visibility:hidden}',
+        '.ot-frame{width:100%;height:190px;border:0;display:block;background:transparent}',
+        '.ot-toast{pointer-events:auto;margin-top:8px;display:flex;align-items:center;gap:9px;background:rgba(255,255,255,.97);backdrop-filter:blur(10px);border:1px solid #E8E4DC;border-radius:14px;padding:9px 12px;box-shadow:0 10px 28px rgba(23,22,21,.10);color:#171615;font-size:13px;line-height:1.4;transform:translateY(-8px);opacity:0;transition:opacity .18s ease,transform .2s cubic-bezier(.16,1,.3,1)}',
+        '.ot-toast.visible{transform:translateY(0);opacity:1}',
+        '.ot-dot{width:8px;height:8px;border-radius:50%;background:#10B981;flex:0 0 auto}',
+        '.ot-av{width:24px;height:24px;border-radius:8px;object-fit:cover;flex:0 0 auto;border:1px solid #E8E4DC;background:#FAF8F5}',
+        '.ot-av-fb{width:24px;height:24px;border-radius:8px;background:#171615;color:#fff;font-size:12px;font-weight:650;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}',
+        '.ot-msg{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#171615}',
+        '.ot-act{border:none;background:none;padding:2px 6px;margin:0;border-radius:6px;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;flex:0 0 auto;color:#2347E5}',
+        '.ot-act:hover{background:#EEF2FF}',
+        '.ot-act-muted{color:#54514B;font-weight:500}',
+        '.ot-act-muted:hover{background:#F4F1EA;color:#171615}'
+      ].join('');
+      oneTapShadow.appendChild(style);
+      oneTapCardWrap = global.document.createElement('div');
+      oneTapCardWrap.className = 'ot-card hidden';
+      oneTapShadow.appendChild(oneTapCardWrap);
+      oneTapToastWrap = global.document.createElement('div');
+      oneTapShadow.appendChild(oneTapToastWrap);
+      oneTapStyleMounted = true;
+    }
+    return oneTapShadow;
+  }
+
+  function clearOneTapCard() {
+    if (oneTapCardWrap) {
+      oneTapCardWrap.className = 'ot-card hidden';
+      oneTapCardWrap.innerHTML = '';
+    }
+  }
+
+  function hideAuthStatusToast() {
+    if (oneTapToastTimer !== null) {
+      global.clearTimeout(oneTapToastTimer);
+      oneTapToastTimer = null;
+    }
+    if (oneTapToastWrap) {
+      oneTapToastWrap.innerHTML = '';
+    }
+  }
+
+  function showAuthStatusToast(user, opts) {
+    if (!canUseOneTap() || !user) return;
+    if (!ensureOneTapRoot() || !oneTapToastWrap) return;
+    var o = opts || {};
+    hideAuthStatusToast();
+
+    var name = String(user.name || user.handle || '兔贝用户');
+    var initial = name.slice(0, 1).toUpperCase();
+    var toast = global.document.createElement('div');
+    toast.className = 'ot-toast';
+
+    var dot = global.document.createElement('span');
+    dot.className = 'ot-dot';
+    toast.appendChild(dot);
+
+    if (user.avatar) {
+      var av = global.document.createElement('img');
+      av.className = 'ot-av';
+      av.src = user.avatar;
+      av.alt = '';
+      av.onerror = function () {
+        var fb = global.document.createElement('span');
+        fb.className = 'ot-av-fb';
+        fb.textContent = initial;
+        if (av.parentNode) av.parentNode.replaceChild(fb, av);
+      };
+      toast.appendChild(av);
+    } else {
+      var avFb = global.document.createElement('span');
+      avFb.className = 'ot-av-fb';
+      avFb.textContent = initial;
+      toast.appendChild(avFb);
+    }
+
+    var toastMsg = global.document.createElement('span');
+    toastMsg.className = 'ot-msg';
+    toastMsg.textContent = '已使用 ' + name + ' 的兔贝账号登录';
+    toast.appendChild(toastMsg);
+
+    if (o.suggestReload) {
+      var reloadBtn = global.document.createElement('button');
+      reloadBtn.type = 'button';
+      reloadBtn.className = 'ot-act';
+      reloadBtn.textContent = '刷新页面';
+      reloadBtn.addEventListener('click', function () {
+        if (global.location && typeof global.location.reload === 'function') {
+          global.location.reload();
+        }
+      });
+      toast.appendChild(reloadBtn);
+    }
+
+    var logoutBtn = global.document.createElement('button');
+    logoutBtn.type = 'button';
+    logoutBtn.className = 'ot-act ot-act-muted';
+    logoutBtn.textContent = '退出';
+    logoutBtn.addEventListener('click', function () {
+      hideAuthStatusToast();
+      ToolBay.auth.logout().catch(function () {});
+    });
+    toast.appendChild(logoutBtn);
+
+    oneTapToastWrap.appendChild(toast);
+    var reveal = function () {
+      toast.classList.add('visible');
+    };
+    if (typeof global.requestAnimationFrame === 'function') {
+      global.requestAnimationFrame(reveal);
+    } else {
+      reveal();
+    }
+    var duration = o.suggestReload ? 6000 : 2800;
+    oneTapToastTimer = global.setTimeout(function () {
+      hideAuthStatusToast();
+    }, duration);
+  }
+
+  function dismissActiveOneTap(markSessionDismissed) {
+    if (markSessionDismissed) {
+      setSessionFlag(authDismissKey(), true);
+    }
+    if (activeOneTapSession && typeof activeOneTapSession.cancel === 'function') {
+      activeOneTapSession.cancel();
+    } else {
+      clearOneTapCard();
+    }
+    activeOneTapSession = null;
+  }
+
+  function registerAuthTx(txId, pollSecret) {
+    return request('/auth/tx', {
+      method: 'POST',
+      body: JSON.stringify({ tx_id: txId, poll_secret: pollSecret })
+    });
+  }
+
+  function pollAuthTx(txId, pollSecret) {
+    return request('/auth/poll', {
+      method: 'POST',
+      body: JSON.stringify({ tx_id: txId, poll_secret: pollSecret })
+    });
+  }
+
+  function openPopupLogin(opts) {
+    var o = (opts && typeof opts === 'object') ? opts : {};
+    var nonce = randomAuthNonce();
+    var hasDOM = Boolean(global.document && global.document.createElement);
+    var txId = hasDOM ? ('tx_' + randomAuthNonce()) : '';
+    var pollSecret = hasDOM ? randomAuthSecret() : '';
+    var authUrl = buildSandboxAuthURL(o, nonce, txId, false, '');
+
+    var w = 480;
+    var h = 640;
+    var left = Math.max(0, Math.round(((global.screenX || 0) + ((global.outerWidth || 1024) - w) / 2)));
+    var top = Math.max(0, Math.round(((global.screenY || 0) + ((global.outerHeight || 768) - h) / 2)));
+    var popup = null;
+    try {
+      popup = global.open(authUrl, 'toolbay_sandbox_auth', 'width=' + w + ',height=' + h + ',left=' + left + ',top=' + top + ',resizable=yes,scrollbars=yes');
+    } catch (_) {
+      popup = null;
+    }
+    if (!popup || popup.closed || typeof popup.closed === 'undefined') {
+      if (global.location) {
+        global.location.href = buildSandboxAuthURL(o, nonce, '', true, '');
+      }
+      return new Promise(function () {});
+    }
+
+    var expectedOrigin = resolveStudioOrigin();
+    return new Promise(function (resolve, reject) {
+      var settled = false;
+      var timeoutId = null;
+      var pollId = null;
+      var txPollId = null;
+      var txActive = false;
+
+      function cleanup() {
+        global.removeEventListener('message', onMessage);
+        if (timeoutId !== null) {
+          global.clearTimeout(timeoutId);
+          timeoutId = null;
+        }
+        if (pollId !== null) {
+          global.clearInterval(pollId);
+          pollId = null;
+        }
+        if (txPollId !== null) {
+          global.clearInterval(txPollId);
+          txPollId = null;
+        }
+      }
+
+      function settleUser(user) {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        try {
+          if (popup && !popup.closed) popup.close();
+        } catch (_) {}
+        notifyAuthChange(user);
+        resolve(user);
+      }
+
+      function settleError(err) {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        try {
+          if (popup && !popup.closed) popup.close();
+        } catch (_) {}
+        reject(err);
+      }
+
+      function onMessage(ev) {
+        if (!ev || ev.origin !== expectedOrigin) return;
+        var d = ev.data;
+        if (!d || d.state !== nonce) return;
+        if (d.type === 'toolbay:auth-denied') {
+          settleError(new Error('ToolBay login cancelled'));
+          return;
+        }
+        if (d.type !== 'toolbay:auth-code' || !d.code) return;
+        request('/auth/exchange', {
+          method: 'POST',
+          body: JSON.stringify({ code: String(d.code) })
+        }).then(function (res) {
+          var user = (res && res.user) ? res.user : null;
+          settleUser(user);
+        }).catch(settleError);
+      }
+
+      global.addEventListener('message', onMessage);
+
+      timeoutId = global.setTimeout(function () {
+        settleError(new Error('ToolBay login timed out'));
+      }, 180000);
+
+      if (hasDOM && txId && pollSecret) {
+        registerAuthTx(txId, pollSecret).then(function () {
+          if (settled) return;
+          txActive = true;
+          // Stop relying on popup.closed once server-side tx handoff is active (COOP resilience).
+          if (pollId !== null) {
+            global.clearInterval(pollId);
+            pollId = null;
+          }
+          txPollId = global.setInterval(function () {
+            if (settled) return;
+            pollAuthTx(txId, pollSecret).then(function (res) {
+              if (settled || !res) return;
+              if (res.status === 'approved') {
+                settleUser(res.user || null);
+              } else if (res.status === 'denied') {
+                settleError(new Error('ToolBay login cancelled'));
+              } else if (res.status === 'expired') {
+                settleError(new Error('ToolBay login timed out'));
+              }
+            }).catch(function () {});
+          }, 1200);
+        }).catch(function () {
+          txActive = false;
+        });
+      }
+
+      pollId = global.setInterval(function () {
+        if (txActive) return;
+        try {
+          if (popup && popup.closed && !settled) {
+            settleError(new Error('ToolBay login cancelled'));
+          }
+        } catch (_) {}
+      }, 500);
+    });
+  }
+
+  function startOneTapFlow(mode, opts, config) {
+    if (!ensureOneTapRoot() || !oneTapCardWrap) {
+      if (mode === 'login') {
+        return openPopupLogin(opts);
+      }
+      return Promise.resolve(null);
+    }
+    dismissActiveOneTap(false);
+
+    var o = (opts && typeof opts === 'object') ? opts : {};
+    var cfg = config || {};
+    var nonce = randomAuthNonce();
+    var expectedOrigin = resolveStudioOrigin();
+    var isProbe = mode === 'probe';
+    var showSignedOut = Boolean(cfg.showSignedOut);
+    var rejectOnDeny = Boolean(cfg.rejectOnDeny);
+    var hasConsumer = Boolean(cfg.hasConsumer);
+
+    var txId = mode === 'login' ? ('tx_' + randomAuthNonce()) : '';
+    var pollSecret = mode === 'login' ? randomAuthSecret() : '';
+    var txReadyPromise = null;
+    if (txId && pollSecret) {
+      txReadyPromise = registerAuthTx(txId, pollSecret).catch(function () {
+        txId = '';
+        pollSecret = '';
+        return null;
+      });
+    }
+
+    var iframe = global.document.createElement('iframe');
+    iframe.className = 'ot-frame';
+    iframe.title = '使用兔贝账号登录';
+    iframe.setAttribute('allow', 'clipboard-read; clipboard-write');
+    iframe.src = buildOneTapURL(o, nonce, mode, txId, showSignedOut);
+
+    oneTapCardWrap.className = 'ot-card hidden';
+    oneTapCardWrap.innerHTML = '';
+    oneTapCardWrap.appendChild(iframe);
+
+    return new Promise(function (resolve, reject) {
+      var settled = false;
+      var cardRevealed = false;
+      var bootTimer = null;
+      var txPollId = null;
+      var txTimeoutId = null;
+      var bc = null;
+
+      function stopTimers() {
+        if (bootTimer !== null) {
+          global.clearTimeout(bootTimer);
+          bootTimer = null;
+        }
+        if (txPollId !== null) {
+          global.clearInterval(txPollId);
+          txPollId = null;
+        }
+        if (txTimeoutId !== null) {
+          global.clearTimeout(txTimeoutId);
+          txTimeoutId = null;
+        }
+      }
+
+      function detach() {
+        stopTimers();
+        global.removeEventListener('message', onMessage);
+        if (bc) {
+          try { bc.close(); } catch (_) {}
+          bc = null;
+        }
+        clearOneTapCard();
+        if (activeOneTapSession && activeOneTapSession.nonce === nonce) {
+          activeOneTapSession = null;
+        }
+      }
+
+      function revealCard(height) {
+        if (height && height > 40) {
+          iframe.style.height = Math.min(480, Math.ceil(height)) + 'px';
+        }
+        if (!cardRevealed) {
+          cardRevealed = true;
+          oneTapCardWrap.className = 'ot-card';
+          var show = function () {
+            if (oneTapCardWrap && oneTapCardWrap.firstChild === iframe) {
+              oneTapCardWrap.classList.add('visible');
+            }
+          };
+          if (typeof global.requestAnimationFrame === 'function') {
+            global.requestAnimationFrame(show);
+          } else {
+            show();
+          }
+        }
+      }
+
+      function settleResult(user) {
+        if (settled) return;
+        settled = true;
+        resolve(user || null);
+      }
+
+      function settleFail(err) {
+        if (settled) return;
+        settled = true;
+        if (rejectOnDeny) reject(err);
+        else resolve(null);
+      }
+
+      function finishWithUser(user, toastOpts) {
+        detach();
+        setSessionFlag(authLogoutKey(), false);
+        notifyAuthChange(user);
+        showAuthStatusToast(user, toastOpts);
+        settleResult(user);
+      }
+
+      function startTxPolling() {
+        if (txPollId !== null || !txId || !pollSecret) return;
+        var begin = function () {
+          if (!txId || !pollSecret || txPollId !== null) return;
+          txTimeoutId = global.setTimeout(function () {
+            detach();
+            settleFail(new Error('ToolBay login timed out'));
+          }, 180000);
+          txPollId = global.setInterval(function () {
+            pollAuthTx(txId, pollSecret).then(function (res) {
+              if (!res) return;
+              if (res.status === 'approved') {
+                finishWithUser(res.user || null, { suggestReload: false });
+              } else if (res.status === 'denied') {
+                detach();
+                settleFail(new Error('ToolBay login cancelled'));
+              } else if (res.status === 'expired') {
+                detach();
+                settleFail(new Error('ToolBay login timed out'));
+              }
+            }).catch(function () {});
+          }, 1200);
+        };
+        if (txReadyPromise) {
+          txReadyPromise.then(begin);
+        } else {
+          begin();
+        }
+      }
+
+      function handleAuthCode(code, authMode) {
+        if (!code) return;
+        detach();
+        request('/auth/exchange', {
+          method: 'POST',
+          body: JSON.stringify({ code: String(code) })
+        }).then(function (res) {
+          var user = (res && res.user) ? res.user : null;
+          var passiveInteractive = isProbe && authMode !== 'silent' && authChangeListeners.length === 0 && !hasConsumer;
+          setSessionFlag(authLogoutKey(), false);
+          notifyAuthChange(user);
+          showAuthStatusToast(user, { suggestReload: passiveInteractive });
+          settleResult(user);
+        }).catch(function (err) {
+          settleFail(err);
+        });
+      }
+
+      function onMessage(ev) {
+        if (!ev || ev.origin !== expectedOrigin) return;
+        var d = ev.data;
+        if (!d || d.state !== nonce) return;
+        if (d.type === 'toolbay:onetap-resize') {
+          if (d.height && d.height > 40) {
+            iframe.style.height = Math.min(480, Math.ceil(d.height)) + 'px';
+          }
+          return;
+        }
+        if (d.type === 'toolbay:onetap-status') {
+          if (bootTimer !== null) {
+            global.clearTimeout(bootTimer);
+            bootTimer = null;
+          }
+          if (d.status === 'silent_authorizing') {
+            bootTimer = global.setTimeout(function () {
+              detach();
+              settleResult(null);
+            }, 5000);
+            return;
+          }
+          if (d.status === 'signed_out' || d.status === 'unavailable') {
+            detach();
+            settleResult(null);
+            return;
+          }
+          if (d.status === 'prompt_consent') {
+            if (isProbe && getSessionFlag(authDismissKey())) {
+              detach();
+              settleResult(null);
+              return;
+            }
+            revealCard(d.height);
+            if (isProbe) {
+              // Do not block initial getUser() rendering when waiting for interactive consent click.
+              settleResult(null);
+            }
+            return;
+          }
+          if (d.status === 'prompt_signin' || d.status === 'waiting_popup') {
+            revealCard(d.height);
+            return;
+          }
+          return;
+        }
+        if (d.type === 'toolbay:onetap-popup-started') {
+          startTxPolling();
+          return;
+        }
+        if (d.type === 'toolbay:onetap-redirect') {
+          detach();
+          if (global.location) {
+            global.location.href = buildSandboxAuthURL(
+              { scopes: d.scopes || o.scopes, prompt: d.prompt || o.prompt },
+              nonce,
+              '',
+              true,
+              d.providerSlug || ''
+            );
+          }
+          return;
+        }
+        if (d.type === 'toolbay:auth-denied') {
+          if (d.reason === 'dismissed') {
+            setSessionFlag(authDismissKey(), true);
+          }
+          detach();
+          settleFail(new Error('ToolBay login cancelled'));
+          return;
+        }
+        if (d.type === 'toolbay:auth-code' && d.code) {
+          handleAuthCode(d.code, d.mode || 'interactive');
+        }
+      }
+
+      activeOneTapSession = {
+        nonce: nonce,
+        cancel: function () {
+          detach();
+          settleFail(new Error('ToolBay login cancelled'));
+        }
+      };
+
+      global.addEventListener('message', onMessage);
+
+      bootTimer = global.setTimeout(function () {
+        detach();
+        if (mode === 'login') {
+          openPopupLogin(o).then(settleResult).catch(settleFail);
+        } else {
+          settleResult(null);
+        }
+      }, isProbe ? 2000 : 3000);
+    });
+  }
+
   var ToolBay = {
     info: function () {
       return {
@@ -189,130 +878,118 @@
     },
 
     auth: {
-      getUser: async function () {
+      getUser: async function (opts) {
         if (pendingHashExchange) {
-          await pendingHashExchange;
+          var exRes = await pendingHashExchange;
           pendingHashExchange = null;
+          if (exRes && exRes.user) {
+            setSessionFlag(authLogoutKey(), false);
+            notifyAuthChange(exRes.user);
+          }
         }
         var res = await request('/auth/me');
-        return (res && res.user) ? res.user : null;
+        var user = (res && res.user) ? res.user : null;
+        if (user) {
+          currentAuthUser = user;
+          return user;
+        }
+        var o = (opts && typeof opts === 'object') ? opts : {};
+        if (
+          o.prompt !== false &&
+          canUseOneTap() &&
+          !getSessionFlag(authLogoutKey()) &&
+          !oneTapProbeDone
+        ) {
+          if (!pendingOneTapProbe) {
+            oneTapProbeDone = true;
+            pendingOneTapProbe = startOneTapFlow('probe', o, {
+              showSignedOut: false,
+              rejectOnDeny: false,
+              hasConsumer: false
+            }).finally(function () {
+              pendingOneTapProbe = null;
+            });
+          }
+          var probed = await pendingOneTapProbe;
+          if (probed) return probed;
+        }
+        return null;
+      },
+      prompt: async function (opts) {
+        var o = (opts && typeof opts === 'object') ? opts : {};
+        setSessionFlag(authLogoutKey(), false);
+        if (o.force) {
+          setSessionFlag(authDismissKey(), false);
+        }
+        if (o.prompt !== 'consent') {
+          var me = await request('/auth/me').catch(function () { return null; });
+          if (me && me.user) {
+            currentAuthUser = me.user;
+            return me.user;
+          }
+        }
+        if (!canUseOneTap()) {
+          return null;
+        }
+        return startOneTapFlow('prompt', o, {
+          showSignedOut: Boolean(o.showWhenSignedOut),
+          rejectOnDeny: false,
+          hasConsumer: true
+        });
       },
       login: function (opts) {
         if (!studioUrl) {
           return Promise.reject(new Error('ToolBay SDK: studioUrl is not configured for visitor login'));
         }
         var o = (opts && typeof opts === 'object') ? opts : {};
-        var nonce = randomAuthNonce();
-        var currentOrigin = (global.location && global.location.origin) ? global.location.origin : '';
-        var authUrl = studioUrl + '/oauth/sandbox?slug=' + encodeURIComponent(slug) +
-          '&origin=' + encodeURIComponent(currentOrigin) +
-          '&state=' + encodeURIComponent(nonce);
-        if (Array.isArray(o.scopes) && o.scopes.length > 0) {
-          var validScopes = [];
-          for (var si = 0; si < o.scopes.length; si++) {
-            var sv = String(o.scopes[si] || '').trim().toLowerCase();
-            if ((sv === 'id' || sv === 'profile') && validScopes.indexOf(sv) === -1) {
-              validScopes.push(sv);
-            }
-          }
-          if (validScopes.length > 0) {
-            if (validScopes.indexOf('id') === -1) validScopes.unshift('id');
-            authUrl += '&scopes=' + encodeURIComponent(validScopes.join(','));
-          }
-        }
-        if (o.prompt === 'auto' || o.prompt === 'consent') {
-          authUrl += '&prompt=' + encodeURIComponent(o.prompt);
-        }
+        setSessionFlag(authLogoutKey(), false);
+        setSessionFlag(authDismissKey(), false);
 
-        var w = 480;
-        var h = 640;
-        var left = Math.max(0, Math.round(((global.screenX || 0) + ((global.outerWidth || 1024) - w) / 2)));
-        var top = Math.max(0, Math.round(((global.screenY || 0) + ((global.outerHeight || 768) - h) / 2)));
-        var popup = null;
-        try {
-          popup = global.open(authUrl, 'toolbay_sandbox_auth', 'width=' + w + ',height=' + h + ',left=' + left + ',top=' + top + ',resizable=yes,scrollbars=yes');
-        } catch (_) {
-          popup = null;
-        }
-        if (!popup || popup.closed || typeof popup.closed === 'undefined') {
+        if (o.mode === 'redirect') {
           if (global.location) {
-            global.location.href = authUrl + '&return_url=' + encodeURIComponent(global.location.href);
+            global.location.href = buildSandboxAuthURL(o, randomAuthNonce(), '', true, '');
           }
           return new Promise(function () {});
         }
+        if (o.mode === 'popup' || !canUseOneTap()) {
+          return openPopupLogin(o);
+        }
+        var ensureUnauth = (o.prompt === 'consent')
+          ? Promise.resolve(null)
+          : (currentAuthUser
+              ? Promise.resolve(currentAuthUser)
+              : request('/auth/me').then(function (r) { return (r && r.user) ? r.user : null; }).catch(function () { return null; }));
 
-        var expectedOrigin = resolveStudioOrigin();
-        return new Promise(function (resolve, reject) {
-          var settled = false;
-          var timeoutId = null;
-          var pollId = null;
-
-          function cleanup() {
-            global.removeEventListener('message', onMessage);
-            if (timeoutId !== null) {
-              global.clearTimeout(timeoutId);
-              timeoutId = null;
-            }
-            if (pollId !== null) {
-              global.clearInterval(pollId);
-              pollId = null;
-            }
+        return ensureUnauth.then(function (existing) {
+          if (existing) {
+            currentAuthUser = existing;
+            return existing;
           }
-
-          function onMessage(ev) {
-            if (!ev || ev.origin !== expectedOrigin) return;
-            var d = ev.data;
-            if (!d || d.state !== nonce) return;
-            if (d.type === 'toolbay:auth-denied') {
-              if (settled) return;
-              settled = true;
-              cleanup();
-              try {
-                if (popup && !popup.closed) popup.close();
-              } catch (_) {}
-              reject(new Error('ToolBay login cancelled'));
-              return;
-            }
-            if (d.type !== 'toolbay:auth-code' || !d.code) return;
-            if (settled) return;
-            settled = true;
-            cleanup();
-            try {
-              if (popup && !popup.closed) popup.close();
-            } catch (_) {}
-            request('/auth/exchange', {
-              method: 'POST',
-              body: JSON.stringify({ code: String(d.code) })
-            }).then(function (res) {
-              resolve((res && res.user) ? res.user : null);
-            }).catch(reject);
-          }
-
-          global.addEventListener('message', onMessage);
-
-          timeoutId = global.setTimeout(function () {
-            if (settled) return;
-            settled = true;
-            cleanup();
-            try {
-              if (popup && !popup.closed) popup.close();
-            } catch (_) {}
-            reject(new Error('ToolBay login timed out'));
-          }, 180000);
-
-          pollId = global.setInterval(function () {
-            try {
-              if (popup && popup.closed && !settled) {
-                settled = true;
-                cleanup();
-                reject(new Error('ToolBay login cancelled'));
-              }
-            } catch (_) {}
-          }, 500);
+          return startOneTapFlow('login', o, {
+            showSignedOut: true,
+            rejectOnDeny: true,
+            hasConsumer: true
+          });
         });
       },
+      dismissPrompt: function () {
+        dismissActiveOneTap(true);
+      },
+      onChange: function (cb) {
+        if (typeof cb !== 'function') return function () {};
+        authChangeListeners.push(cb);
+        return function () {
+          var idx = authChangeListeners.indexOf(cb);
+          if (idx !== -1) authChangeListeners.splice(idx, 1);
+        };
+      },
       logout: async function () {
-        return request('/auth/logout', { method: 'POST' });
+        setSessionFlag(authLogoutKey(), true);
+        dismissActiveOneTap(false);
+        hideAuthStatusToast();
+        var res = await request('/auth/logout', { method: 'POST' });
+        notifyAuthChange(null);
+        return res;
       }
     },
 
@@ -1235,7 +1912,7 @@
     }
 
     var MAX_DATA_URL_LEN = 300000;
-    var STRIP_SELECTOR = 'script,noscript,iframe,object,embed,link,meta,#toolbay-floating-root,#toolbay-lifecycle-root';
+    var STRIP_SELECTOR = 'script,noscript,iframe,object,embed,link,meta,#toolbay-floating-root,#toolbay-lifecycle-root,#toolbay-onetap-root';
     var ROOT_STYLE_PROPS = [
       'backgroundColor',
       'color',
