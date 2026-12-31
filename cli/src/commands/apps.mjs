@@ -79,6 +79,14 @@ async function handle_deploy({ cmd, positionals, flags, cfg, server }) {
   } else if (m.crossOriginIsolated !== undefined) {
     deployOpts.crossOriginIsolated = m.crossOriginIsolated;
   }
+  if (flags['allow-microphone'] !== undefined) {
+    deployOpts.allowMicrophone = parseBoolFlag(
+      flags['allow-microphone'],
+      '--allow-microphone'
+    );
+  } else if (m.allowMicrophone !== undefined) {
+    deployOpts.allowMicrophone = m.allowMicrophone;
+  }
   if (flags['proxy-allow'] !== undefined) {
     if (typeof flags['proxy-allow'] !== 'string' || !flags['proxy-allow'].trim()) {
       throw new Error('--proxy-allow requires a pattern (e.g. api.github.com/repos/*) or none');

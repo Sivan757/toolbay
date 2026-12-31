@@ -6,6 +6,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.14.9] - 2026-12-31
+
+### English
+
+#### Added
+- **Per-App Opt-In Microphone Permission (`allow_microphone`)**:
+  - Added `allow_microphone` (boolean, default `false`) across schema migration (`v21`), service DTOs/remix, management REST API, OpenAPI 3.1, Studio settings UI, CLI (`--allow-microphone true|false` and `toolbay.json`), and Agent Skills.
+  - When enabled, **unlocked live** sandbox responses emit `Permissions-Policy: camera=(), microphone=(self), geolocation=(), payment=(), usb=()`, enabling in-page voice recording/dictation; passcode gates and offline `410` pages continue to deny microphone access (`microphone=()`).
+- **Binary `multipart/form-data` Support in `sandboxjs` (`ctx.http` / `ctx.conn`)**:
+  - Added `multipart` array encoding (`{ name, value, filename, contentType, dataBase64 }`) for forwarding binary uploads such as OpenAI-compatible audio transcription (`/audio/transcriptions`) through encrypted host connections without exposing secrets.
+  - Raised `MaxHostPayloadBytes` from `512 KiB` to `2 MiB` (matching `/_fn` request body limit) and `MaxRequestTimeout` from `15s` to `25s`.
+
+### 中文
+
+#### 新增
+- **应用级按需麦克风授权开关（`allow_microphone`）**：
+  - 在数据库迁移（`v21`）、服务层（含二创保留）、管理接口、OpenAPI 3.1、控制台设置项、CLI（`--allow-microphone true|false` 与 `toolbay.json`）及 Agent Skill 中同步新增 `allow_microphone`（布尔值，默认 `false`）。
+  - 开启后，仅在**已解锁的正常运行页面**放行同源麦克风权限（`microphone=(self)`），支持页面内直接录音与听写；口令验证页与已下线 `410` 页面仍保持禁用（`microphone=()`）。
+- **`sandboxjs`（`ctx.http` / `ctx.conn`）支持二进制 `multipart/form-data` 上传**：
+  - 新增 `multipart` 数组参数（支持 `{ name, value, filename, contentType, dataBase64 }`），可在不暴露凭证的前提下通过加密连接向语音转写等接口（如 `/audio/transcriptions`）转发录音文件。
+  - 将 `MaxHostPayloadBytes` 从 `512 KiB` 提升至 `2 MiB`（与 `/_fn` 请求体上限对齐），将 `MaxRequestTimeout` 从 `15s` 提升至 `25s`。
+
+---
+
 ## [0.14.8] - 2026-12-31
 
 ### English

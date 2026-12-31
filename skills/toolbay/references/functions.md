@@ -57,6 +57,14 @@ ctx.crypto.base64Decode(b64)
 const llm = ctx.conn('corp-llm');
 // Safe metadata: llm.name, llm.provider_type, llm.base_url, llm.endpoint_url, llm.default_model, llm.protocol
 const resp = llm.request('/models', { method: 'GET' });
+// Binary multipart upload (up to 2 MiB, e.g. ASR /audio/transcriptions; max timeout 25s):
+// const tr = asr.post('/audio/transcriptions', {
+//   timeoutMs: 25000,
+//   multipart: [
+//     { name: 'model', value: asr.default_model || 'qwen-asr' },
+//     { name: 'file', filename: 'clip.m4a', contentType: 'audio/mp4', dataBase64: audioB64 },
+//   ],
+// });
 return llm.proxyStream('/chat/completions', {
   method: 'POST',
   json: { model: llm.default_model || 'gpt-4o-mini', stream: true, messages },

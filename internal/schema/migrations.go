@@ -56,6 +56,9 @@ const (
 
 	// MigrationVersionDurableWorkflows creates tb_workflows, tb_workflow_runs, and tb_workflow_steps for durable workflows.
 	MigrationVersionDurableWorkflows = 20
+
+	// MigrationVersionAllowMicrophone adds the opt-in allow_microphone boolean field on tb_tools.
+	MigrationVersionAllowMicrophone = 21
 )
 
 // Migration defines a versioned, idempotent schema or data migration step.
@@ -805,6 +808,19 @@ func MigrateToolsCrossOriginIsolated(app core.App) error {
 		return nil
 	}
 	existing.Fields.Add(&core.BoolField{Name: "cross_origin_isolated"})
+	return app.Save(existing)
+}
+
+// MigrateToolsAllowMicrophone adds the opt-in allow_microphone boolean field to tb_tools.
+func MigrateToolsAllowMicrophone(app core.App) error {
+	existing, err := app.FindCollectionByNameOrId(ColTools)
+	if err != nil {
+		return err
+	}
+	if existing.Fields.GetByName("allow_microphone") != nil {
+		return nil
+	}
+	existing.Fields.Add(&core.BoolField{Name: "allow_microphone"})
 	return app.Save(existing)
 }
 

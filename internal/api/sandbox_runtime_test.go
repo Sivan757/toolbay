@@ -231,3 +231,118 @@ func TestSandboxCrossOriginIsolationWasmAndCacheHeaders(t *testing.T) {
 		t.Fatalf("expected cross_origin_isolated documented in /api/v2/openapi.json")
 	}
 }
+
+func TestSandboxAllowMicrophoneHeader(t *testing.T) {
+	_, authProvider, _, mux, srv := makeAPITestEnv(t)
+
+	reg, err := authProvider.Register(t.Context(), auth.RegisterInput{
+		Email:           "mic-owner@example.com",
+		Password:        "password123",
+		PasswordConfirm: "password123",
+		Name:            "MicOwner",
+	})
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+
+	doJSON := func(method, target, bearer string, body any) *httptest.ResponseRecorder {
+		var rdr io.Reader
+		if body != nil {
+			raw, _ := json.Marshal(body)
+			rdr = bytes.NewReader(raw)
+		}
+		req := httptest.NewRequest(method, target, rdr)
+		req.Header.Set("Content-Type", "application/json")
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	getSandbox := func(slug string, cookie *http.Cookie) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "https://"+slug+".app.toolbay.kapukapu.cn/", nil)
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		rec := httptest.NewRecorder()
+		srv.Handler.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 1. Default publish keeps microphone=()
+	recDef := doJSON(http.MethodPost, "/api/toolbay/tools/publish", reg.Token, map[string]any{
+		"slug":       "mic-default",
+		"name":       "Mic Default",
+		"visibility": "public",
+		"html":       "<!doctype html><html><body>ok</body></html>",
+	})
+	if recDef.Code != http.StatusCreated {
+		t.Fatalf("publish mic-default: %d %s", recDef.Code, recDef.Body.String())
+	}
+	var pubDef struct {
+		Tool map[string]any `json:"tool"`
+	}
+	_ = json.Unmarshal(recDef.Body.Bytes(), &pubDef)
+	if pubDef.Tool["allow_microphone"] != false {
+		t.Fatalf("expected allow_microphone=false by default, got %v", pubDef.Tool["allow_microphone"])
+	}
+	if got := getSandbox("mic-default", nil).Header().Get("Permissions-Policy"); got != "camera=(), microphone=(), geolocation=(), payment=(), usb=()" {
+		t.Fatalf("default Permissions-Policy = %q", got)
+	}
+
+	// 2. Publish with allow_microphone=true and passcode -> locked gate denies microphone, unlocked allows microphone=(self)
+	recMic := doJSON(http.MethodPost, "/api/toolbay/tools/publish", reg.Token, map[string]any{
+		"slug":             "mic-enabled",
+		"name":             "Mic Enabled",
+		"visibility":       "private",
+		"passcode":         "secret123",
+		"allow_microphone": true,
+		"html":             "<!doctype html><html><body>mic ok</body></html>",
+	})
+	if recMic.Code != http.StatusCreated {
+		t.Fatalf("publish mic-enabled: %d %s", recMic.Code, recMic.Body.String())
+	}
+	locked := getSandbox("mic-enabled", nil)
+	if got := locked.Header().Get("Permissions-Policy"); got != "camera=(), microphone=(), geolocation=(), payment=(), usb=()" {
+		t.Fatalf("locked gate must deny microphone, got %q", got)
+	}
+	reqUnlock := httptest.NewRequest(http.MethodPost, "https://mic-enabled.app.toolbay.kapukapu.cn/_unlock", bytes.NewReader([]byte(`{"passcode":"secret123"}`)))
+	reqUnlock.Header.Set("Content-Type", "application/json")
+	recUnlock := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(recUnlock, reqUnlock)
+	if recUnlock.Code != http.StatusOK {
+		t.Fatalf("unlock: %d %s", recUnlock.Code, recUnlock.Body.String())
+	}
+	var passCookie *http.Cookie
+	for _, c := range recUnlock.Result().Cookies() {
+		if c.Name == "tb_pass_mic-enabled" {
+			passCookie = c
+		}
+	}
+	if passCookie == nil {
+		t.Fatalf("missing passcode cookie after unlock")
+	}
+	unlocked := getSandbox("mic-enabled", passCookie)
+	if got := unlocked.Header().Get("Permissions-Policy"); got != "camera=(), microphone=(self), geolocation=(), payment=(), usb=()" {
+		t.Fatalf("unlocked Permissions-Policy = %q, want microphone=(self)", got)
+	}
+
+	// 3. PATCH allow_microphone=false restores microphone=()
+	recPatch := doJSON(http.MethodPatch, "/api/toolbay/tools/mic-enabled", reg.Token, map[string]any{
+		"allow_microphone": false,
+	})
+	if recPatch.Code != http.StatusOK {
+		t.Fatalf("patch allow_microphone=false: %d %s", recPatch.Code, recPatch.Body.String())
+	}
+	if got := getSandbox("mic-enabled", passCookie).Header().Get("Permissions-Policy"); got != "camera=(), microphone=(), geolocation=(), payment=(), usb=()" {
+		t.Fatalf("patched Permissions-Policy = %q, want microphone=()", got)
+	}
+
+	// 4. OpenAPI documents allow_microphone
+	oaRec := doJSON(http.MethodGet, "/api/v2/openapi.json", "", nil)
+	if !bytes.Contains(oaRec.Body.Bytes(), []byte(`"allow_microphone"`)) {
+		t.Fatalf("expected allow_microphone documented in /api/v2/openapi.json")
+	}
+}

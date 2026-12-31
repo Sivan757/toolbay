@@ -48,6 +48,10 @@ Static asset caching & MIME guarantees on the sandbox runtime:
     - `Cross-Origin-Embedder-Policy: require-corp`
   - **Tradeoffs**: Enabling COOP/COEP can break cross-origin iframe embedding and block external cross-origin images/resources that do not send `Cross-Origin-Resource-Policy: cross-origin` (or CORS headers). Keep it `false` (default) unless the app actually needs `SharedArrayBuffer` / Wasm threads, and open standalone tabs when previewing isolated apps inside an iframe shell.
 
+### Optional Microphone Access (`allow_microphone`)
+
+By default, sandbox responses deny microphone access (`Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()`). For opt-in voice recording or dictation apps, enable `allow_microphone` with `--allow-microphone true` on `deploy`/`share` (or `"allow_microphone": true` in `toolbay.json`). Unlocked live responses then emit `microphone=(self)`, while passcode gates and offline `410` pages continue to deny microphone access.
+
 ## 3. Optional `toolbay.json` Manifest
 
 `toolbay.json` is optional—zero-config deploys work with CLI flags alone. When present in the entry file's directory, the target bundle directory, or the parent directory of a build output directory (e.g. `./toolbay.json` when running `toolbay deploy ./dist`), `toolbay deploy` loads defaults for:
@@ -65,6 +69,7 @@ Static asset caching & MIME guarantees on the sandbox runtime:
   "kv_readonly": false,
   "proxy_allow": ["api.github.com/repos/*"],
   "cross_origin_isolated": false,
+  "allow_microphone": false,
   "api_spec": "./toolbay.api.json",
   "functions": [
     {
@@ -217,6 +222,7 @@ toolbay rollback team-dashboard 1 --json
 toolbay rename old-slug new-slug --json
 toolbay share team-dashboard --visibility private --passcode 8899 --json
 toolbay share wasm-studio --cross-origin-isolated false --allow-index true --json
+toolbay share voice-notes --allow-microphone true --json
 toolbay share plugin-market --proxy-allow "api.github.com/repos/*" --json
 toolbay share plugin-market --proxy-allow none --json
 toolbay share team-dashboard --og-image ./cover.jpg --thumbnail ./card.webp --json

@@ -13,9 +13,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
+	"net/textproto"
 	"net/url"
 	"regexp"
 	"sort"
@@ -33,10 +35,10 @@ const (
 	MaxAllowedHosts           = 10
 	MaxSecrets                = 20
 	MaxScriptBytes            = 32 * 1024
-	MaxHostPayloadBytes       = 512 * 1024
+	MaxHostPayloadBytes       = 2 * 1024 * 1024
 	MaxRespBytesPerCall       = 1 * 1024 * 1024
 	MaxTotalRespBytes         = 8 * 1024 * 1024
-	MaxRequestTimeout         = 15 * time.Second
+	MaxRequestTimeout         = 25 * time.Second
 	DefaultRequestTimeout     = 10 * time.Second
 	MaxRedirects              = 3
 	MaxSleepPerCall           = 5 * time.Second
@@ -1287,6 +1289,90 @@ func (b *HostBridge) newHTTPClient(timeout time.Duration, followRedirects bool, 
 	}, cleanup
 }
 
+type multipartPart struct {
+	Name        string `json:"name"`
+	Value       string `json:"value"`
+	Filename    string `json:"filename"`
+	ContentType string `json:"contentType"`
+	DataBase64  string `json:"dataBase64"`
+}
+
+func decodeBase64Flexible(raw string) ([]byte, error) {
+	s := strings.TrimSpace(raw)
+	if idx := strings.Index(s, ","); idx >= 0 && strings.HasPrefix(strings.ToLower(s[:idx]), "data:") && strings.Contains(strings.ToLower(s[:idx]), ";base64") {
+		s = strings.TrimSpace(s[idx+1:])
+	}
+	if s == "" {
+		return nil, nil
+	}
+	if strings.ContainsAny(s, "-_") {
+		if len(s)%4 == 0 && strings.Contains(s, "=") {
+			return base64.URLEncoding.DecodeString(s)
+		}
+		return base64.RawURLEncoding.DecodeString(s)
+	}
+	if b, err := base64.StdEncoding.DecodeString(s); err == nil {
+		return b, nil
+	}
+	return base64.RawStdEncoding.DecodeString(s)
+}
+
+func sanitizeHeaderParam(s string) string {
+	s = strings.ReplaceAll(s, "\r", "")
+	s = strings.ReplaceAll(s, "\n", "")
+	s = strings.ReplaceAll(s, `"`, "")
+	return strings.TrimSpace(s)
+}
+
+func encodeMultipartBody(parts []multipartPart, maxBody int) ([]byte, string, error) {
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	for _, p := range parts {
+		name := sanitizeHeaderParam(p.Name)
+		if name == "" {
+			return nil, "", fmt.Errorf("multipart part requires a non-empty name")
+		}
+		if p.Filename != "" || p.DataBase64 != "" {
+			data, err := decodeBase64Flexible(p.DataBase64)
+			if err != nil {
+				return nil, "", fmt.Errorf("invalid base64 data in multipart part %q: %w", name, err)
+			}
+			filename := sanitizeHeaderParam(p.Filename)
+			if filename == "" {
+				filename = "file.bin"
+			}
+			ct := sanitizeHeaderParam(p.ContentType)
+			if ct == "" {
+				ct = "application/octet-stream"
+			}
+			hdr := make(textproto.MIMEHeader)
+			hdr.Set("Content-Disposition", fmt.Sprintf(`form-data; name="%s"; filename="%s"`, name, filename))
+			hdr.Set("Content-Type", ct)
+			pw, err := mw.CreatePart(hdr)
+			if err != nil {
+				return nil, "", fmt.Errorf("create multipart part %q: %w", name, err)
+			}
+			if _, err := pw.Write(data); err != nil {
+				return nil, "", fmt.Errorf("write multipart part %q: %w", name, err)
+			}
+		} else {
+			if err := mw.WriteField(name, p.Value); err != nil {
+				return nil, "", fmt.Errorf("write multipart field %q: %w", name, err)
+			}
+		}
+		if buf.Len() > maxBody {
+			return nil, "", fmt.Errorf("request body exceeds %d bytes limit", maxBody)
+		}
+	}
+	if err := mw.Close(); err != nil {
+		return nil, "", fmt.Errorf("finalize multipart body: %w", err)
+	}
+	if buf.Len() > maxBody {
+		return nil, "", fmt.Errorf("request body exceeds %d bytes limit", maxBody)
+	}
+	return buf.Bytes(), mw.FormDataContentType(), nil
+}
+
 func encodeRequestBody(hasForm bool, form map[string]string, hasJSON bool, jsonBody any, rawBody string, maxBody int) ([]byte, string, error) {
 	switch {
 	case hasForm:
@@ -1330,6 +1416,8 @@ func (b *HostBridge) handleHTTP(ctx context.Context, payloadJSON string) (any, e
 		HasForm         bool              `json:"hasForm"`
 		JSONBody        any               `json:"json"`
 		HasJSON         bool              `json:"hasJson"`
+		Multipart       []multipartPart   `json:"multipart"`
+		HasMultipart    bool              `json:"hasMultipart"`
 		Body            string            `json:"body"`
 		TimeoutMs       int               `json:"timeoutMs"`
 		FollowRedirects *bool             `json:"followRedirects"`
@@ -1380,7 +1468,15 @@ func (b *HostBridge) handleHTTP(ctx context.Context, payloadJSON string) (any, e
 		parsedURL.RawQuery = q.Encode()
 	}
 
-	bodyBytes, defaultCT, err := encodeRequestBody(in.HasForm, in.Form, in.HasJSON, in.JSONBody, in.Body, MaxHostPayloadBytes)
+	var (
+		bodyBytes []byte
+		defaultCT string
+	)
+	if in.HasMultipart {
+		bodyBytes, defaultCT, err = encodeMultipartBody(in.Multipart, MaxHostPayloadBytes)
+	} else {
+		bodyBytes, defaultCT, err = encodeRequestBody(in.HasForm, in.Form, in.HasJSON, in.JSONBody, in.Body, MaxHostPayloadBytes)
+	}
 	if err != nil {
 		return nil, err
 	}

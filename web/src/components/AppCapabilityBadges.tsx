@@ -1,9 +1,9 @@
 import React from 'react';
-import { ArrowLeftRight, Eye, GitFork, Globe, Zap } from 'lucide-react';
+import { ArrowLeftRight, Eye, GitFork, Globe, Mic, Zap } from 'lucide-react';
 import type { ToolItem } from '../types';
 
 export interface CapabilityBadgeItem {
-  key: 'isolated' | 'proxy' | 'cdn' | 'readonly' | 'remix';
+  key: 'isolated' | 'microphone' | 'proxy' | 'cdn' | 'readonly' | 'remix';
   label: string;
   title: string;
   className: string;
@@ -13,7 +13,7 @@ export interface CapabilityBadgeItem {
 export interface AppCapabilityBadgesProps {
   tool: Pick<
     ToolItem,
-    'allow_external_cdn' | 'proxy_allow' | 'cross_origin_isolated' | 'data_readonly' | 'allow_remix'
+    'allow_external_cdn' | 'proxy_allow' | 'cross_origin_isolated' | 'allow_microphone' | 'data_readonly' | 'allow_remix'
   >;
   max?: number;
   includeRemix?: boolean;
@@ -33,6 +33,15 @@ export function getAppCapabilityBadges(
       title: '该应用启用了高性能计算模式',
       className: 'bg-[var(--violet-soft)] text-[var(--violet)]',
       icon: <Zap className="h-3 w-3 shrink-0" />,
+    });
+  }
+  if (tool.allow_microphone) {
+    items.push({
+      key: 'microphone',
+      label: '语音录入',
+      title: '该应用允许使用麦克风进行语音录入',
+      className: 'bg-[var(--accent-soft)] text-[var(--accent)]',
+      icon: <Mic className="h-3 w-3 shrink-0" />,
     });
   }
   if (tool.proxy_allow && tool.proxy_allow.length > 0) {

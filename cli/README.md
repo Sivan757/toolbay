@@ -56,7 +56,7 @@ toolbay deploy ./dist --slug wasm-studio --cross-origin-isolated true --no-thumb
 
 - Single-threaded Wasm works out of the box. Enable `--cross-origin-isolated true` only when an app needs `SharedArrayBuffer` / Wasm threads (emits COOP/COEP headers, which can restrict cross-origin iframe embedding and non-CORP external media).
 - When deploying a directory bundle, any image over `300 KB` emits a non-blocking WebP optimization tip (`asset_tips` in `--json`). Target compressed WebP images `<= 150 KB`.
-- Supported optional `toolbay.json` fields: `slug`, `name`, `desc`/`description`, `category`, `visibility`, `allow_cdn`, `allow_index`, `table_acl`, `kv_readonly`, `proxy_allow`, `cross_origin_isolated`, `api_spec`, `functions`, `workflows`.
+- Supported optional `toolbay.json` fields: `slug`, `name`, `desc`/`description`, `category`, `visibility`, `allow_cdn`, `allow_index`, `table_acl`, `kv_readonly`, `proxy_allow`, `cross_origin_isolated`, `allow_microphone`, `api_spec`, `functions`, `workflows`.
 
 ## Manage Apps, Versions, Thumbnails & Sharing
 

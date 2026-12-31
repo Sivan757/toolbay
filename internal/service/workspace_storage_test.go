@@ -437,6 +437,9 @@ func TestToolDTOThumbnailVersionOmissionAndCrossOriginIsolated(t *testing.T) {
 	if v1.CrossOriginIsolated {
 		t.Fatal("expected cross_origin_isolated default false")
 	}
+	if v1.AllowMicrophone {
+		t.Fatal("expected allow_microphone default false")
+	}
 	rawV1, err := json.Marshal(v1)
 	if err != nil {
 		t.Fatalf("marshal v1: %v", err)
@@ -471,11 +474,13 @@ func TestToolDTOThumbnailVersionOmissionAndCrossOriginIsolated(t *testing.T) {
 		t.Fatalf("expected thumbnail_version to be omitted from JSON when has_current_thumbnail=false, got %s", rawV2)
 	}
 
-	// Toggle cross_origin_isolated on and verify remix preserves it.
+	// Toggle cross_origin_isolated and allow_microphone on and verify remix preserves them.
 	coiTrue := true
+	micTrue := true
 	allowRemix := true
 	updated, err := svc.UpdateTool("dto-check-app", UpdateToolInput{
 		CrossOriginIsolated: &coiTrue,
+		AllowMicrophone:     &micTrue,
 		AllowRemix:          &allowRemix,
 	}, owner)
 	if err != nil {
@@ -483,6 +488,9 @@ func TestToolDTOThumbnailVersionOmissionAndCrossOriginIsolated(t *testing.T) {
 	}
 	if !updated.CrossOriginIsolated {
 		t.Fatal("expected CrossOriginIsolated=true after UpdateTool")
+	}
+	if !updated.AllowMicrophone {
+		t.Fatal("expected AllowMicrophone=true after UpdateTool")
 	}
 	remixed, _, err := svc.RemixTool("dto-check-app", RemixInput{
 		NewSlug:    "dto-check-remix",
@@ -493,5 +501,8 @@ func TestToolDTOThumbnailVersionOmissionAndCrossOriginIsolated(t *testing.T) {
 	}
 	if !remixed.CrossOriginIsolated {
 		t.Fatal("expected remix to preserve cross_origin_isolated=true")
+	}
+	if !remixed.AllowMicrophone {
+		t.Fatal("expected remix to preserve allow_microphone=true")
 	}
 }

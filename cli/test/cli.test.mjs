@@ -3080,6 +3080,7 @@ test('toolbay deploy loads optional toolbay.json with CLI override precedence an
       kv_readonly: true,
       proxy_allow: ['api.github.com/repos/*'],
       cross_origin_isolated: true,
+      allow_microphone: true,
       api_spec: './toolbay.api.json',
     }),
     'utf8'
@@ -3115,6 +3116,7 @@ test('toolbay deploy loads optional toolbay.json with CLI override precedence an
   assert.equal(fieldValue(body1, 'kv_readonly'), 'true');
   assert.equal(fieldValue(body1, 'proxy_allow'), 'api.github.com/repos/*');
   assert.equal(fieldValue(body1, 'cross_origin_isolated'), 'true');
+  assert.equal(fieldValue(body1, 'allow_microphone'), 'true');
   assert.equal(fieldValue(body1, 'api_spec'), '{"version":"1","actions":[]}');
 
   // 2. Explicit CLI flags override toolbay.json (including false / none)
@@ -3126,6 +3128,7 @@ test('toolbay deploy loads optional toolbay.json with CLI override precedence an
     '--allow-index', 'false',
     '--kv-readonly', 'false',
     '--cross-origin-isolated', 'false',
+    '--allow-microphone', 'false',
     '--proxy-allow', 'none',
   ]);
   assert.equal(r2.code, 0, r2.stderr);
@@ -3138,6 +3141,7 @@ test('toolbay deploy loads optional toolbay.json with CLI override precedence an
   assert.equal(fieldValue(body2, 'allow_index'), 'false');
   assert.equal(fieldValue(body2, 'kv_readonly'), 'false');
   assert.equal(fieldValue(body2, 'cross_origin_isolated'), 'false');
+  assert.equal(fieldValue(body2, 'allow_microphone'), 'false');
   assert.equal(fieldValue(body2, 'proxy_allow'), 'none');
 
   // 3. Remove oversized image -> no asset_tips

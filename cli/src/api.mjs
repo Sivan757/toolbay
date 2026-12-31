@@ -1067,6 +1067,9 @@ export class ToolBayClient {
     if (opts.crossOriginIsolated !== undefined) {
       form.append('cross_origin_isolated', String(Boolean(opts.crossOriginIsolated)));
     }
+    if (opts.allowMicrophone !== undefined) {
+      form.append('allow_microphone', String(Boolean(opts.allowMicrophone)));
+    }
     if (opts.proxyAllow !== undefined && opts.proxyAllow !== null && opts.proxyAllow !== '') {
       form.append('proxy_allow', String(opts.proxyAllow));
     }

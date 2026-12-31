@@ -606,6 +606,7 @@ func projectToolDTO(rec *core.Record, canManage bool, includeOwnerEmail bool, st
 		StrictCSP:           rec.GetBool("strict_csp"),
 		AllowExternalCDN:    rec.GetBool("allow_external_cdn"),
 		CrossOriginIsolated: rec.GetBool("cross_origin_isolated"),
+		AllowMicrophone:     rec.GetBool("allow_microphone"),
 		DataReadOnly:        rec.GetBool("data_readonly"),
 		KVReadOnly:       rec.GetBool("kv_readonly"),
 		LifecycleStatus:  EffectiveLifecycle(rec),

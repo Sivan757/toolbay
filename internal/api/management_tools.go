@@ -574,6 +574,10 @@ func parsePublishRequest(r *http.Request) (*service.PublishInput, error) {
 			b := parseOptBool(v, false)
 			in.CrossOriginIsolated = &b
 		}
+		if v := strings.TrimSpace(r.FormValue("allow_microphone")); v != "" {
+			b := parseOptBool(v, false)
+			in.AllowMicrophone = &b
+		}
 		if v := strings.TrimSpace(r.FormValue("allow_remix")); v != "" {
 			b := parseOptBool(v, false)
 			in.AllowRemix = &b
@@ -675,6 +679,7 @@ func parsePublishRequest(r *http.Request) (*service.PublishInput, error) {
 		StrictCSP           *bool             `json:"strict_csp"`
 		AllowExternalCDN    *bool             `json:"allow_external_cdn"`
 		CrossOriginIsolated *bool             `json:"cross_origin_isolated"`
+		AllowMicrophone     *bool             `json:"allow_microphone"`
 		AllowRemix          *bool             `json:"allow_remix"`
 		AllowIndex       *bool             `json:"allow_index"`
 		KVReadOnly       *bool             `json:"kv_readonly"`
@@ -714,6 +719,7 @@ func parsePublishRequest(r *http.Request) (*service.PublishInput, error) {
 		StrictCSP:           body.StrictCSP,
 		AllowExternalCDN:    body.AllowExternalCDN,
 		CrossOriginIsolated: body.CrossOriginIsolated,
+		AllowMicrophone:     body.AllowMicrophone,
 		AllowRemix:          body.AllowRemix,
 		AllowIndex:         body.AllowIndex,
 		KVReadOnly:         body.KVReadOnly,

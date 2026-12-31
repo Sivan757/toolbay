@@ -343,6 +343,13 @@ export async function loadProjectManifest(targetPath) {
       manifestPath
     );
   }
+  if (parsed.allow_microphone !== undefined) {
+    values.allowMicrophone = assertBooleanField(
+      parsed.allow_microphone,
+      'allow_microphone',
+      manifestPath
+    );
+  }
   if (parsed.api_spec !== undefined) {
     values.apiSpec = await normalizeApiSpec(parsed.api_spec, manifestDir, manifestPath);
   }

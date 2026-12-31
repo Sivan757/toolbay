@@ -68,6 +68,11 @@ func BuildPlatformOpenAPIv2(origin, version string) map[string]any {
 			"default":     false,
 			"description": "Emit Cross-Origin-Opener-Policy: same-origin and Cross-Origin-Embedder-Policy: require-corp for multithreaded WebAssembly (SharedArrayBuffer).",
 		},
+		"allow_microphone": map[string]any{
+			"type":        "boolean",
+			"default":     false,
+			"description": "Allow sandbox pages to request browser microphone access (Permissions-Policy: microphone=(self)) on unlocked live responses.",
+		},
 	}
 	opWithProps := func(id, summary, tag string, params []map[string]any, props map[string]any) map[string]any {
 		m := op(id, summary, tag, params, true)

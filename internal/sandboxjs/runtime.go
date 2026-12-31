@@ -207,6 +207,14 @@ const jsBootstrap = `(function() {
     const o = opts || {};
     const hasForm = Object.prototype.hasOwnProperty.call(o, "form") && o.form !== undefined && o.form !== null;
     const hasJson = Object.prototype.hasOwnProperty.call(o, "json") && o.json !== undefined;
+    const hasMultipart = Array.isArray(o.multipart) && o.multipart.length > 0;
+    const multipart = hasMultipart ? o.multipart.map((p) => ({
+      name: p && p.name !== undefined && p.name !== null ? String(p.name) : "",
+      value: p && p.value !== undefined && p.value !== null ? String(p.value) : "",
+      filename: p && p.filename ? String(p.filename) : "",
+      contentType: p && p.contentType ? String(p.contentType) : "",
+      dataBase64: p && p.dataBase64 ? String(p.dataBase64) : ""
+    })) : undefined;
     const payload = {
       method: o.method || "",
       url: o.url !== undefined && o.url !== null ? String(o.url) : "",
@@ -218,6 +226,8 @@ const jsBootstrap = `(function() {
       form: hasForm ? normalizeForm(o.form) : undefined,
       hasJson,
       json: hasJson ? o.json : undefined,
+      hasMultipart,
+      multipart,
       body: typeof o.body === "string" ? o.body : "",
       timeoutMs: typeof o.timeoutMs === "number" ? Math.floor(o.timeoutMs) : 0
     };

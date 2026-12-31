@@ -72,6 +72,8 @@ export const ToolSettingsPanel: React.FC<ToolSettingsPanelProps> = (props) => {
     setEditCDN,
     editCrossOriginIsolated,
     setEditCrossOriginIsolated,
+    editAllowMicrophone,
+    setEditAllowMicrophone,
     editReadOnly,
     setEditReadOnly,
     editKVReadOnly,
@@ -108,6 +110,7 @@ export const ToolSettingsPanel: React.FC<ToolSettingsPanelProps> = (props) => {
     editStrict !== Boolean(tool.strict_csp) ||
     editCDN !== Boolean(tool.allow_external_cdn) ||
     editCrossOriginIsolated !== Boolean(tool.cross_origin_isolated) ||
+    editAllowMicrophone !== Boolean(tool.allow_microphone) ||
     editReadOnly !== Boolean(tool.data_readonly) ||
     editKVReadOnly !== Boolean(tool.kv_readonly) ||
     editAllowRemix !== Boolean(tool.allow_remix) ||
@@ -305,6 +308,12 @@ export const ToolSettingsPanel: React.FC<ToolSettingsPanelProps> = (props) => {
                   description="开启后支持高性能计算，但可能影响内嵌预览或部分外部资源加载，建议独立标签页打开"
                   checked={editCrossOriginIsolated}
                   onChange={setEditCrossOriginIsolated}
+                />
+                <SettingsSwitchRow
+                  label="允许使用麦克风"
+                  description="开启后，页面可请求使用麦克风进行语音录入或听写（需访客授权）"
+                  checked={editAllowMicrophone}
+                  onChange={setEditAllowMicrophone}
                 />
                 {isAdmin && (
                   <SettingsSwitchRow

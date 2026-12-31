@@ -139,6 +139,9 @@ func EnsureSchema(app core.App, cfg *config.Config) error {
 	if _, err := RunOnce(app, MigrationVersionDurableWorkflows, "20261225_v2_durable_workflows", EnsureWorkflowsSchema); err != nil {
 		return err
 	}
+	if _, err := RunOnce(app, MigrationVersionAllowMicrophone, "20261231_v2_tools_allow_microphone", MigrateToolsAllowMicrophone); err != nil {
+		return err
+	}
 	if cfg.AuthPBURL == "" {
 		if err := ensureLocalUsersRegistration(app); err != nil {
 			return err
@@ -262,6 +265,7 @@ func ensureToolsCollection(app core.App) (*core.Collection, error) {
 		&core.BoolField{Name: "strict_csp"},
 		&core.BoolField{Name: "allow_external_cdn"},
 		&core.BoolField{Name: "cross_origin_isolated"},
+		&core.BoolField{Name: "allow_microphone"},
 		&core.BoolField{Name: "data_readonly"},
 		&core.BoolField{Name: "pinned"},
 		&core.SelectField{Name: "lifecycle_status", Values: []string{"active", "archived", "sunsetting", "offline"}, MaxSelect: 1},

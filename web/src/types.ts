@@ -531,6 +531,7 @@ export interface ToolItem {
   strict_csp: boolean;
   allow_external_cdn: boolean;
   cross_origin_isolated?: boolean;
+  allow_microphone?: boolean;
   data_readonly: boolean;
   kv_readonly?: boolean;
   table_acl?: Record<string, TableACLMode>;

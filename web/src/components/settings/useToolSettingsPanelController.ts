@@ -28,6 +28,9 @@ export function useToolSettingsPanelController({ slug, tool, isAdmin = false, on
   const [editCrossOriginIsolated, setEditCrossOriginIsolated] = useState(
     Boolean(tool.cross_origin_isolated)
   );
+  const [editAllowMicrophone, setEditAllowMicrophone] = useState(
+    Boolean(tool.allow_microphone)
+  );
   const [editReadOnly, setEditReadOnly] = useState(tool.data_readonly);
   const [editKVReadOnly, setEditKVReadOnly] = useState(Boolean(tool.kv_readonly));
   const [editAllowRemix, setEditAllowRemix] = useState(Boolean(tool.allow_remix));
@@ -66,6 +69,7 @@ export function useToolSettingsPanelController({ slug, tool, isAdmin = false, on
     setEditStrict(tool.strict_csp);
     setEditCDN(tool.allow_external_cdn);
     setEditCrossOriginIsolated(Boolean(tool.cross_origin_isolated));
+    setEditAllowMicrophone(Boolean(tool.allow_microphone));
     setEditReadOnly(tool.data_readonly);
     setEditKVReadOnly(Boolean(tool.kv_readonly));
     setEditAllowRemix(Boolean(tool.allow_remix));
@@ -116,6 +120,7 @@ export function useToolSettingsPanelController({ slug, tool, isAdmin = false, on
         visibility: editVis,
         allow_external_cdn: editCDN,
         cross_origin_isolated: editCrossOriginIsolated,
+        allow_microphone: editAllowMicrophone,
         data_readonly: editReadOnly,
         kv_readonly: editKVReadOnly,
         allow_remix: editAllowRemix,
@@ -326,6 +331,8 @@ export function useToolSettingsPanelController({ slug, tool, isAdmin = false, on
     setEditCDN,
     editCrossOriginIsolated,
     setEditCrossOriginIsolated,
+    editAllowMicrophone,
+    setEditAllowMicrophone,
     editReadOnly,
     setEditReadOnly,
     editKVReadOnly,

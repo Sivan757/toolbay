@@ -60,6 +60,7 @@ type ToolDTO struct {
 	StrictCSP            bool                      `json:"strict_csp"`
 	AllowExternalCDN     bool                      `json:"allow_external_cdn"`
 	CrossOriginIsolated  bool                      `json:"cross_origin_isolated"`
+	AllowMicrophone      bool                      `json:"allow_microphone"`
 	DataReadOnly         bool                      `json:"data_readonly"`
 	KVReadOnly           bool                      `json:"kv_readonly"`
 	TableACL             map[string]string         `json:"table_acl,omitempty"`
@@ -164,6 +165,7 @@ type PublishInput struct {
 	StrictCSP           *bool
 	AllowExternalCDN    *bool
 	CrossOriginIsolated *bool
+	AllowMicrophone     *bool
 	AllowRemix          *bool
 	AllowIndex       *bool
 	KVReadOnly       *bool
@@ -190,6 +192,7 @@ type UpdateToolInput struct {
 	StrictCSP           *bool             `json:"strict_csp"`
 	AllowExternalCDN    *bool             `json:"allow_external_cdn"`
 	CrossOriginIsolated *bool             `json:"cross_origin_isolated"`
+	AllowMicrophone     *bool             `json:"allow_microphone"`
 	DataReadOnly        *bool             `json:"data_readonly"`
 	KVReadOnly       *bool             `json:"kv_readonly"`
 	TableACL         map[string]string `json:"table_acl"`
@@ -530,6 +533,11 @@ func (s *CatalogService) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, 
 			crossOriginIsolated = *in.CrossOriginIsolated
 		}
 		toolRec.Set("cross_origin_isolated", crossOriginIsolated)
+		allowMicrophone := false
+		if in.AllowMicrophone != nil {
+			allowMicrophone = *in.AllowMicrophone
+		}
+		toolRec.Set("allow_microphone", allowMicrophone)
 		toolRec.Set("data_readonly", false)
 		kvRO := false
 		if in.KVReadOnly != nil {
@@ -605,6 +613,9 @@ func (s *CatalogService) Publish(in PublishInput, actor *auth.Actor) (*ToolDTO, 
 		}
 		if in.CrossOriginIsolated != nil {
 			toolRec.Set("cross_origin_isolated", *in.CrossOriginIsolated)
+		}
+		if in.AllowMicrophone != nil {
+			toolRec.Set("allow_microphone", *in.AllowMicrophone)
 		}
 		if in.AllowRemix != nil {
 			toolRec.Set("allow_remix", *in.AllowRemix)
@@ -780,6 +791,9 @@ func (s *CatalogService) UpdateTool(slug string, in UpdateToolInput, actor *auth
 	}
 	if in.CrossOriginIsolated != nil {
 		toolRec.Set("cross_origin_isolated", *in.CrossOriginIsolated)
+	}
+	if in.AllowMicrophone != nil {
+		toolRec.Set("allow_microphone", *in.AllowMicrophone)
 	}
 	if in.DataReadOnly != nil {
 		toolRec.Set("data_readonly", *in.DataReadOnly)

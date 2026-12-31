@@ -230,6 +230,9 @@ func (h *sandboxHandler) serveTool(w http.ResponseWriter, r *http.Request, slug,
 		w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
 		w.Header().Set("Cross-Origin-Embedder-Policy", "require-corp")
 	}
+	if toolRec.GetBool("allow_microphone") {
+		w.Header().Set("Permissions-Policy", "camera=(), microphone=(self), geolocation=(), payment=(), usb=()")
+	}
 
 	if isHTML {
 		w.Header().Set("Cache-Control", "no-store")

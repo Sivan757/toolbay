@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -700,4 +701,99 @@ func BenchmarkEngineRun(b *testing.B) {
 		})
 		b.ReportMetric(float64(maxPeakKB.Load()), "wasm_peak_KB")
 	})
+}
+
+func TestEngineConnMultipartUpload(t *testing.T) {
+	var (
+		gotAuth     string
+		gotCT       string
+		gotModel    string
+		gotFilename string
+		gotFileCT   string
+		gotFileData []byte
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		gotCT = r.Header.Get("Content-Type")
+		mr, err := r.MultipartReader()
+		if err != nil {
+			http.Error(w, "bad multipart: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		for {
+			part, err := mr.NextPart()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				http.Error(w, "read part: "+err.Error(), http.StatusBadRequest)
+				return
+			}
+			data, _ := io.ReadAll(part)
+			if part.FormName() == "model" {
+				gotModel = string(data)
+			} else if part.FormName() == "file" {
+				gotFilename = part.FileName()
+				gotFileCT = part.Header.Get("Content-Type")
+				gotFileData = data
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"text":"hello audio"}`))
+	}))
+	defer srv.Close()
+
+	rawAudio := []byte{0x00, 0x01, 0x02, 0x03, 0xff, 0xfe, 'Q', 'W', 'E', 'N'}
+	audioB64 := "data:audio/webm;base64," + base64.StdEncoding.EncodeToString(rawAudio)
+
+	eng := NewEngine()
+	bridge := NewHostBridge(ExecMeta{
+		RunID:         "mp1",
+		ToolSlug:      "demo",
+		TriggerSource: "http",
+		HTTPTransport: srv.Client().Transport,
+		ConnResolver: func(name string) (*ConnSpec, error) {
+			if name != "asr" {
+				return nil, errors.New("unknown conn")
+			}
+			return &ConnSpec{
+				Name:         "asr",
+				ProviderType: "external_http",
+				BaseURL:      srv.URL,
+				AuthHeaders:  map[string]string{"Authorization": "Bearer secret-asr-tok"},
+				SecretValues: []string{"secret-asr-tok"},
+				AllowPrivate: true,
+			}, nil
+		},
+	}, nil)
+
+	script := `
+		const asr = ctx.conn("asr");
+		const resp = asr.post("/audio/transcriptions", {
+			multipart: [
+				{ name: "model", value: "qwen-asr" },
+				{ name: "file", filename: "clip.webm", contentType: "audio/webm", dataBase64: ` + `"` + audioB64 + `"` + ` }
+			]
+		});
+		return ctx.res.json(resp.json(), resp.status);
+	`
+	res := eng.Run(context.Background(), script, 32, 10*time.Second, bridge)
+	if res.Status != StatusSuccess {
+		t.Fatalf("expected success, got %q: %s", res.Status, res.Error)
+	}
+	if gotAuth != "Bearer secret-asr-tok" {
+		t.Fatalf("gotAuth = %q", gotAuth)
+	}
+	if !strings.HasPrefix(gotCT, "multipart/form-data; boundary=") {
+		t.Fatalf("gotCT = %q", gotCT)
+	}
+	if gotModel != "qwen-asr" {
+		t.Fatalf("gotModel = %q, want qwen-asr", gotModel)
+	}
+	if gotFilename != "clip.webm" || gotFileCT != "audio/webm" {
+		t.Fatalf("got file meta (%q, %q)", gotFilename, gotFileCT)
+	}
+	if string(gotFileData) != string(rawAudio) {
+		t.Fatalf("gotFileData mismatch: %x vs %x", gotFileData, rawAudio)
+	}
 }
