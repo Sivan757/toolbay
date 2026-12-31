@@ -424,7 +424,7 @@ export function useConnectionsPanelController({
     } else if (form.provider_type === 'upstream_mcp') {
       const endpointUrl = form.mcp_endpoint_url.trim();
       if (!editing && !endpointUrl) {
-        setFormError('请填写远程 Streamable HTTP MCP Endpoint URL');
+        setFormError('请填写远程 MCP 服务地址');
         return;
       }
       if (endpointUrl) {

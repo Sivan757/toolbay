@@ -345,7 +345,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
 
             <div>
               <label className="t-sm mb-1.5 block font-medium text-[var(--ink-primary)]">
-                空间标识（Slug）
+                空间访问标识
               </label>
               <input
                 required

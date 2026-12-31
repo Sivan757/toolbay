@@ -57,7 +57,7 @@ export const FUNCTION_LAST_STATUS_META: Record<
 > = {
   '': { label: '尚未调用', cls: 'bg-[var(--bg-subtle)] text-[var(--ink-muted)]' },
   ok: { label: '正常', cls: 'bg-[var(--ok)]/10 text-[var(--ok)]' },
-  streamed: { label: '流式透传', cls: 'bg-[var(--accent-soft)] text-[var(--accent)]' },
+  streamed: { label: '流式响应', cls: 'bg-[var(--accent-soft)] text-[var(--accent)]' },
   error: { label: '错误', cls: 'bg-[var(--danger)]/10 text-[var(--danger)]' },
   timeout: { label: '超时终止', cls: 'bg-[var(--amber-soft)] text-[var(--warn)]' },
   oom: { label: '超出内存', cls: 'bg-[var(--danger)]/10 text-[var(--danger)]' },
@@ -65,7 +65,7 @@ export const FUNCTION_LAST_STATUS_META: Record<
 
 export const FUNCTION_STATUS_META: Record<FunctionStatus, { label: string; cls: string }> = {
   ok: { label: '成功', cls: 'bg-[var(--ok)]/10 text-[var(--ok)]' },
-  streamed: { label: '流式透传', cls: 'bg-[var(--accent-soft)] text-[var(--accent)]' },
+  streamed: { label: '流式响应', cls: 'bg-[var(--accent-soft)] text-[var(--accent)]' },
   error: { label: '错误', cls: 'bg-[var(--danger)]/10 text-[var(--danger)]' },
   timeout: { label: '超时终止', cls: 'bg-[var(--amber-soft)] text-[var(--warn)]' },
   oom: { label: '超出内存', cls: 'bg-[var(--danger)]/10 text-[var(--danger)]' },
@@ -87,7 +87,7 @@ export const FUNCTION_STARTER_TEMPLATES: FunctionStarterTemplate[] = [
   {
     id: 'llm_proxy_stream',
     label: 'LLM 流式代理',
-    summary: '鉴权后经 ctx.proxyStream 直接流式透传大模型对话响应',
+    summary: '鉴权后转发大模型流式对话响应',
     name: 'AI 对话流式代理',
     route: '/chat',
     methods: ['POST'],
@@ -158,7 +158,7 @@ return { status: 200, json: { ok: true, id: record.id } };
   {
     id: 'remote_mcp_bridge',
     label: '远程 MCP / OpenAPI 桥接',
-    summary: '通过受管连接或外联白名单聚合远程 Streamable HTTP MCP / REST API',
+    summary: '通过已配置的连接或允许域名聚合远程 MCP 与第三方接口',
     name: '远程服务桥接',
     route: '/bridge',
     methods: ['POST'],

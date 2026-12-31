@@ -106,7 +106,7 @@ export const RemixModal: React.FC<RemixModalProps> = ({ sourceSlug, onClose, onS
 
         <div>
           <label className="t-sm mb-1.5 block font-medium text-[var(--ink-secondary)]">
-            新应用标识（Slug）
+            新应用访问标识
           </label>
           <input
             required

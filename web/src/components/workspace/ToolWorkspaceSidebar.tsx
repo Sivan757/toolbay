@@ -65,7 +65,7 @@ export function buildWorkspaceNavGroups(params: {
       label: '运行与发布',
       items: [
         { id: 'preview', tab: 'preview', label: '实时预览', icon: <Eye className="h-4 w-4 shrink-0" /> },
-        { id: 'source', tab: 'preview', label: '源码热改', icon: <Code2 className="h-4 w-4 shrink-0" /> },
+        { id: 'source', tab: 'preview', label: '源码编辑', icon: <Code2 className="h-4 w-4 shrink-0" /> },
         {
           id: 'versions',
           tab: 'versions',
@@ -99,7 +99,7 @@ export function buildWorkspaceNavGroups(params: {
         {
           id: 'api',
           tab: 'api',
-          label: 'AI 接口契约',
+          label: 'AI 与接口',
           icon: <Bot className="h-4 w-4 shrink-0" />,
           badge: tool.api_action_count ? tool.api_action_count : undefined,
           badgeTone: 'accent',

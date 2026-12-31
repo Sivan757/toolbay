@@ -48,10 +48,10 @@ export const DataModalsAndBlobsSection: React.FC<{ ctrl: DataWorkspaceController
           <div className="min-w-0">
             <h3 className="t-heading flex items-center gap-2">
               <Package className="h-4 w-4 shrink-0 text-[var(--accent)]" />
-              <span>版本化压缩包托管（Blobs）</span>
+              <span>文件包托管</span>
             </h3>
             <p className="t-sm mt-0.5 text-[var(--ink-secondary)]">
-              查看与管理微应用关联的版本化压缩包、校验摘要与下载链接
+              查看与管理应用附带的下载文件包及版本链接
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -68,9 +68,9 @@ export const DataModalsAndBlobsSection: React.FC<{ ctrl: DataWorkspaceController
           <div className="t-body py-12 text-center text-[var(--ink-muted)]">正在加载压缩包列表...</div>
         ) : blobs.items.length === 0 ? (
           <div className="px-6 py-12 text-center">
-            <p className="t-heading">暂无托管压缩包</p>
+            <p className="t-heading">暂无托管文件包</p>
             <p className="t-body mx-auto mt-1.5 max-w-md text-[var(--ink-secondary)]">
-              通过 CLI 或运行时上传版本化压缩包后，可在此查看包版本、文件大小、SHA-256 摘要并管理发布内容。
+              上传文件包后，可在此查看版本、文件大小并复制下载链接。
             </p>
           </div>
         ) : (

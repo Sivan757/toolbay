@@ -89,7 +89,7 @@ export function useToolSettingsPanelController({ slug, tool, isAdmin = false, on
     try {
       const res = await api.renameTool(slug, nextSlug);
       onToolUpdated(res.tool, true);
-      notify(`已将访问路径更改为 ${res.new_slug}，旧链接已自动启用 301 重定向`, 'success');
+      notify(`已将访问路径更改为 ${res.new_slug}，旧链接会自动跳转到新地址`, 'success');
       if (typeof window !== 'undefined') {
         window.location.assign(`/apps/${encodeURIComponent(res.new_slug)}/settings`);
       }
@@ -177,9 +177,9 @@ export function useToolSettingsPanelController({ slug, tool, isAdmin = false, on
       });
       onToolUpdated(res.tool, true);
       setSunsetPanelOpen(false);
-      notify(`已开启 ${clampedDays} 天下线冷静期，访客将在访问时看到退场与导出提示`, 'success');
+      notify(`已开启 ${clampedDays} 天下线过渡期，访客将看到下线公告与数据导出入口`, 'success');
     } catch (err) {
-      notify(err instanceof Error ? err.message : '开启下线冷静期失败', 'error');
+      notify(err instanceof Error ? err.message : '开启计划下线失败', 'error');
     } finally {
       setLifecycleSaving(false);
     }
@@ -293,7 +293,7 @@ export function useToolSettingsPanelController({ slug, tool, isAdmin = false, on
         setConfirmDeleteOpen(false);
         setDeleteForce(false);
         setSunsetPanelOpen(true);
-        notify('该应用已有使用数据，请先开启 7 天下线冷静期通知用户迁移导出', 'info');
+        notify('该应用已有业务数据，请先开启计划下线并通知用户导出备份', 'info');
       } else {
         notify(err instanceof Error ? err.message : '删除失败', 'error');
       }

@@ -89,14 +89,14 @@ export const MCPView: React.FC<MCPViewProps> = ({
       <div className="border-b border-[var(--border-hairline)] pb-5">
         <BlurText text="AI 接入 · 兔贝 ToolBay" as="h1" className="t-display" />
         <p className="t-body mt-1.5 text-[var(--ink-secondary)]">
-          一条指令让 AI Agent 自动完成 CLI 安装、OAuth2 授权与 Skill 配置，随时构思并上线微应用
+          一条指令让 AI 助手自动完成命令行安装、浏览器授权与技能配置，随时构思并上线微应用
         </p>
       </div>
 
       {/* Step 1: Single-sentence Agent prompt */}
       <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6">
         <p className="t-body leading-relaxed text-[var(--ink-primary)]">
-          把下面这句话直接发给 Claude Code、Cursor、Codex 或任意 AI Agent，即可自动完成 兔贝 ToolBay CLI 安装、浏览器 OAuth2 授权与 Skill 配置：
+          把下面这句话发给 Claude Code、Cursor、Codex 或其他 AI 助手，即可自动完成工具安装、账号授权与配置：
         </p>
 
         <div className="mt-4 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-4">
@@ -150,7 +150,7 @@ export const MCPView: React.FC<MCPViewProps> = ({
             </h2>
           </div>
           <p className="t-sm mt-1 text-[var(--ink-secondary)]">
-            需要配置 GitHub Actions CI 自动发布、限定特定工作空间或为单个微应用 MCP 端点签发最小权限令牌？前往工作台凭证中心统一管理。
+            需要用于自动化发布、限定特定工作空间或单个应用的最小权限访问令牌？前往工作台统一管理。
           </p>
         </div>
 

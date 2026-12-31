@@ -159,7 +159,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
                     ? '只读归档'
                     : detailLifecycle === 'sunsetting'
                       ? `计划下线${detailSunsetDate ? `（${detailSunsetDate}）` : ''}`
-                      : '已下线 410'}
+                      : '已下线'}
                 </span>
               )}
 

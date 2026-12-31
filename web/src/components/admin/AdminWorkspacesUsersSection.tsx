@@ -434,7 +434,7 @@ export const AdminWorkspacesUsersSection: React.FC<{ ctrl: AdminPanelViewControl
                 工作空间内网主机授权：{grantTargetWs?.name ?? ''}
               </h3>
               <p className="t-sm mt-1 text-[var(--ink-secondary)]">
-                生效列表 = 工作空间授权 ∩ 平台允许池（跨空间相互隔离）
+                生效范围取工作空间授权与平台允许列表的交集，各空间彼此隔离
               </p>
             </div>
             <button
@@ -452,7 +452,7 @@ export const AdminWorkspacesUsersSection: React.FC<{ ctrl: AdminPanelViewControl
             <div className="t-sm py-6 text-center text-[var(--ink-muted)]">正在读取当前授权状态...</div>
           ) : effectiveModalPool.length === 0 ? (
             <div className="t-sm rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)] p-4 text-[var(--ink-secondary)]">
-              平台内网主机允许池当前为空。请先前往「管理后台 → 运维 → 平台内网主机允许池」添加允许的内网域名。
+              平台尚未配置可授权的内网地址。请先前往「管理后台 → 运维」添加允许访问的内网域名。
             </div>
           ) : (
             <div className="space-y-2">

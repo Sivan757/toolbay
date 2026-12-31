@@ -23,7 +23,7 @@ const STATUS_FILTER_OPTIONS: { value: '' | FunctionStatus; label: string }[] = [
   { value: 'error', label: '错误' },
   { value: 'timeout', label: '超时' },
   { value: 'oom', label: '超出内存' },
-  { value: 'streamed', label: '流式透传' },
+  { value: 'streamed', label: '流式响应' },
   { value: 'ok', label: '成功' },
 ];
 
@@ -194,7 +194,7 @@ export const FunctionLogsModal: React.FC<FunctionLogsModalProps> = ({
                 {activeLog.streamed && (
                   <span className="t-sm inline-flex items-center gap-1 rounded bg-[var(--accent-soft)] px-2 py-0.5 font-medium text-[var(--accent)]">
                     <Radio className="h-3.5 w-3.5" />
-                    流式透传
+                    流式响应
                   </span>
                 )}
               </div>

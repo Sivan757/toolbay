@@ -51,14 +51,14 @@ export const OIDCProviderModal: React.FC<{ ctrl: AdminOIDCPanelController }> = (
                       ...prev,
                       provider_type: 'oidc',
                       slug: 'logto',
-                      name: '公司统一登录 (Logto)',
+                      name: '统一单点登录',
                       scopes: 'openid profile email',
                       icon: 'logto',
                     }))
                   }
                   className="t-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 font-medium text-[var(--ink-primary)] hover:border-[var(--accent)]"
                 >
-                  Logto / 通用 OIDC
+                  通用单点登录
                 </button>
                 <button
                   type="button"
@@ -75,7 +75,7 @@ export const OIDCProviderModal: React.FC<{ ctrl: AdminOIDCPanelController }> = (
                   }
                   className="t-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 font-medium text-[var(--ink-primary)] hover:border-[var(--ok)]"
                 >
-                  飞书 OAuth2
+                  飞书登录
                 </button>
               </div>
             )}
@@ -96,14 +96,14 @@ export const OIDCProviderModal: React.FC<{ ctrl: AdminOIDCPanelController }> = (
                     }
                     className="t-sm w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:bg-[var(--bg-surface)] focus:outline-none"
                   >
-                    <option value="oidc">通用 OIDC (Logto / Keycloak / Okta)</option>
-                    <option value="feishu">飞书 OAuth2</option>
+                    <option value="oidc">通用单点登录 (OIDC)</option>
+                    <option value="feishu">飞书登录</option>
                   </select>
                 </div>
 
                 <div>
                   <label className="t-sm mb-1 block font-medium text-[var(--ink-primary)]">
-                    标识 Slug
+                    登录标识
                   </label>
                   <input
                     required

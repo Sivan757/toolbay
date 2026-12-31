@@ -352,7 +352,7 @@ export const ToolSettingsPanel: React.FC<ToolSettingsPanelProps> = (props) => {
         title={deleteForce ? `强制删除「${tool.name}」` : `删除「${tool.name}」`}
         description={
           deleteForce
-            ? '管理员强制删除将跳过下线冷静期并立即永久删除全部历史版本与线上数据记录。确定继续吗？'
+            ? '强制删除将立即永久移除全部历史版本与业务数据，且无法恢复。确定继续吗？'
             : '删除后无法恢复，包括全部历史版本与线上数据记录。确定继续吗？'
         }
         confirmLabel={deleteForce ? '确认强制删除' : '确认删除'}

@@ -26,7 +26,7 @@ export interface ProviderFormState {
 
 export const EMPTY_FORM: ProviderFormState = {
   slug: 'logto',
-  name: '统一单点登录 (Logto)',
+  name: '统一单点登录',
   provider_type: 'oidc',
   enabled: true,
   issuer_url: '',
@@ -103,7 +103,7 @@ export function useAdminOIDCPanelController() {
       const res = await api.listAdminOIDCProviders();
       setProviders(res.items || []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '加载 OIDC 登录源失败');
+      setError(err instanceof Error ? err.message : '加载登录方式失败');
     } finally {
       setLoading(false);
     }
@@ -171,7 +171,7 @@ export function useAdminOIDCPanelController() {
     const issuerUrl = form.issuer_url.trim();
 
     if (!editing && !/^[a-z0-9][a-z0-9-]{1,47}$/.test(slug)) {
-      setFormError('标识 Slug 需为 2-48 位小写字母、数字或连字符');
+      setFormError('登录标识需为 2-48 位小写字母、数字或连字符');
       return;
     }
     if (!name) {
@@ -183,7 +183,7 @@ export function useAdminOIDCPanelController() {
       return;
     }
     if (form.provider_type === 'oidc' && !issuerUrl && !form.auth_url.trim()) {
-      setFormError('通用 OIDC 需填写 Issuer URL（或展开高级端点手工配置）');
+      setFormError('请填写单点登录服务地址（Issuer URL），或展开高级配置手动填写端点');
       return;
     }
     if (!editing && !form.client_secret.trim()) {
@@ -229,7 +229,7 @@ export function useAdminOIDCPanelController() {
       }
       setModalOpen(false);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : '保存 OIDC 登录源失败');
+      setFormError(err instanceof Error ? err.message : '保存登录方式失败');
     } finally {
       setSaving(false);
     }

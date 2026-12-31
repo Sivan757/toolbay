@@ -276,7 +276,7 @@ export const ConsoleAppsAndInboxSection: React.FC<{ ctrl: CreatorConsoleViewCont
                         )}
                         {tool.lifecycle_status === 'sunsetting' && (
                           <span className="t-sm rounded-md bg-[var(--warn)]/12 px-2 py-0.5 font-medium text-[var(--warn)]">
-                            下线冷静期
+                            计划下线中
                           </span>
                         )}
                         {tool.lifecycle_status === 'offline' && (

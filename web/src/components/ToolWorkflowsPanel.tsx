@@ -331,7 +331,7 @@ export const ToolWorkflowsPanel: React.FC<ToolWorkflowsPanelProps> = ({
             <h2 className="t-heading flex items-center gap-2">
               <Workflow className="h-4 w-4 text-[var(--violet)]" />
               <span>
-                持久化轻工作流 ({workflows.length} / {maxPerTool})
+                轻工作流 ({workflows.length} / {maxPerTool})
               </span>
             </h2>
             <p className="t-sm mt-1 max-w-2xl text-[var(--ink-secondary)]">
@@ -398,7 +398,7 @@ export const ToolWorkflowsPanel: React.FC<ToolWorkflowsPanelProps> = ({
         {!loading && caps && !caps.enabled && (
           <div className="t-sm mt-4 flex items-center gap-2 rounded-xl border border-[var(--amber)]/35 bg-[var(--amber-soft)] px-4 py-3 text-[var(--ink-primary)]">
             <AlertCircle className="h-4 w-4 shrink-0 text-[var(--warn)]" />
-            <span>平台当前未启用持久化工作流功能，请联系管理员开启。</span>
+            <span>平台当前未启用轻工作流功能，请联系管理员开启。</span>
           </div>
         )}
 
@@ -424,9 +424,9 @@ export const ToolWorkflowsPanel: React.FC<ToolWorkflowsPanelProps> = ({
           <div className="t-sm py-10 text-center text-[var(--ink-muted)]">正在加载工作流...</div>
         ) : workflows.length === 0 ? (
           <div className="mt-5 rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)] px-5 py-10 text-center">
-            <p className="t-body font-medium text-[var(--ink-primary)]">尚未创建持久化轻工作流</p>
+            <p className="t-body font-medium text-[var(--ink-primary)]">尚未创建轻工作流</p>
             <p className="t-sm mx-auto mt-1.5 max-w-lg text-[var(--ink-secondary)]">
-              适用于跨小时/跨天人工审批、延迟提醒与多步补偿编排；休眠或等待事件期间自动持久化进度。
+              适合定时等待、人工审批与多步骤异步任务，等待期间自动保留进度。
             </p>
             {canManage && (
               <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
@@ -584,7 +584,7 @@ export const ToolWorkflowsPanel: React.FC<ToolWorkflowsPanelProps> = ({
       >
         <div className="flex shrink-0 items-center justify-between border-b border-[var(--border-hairline)] px-5 py-3.5 sm:px-6">
           <h3 id="wf-editor-title" className="t-heading">
-            {editingWf ? `编辑轻工作流：${editingWf.name}` : '新建持久化轻工作流'}
+            {editingWf ? `编辑轻工作流：${editingWf.name}` : '新建轻工作流'}
           </h3>
           <button
             type="button"
@@ -1029,7 +1029,7 @@ ctx.kv / ctx.table / ctx.http / ctx.conn / ctx.crypto / ctx.secret / ctx.log`}
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}
-        title="删除持久化工作流"
+        title="删除轻工作流"
         description={
           deleteTarget
             ? `确定删除工作流「${deleteTarget.name}」及其运行记录吗？此操作不可撤销。`

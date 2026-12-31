@@ -165,7 +165,7 @@ export const SharePopover: React.FC<SharePopoverProps> = ({
               />
               <div className="space-y-2">
                 <p className="t-sm text-[var(--ink-secondary)]">
-                  手机扫码可直接在独立沙箱运行，同事无需登录即可体验。
+                  手机扫码即可直接打开使用，无需登录。
                 </p>
                 <a
                   href={qrTarget}

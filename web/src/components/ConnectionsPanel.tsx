@@ -192,7 +192,7 @@ export const ConnectionsPanel: React.FC<ConnectionsPanelProps> = (props) => {
               当前筛选下还没有配置连接
             </p>
             <p className="t-sm mx-auto mt-1.5 max-w-lg text-[var(--ink-secondary)]">
-              支持添加大模型网关、远程 Streamable HTTP MCP、外部 HTTP API（供函数通过{' '}
+              支持添加大模型服务、远程 MCP 工具、外部接口（供函数通过{' '}
               <code className="t-mono">ctx.conn()</code> 零泄密调用），以及飞书群机器人与通用 Webhook。
             </p>
             <div className="mt-5 flex flex-wrap items-center justify-center gap-2">

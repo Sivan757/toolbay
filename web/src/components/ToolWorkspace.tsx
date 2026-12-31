@@ -368,8 +368,8 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
                   {lifecycleStatus === 'archived'
                     ? '当前应用已转为只读归档模式：线上数据写入已锁定，仍可正常浏览与导出备份。'
                     : lifecycleStatus === 'sunsetting'
-                      ? `当前应用处于下线冷静期${sunsetDate ? `（预计 ${sunsetDate} 下线）` : ''}：访客可在页面查看迁移通知并导出数据。`
-                      : '当前应用已下线（410 Gone）：访客将无法正常访问此应用。'}
+                      ? `当前应用已计划下线${sunsetDate ? `（预计 ${sunsetDate} 停用）` : ''}：访客可查看公告并导出数据。`
+                      : '当前应用已下线，访客将无法继续访问。'}
                 </span>
                 {canManage && tab !== 'settings' && (
                   <button
@@ -380,7 +380,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
                     }}
                     className="t-sm font-medium text-[var(--accent)] hover:underline"
                   >
-                    前往生命周期设置
+                    前往状态设置
                   </button>
                 )}
               </div>
@@ -476,7 +476,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
 
           {tab === 'api' && canManage && (
             <div key="tab-api" className="tb-animate-slide-up">
-              <Suspense fallback={<PanelSuspenseFallback label="正在加载接口契约..." />}>
+              <Suspense fallback={<PanelSuspenseFallback label="正在加载 AI 与接口..." />}>
                 <AppAPIPanel
                   slug={slug}
                   toolName={tool.name}

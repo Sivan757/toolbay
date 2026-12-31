@@ -17,7 +17,7 @@ export const AdminOIDCPanel: React.FC = () => {
               <span>统一登录源（单点登录 / 飞书）({providers.length})</span>
             </h2>
             <p className="t-sm mt-1 text-[var(--ink-secondary)]">
-              配置 Logto、通用单点登录（OIDC）或飞书登录。外部登录仅负责身份认证与姓名/头像资料同步，飞书群机器人消息请在「工作台 → 连接与通知」中独立配置。
+              配置通用单点登录（OIDC）或飞书登录，用于账号认证及昵称、头像同步。群机器人通知请在「工作台 → 连接与通知」中配置。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -44,7 +44,7 @@ export const AdminOIDCPanel: React.FC = () => {
               className="t-sm inline-flex items-center gap-1.5 rounded-lg bg-[var(--ink-primary)] px-3.5 py-1.5 font-medium text-white transition-opacity ease-studio hover:opacity-90"
             >
               <Plus className="h-4 w-4" />
-              添加 OIDC 登录源
+              添加单点登录
             </button>
           </div>
         </div>
@@ -62,10 +62,10 @@ export const AdminOIDCPanel: React.FC = () => {
         ) : providers.length === 0 ? (
           <div className="mt-5 rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)] px-5 py-10 text-center">
             <p className="t-body font-medium text-[var(--ink-primary)]">
-              尚未配置 OAuth2 / OIDC 登录源
+              尚未配置外部登录方式
             </p>
             <p className="t-sm mt-1 text-[var(--ink-secondary)]">
-              添加 Logto / 通用单点登录（自动发现端点与公钥校验）或飞书登录，用户即可一键登录 Studio 与微应用沙盒。
+              添加单点登录或飞书登录后，用户即可直接快捷登录平台与应用。
             </p>
           </div>
         ) : (
@@ -103,7 +103,7 @@ export const AdminOIDCPanel: React.FC = () => {
                           {item.slug}
                         </span>
                         <span className="t-sm rounded-md bg-[var(--bg-subtle)] px-2 py-0.5 font-medium text-[var(--ink-secondary)]">
-                          {isFeishu ? '飞书 OAuth2' : '通用 OIDC'}
+                          {isFeishu ? '飞书登录' : '单点登录'}
                         </span>
                         <span
                           className={`t-sm rounded-md px-2 py-0.5 font-medium ${
@@ -258,7 +258,7 @@ export const AdminOIDCPanel: React.FC = () => {
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}
-        title="删除 OIDC 登录源"
+        title="删除登录方式"
         description={
           deleteTarget
             ? `确定要删除登录源「${deleteTarget.name}」(${deleteTarget.slug}) 吗？已有用户的资料与微应用不会丢失，但将无法再通过该入口登录。`

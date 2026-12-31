@@ -115,9 +115,9 @@ export const LiveSplitSourceEditor: React.FC<LiveSplitSourceEditorProps> = ({
       setChangelog('');
       setActiveVersion(res.version.version);
       onPublished(res.tool, res.version);
-      notify(`已发布并上线 v${res.version.version}，右侧沙箱已同步刷新`, 'success');
+      notify(`已发布并上线 v${res.version.version}，右侧预览已同步刷新`, 'success');
     } catch (err) {
-      notify(err instanceof Error ? err.message : '在线热改发版失败', 'error');
+      notify(err instanceof Error ? err.message : '保存发布失败', 'error');
     } finally {
       setSaving(false);
     }
@@ -164,7 +164,7 @@ export const LiveSplitSourceEditor: React.FC<LiveSplitSourceEditorProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <span className="t-sm inline-flex items-center gap-1.5 font-semibold text-[var(--ink-primary)]">
             <Code2 className="h-4 w-4 text-[var(--accent)]" />
-            源码分屏热改
+            源码编辑
           </span>
           <span className="t-sm t-num rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[var(--ink-secondary)]">
             v{activeVersion} → v{tool.latest_version + 1}
@@ -206,7 +206,7 @@ export const LiveSplitSourceEditor: React.FC<LiveSplitSourceEditorProps> = ({
             <Save className="h-3.5 w-3.5" />
             <span>{saving ? '发布中…' : '保存并发布'}</span>
             {!saving && (
-              <span className="hidden rounded bg-white/18 px-1 py-0.5 text-[12px] leading-none font-normal sm:inline">
+              <span className="t-sm hidden rounded bg-white/18 px-1.5 py-0.5 leading-none font-normal sm:inline">
                 ⌘S / Ctrl+S
               </span>
             )}

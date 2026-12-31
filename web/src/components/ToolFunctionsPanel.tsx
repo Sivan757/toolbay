@@ -346,7 +346,7 @@ export const ToolFunctionsPanel: React.FC<ToolFunctionsPanelProps> = ({
               </span>
             </h2>
             <p className="t-sm mt-1 text-[var(--ink-secondary)]">
-              按请求即时触发受控服务端函数，支持隐藏密钥调用外部接口、接收 Webhook 验签及流式透传大模型对话。
+              响应应用或外部请求，安全调用第三方接口、处理 Webhook 回调或转发大模型流式对话。
             </p>
             {caps && (
               <div className="mt-2.5 flex flex-wrap items-center gap-2">
@@ -841,7 +841,7 @@ export const ToolFunctionsPanel: React.FC<ToolFunctionsPanelProps> = ({
               className="t-sm t-mono w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
             />
             <p className="t-sm text-[var(--ink-muted)]">
-              默认仅允许公网域名；内网地址需在平台允许池中开启并授予当前工作空间。
+              默认仅允许公网域名；如需访问私有网络地址，需由管理员开放并授权给当前空间。
               {effectivePrivateHosts.length > 0 && (
                 <span> 当前空间已授权内网主机：{effectivePrivateHosts.join(', ')}</span>
               )}

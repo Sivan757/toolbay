@@ -23,7 +23,7 @@ export const WEBHOOK_EVENT_OPTIONS = [
 export const TASK_BOARD_TEMPLATE: AppAPISpec = {
   version: '1',
   title: '任务看板 API',
-  description: '面向 AI Agent 与自动化流程的轻量级任务看板接口契约',
+  description: '面向 AI 助手与自动化的任务看板接口示例',
   actions: [
     {
       name: 'list_open_issues',
@@ -129,7 +129,7 @@ export const TASK_BOARD_TEMPLATE: AppAPISpec = {
 export const SCRIPT_MCP_TEMPLATE: AppAPISpec = {
   version: '1',
   title: '可编程脚本与远程 MCP 聚合 API',
-  description: '通过 kind: "script" 绑定函数或内联逻辑，并可选聚合多个远程 Streamable HTTP MCP 上游',
+  description: '通过脚本动作绑定函数或内联逻辑，并可选聚合多个远程 MCP 服务',
   actions: [
     {
       name: 'query_upstream_status',
@@ -186,10 +186,10 @@ export function parseAPISpecDraft(raw: string): { spec: AppAPISpec | null; error
   try {
     const parsed = JSON.parse(trimmed) as Record<string, unknown>;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return { spec: null, error: '接口契约根节点必须为 JSON 对象' };
+      return { spec: null, error: '接口定义根节点必须为 JSON 对象' };
     }
     if (!Array.isArray(parsed.actions)) {
-      return { spec: null, error: '接口契约必须包含 actions 数组字段' };
+      return { spec: null, error: '接口定义必须包含 actions 数组' };
     }
     const actions = parsed.actions.filter(
       (item): item is AppActionSpec =>

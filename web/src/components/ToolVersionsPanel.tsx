@@ -59,7 +59,7 @@ export const ToolVersionsPanel: React.FC<ToolVersionsPanelProps> = ({
             </span>
           </div>
           <p className="t-sm mt-1 text-[var(--ink-secondary)]">
-            每次发布都会生成不可变快照。回滚或切换版本时，工具的在线表格数据会完整保留。
+            每次发布都会保留历史版本，切换或回滚版本不会影响已有业务数据。
           </p>
         </div>
         <button

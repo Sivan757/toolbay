@@ -325,7 +325,7 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
                   : '将 .html 或前端构建 .zip 拖到这里，或点击选择'}
               </p>
               <p className="t-sm mt-1 text-[var(--ink-muted)]">
-                自动生成独立沙箱域名并注入 ToolBay SDK 在线数据读写能力
+                自动生成独立访问链接，并内置云端数据存储能力
               </p>
               <input
                 type="file"
@@ -411,7 +411,7 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
                   <input
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
-                    placeholder="说明这个小工具能帮同事或访客解决什么问题"
+                    placeholder="简要说明这个应用的用途"
                     className="t-body w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
                   />
                 </div>
@@ -456,7 +456,7 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
                 )}
                 <div className="space-y-3">
                   <div>
-                    <label className="t-sm mb-1 block text-[var(--ink-secondary)]">访问路径 Slug</label>
+                    <label className="t-sm mb-1 block text-[var(--ink-secondary)]">访问路径</label>
                     <input
                       disabled={Boolean(existingTool)}
                       value={slug}
@@ -551,46 +551,69 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
                     </div>
                   </div>
 
-                  <label className="t-sm flex items-center gap-2 text-[var(--ink-primary)]">
-                    <input
-                      type="checkbox"
-                      checked={allowRemix}
-                      onChange={(e) => setAllowRemix(e.target.checked)}
-                    />
-                    <span>允许其他开发者在广场一键复刻前端代码包（不包含任何私有业务数据）</span>
-                  </label>
-                  <label className="t-sm flex items-center gap-2 text-[var(--ink-primary)]">
-                    <input
-                      type="checkbox"
-                      checked={allowIndex}
-                      onChange={(e) => setAllowIndex(e.target.checked)}
-                    />
-                    <span>允许搜索引擎收录</span>
-                  </label>
-                  <label
-                    className={`t-sm flex items-center gap-2 ${
-                      isAdmin ? 'text-[var(--ink-primary)]' : 'text-[var(--ink-muted)]'
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={strictCSP}
-                      disabled={!isAdmin}
-                      onChange={(e) => setStrictCSP(e.target.checked)}
-                    />
-                    <span>
-                      限制脚本访问外部接口
-                      {!isAdmin && ' · 仅管理员'}
-                    </span>
-                  </label>
-                  <label className="t-sm flex items-center gap-2 text-[var(--ink-primary)]">
-                    <input
-                      type="checkbox"
-                      checked={allowExternalCDN}
-                      onChange={(e) => setAllowExternalCDN(e.target.checked)}
-                    />
-                    <span>允许加载外部脚本与样式</span>
-                  </label>
+                  <div className="divide-y divide-[var(--border-hairline)] pt-1">
+                    <div className="flex items-center justify-between gap-3 py-2">
+                      <span className="t-sm text-[var(--ink-primary)]">
+                        允许其他用户复刻前端代码（不含私有数据）
+                      </span>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={allowRemix}
+                        aria-label="允许其他用户复刻前端代码"
+                        onClick={() => setAllowRemix((v) => !v)}
+                        className="tb-switch"
+                      >
+                        <span className="tb-switch-thumb" />
+                      </button>
+                    </div>
+                    <div className="flex items-center justify-between gap-3 py-2">
+                      <span className="t-sm text-[var(--ink-primary)]">允许搜索引擎收录</span>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={allowIndex}
+                        aria-label="允许搜索引擎收录"
+                        onClick={() => setAllowIndex((v) => !v)}
+                        className="tb-switch"
+                      >
+                        <span className="tb-switch-thumb" />
+                      </button>
+                    </div>
+                    <div className="flex items-center justify-between gap-3 py-2">
+                      <span
+                        className={`t-sm ${
+                          isAdmin ? 'text-[var(--ink-primary)]' : 'text-[var(--ink-muted)]'
+                        }`}
+                      >
+                        限制脚本访问外部接口{!isAdmin && ' · 仅管理员'}
+                      </span>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={strictCSP}
+                        aria-label="限制脚本访问外部接口"
+                        disabled={!isAdmin}
+                        onClick={() => setStrictCSP((v) => !v)}
+                        className="tb-switch"
+                      >
+                        <span className="tb-switch-thumb" />
+                      </button>
+                    </div>
+                    <div className="flex items-center justify-between gap-3 py-2">
+                      <span className="t-sm text-[var(--ink-primary)]">允许加载外部脚本与样式</span>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={allowExternalCDN}
+                        aria-label="允许加载外部脚本与样式"
+                        onClick={() => setAllowExternalCDN((v) => !v)}
+                        className="tb-switch"
+                      >
+                        <span className="tb-switch-thumb" />
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
             )}

@@ -442,7 +442,7 @@ export const WorkspaceSettingsView: React.FC<WorkspaceSettingsViewProps> = ({
 
         {workspace.kind === 'personal' && (
           <div className="t-sm mt-4 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-3 text-[var(--ink-secondary)]">
-            个人空间为你的专属默认空间，如需邀请同事协作开发与共享通知通道，可在上方空间切换器中新建「团队工作空间」。
+            个人空间为你的专属默认空间，如需邀请成员协作开发与共享通知通道，可在上方空间切换器中新建「团队工作空间」。
           </div>
         )}
 
@@ -560,7 +560,7 @@ export const WorkspaceSettingsView: React.FC<WorkspaceSettingsViewProps> = ({
               <span>内网主机访问授权</span>
             </h2>
             <p className="t-sm mt-1 text-[var(--ink-secondary)]">
-              本空间内的请求函数、定时脚本、工作流与受管连接仅可访问以下已授权的内网域名（需同时位于平台允许池内）
+              本空间内的请求函数、定时脚本、工作流与外部连接仅可访问以下已授权的内网域名（需由管理员先在平台允许列表中开放）
             </p>
           </div>
           <button
@@ -584,7 +584,7 @@ export const WorkspaceSettingsView: React.FC<WorkspaceSettingsViewProps> = ({
               {(!privateHostsInfo.platform_pool || privateHostsInfo.platform_pool.length === 0) ? (
                 <div className="space-y-3">
                   <div className="t-sm rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)] px-4 py-3 text-[var(--ink-secondary)]">
-                    平台内网主机允许池当前为空。如需为本空间开放内网访问，请先在「管理后台 → 运维」添加允许池主机。
+                    平台尚未配置可授权的内网地址，如需开放请先在「管理后台 → 运维」添加。
                   </div>
                   {privateHostsInfo.private_hosts.length > 0 && (
                     <div className="flex flex-wrap items-center justify-between gap-2">

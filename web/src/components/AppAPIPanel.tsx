@@ -16,9 +16,9 @@ export const AppAPIPanel: React.FC<AppAPIPanelProps> = (props) => {
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
       <div className="border-b border-[var(--border-hairline)] pb-4">
-        <h2 className="t-heading">AI 接口契约</h2>
+        <h2 className="t-heading">AI 与业务接口</h2>
         <p className="t-body mt-1 text-[var(--ink-secondary)]">
-          为{toolName ? `「${toolName}」` : '当前微应用'}提供专属 AI 工具地址与标准接口文档；事件推送与定时提醒可在「消息推送」中统一配置。
+          为{toolName ? `「${toolName}」` : '当前微应用'}提供专属 AI 接入地址与标准接口文档；事件推送与定时提醒可在「消息推送」中统一配置。
         </p>
       </div>
 
@@ -139,10 +139,10 @@ export const AppAPIPanel: React.FC<AppAPIPanelProps> = (props) => {
           <div>
             <h3 className="t-heading flex items-center gap-2">
               <FileJson className="h-4 w-4 text-[var(--accent)]" />
-              声明式接口契约 (toolbay.api.json)
+              自定义业务接口 (toolbay.api.json)
             </h3>
             <p className="t-sm mt-1 text-[var(--ink-secondary)]">
-              通过声明 CRUD Action 或 <span className="t-mono">kind: &quot;script&quot;</span> 可编程脚本 Action（绑定函数或内联逻辑），并支持 <span className="t-mono">mcp_gateway</span> 聚合远程 Streamable HTTP MCP。
+              定义应用可被外部或 AI 调用的业务动作，也可绑定自定义脚本或聚合外部 MCP 工具。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -236,7 +236,7 @@ export const AppAPIPanel: React.FC<AppAPIPanelProps> = (props) => {
               <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-hairline)] pt-2.5">
                 <span className="t-sm inline-flex items-center gap-1 rounded-md bg-[var(--mint-soft)] px-2 py-0.5 font-medium text-[var(--ok)]">
                   <Layers className="h-3.5 w-3.5" />
-                  MCP Gateway 聚合已启用
+                  外部 MCP 聚合已启用
                 </span>
                 {mcpGateway.list_function && (
                   <span className="t-sm t-mono rounded-md bg-[var(--bg-surface)] px-2 py-0.5 text-[var(--ink-secondary)]">
@@ -271,7 +271,7 @@ export const AppAPIPanel: React.FC<AppAPIPanelProps> = (props) => {
           <div className="flex flex-col">
             <div className="mb-1.5 flex items-center justify-between gap-2">
               <span className="t-sm font-medium text-[var(--ink-secondary)]">
-                契约 JSON 定义
+                接口 JSON 定义
                 {hasUnsavedSpecChanges && (
                   <span className="ml-2 rounded bg-[var(--amber-soft)] px-1.5 py-0.5 text-[var(--warn)]">
                     有未保存修改
@@ -295,8 +295,8 @@ export const AppAPIPanel: React.FC<AppAPIPanelProps> = (props) => {
               }}
               placeholder={
                 specLoading
-                  ? '正在加载接口契约...'
-                  : '在此粘贴或编写 toolbay.api.json，或点击右上角「载入任务看板示例模板」快速开始'
+                  ? '正在加载接口定义...'
+                  : '在此粘贴或编写 toolbay.api.json，或点击右上角「载入任务看板模板」快速开始'
               }
               className="t-sm t-mono min-h-[340px] w-full flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5 leading-relaxed text-[var(--ink-primary)] focus:border-[var(--accent)] focus:bg-[var(--bg-surface)] focus:outline-none"
             />
@@ -313,7 +313,7 @@ export const AppAPIPanel: React.FC<AppAPIPanelProps> = (props) => {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="t-sm flex items-center gap-1.5 font-semibold text-[var(--ink-primary)]">
                 <Code2 className="h-4 w-4 text-[var(--accent)]" />
-                在线接口调试器 (Action Runner)
+                在线调试
               </span>
               {selectedAction && (
                 <span
@@ -338,7 +338,7 @@ export const AppAPIPanel: React.FC<AppAPIPanelProps> = (props) => {
             {runnerActions.length === 0 ? (
               <div className="t-sm flex flex-1 flex-col items-center justify-center py-12 text-center text-[var(--ink-muted)]">
                 <p>暂无可调试的 Action。</p>
-                <p className="mt-1">请先在左侧编写契约或载入任务看板示例模板。</p>
+                <p className="mt-1">请先在左侧填写接口定义，或载入示例模板。</p>
               </div>
             ) : (
               <div className="mt-3 flex flex-1 flex-col space-y-3">
@@ -435,7 +435,7 @@ export const AppAPIPanel: React.FC<AppAPIPanelProps> = (props) => {
 
                 {hasUnsavedSpecChanges && (
                   <p className="t-sm text-[var(--warn)]">
-                    提示：在线调试会请求服务端当前已保存的契约版本，如需测试最新修改请先点击「保存接口定义」。
+                    提示：调试使用已保存的配置，修改后请先点击「保存接口定义」。
                   </p>
                 )}
 
@@ -524,8 +524,8 @@ export const AppAPIPanel: React.FC<AppAPIPanelProps> = (props) => {
 
       <ConfirmDialog
         open={confirmClearSpecOpen}
-        title="清空声明式接口契约"
-        description="清空后，当前应用的 Per-App MCP 将回退为通用数据工具模式，OpenAPI 3.1 自定义 Action 也会同步移除。确定继续吗？"
+        title="清空自定义接口"
+        description="清空后将恢复为默认通用数据读写模式，自定义动作会同步移除。确定继续吗？"
         confirmLabel="确认清空"
         danger
         loading={specClearing}

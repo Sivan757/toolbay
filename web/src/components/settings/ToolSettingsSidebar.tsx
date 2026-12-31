@@ -137,7 +137,7 @@ export const ToolSettingsSidebar: React.FC<{ ctrl: ToolSettingsPanelController }
         </div>
 
         <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
-          <h3 className="t-heading">内网外链检查</h3>
+          <h3 className="t-heading">外部链接检查</h3>
           {tool.external_urls && tool.external_urls.length > 0 ? (
             <ul className="t-sm t-mono mt-3 space-y-1.5 break-all text-[var(--warn)]">
               {tool.external_urls.map((u) => (
@@ -146,13 +146,13 @@ export const ToolSettingsSidebar: React.FC<{ ctrl: ToolSettingsPanelController }
             </ul>
           ) : (
             <p className="t-body mt-2 text-[var(--ok)]">
-              零外部链接依赖，完全支持内网离线运行。
+              无外部链接依赖，支持独立离线运行。
             </p>
           )}
         </div>
 
         <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
-          <h3 className="t-heading">静态安全扫描</h3>
+          <h3 className="t-heading">安全检查</h3>
           {tool.security_warnings && tool.security_warnings.length > 0 ? (
             <ul className="mt-3 space-y-2.5">
               {tool.security_warnings.map((w, idx) => (
@@ -182,14 +182,14 @@ export const ToolSettingsSidebar: React.FC<{ ctrl: ToolSettingsPanelController }
           ) : (
             <p className="t-body mt-2 inline-flex items-center gap-1.5 text-[var(--ok)]">
               <ShieldCheck className="h-4 w-4 shrink-0" />
-              安全扫描通过，未发现高风险脚本特征。
+              安全检查通过，未发现异常风险。
             </p>
           )}
         </div>
 
         <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="t-heading">生命周期与优雅退场</h3>
+            <h3 className="t-heading">应用状态与下线</h3>
             <span
               className={`t-sm rounded-md px-2 py-0.5 font-medium ${
                 lifecycleStatus === 'active'
@@ -207,12 +207,12 @@ export const ToolSettingsSidebar: React.FC<{ ctrl: ToolSettingsPanelController }
                   ? '只读归档'
                   : lifecycleStatus === 'sunsetting'
                     ? `计划下线中${sunsetDate ? `（${sunsetDate}）` : ''}`
-                    : '已下线 410'}
+                    : '已下线'}
             </span>
           </div>
 
           <p className="t-sm mt-1.5 text-[var(--ink-secondary)]">
-            当应用不再维护时，可转为只读归档或开启下线冷静期，保障用户导出备份与平滑迁移。
+            应用不再维护时，可转为只读归档或提前发布下线公告，方便用户导出数据。
           </p>
 
           <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -249,7 +249,7 @@ export const ToolSettingsSidebar: React.FC<{ ctrl: ToolSettingsPanelController }
               }`}
             >
               <Clock className="h-4 w-4" />
-              {sunsetPanelOpen ? '收起下线向导' : '7 天冷静期下线向导'}
+              {sunsetPanelOpen ? '收起计划下线' : '计划下线公告'}
             </button>
           </div>
 
@@ -259,12 +259,12 @@ export const ToolSettingsSidebar: React.FC<{ ctrl: ToolSettingsPanelController }
               className="mt-4 space-y-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-4"
             >
               <div className="t-sm font-semibold text-[var(--ink-primary)]">
-                7 天冷静期下线向导
+                计划下线公告
               </div>
 
               <div>
                 <label className="t-sm mb-1 block font-medium text-[var(--ink-secondary)]">
-                  冷静期天数（1-30 天）
+                  过渡天数（1-30 天）
                 </label>
                 <input
                   type="number"
@@ -303,14 +303,21 @@ export const ToolSettingsSidebar: React.FC<{ ctrl: ToolSettingsPanelController }
                 />
               </div>
 
-              <label className="t-sm flex cursor-pointer items-center gap-2 font-medium text-[var(--ink-primary)]">
-                <input
-                  type="checkbox"
-                  checked={sunsetAllowRemix}
-                  onChange={(e) => setSunsetAllowRemix(e.target.checked)}
-                />
-                <span>允许访客在下线前一键复刻（默认关闭）</span>
-              </label>
+              <div className="flex items-center justify-between gap-3 py-1">
+                <span className="t-sm font-medium text-[var(--ink-primary)]">
+                  允许访客在下线前一键复刻（默认关闭）
+                </span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={sunsetAllowRemix}
+                  aria-label="允许访客在下线前一键复刻"
+                  onClick={() => setSunsetAllowRemix((v) => !v)}
+                  className="tb-switch"
+                >
+                  <span className="tb-switch-thumb" />
+                </button>
+              </div>
 
               <div className="flex items-center justify-end gap-2 pt-1">
                 <button
@@ -326,7 +333,7 @@ export const ToolSettingsSidebar: React.FC<{ ctrl: ToolSettingsPanelController }
                   disabled={lifecycleSaving}
                   className="t-sm rounded-lg bg-[var(--warn)] px-3.5 py-1.5 font-medium text-white transition-opacity ease-studio hover:opacity-90 disabled:opacity-50"
                 >
-                  {lifecycleSaving ? '提交中...' : '开启下线冷静期'}
+                  {lifecycleSaving ? '提交中...' : '开启计划下线'}
                 </button>
               </div>
             </form>

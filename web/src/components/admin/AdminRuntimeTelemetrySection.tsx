@@ -36,7 +36,7 @@ export const AdminRuntimeTelemetrySection: React.FC<{ ctrl: AdminPanelViewContro
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="t-heading flex items-center gap-2">
               <Activity className="h-4 w-4 text-[var(--accent)]" />
-              <span>运行时健康与异常遥测</span>
+              <span>服务运行状态</span>
             </h2>
             <span
               className={`t-sm inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-medium ${
@@ -46,11 +46,11 @@ export const AdminRuntimeTelemetrySection: React.FC<{ ctrl: AdminPanelViewContro
               }`}
             >
               <Shield className="h-3.5 w-3.5" />
-              {profile === 'intranet' ? '内网模式' : '严格公网模式'}
+              {profile === 'intranet' ? '内网模式' : '公网安全模式'}
             </span>
           </div>
           <p className="t-sm mt-1 text-[var(--ink-secondary)]">
-            全局监控请求函数、定时脚本与工作流的调用量、错误率及 Top 失败 / 超时 / OOM 排行
+            查看请求函数、定时脚本与工作流的运行次数与异常统计
           </p>
         </div>
 
@@ -76,14 +76,14 @@ export const AdminRuntimeTelemetrySection: React.FC<{ ctrl: AdminPanelViewContro
             className="t-sm inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)] disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${refreshingTelemetry ? 'animate-spin' : ''}`} />
-            {refreshingTelemetry ? '刷新中...' : '刷新遥测'}
+            {refreshingTelemetry ? '刷新中...' : '刷新'}
           </button>
         </div>
       </div>
 
       {!runtimeStats ? (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-[var(--border-strong)] px-4 py-6">
-          <p className="t-sm text-[var(--ink-secondary)]">暂未获取到运行时遥测数据</p>
+          <p className="t-sm text-[var(--ink-secondary)]">暂无运行统计数据</p>
           <button
             type="button"
             onClick={() => void refreshRuntimeTelemetry(telemetryHours)}
@@ -120,7 +120,7 @@ export const AdminRuntimeTelemetrySection: React.FC<{ ctrl: AdminPanelViewContro
                 <span>流式 {runtimeStats.functions.streamed_count}</span>
                 <span className="text-[var(--danger)]">错 {runtimeStats.functions.error_count}</span>
                 <span className="text-[var(--warn)]">超时 {runtimeStats.functions.timeout_count}</span>
-                <span className="text-[var(--danger)]">OOM {runtimeStats.functions.oom_count}</span>
+                <span className="text-[var(--danger)]">内存超限 {runtimeStats.functions.oom_count}</span>
               </div>
             </div>
 
@@ -147,7 +147,7 @@ export const AdminRuntimeTelemetrySection: React.FC<{ ctrl: AdminPanelViewContro
                 <span>成功 {runtimeStats.jobs.success_runs}</span>
                 <span className="text-[var(--danger)]">失败 {runtimeStats.jobs.failed_runs}</span>
                 <span className="text-[var(--warn)]">超时 {runtimeStats.jobs.timeout_runs}</span>
-                <span className="text-[var(--danger)]">OOM {runtimeStats.jobs.oom_runs}</span>
+                <span className="text-[var(--danger)]">内存超限 {runtimeStats.jobs.oom_runs}</span>
               </div>
             </div>
 
@@ -155,7 +155,7 @@ export const AdminRuntimeTelemetrySection: React.FC<{ ctrl: AdminPanelViewContro
               <div className="flex items-center justify-between">
                 <span className="t-sm flex items-center gap-1.5 font-medium text-[var(--ink-secondary)]">
                   <Workflow className="h-4 w-4 text-[var(--violet)]" />
-                  持久化工作流
+                  轻工作流
                 </span>
                 <span className="t-sm t-num rounded-md bg-[var(--bg-surface)] px-2 py-0.5 font-medium text-[var(--ink-secondary)]">
                   活跃 {runtimeStats.workflows.running_runs + runtimeStats.workflows.sleeping_runs + runtimeStats.workflows.waiting_event_runs}
@@ -179,7 +179,7 @@ export const AdminRuntimeTelemetrySection: React.FC<{ ctrl: AdminPanelViewContro
             <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)]/70 p-4">
               <h3 className="t-sm flex items-center gap-1.5 font-semibold text-[var(--ink-primary)]">
                 <AlertTriangle className="h-4 w-4 text-[var(--coral)]" />
-                异常函数排行（失败 / 超时 / OOM）
+                异常函数排行（失败 / 超时 / 内存超限）
               </h3>
               {!runtimeStats.functions.top_failing ||
               runtimeStats.functions.top_failing.length === 0 ? (
@@ -216,7 +216,7 @@ export const AdminRuntimeTelemetrySection: React.FC<{ ctrl: AdminPanelViewContro
                           )}
                           {item.oom_count > 0 && (
                             <span className="rounded bg-[var(--danger)]/10 px-1.5 py-0.5 font-medium text-[var(--danger)]">
-                              OOM {item.oom_count}
+                              内存超限 {item.oom_count}
                             </span>
                           )}
                           <span className="text-[var(--ink-muted)]">
@@ -239,7 +239,7 @@ export const AdminRuntimeTelemetrySection: React.FC<{ ctrl: AdminPanelViewContro
             <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)]/70 p-4">
               <h3 className="t-sm flex items-center gap-1.5 font-semibold text-[var(--ink-primary)]">
                 <AlertTriangle className="h-4 w-4 text-[var(--warn)]" />
-                异常定时脚本排行（失败 / 超时 / OOM）
+                异常定时脚本排行（失败 / 超时 / 内存超限）
               </h3>
               {!runtimeStats.jobs.top_failing || runtimeStats.jobs.top_failing.length === 0 ? (
                 <p className="t-sm mt-3 text-[var(--ink-muted)]">
@@ -274,7 +274,7 @@ export const AdminRuntimeTelemetrySection: React.FC<{ ctrl: AdminPanelViewContro
                           )}
                           {item.oom_runs > 0 && (
                             <span className="rounded bg-[var(--danger)]/10 px-1.5 py-0.5 font-medium text-[var(--danger)]">
-                              OOM {item.oom_runs}
+                              内存超限 {item.oom_runs}
                             </span>
                           )}
                           <span className="text-[var(--ink-muted)]">
@@ -295,7 +295,7 @@ export const AdminRuntimeTelemetrySection: React.FC<{ ctrl: AdminPanelViewContro
           </div>
 
           <div className="t-sm t-num text-right text-[var(--ink-muted)]">
-            遥测生成时间：{formatDateTime(runtimeStats.generated_at)}
+            统计时间：{formatDateTime(runtimeStats.generated_at)}
           </div>
         </div>
       )}

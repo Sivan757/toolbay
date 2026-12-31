@@ -350,7 +350,7 @@ export const ConnectionFormModal: React.FC<{ ctrl: ConnectionsPanelController }>
             <div className="space-y-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-4">
               <div>
                 <label className="t-sm mb-1 block font-medium text-[var(--ink-primary)]">
-                  远程 Streamable HTTP MCP Endpoint URL
+                  远程 MCP 服务地址
                 </label>
                 <input
                   required={!editing}
@@ -686,7 +686,7 @@ export const ConnectionFormModal: React.FC<{ ctrl: ConnectionsPanelController }>
 
               <div>
                 <label className="t-sm mb-1 block font-medium text-[var(--ink-primary)]">
-                  HMAC 签名密钥（可选）
+                  请求签名密钥（可选）
                 </label>
                 <div className="relative">
                   <input

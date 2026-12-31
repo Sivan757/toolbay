@@ -155,7 +155,7 @@ export function useAdminPanelViewController() {
         const next = await api.getAdminRuntimeStats(hours);
         setRuntimeStats(next);
       } catch (err) {
-        notify(err instanceof Error ? err.message : '获取运行时遥测失败', 'error');
+        notify(err instanceof Error ? err.message : '获取运行状态失败', 'error');
       } finally {
         setRefreshingTelemetry(false);
       }

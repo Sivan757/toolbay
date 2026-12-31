@@ -125,7 +125,7 @@ export const OIDCCallbackView: React.FC<OIDCCallbackViewProps> = ({
           </div>
           <div className="min-w-0">
             <h1 className="t-heading text-[var(--ink-primary)]">统一身份认证 · 兔贝 ToolBay</h1>
-            <p className="t-sm text-[var(--ink-muted)]">OAuth2 / OIDC 安全登录回调</p>
+            <p className="t-sm text-[var(--ink-muted)]">正在完成安全登录</p>
           </div>
         </div>
 

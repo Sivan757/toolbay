@@ -686,7 +686,7 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
                   className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 font-mono text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
                 />
                 <p className="t-sm text-[var(--ink-muted)]">
-                  默认仅支持公网域名；如需访问内网地址，需在平台允许池添加并授权给当前工作空间。
+                  默认仅支持公网域名；如需访问私有网络地址，需由管理员开放并授权给当前空间。
                   {((caps?.workspace_private_hosts && caps.workspace_private_hosts.length > 0) ||
                     (caps?.private_host_allowlist && caps.private_host_allowlist.length > 0)) && (
                     <span>

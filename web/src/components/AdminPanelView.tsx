@@ -137,7 +137,7 @@ export const AdminPanelView: React.FC = () => {
               </div>
 
               <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-3 sm:px-4">
-                <div className="t-sm text-[var(--ink-secondary)]">待写入访问队列</div>
+                <div className="t-sm text-[var(--ink-secondary)]">待同步访问记录</div>
                 <div className="t-body t-num mt-1 font-semibold text-[var(--ink-primary)]">
                   {systemStats.pending_analytics_count ?? 0} 条
                 </div>
@@ -210,7 +210,7 @@ export const AdminPanelView: React.FC = () => {
           {settings?.turnstile_enabled ? (
             <span className="t-sm inline-flex items-center gap-1.5 rounded-lg border border-[var(--ok)]/25 bg-[var(--ok)]/8 px-3 py-1.5 font-medium text-[var(--ok)]">
               <ShieldCheck className="h-4 w-4 shrink-0" />
-              Cloudflare Turnstile 人机验证已启用
+              人机验证已启用
             </span>
           ) : (
             <span className="t-sm inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent)]/25 bg-[var(--accent-soft)] px-3 py-1.5 font-medium text-[var(--accent)]">
@@ -277,7 +277,7 @@ export const AdminPanelView: React.FC = () => {
           <div>
             <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
               <label className="t-sm block font-medium text-[var(--ink-primary)]">
-                平台内网主机允许池
+                可授权的内网地址列表
               </label>
               <span
                 className={`t-sm rounded-md px-2 py-0.5 font-medium ${
@@ -286,7 +286,7 @@ export const AdminPanelView: React.FC = () => {
                     : 'bg-[var(--accent-soft)] text-[var(--accent)]'
                 }`}
               >
-                当前策略：{settings?.runtime_profile === 'intranet' ? '内网模式' : '严格公网模式'}
+                当前策略：{settings?.runtime_profile === 'intranet' ? '内网模式' : '公网安全模式'}
               </span>
             </div>
             <input
@@ -297,7 +297,7 @@ export const AdminPanelView: React.FC = () => {
               className="t-sm t-mono w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
             />
             <p className="t-sm mt-1 text-[var(--ink-muted)]">
-              此列表作为平台级可授权内网主机池；具体工作空间需在「空间与用户」中勾选授权子集后方可访问（云元数据地址与本机回环地址始终禁止访问）。
+              仅列于此处的私有网络地址可授权给工作空间访问（云元数据与本机回环地址始终禁止）。
             </p>
           </div>
 

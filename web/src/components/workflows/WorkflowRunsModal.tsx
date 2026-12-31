@@ -378,7 +378,7 @@ export const WorkflowRunsModal: React.FC<WorkflowRunsModalProps> = ({
                 </h4>
                 {steps.length === 0 ? (
                   <p className="t-sm rounded-xl border border-dashed border-[var(--border-strong)] py-6 text-center text-[var(--ink-muted)]">
-                    暂无持久化步骤日志
+                    暂无步骤记录
                   </p>
                 ) : (
                   <div className="space-y-2.5">

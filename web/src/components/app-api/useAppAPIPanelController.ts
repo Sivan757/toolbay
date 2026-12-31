@@ -84,7 +84,7 @@ export function useAppAPIPanelController({ slug, toolName, onSpecUpdated }: AppA
         setSavedRaw('');
         setRawSpec('');
       } else {
-        notify(err instanceof Error ? err.message : '加载接口契约失败', 'error');
+        notify(err instanceof Error ? err.message : '加载接口定义失败', 'error');
       }
     } finally {
       setSpecLoading(false);
@@ -149,7 +149,7 @@ export function useAppAPIPanelController({ slug, toolName, onSpecUpdated }: AppA
     setSpecSaveError('');
     const trimmed = rawSpec.trim();
     if (!trimmed) {
-      setSpecSaveError('接口契约不能为空；如需移除契约请点击「清空」。');
+      setSpecSaveError('接口定义不能为空；如需移除请点击「清空」。');
       return;
     }
     if (draftParse.error) {
@@ -165,9 +165,9 @@ export function useAppAPIPanelController({ slug, toolName, onSpecUpdated }: AppA
       setSavedRaw(nextRaw);
       setRawSpec(nextRaw);
       onSpecUpdated?.(res.api_spec || null);
-      notify('接口契约已保存，Per-App MCP 与 OpenAPI 3.1 文档已同步更新', 'success');
+      notify('接口定义已保存，AI 接入地址与接口文档已同步更新', 'success');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '保存接口契约失败';
+      const msg = err instanceof Error ? err.message : '保存接口定义失败';
       setSpecSaveError(msg);
       notify(msg, 'error');
     } finally {
@@ -186,9 +186,9 @@ export function useAppAPIPanelController({ slug, toolName, onSpecUpdated }: AppA
       setInvokeResult(null);
       setConfirmClearSpecOpen(false);
       onSpecUpdated?.(null);
-      notify('已清空接口契约定义', 'success');
+      notify('已清空自定义接口', 'success');
     } catch (err) {
-      notify(err instanceof Error ? err.message : '清空接口契约失败', 'error');
+      notify(err instanceof Error ? err.message : '清空接口定义失败', 'error');
     } finally {
       setSpecClearing(false);
     }
