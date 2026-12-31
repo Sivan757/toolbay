@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.14.4] - 2026-12-31
+
+### English
+
+#### Changed
+- **Official Homepage Apple-Aesthetic Redesign (`home.html` v4)**:
+  - Redesigned `internal/seed/demos/home.html` with a restrained, luminous Apple-inspired design system: pure `#FBFBFD` / `#F5F5F7` tonal bands replacing the dot-grid canvas, ultra-slim frosted glass topbar with precision underline tabs, centered monumental hero above a floating interactive preview stage, open typographic Before/After contrast, monochrome Bento tiles with crisp minimal version-history and data-sheet vignettes, and zero decorative badge/pill clutter.
+  - Added **Doubao / Web AI** (`豆包 / 网页 AI`) as the default no-CLI onboarding tab in `AI 指南` alongside `Claude Code`, `Cursor`, `Codex`, `Antigravity`, and CLI setup, simplifying copy across all three views for everyday non-technical audiences.
+  - Verified across 3 real-browser `ego-browser` OODA cycles (`1440×900` desktop & `390×844` mobile, zero horizontal overflow, zero `< 13px` text, zero JS errors, `ExternalURLCount == 0`, `SecurityWarningCount == 0`).
+
+### 中文
+
+#### 优化
+- **官方首页 Apple 极简美学重构（`home.html` v4）**：
+  - 采用克制、轻盈的 Apple 风格视觉语言重塑 [home.html](internal/seed/demos/home.html)：以纯净的 `#FBFBFD` / `#F5F5F7` 全宽明暗色带替代点阵背景，配备超薄毛玻璃顶栏与底部细线导航指示、居中大标题与悬浮交互预览舞台、无框排版式「过去 / 现在」对比、单色图标 Bento 卡片（内嵌极简版本回退与迷你表格微视图），全面去除多余徽标、浮标与装饰胶囊。
+  - 在「AI 指南」默认新增零命令行门槛的 **「豆包 / 网页 AI」** 通道，并与 `Claude Code`、`Cursor`、`Codex`、`Antigravity` 及命令行安装并列，面向非技术用户精简全部三视图文案与换行节奏。
+  - 经过 3 轮真实浏览器 `ego-browser` OODA 视觉验收（桌面 `1440×900` 与手机 `390×844` 零横向溢出、零 `< 13px` 文字、零运行错误、`ExternalURLCount == 0`、`SecurityWarningCount == 0`）。
+
+---
+
 ## [0.14.3] - 2026-12-31
 
 ### English

@@ -70,9 +70,9 @@ func EnsureDemos(svc *service.Service) error {
 	if _, _, err := svc.Publish(service.PublishInput{
 		Slug:             "home",
 		Name:             "兔贝 ToolBay 官方首页",
-		Description:      "兔贝（ToolBay）官方首页，探索轻量化创意微应用与 AI 一句话上手指南。",
+		Description:      "兔贝（ToolBay）官方首页，让 AI 写的工具立刻能用，几秒生成可分享微应用链接。",
 		Category:         "官方",
-		Changelog:        "v1：兔贝 ToolBay 官方首页（纯展示官网，含一句话上线模拟器、Bento 特性画廊与 AI 接入指引）",
+		Changelog:        "v4：Apple 极简克制美学重构官方首页，重塑居中舞台、轻量排版层级与豆包/本地 AI 双通道指南",
 		Visibility:       "public",
 		Pinned:           &pinnedHome,
 		StrictCSP:        &strict,

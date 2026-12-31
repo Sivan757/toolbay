@@ -3,534 +3,536 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1.0">
-  <meta name="theme-color" content="#FAF8F5">
-  <meta name="description" content="兔贝 ToolBay：让 AI 写完就能直接上线用。几秒把网页或 AI 代码变成可分享的团队微应用，自带数据保存、登录权限、AI 密钥保护与实时通知，支持自有内网部署。">
-  <title>兔贝 ToolBay · 让 AI 写完就能直接上线用</title>
+  <meta name="theme-color" content="#FBFBFD">
+  <meta name="description" content="兔贝 ToolBay：让 AI 写的工具，立刻能用。拖入网页，或一句话让 AI 发布，几秒生成可分享链接，数据、登录与通知自然就绪。">
+  <title>兔贝 ToolBay · 让 AI 写的工具，立刻能用</title>
   <link rel="preload" as="image" href="/_sdk/logo.png" fetchpriority="high">
   <style>
     :root{
-      --bg:#FAF8F5;--dot:#E2DCD0;--sf:#FFFFFF;--sf2:#F3EFE8;--sf3:#F7F4EE;
-      --bd:#E8E4DC;--bd2:#D4CEC2;--ink:#171615;--ink2:#54514B;--mut:#6E6A63;
-      --cb:#2347E5;--cb2:#1B39C4;--cbs:#EEF2FF;--cbb:rgba(35,71,229,.22);
-      --cr:#F26430;--crs:#FFF1EB;--cri:#C2410C;--crb:rgba(242,100,48,.24);
-      --mt:#10B981;--mts:#ECFDF5;--mti:#047857;--mtb:rgba(16,185,129,.26);
-      --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif;
+      --bg:#FBFBFD;--bg-alt:#F5F5F7;--sf:#FFFFFF;
+      --ink:#1D1D1F;--ink2:#515154;--ink3:#6E6E73;
+      --line:rgba(29,29,31,.08);--line2:rgba(29,29,31,.14);
+      --cb:#2347E5;--cb2:#1B39C4;--cbs:rgba(35,71,229,.08);
+      --mt:#10B981;--mti:#047857;--mts:rgba(16,185,129,.1);
+      --cr:#F26430;
+      --sans:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
       --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
-      --mw:1120px;--ease:cubic-bezier(.22,1,.36,1);
-      --sh1:0 1px 2px rgba(23,22,21,.04),0 4px 12px rgba(23,22,21,.03);
-      --sh2:0 2px 8px rgba(23,22,21,.03),0 18px 42px rgba(23,22,21,.06);
-      --sh3:0 10px 28px rgba(23,22,21,.08),0 2px 6px rgba(23,22,21,.04);
+      --mw:1080px;--ease:cubic-bezier(.22,1,.36,1);
+      --t-h3:1.25rem;--t-body:.9375rem;--t-sm:.8125rem;
+      --sh-stage:0 2px 6px rgba(0,0,0,.025),0 24px 60px rgba(0,0,0,.065);
+      --sh-card:0 1px 2px rgba(0,0,0,.02),0 12px 32px rgba(0,0,0,.045);
+      --sh-thumb:0 1px 3px rgba(0,0,0,.08),0 1px 1px rgba(0,0,0,.04);
     }
     *,*::before,*::after{box-sizing:border-box}
     html{font-size:16px;scroll-behavior:smooth;overflow-x:clip}
     body{
       margin:0;min-height:100dvh;display:flex;flex-direction:column;
-      font:15px/1.62 var(--sans);color:var(--ink);
-      background:var(--bg) radial-gradient(var(--dot) 1.05px,transparent 1.05px) 0 0/24px 24px;
-      -webkit-font-smoothing:antialiased;overflow-x:clip;font-variant-numeric:tabular-nums;
+      font-family:var(--sans);font-size:var(--t-body);line-height:1.65;
+      color:var(--ink);background:var(--bg);
+      -webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;
+      overflow-x:clip;font-variant-numeric:tabular-nums;
     }
     a{color:inherit;text-decoration:none}
-    button{font-family:inherit;cursor:pointer}
+    button{font-family:inherit;font-size:inherit;cursor:pointer;color:inherit}
     img{display:block;max-width:100%}
+    h1,h2,h3{margin:0;text-wrap:balance}
+    p,li{margin:0;text-wrap:pretty}
     [hidden]{display:none!important}
-    :focus-visible{outline:2px solid var(--cb);outline-offset:2px}
-    .wrap{width:100%;max-width:var(--mw);margin:0 auto;padding:0 24px}
+    :focus-visible{outline:2px solid var(--cb);outline-offset:3px;border-radius:6px}
+    .wrap{width:100%;max-width:var(--mw);margin:0 auto;padding-inline:24px}
     .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
 
-    .pill{display:inline-flex;align-items:center;justify-content:center;gap:7px;border-radius:999px;white-space:nowrap}
-    .tr{transition:transform .16s var(--ease),box-shadow .16s var(--ease),background-color .16s var(--ease),border-color .16s var(--ease),color .16s var(--ease)}
+    .tr-btn{transition:background-color .18s var(--ease),color .18s var(--ease),border-color .18s var(--ease),box-shadow .18s var(--ease),transform .18s var(--ease)}
+    .tr-card{transition:transform .24s var(--ease),background-color .24s var(--ease),border-color .24s var(--ease),box-shadow .24s var(--ease)}
 
-    /* Sticky Topbar */
+    /* Ultra-slim frosted topbar */
     .topbar{
       position:sticky;top:0;z-index:40;
-      background:rgba(250,248,245,.88);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
-      border-bottom:1px solid rgba(232,228,220,.85);
+      background:rgba(251,251,253,.78);
+      backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);
+      border-bottom:1px solid transparent;
+      transition:background-color .22s var(--ease),border-color .22s var(--ease);
     }
-    .topbar.scrolled{background:rgba(250,248,245,.97);box-shadow:0 4px 18px rgba(23,22,21,.045)}
+    .topbar.scrolled{background:rgba(251,251,253,.92);border-bottom-color:var(--line)}
     .bar-in{
-      max-width:var(--mw);margin:0 auto;padding:12px 24px;
+      max-width:var(--mw);margin:0 auto;padding-inline:24px;min-block-size:52px;
       display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:16px;
     }
-    .brand{justify-self:start;display:inline-flex;align-items:center;gap:10px;white-space:nowrap;border:none;background:transparent;padding:0;color:var(--ink)}
-    .brand img{width:30px;height:30px;border-radius:9px;object-fit:contain;flex-shrink:0}
-    .brand:hover img{transform:scale(1.06) rotate(-2deg)}
-    .b-cn{font-size:16.5px;font-weight:800;letter-spacing:-.02em}
-    .b-en{margin-left:6px;font-size:13px;font-weight:600;color:var(--mut)}
+    .brand{
+      justify-self:start;display:inline-flex;align-items:center;gap:9px;
+      border:0;background:transparent;padding:4px 0;white-space:nowrap;
+    }
+    .brand img{width:22px;height:22px;border-radius:6px;object-fit:contain;flex-shrink:0}
+    .b-cn{font-size:.9375rem;font-weight:650;letter-spacing:-.02em;color:var(--ink)}
+    .b-en{margin-left:5px;font-size:var(--t-sm);font-weight:500;color:var(--ink3)}
 
     .main-tabs{
-      justify-self:center;display:inline-flex;align-items:center;gap:4px;padding:4px;
-      background:rgba(243,239,232,.82);border:1px solid var(--bd);border-radius:999px;
+      justify-self:center;display:inline-flex;align-items:center;gap:28px;
     }
     .main-tab{
-      border:1px solid transparent;background:transparent;color:var(--ink2);
-      padding:7px 17px;border-radius:999px;font-size:14px;font-weight:650;line-height:1.2;white-space:nowrap;
+      position:relative;border:0;background:transparent;
+      padding:14px 2px;font-size:var(--t-sm);font-weight:500;line-height:1.25;
+      color:var(--ink3);white-space:nowrap;
     }
     .main-tab:hover{color:var(--ink)}
-    .main-tab[aria-selected="true"]{
-      background:var(--sf);color:var(--ink);border-color:rgba(232,228,220,.9);
-      box-shadow:0 1px 5px rgba(23,22,21,.08);
+    .main-tab[aria-selected="true"]{color:var(--ink);font-weight:600}
+    .main-tab[aria-selected="true"]::after{
+      content:"";position:absolute;inset:auto 0 0;border-block-end:2px solid var(--ink);
+      border-radius:2px;
     }
 
-    .nav-r{justify-self:end;display:inline-flex;align-items:center;gap:10px}
-    .nav-lnk{
-      padding:6px 12px;border-radius:999px;font-size:13.5px;font-weight:600;color:var(--ink2);white-space:nowrap;
+    .nav-r{justify-self:end;display:inline-flex;align-items:center;gap:16px}
+    .nav-lnk{font-size:var(--t-sm);font-weight:500;color:var(--ink2);white-space:nowrap;padding:4px 2px}
+    .nav-lnk:hover{color:var(--ink)}
+    .nav-cta{
+      display:inline-flex;align-items:center;justify-content:center;
+      min-block-size:32px;padding:0 14px;border-radius:999px;
+      background:var(--ink);color:#FFF;font-size:var(--t-sm);font-weight:550;white-space:nowrap;
     }
-    .nav-lnk:hover{background:var(--sf2);color:var(--ink)}
-    .nav-cta{height:36px;padding:0 16px;background:var(--ink);color:#FFF;font-size:13.5px;font-weight:700}
-    .nav-cta:hover{background:var(--cb);transform:translateY(-1px);box-shadow:0 6px 16px rgba(35,71,229,.2)}
+    .nav-cta:hover{background:var(--cb)}
 
-    /* Main Panels */
+    /* Main panels */
     main{flex:1}
-    .view.anim-in{animation:viewIn .22s var(--ease) both}
-    @keyframes viewIn{from{opacity:.25;transform:translateY(6px)}to{opacity:1;transform:none}}
+    .view.anim-in{animation:viewFade .24s var(--ease) both}
+    @keyframes viewFade{from{opacity:.35;transform:translateY(6px)}to{opacity:1;transform:none}}
 
-    /* Shared Badges & Buttons */
-    .eyebrow{
-      padding:6px 13px;margin-bottom:20px;background:var(--sf);border:1px solid var(--bd);
-      box-shadow:var(--sh1);font-size:13px;font-weight:650;color:var(--ink2);
+    /* Shared Apple actions */
+    .btn-primary{
+      display:inline-flex;align-items:center;justify-content:center;gap:6px;
+      min-block-size:44px;padding:0 24px;border-radius:999px;border:0;
+      background:var(--cb);color:#FFF;font-size:var(--t-body);font-weight:550;white-space:nowrap;
     }
-    .dot-live{width:7px;height:7px;border-radius:50%;background:var(--mt);box-shadow:0 0 0 3px rgba(16,185,129,.18);flex-shrink:0}
-    .tag{padding:4px 11px;font-size:13px;font-weight:650;line-height:1.25;flex-shrink:0}
-    .t-cb{background:var(--cbs);color:var(--cb)}
-    .t-cr{background:var(--crs);color:var(--cri)}
-    .t-mt{background:var(--mts);color:var(--mti)}
-    .t-st{background:var(--sf2);color:var(--ink2)}
+    .btn-primary:hover{background:var(--cb2);transform:translateY(-1px);box-shadow:0 8px 22px rgba(35,71,229,.22)}
+    .btn-dark{
+      display:inline-flex;align-items:center;justify-content:center;gap:6px;
+      min-block-size:38px;padding:0 18px;border-radius:999px;border:0;
+      background:var(--ink);color:#FFF;font-size:var(--t-sm);font-weight:550;white-space:nowrap;
+    }
+    .btn-dark:hover{background:var(--cb)}
+    .btn-soft{
+      display:inline-flex;align-items:center;justify-content:center;gap:6px;
+      min-block-size:36px;padding:0 16px;border-radius:999px;
+      border:1px solid var(--line2);background:var(--sf);color:var(--ink);
+      font-size:var(--t-sm);font-weight:550;white-space:nowrap;
+    }
+    .btn-soft:hover{border-color:rgba(29,29,31,.28);background:#FFF}
+    .lnk-quiet{
+      display:inline-flex;align-items:center;gap:4px;border:0;background:transparent;padding:6px 2px;
+      font-size:var(--t-body);font-weight:500;color:var(--cb);white-space:nowrap;
+    }
+    .lnk-quiet.sm{font-size:var(--t-sm)}
+    .lnk-quiet:hover{color:var(--cb2)}
+    .lnk-quiet .chev{display:inline-block;transition:transform .18s var(--ease)}
+    .lnk-quiet:hover .chev{transform:translateX(3px)}
+    .is-ok{
+      background:var(--mts)!important;border-color:rgba(16,185,129,.4)!important;color:var(--mti)!important;
+    }
 
-    .btn{
-      height:45px;padding:0 22px;font-size:15px;font-weight:700;
-      border:1.5px solid var(--bd2);background:var(--sf);color:var(--ink);box-shadow:var(--sh1);
+    /* Segmented control */
+    .seg{
+      display:inline-flex;align-items:center;gap:2px;padding:4px;border-radius:999px;
+      background:rgba(29,29,31,.05);
     }
-    .btn:hover{transform:translateY(-1.5px);box-shadow:var(--sh3);border-color:#C5BEB0}
-    .btn-p{background:var(--cb);border-color:var(--cb);color:#FFF;box-shadow:0 6px 20px rgba(35,71,229,.22)}
-    .btn-p:hover{background:var(--cb2);border-color:var(--cb2);box-shadow:0 10px 26px rgba(35,71,229,.28)}
-    .btn-dark{background:var(--ink);border-color:var(--ink);color:#FFF}
-    .btn-dark:hover{background:var(--cb);border-color:var(--cb)}
-    .btn-sm{height:36px;padding:0 15px;font-size:13.5px;font-weight:700}
-    .btn:hover .arr{transform:translateX(2px)}
-    .is-ok{border-color:rgba(16,185,129,.58)!important;background:var(--mts)!important;color:var(--mti)!important}
+    .seg-btn{
+      border:0;background:transparent;border-radius:999px;
+      min-block-size:32px;padding:0 15px;
+      font-size:var(--t-sm);font-weight:500;color:var(--ink2);white-space:nowrap;
+    }
+    .seg-btn:hover{color:var(--ink)}
+    .seg-btn[aria-selected="true"],.seg-btn[aria-pressed="true"]{
+      background:var(--sf);color:var(--ink);font-weight:600;box-shadow:var(--sh-thumb);
+    }
 
-    /* TAB 1: Hero */
-    .hero{padding:52px 0 42px}
-    .hero-g{display:grid;grid-template-columns:minmax(0,1.03fr) minmax(0,.97fr);align-items:center;gap:48px}
-    .hero-copy{max-width:540px}
-    h1{margin:0;font-size:clamp(2.2rem,4.15vw,3.35rem);font-weight:800;line-height:1.15;letter-spacing:-.035em}
-    .hl{position:relative;display:inline-block;z-index:1}
-    .hl::after{
-      content:"";position:absolute;left:-2px;right:-2px;bottom:.04em;height:.22em;border-radius:999px;
-      background:linear-gradient(90deg,rgba(242,100,48,.32),rgba(242,100,48,.14));z-index:-1;
-    }
-    .hero-sub{margin:18px 0 0;max-width:490px;font-size:16px;line-height:1.72;color:var(--ink2)}
-    .ctas{margin-top:26px;display:flex;flex-wrap:wrap;gap:12px}
-    .notes{margin-top:22px;display:flex;flex-wrap:wrap;gap:8px 18px;font-size:13.5px;font-weight:550;color:var(--mut)}
-    .notes span{display:inline-flex;align-items:center;gap:6px}
-    .notes i{width:6px;height:6px;border-radius:50%;display:inline-block}
-    .icb{background:var(--cb)}.icr{background:var(--cr)}.imt{background:var(--mt)}
+    /* Full-bleed tonal bands */
+    .band-light{background:var(--bg)}
+    .band-alt{background:var(--bg-alt)}
 
-    /* Interactive Preview Browser Card */
-    .pv-wrap{position:relative;min-width:0}
-    .pv-aura{
-      position:absolute;inset:-18px -12px -16px -16px;border-radius:36px;
-      background:radial-gradient(circle at 18% 18%,rgba(35,71,229,.14),transparent 52%),
-                 radial-gradient(circle at 86% 84%,rgba(242,100,48,.14),transparent 50%),
-                 radial-gradient(circle at 75% 18%,rgba(16,185,129,.1),transparent 46%);
-      filter:blur(18px);pointer-events:none;
+    /* TAB 1: Centered Hero + Interactive Stage */
+    .hero{padding:60px 0 92px;text-align:center}
+    .hero h1{
+      font-size:clamp(2.5rem,5.2vw,4.15rem);font-weight:700;
+      line-height:1.1;letter-spacing:-.04em;color:var(--ink);
+      max-width:14em;margin-inline:auto;
     }
-    .float-pill{
-      position:absolute;top:-20px;right:16px;z-index:3;padding:5px 12px;
-      background:var(--sf);border:1px solid var(--bd);box-shadow:var(--sh3);
-      font-size:13px;font-weight:700;line-height:1.3;color:var(--mti);pointer-events:none;
+    .hero-sub{
+      margin:18px auto 0;max-width:38rem;
+      font-size:1.0625rem;line-height:1.65;color:var(--ink2);font-weight:400;
     }
-    .pv-card{
-      position:relative;z-index:1;background:var(--sf);border:1px solid var(--bd2);
-      border-radius:22px;box-shadow:var(--sh2);overflow:hidden;
+    .hero-cta{
+      margin-top:26px;display:inline-flex;align-items:center;justify-content:center;
+      flex-wrap:wrap;gap:14px 26px;
     }
-    .pv-card:hover{transform:translateY(-2px);box-shadow:0 4px 12px rgba(23,22,21,.04),0 24px 52px rgba(23,22,21,.08)}
-    .win-bar{display:flex;align-items:center;gap:10px;padding:12px 14px;background:var(--sf3);border-bottom:1px solid var(--bd)}
-    .dots{display:inline-flex;gap:5px;flex-shrink:0}
-    .dots b{width:8px;height:8px;border-radius:50%;background:#DCD6CA}
-    .url-bar{
-      flex:1;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:8px;
-      height:32px;padding:0 4px 0 11px;border-radius:999px;background:var(--sf);border:1px solid var(--bd);
-    }
-    .url-txt{
-      display:inline-flex;align-items:center;gap:6px;min-width:0;flex:1;overflow:hidden;
-      font:600 13px var(--sans);color:var(--ink2);
-    }
-    .url-txt span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    .url-txt svg{width:13px;height:13px;color:var(--cb);flex-shrink:0}
-    .url-copy{
-      flex-shrink:0;height:24px;padding:0 10px;border:1px solid var(--cbb);
-      background:var(--cbs);color:var(--cb);font-size:13px;font-weight:650;line-height:1;
-    }
-    .url-copy:hover{border-color:var(--cb);background:var(--cb);color:#FFF}
-    .copy-btn:hover,.chip-btn:hover{border-color:rgba(35,71,229,.45);background:var(--cbs);color:var(--cb)}
 
-    .mtabs{display:flex;gap:6px;padding:12px 16px 0}
-    .mtab{
-      border:1px solid transparent;background:transparent;padding:5px 12px;border-radius:999px;
-      font-size:13px;font-weight:650;color:var(--mut);white-space:nowrap;
+    /* Floating Interactive Stage */
+    .stage-wrap{max-width:880px;margin:38px auto 0;text-align:start}
+    .stage-switcher{display:flex;justify-content:center;margin-bottom:20px}
+    .stage-card{
+      background:var(--sf);border:1px solid var(--line);border-radius:24px;
+      box-shadow:var(--sh-stage);overflow:hidden;
     }
-    .mtab:hover{color:var(--ink);background:var(--sf2)}
-    .mtab[aria-selected="true"]{color:var(--ink);background:var(--sf2);border-color:var(--bd)}
-    .mbody{padding:16px 18px 18px;min-height:278px;display:flex;flex-direction:column}
+    .stage-bar{
+      display:flex;align-items:center;justify-content:space-between;gap:12px;
+      padding:14px 22px;border-bottom:1px solid var(--line);background:rgba(251,251,253,.85);
+    }
+    .stage-title-bar{
+      display:inline-flex;align-items:center;gap:8px;min-width:0;
+      font-size:var(--t-sm);font-weight:500;color:var(--ink2);
+    }
+    .stage-title-bar span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .stage-dot{width:14px;height:14px;display:inline-flex;color:var(--ink3);flex-shrink:0}
+    .stage-live{
+      flex-shrink:0;font-size:var(--t-sm);font-weight:550;color:var(--cb);white-space:nowrap;
+      display:inline-flex;align-items:center;gap:4px;
+    }
+    .stage-live:hover{color:var(--cb2)}
+
+    .stage-body{padding:28px 32px 26px;min-height:270px;display:flex;flex-direction:column}
     .scene{flex:1;display:flex;flex-direction:column}
-    .scene.anim-in{animation:scIn .18s var(--ease) both}
-    @keyframes scIn{from{opacity:.25;transform:translateY(4px)}to{opacity:1;transform:none}}
-    .sc-h{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:13px}
-    .sc-h h2{margin:0;font-size:16.5px;font-weight:800;letter-spacing:-.02em}
-    .sc-h p{margin:2px 0 0;font-size:13px;color:var(--mut)}
-    .sc-ft{margin-top:auto;padding-top:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;color:var(--mut)}
+    .scene.anim-in{animation:scFade .2s var(--ease) both}
+    @keyframes scFade{from{opacity:.3;transform:translateY(4px)}to{opacity:1;transform:none}}
+    .sc-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:18px;flex-wrap:wrap}
+    .sc-head h2{font-size:var(--t-h3);font-weight:650;letter-spacing:-.02em;color:var(--ink)}
+    .sc-head span{font-size:var(--t-sm);color:var(--ink3)}
 
-    /* Mockup Scene 1: Team Lunch Order */
-    .poll-list{display:flex;flex-direction:column;gap:8px}
+    /* Scene 1: Poll */
+    .poll-list{display:flex;flex-direction:column;gap:10px}
     .poll-opt{
-      position:relative;overflow:hidden;width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;
-      padding:10px 13px;border-radius:12px;text-align:left;background:var(--bg);border:1px solid var(--bd);
-      color:var(--ink);font-size:14px;font-weight:600;
+      position:relative;overflow:hidden;width:100%;
+      display:flex;align-items:center;justify-content:space-between;gap:12px;
+      padding:13px 16px;border-radius:14px;text-align:start;
+      background:var(--bg-alt);border:1px solid transparent;
+      font-size:var(--t-body);font-weight:500;color:var(--ink);
     }
-    .poll-opt:hover{border-color:var(--bd2)}
-    .poll-opt.on{border-color:rgba(35,71,229,.48);background:#F8FAFF}
-    .p-fill{position:absolute;inset:0 auto 0 0;width:0;background:rgba(35,71,229,.09);transition:width .32s var(--ease);pointer-events:none}
-    .tc .p-fill{background:rgba(242,100,48,.11)}.tm .p-fill{background:rgba(16,185,129,.12)}
+    .poll-opt:hover{background:#EFEFF2}
+    .poll-opt.on{background:#F5F7FF;border-color:rgba(35,71,229,.22)}
+    .p-fill{
+      position:absolute;inset:0 auto 0 0;width:0;
+      background:rgba(35,71,229,.09);transition:width .36s var(--ease);pointer-events:none;
+    }
+    .poll-opt.tc .p-fill{background:rgba(242,100,48,.09)}
+    .poll-opt.tm .p-fill{background:rgba(16,185,129,.1)}
     .p-l,.p-c{position:relative;z-index:1}
-    .p-l{display:inline-flex;align-items:center;gap:8px}
+    .p-l{display:inline-flex;align-items:center;gap:10px}
     .p-r{
-      width:16px;height:16px;border-radius:50%;border:1.5px solid var(--bd2);background:var(--sf);
+      width:16px;height:16px;border-radius:50%;border:1.5px solid var(--line2);background:var(--sf);
       display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;
+      transition:border-color .16s var(--ease),background-color .16s var(--ease);
     }
     .poll-opt.on .p-r{border-color:var(--cb);background:var(--cb)}
     .poll-opt.on .p-r::after{content:"";width:6px;height:6px;border-radius:50%;background:#FFF}
-    .p-c{font-size:13px;font-weight:700;color:var(--ink2)}
+    .p-c{font-size:var(--t-sm);font-weight:600;color:var(--ink2)}
 
-    /* Mockup Scene 2: Streaming AI Copilot */
-    .ai-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+    /* Scene 2: Streaming AI */
+    .ai-chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
     .ai-chip{
-      padding:5px 11px;border-radius:999px;border:1px solid var(--bd);background:var(--bg);
-      color:var(--ink2);font-size:13px;font-weight:600;
+      border:1px solid var(--line);background:var(--bg-alt);color:var(--ink2);
+      border-radius:999px;min-block-size:32px;padding:0 14px;
+      font-size:var(--t-sm);font-weight:500;
     }
-    .ai-chip.on{background:var(--cbs);border-color:var(--cbb);color:var(--cb)}
+    .ai-chip:hover{color:var(--ink);border-color:var(--line2)}
+    .ai-chip.on{background:var(--ink);border-color:var(--ink);color:#FFF}
     .ai-stream{
-      flex:1;padding:13px 14px;border-radius:14px;
-      background:linear-gradient(145deg,#F9FBFF,#F2F6FF);border:1px solid rgba(35,71,229,.18);
-      font-size:13.5px;line-height:1.65;color:var(--ink);min-height:112px;
+      flex:1;padding:18px 20px;border-radius:16px;background:var(--bg-alt);
+      font-size:var(--t-body);line-height:1.7;color:var(--ink);min-height:112px;
     }
-    .ai-q{font-size:13px;font-weight:700;color:var(--cb);margin-bottom:6px;display:flex;align-items:center;gap:6px}
-    .ai-ans{margin:0;white-space:pre-line;color:var(--ink)}
-    .ai-cur{display:inline-block;width:7px;height:14px;margin-left:3px;vertical-align:-2px;border-radius:2px;background:var(--cb);animation:blink 1s step-end infinite}
+    .ai-q{font-size:var(--t-sm);font-weight:600;color:var(--ink3);margin-bottom:6px}
+    .ai-ans{white-space:pre-line;color:var(--ink)}
+    .ai-cur{
+      display:inline-block;width:2px;height:15px;margin-left:3px;vertical-align:-2px;
+      background:var(--cb);animation:blink 1s step-end infinite;
+    }
     @keyframes blink{50%{opacity:0}}
 
-    /* Mockup Scene 3: Feishu Realtime Bot */
+    /* Scene 3: Feishu Bot */
     .bot-card{
-      padding:14px;border-radius:14px;background:linear-gradient(145deg,#FFFDFB,#FFF6F0);
-      border:1px solid var(--crb);display:flex;flex-direction:column;gap:8px;
+      padding:22px 24px;border-radius:18px;background:var(--bg-alt);
+      display:flex;flex-direction:column;gap:10px;
     }
-    .bot-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
-    .bot-title{font-size:14.5px;font-weight:800;color:var(--ink)}
-    .bot-meta{font-size:13px;color:var(--ink2);line-height:1.58;margin:0}
-    .bot-kv{display:flex;flex-wrap:wrap;gap:6px;padding-top:2px}
-    .bot-kv span{padding:3px 9px;border-radius:8px;background:var(--sf);border:1px solid var(--bd);font-size:13px;color:var(--ink2);font-weight:600}
-    .mbtn{
-      height:34px;padding:0 14px;border:1px solid var(--bd2);background:var(--sf);
-      color:var(--ink);font-size:13px;font-weight:700;
-    }
-    .mbtn:hover{border-color:var(--ink);transform:translateY(-1px)}
-    .mbtn.cr{background:var(--cr);border-color:var(--cr);color:#FFF}
-    .mbtn.cr:hover{background:#DC5423;border-color:#DC5423}
-    .mbtn.cb{background:var(--cb);border-color:var(--cb);color:#FFF}
-    .mbtn.cb:hover{background:var(--cb2);border-color:var(--cb2)}
+    .bot-top{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+    .bot-title{font-size:1.0625rem;font-weight:650;letter-spacing:-.015em;color:var(--ink)}
+    .bot-stat{font-size:var(--t-sm);font-weight:600;color:var(--mti)}
+    .bot-meta{font-size:var(--t-body);color:var(--ink2);line-height:1.65}
+    .bot-kv{font-size:var(--t-sm);color:var(--ink3);padding-top:2px}
 
-    .mk-ft{
-      display:flex;align-items:center;justify-content:space-between;gap:10px;
-      padding:10px 16px;background:var(--sf3);border-top:1px solid var(--bd);
-      font-size:13px;color:var(--ink2);font-weight:600;
+    .sc-ft{
+      margin-top:auto;padding-top:18px;display:flex;align-items:center;
+      justify-content:space-between;gap:12px;font-size:var(--t-sm);color:var(--ink3);
     }
-    .mk-ft span:first-child{display:inline-flex;align-items:center;gap:7px}
-    .mk-ft img{width:18px;height:18px;border-radius:5px;object-fit:contain}
+    .stage-foot{
+      display:flex;align-items:center;justify-content:space-between;gap:12px;
+      padding:12px 22px;border-top:1px solid var(--line);background:rgba(251,251,253,.85);
+      font-size:var(--t-sm);color:var(--ink3);
+    }
+    .stage-brand{display:inline-flex;align-items:center;gap:7px;color:var(--ink2);font-weight:500}
+    .stage-brand img{width:16px;height:16px;border-radius:4px;object-fit:contain}
 
-    /* Sections */
-    .sec{padding:34px 0}
-    .sec-h{display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:10px 24px;margin-bottom:22px}
-    .sec-h h2{margin:0;font-size:clamp(1.42rem,2.4vw,1.88rem);font-weight:800;letter-spacing:-.025em;line-height:1.25}
-    .sec-h p{margin:0;font-size:15px;color:var(--mut);max-width:560px}
+    /* Section Headers */
+    .sec-band{padding:96px 0}
+    .sec-head{text-align:center;max-width:40rem;margin:0 auto 52px}
+    .sec-head h2{
+      font-size:clamp(1.75rem,3.2vw,2.5rem);font-weight:700;
+      line-height:1.18;letter-spacing:-.03em;color:var(--ink);
+    }
+    .sec-head p{margin-top:14px;font-size:1rem;line-height:1.62;color:var(--ink2)}
 
-    /* Before vs After Contrast */
-    .cmp-g{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
-    .cmp-card{
-      border-radius:22px;padding:26px 26px 24px;border:1px solid var(--bd);
-      display:flex;flex-direction:column;gap:16px;
-    }
-    .cmp-before{background:var(--sf3)}
-    .cmp-after{
-      background:linear-gradient(155deg,#FFFFFF 0%,#FFFFFF 66%,#F2F6FF 100%);
-      border:1.5px solid rgba(35,71,229,.26);box-shadow:var(--sh2);
-    }
-    .cmp-hd{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
-    .cmp-hd h3{margin:0;font-size:19px;font-weight:800;letter-spacing:-.02em}
-    .cmp-list{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:12px}
-    .cmp-list li{display:flex;align-items:flex-start;gap:10px;font-size:14.5px;line-height:1.62;color:var(--ink2)}
-    .cmp-after .cmp-list li{color:var(--ink)}
-    .mk-x,.mk-v{
-      width:22px;height:22px;border-radius:50%;flex-shrink:0;margin-top:2px;
-      display:inline-flex;align-items:center;justify-content:center;font-size:13px;font-weight:800;
-    }
-    .mk-x{background:#ECE7DF;color:var(--mut)}
-    .mk-v{background:var(--mts);color:var(--mti)}
+    /* Section 2: Open Typographic Contrast */
+    .cmp-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:48px 64px;max-width:920px;margin:0 auto}
+    .cmp-col{padding-top:24px;border-top:1px solid var(--line2)}
+    .cmp-col.now{border-top:2px solid var(--cb)}
+    .cmp-col h3{font-size:var(--t-h3);font-weight:650;letter-spacing:-.02em;margin-bottom:20px;color:var(--ink3)}
+    .cmp-col.now h3{color:var(--ink)}
+    .cmp-list{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:16px}
+    .cmp-list li{font-size:var(--t-body);line-height:1.68;color:var(--ink3);font-weight:400}
+    .cmp-col.now .cmp-list li{color:var(--ink);font-weight:400}
 
-    /* 5-Card Bento Capabilities */
-    .bento{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:16px}
-    .bcard{
-      grid-column:span 2;background:var(--sf);border:1px solid var(--bd);border-radius:20px;
-      padding:24px 22px;display:flex;flex-direction:column;box-shadow:var(--sh1);
+    /* Section 3: Sculpted Bento Grid */
+    .bento{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:20px}
+    .btile{
+      grid-column:span 2;background:var(--bg-alt);border-radius:26px;
+      padding:34px 30px;border:1px solid transparent;
+      display:flex;flex-direction:column;
     }
-    .bcard.wide{grid-column:span 3}
-    .bcard:hover{transform:translateY(-2px);border-color:var(--bd2);box-shadow:0 10px 26px rgba(23,22,21,.055)}
-    .vico{
-      width:40px;height:40px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;
-      margin-bottom:15px;flex-shrink:0;
-    }
-    .vico.t-cr{color:var(--cr)}
-    .bcard h3{margin:0 0 8px;font-size:17.5px;font-weight:800;letter-spacing:-.015em}
-    .bcard p{margin:0;font-size:14.5px;line-height:1.68;color:var(--ink2)}
-    .vmeta{margin-top:auto;padding-top:14px;font-size:13px;font-weight:650;color:var(--mut)}
+    .btile.wide{grid-column:span 3}
+    .btile:hover{background:#FFFFFF;border-color:var(--line);box-shadow:var(--sh-card);transform:translateY(-2px)}
+    .btile-ico{color:var(--ink);margin-bottom:20px;display:inline-flex}
+    .btile h3{font-size:var(--t-h3);font-weight:650;letter-spacing:-.02em;color:var(--ink);margin-bottom:10px}
+    .btile p{font-size:var(--t-body);line-height:1.65;color:var(--ink2)}
 
-    /* Bottom Banner Callout */
-    .cta-strip{
-      background:linear-gradient(135deg,#FFFFFF 0%,#FFFFFF 60%,#F2F6FF 100%);
-      border:1.5px solid var(--bd);border-radius:24px;padding:30px 32px;box-shadow:var(--sh2);
-      display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:20px 28px;
+    /* Minimal bespoke UI vignettes inside wide bento tiles */
+    .vignette{
+      margin-top:auto;padding-top:26px;
     }
-    .cta-strip h2{margin:0 0 6px;font-size:21px;font-weight:800;letter-spacing:-.02em}
-    .cta-strip p{margin:0;font-size:14.5px;color:var(--ink2);max-width:520px}
-    .cta-acts{display:flex;flex-wrap:wrap;gap:10px}
-
-    /* TAB 2: Showcase Gallery */
-    .page-head{padding:42px 0 22px}
-    .page-head h1{font-size:clamp(1.85rem,3.4vw,2.65rem);line-height:1.2}
-    .page-sub{margin:14px 0 0;max-width:650px;font-size:15.5px;line-height:1.7;color:var(--ink2)}
-
-    .filter-bar{
-      margin-top:24px;display:flex;align-items:center;justify-content:space-between;
-      flex-wrap:wrap;gap:12px 16px;
+    .ver-strip{
+      border-radius:16px;background:var(--sf);border:1px solid var(--line);overflow:hidden;
     }
-    .filters{display:flex;flex-wrap:wrap;gap:8px}
-    .fbtn{
-      height:36px;padding:0 15px;border-radius:999px;border:1px solid var(--bd);
-      background:var(--sf);color:var(--ink2);font-size:13.5px;font-weight:650;
+    .ver-row{
+      display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+      padding:13px 16px;
     }
-    .fbtn:hover{border-color:var(--bd2);color:var(--ink)}
-    .fbtn[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:#FFF}
-    .fcount{font-size:13.5px;font-weight:600;color:var(--mut)}
+    .ver-note{
+      display:flex;align-items:center;justify-content:space-between;gap:12px;
+      padding:10px 16px;border-top:1px solid var(--line);background:rgba(251,251,253,.9);
+      font-size:var(--t-sm);color:var(--ink3);
+    }
+    .ver-note strong{color:var(--ink2);font-weight:500}
+    .v-pill{
+      padding:5px 12px;border-radius:999px;font-size:var(--t-sm);font-weight:500;color:var(--ink3);
+      background:var(--bg-alt);
+    }
+    .v-pill.active{background:var(--ink);color:#FFF;font-weight:600}
+    .v-spacer{flex:1}
+    .v-act{font-size:var(--t-sm);font-weight:550;color:var(--cb)}
+    .mini-sheet{
+      border-radius:16px;background:var(--sf);border:1px solid var(--line);overflow:hidden;
+    }
+    .ms-row{
+      display:grid;grid-template-columns:1fr 1.2fr auto;gap:12px;align-items:center;
+      padding:10px 16px;font-size:var(--t-sm);color:var(--ink2);
+    }
+    .ms-row+.ms-row{border-top:1px solid var(--line)}
+    .ms-row.head{color:var(--ink3);background:rgba(251,251,253,.9);font-weight:500}
+    .ms-row strong{color:var(--ink);font-weight:550}
+    .ms-row .ms-link{color:var(--cb);font-weight:550}
 
-    .case-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;padding:8px 0 24px}
+    /* Section 4: Serene Closing Callout */
+    .closing{padding:92px 0;text-align:center}
+    .closing-logo{width:46px;height:46px;border-radius:13px;margin:0 auto 24px;box-shadow:0 8px 24px rgba(0,0,0,.08)}
+    .closing h2{
+      font-size:clamp(1.75rem,3.2vw,2.5rem);font-weight:700;
+      line-height:1.18;letter-spacing:-.03em;color:var(--ink);
+    }
+    .closing p{margin:14px auto 0;max-width:38rem;font-size:1rem;line-height:1.65;color:var(--ink2)}
+    .closing-cta{
+      margin-top:28px;display:inline-flex;align-items:center;justify-content:center;
+      flex-wrap:wrap;gap:14px 28px;
+    }
+
+    /* TAB 2: Creative Examples */
+    .page-head{padding:64px 0 36px;text-align:center}
+    .page-head h1{
+      font-size:clamp(2.125rem,4.2vw,3.25rem);font-weight:700;
+      line-height:1.12;letter-spacing:-.035em;color:var(--ink);
+    }
+    .page-sub{margin:16px auto 0;max-width:36rem;font-size:1rem;line-height:1.62;color:var(--ink2)}
+    .filter-wrap{
+      margin-top:28px;display:flex;flex-direction:column;align-items:center;gap:12px;
+    }
+    .fcount{font-size:var(--t-sm);color:var(--ink3)}
+
+    .case-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;padding:12px 0 72px}
     .ccard{
-      background:var(--sf);border:1px solid var(--bd);border-radius:22px;padding:24px;
-      display:flex;flex-direction:column;gap:14px;box-shadow:var(--sh1);
+      background:var(--bg-alt);border:1px solid transparent;border-radius:26px;
+      padding:30px;display:flex;flex-direction:column;gap:14px;
     }
-    .ccard:hover{transform:translateY(-2px);border-color:var(--bd2);box-shadow:var(--sh3)}
-    .c-top{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
-    .c-top-l{display:inline-flex;align-items:center;gap:10px}
-    .c-ico{width:38px;height:38px;border-radius:11px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
-    .c-ico.t-cr{color:var(--cr)}
-    .c-tpl{
-      padding:4px 10px;border-radius:8px;background:var(--sf2);border:1px solid var(--bd);
-      font:600 13px var(--mono);color:var(--ink2);
-    }
-    .ccard h2{margin:0;font-size:18.5px;font-weight:800;letter-spacing:-.02em}
-    .c-desc{margin:0;font-size:14.5px;line-height:1.68;color:var(--ink2)}
-    .c-feats{display:flex;flex-wrap:wrap;gap:8px}
-    .c-feats span{
-      display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;
-      background:var(--bg);border:1px solid var(--bd);font-size:13px;font-weight:600;color:var(--ink2);
-    }
+    .ccard:hover{background:var(--sf);border-color:var(--line);box-shadow:var(--sh-card);transform:translateY(-2px)}
+    .c-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+    .c-ico{color:var(--ink);display:inline-flex}
+    .c-tpl{font-family:var(--mono);font-size:var(--t-sm);color:var(--ink3)}
+    .ccard h2{font-size:var(--t-h3);font-weight:650;letter-spacing:-.02em;color:var(--ink)}
+    .c-desc{font-size:var(--t-body);line-height:1.65;color:var(--ink2)}
+    .c-meta{font-size:var(--t-sm);color:var(--ink3)}
     .c-prompt{
-      padding:12px 14px;border-radius:13px;background:var(--bg);border:1px dashed var(--bd2);
-      font-size:13.5px;line-height:1.6;color:var(--ink2);
+      padding:14px 16px;border-radius:14px;background:rgba(255,255,255,.78);
+      font-size:var(--t-sm);line-height:1.6;color:var(--ink2);
     }
-    .c-prompt strong{display:block;margin-bottom:4px;font-size:13px;color:var(--mut)}
-    .c-foot{margin-top:auto;padding-top:4px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
-    .c-jump{
-      border:none;background:transparent;padding:6px 4px;font-size:13.5px;font-weight:650;color:var(--cb);
+    .c-prompt strong{display:block;margin-bottom:4px;font-weight:600;color:var(--ink)}
+    .c-foot{
+      margin-top:auto;padding-top:6px;display:flex;align-items:center;
+      justify-content:space-between;flex-wrap:wrap;gap:10px 16px;
     }
-    .c-jump:hover{text-decoration:underline;text-underline-offset:3px}
 
     /* TAB 3: AI Guide */
-    .steps-g{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;margin-bottom:28px}
-    .step{
-      position:relative;padding:22px 22px 20px;border-radius:20px;
-      background:var(--sf);border:1px solid var(--bd);box-shadow:var(--sh1);
+    .steps-g{
+      display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:36px;
+      padding:12px 0 56px;
     }
-    .step:not(:last-child)::after{
-      content:"→";position:absolute;top:50%;right:-15px;transform:translateY(-50%);
-      font-size:16px;font-weight:700;color:var(--bd2);pointer-events:none;
-    }
-    .snum{padding:3px 10px;font:700 13px/1.3 var(--mono);margin-bottom:12px}
-    .step h3{margin:0 0 7px;font-size:17px;font-weight:800;letter-spacing:-.015em}
-    .step p{margin:0;font-size:14.5px;line-height:1.66;color:var(--ink2)}
+    .step{padding-top:20px;border-top:1px solid var(--line2)}
+    .s-lbl{font-size:var(--t-sm);font-weight:600;color:var(--ink3);margin-bottom:10px}
+    .step h3{font-size:var(--t-h3);font-weight:650;letter-spacing:-.02em;margin-bottom:8px;color:var(--ink)}
+    .step p{font-size:var(--t-body);line-height:1.65;color:var(--ink2)}
 
     .qs{
-      background:linear-gradient(135deg,#FFFFFF 0%,#FFFFFF 64%,#F2F6FF 100%);
-      border:1.5px solid var(--bd);border-radius:24px;padding:28px 30px;box-shadow:var(--sh2);
-      margin-bottom:32px;
+      background:var(--bg-alt);border-radius:28px;padding:36px;margin-bottom:72px;
     }
-    .qs-h{display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:14px 18px;margin-bottom:18px}
-    .qs-h h2{margin:0 0 6px;font-size:20px;font-weight:800;letter-spacing:-.02em}
-    .qs-h p{margin:0;font-size:14.5px;color:var(--ink2)}
-    .seg{
-      display:inline-flex;flex-wrap:wrap;padding:4px;background:var(--sf2);
-      border:1px solid var(--bd);border-radius:14px;gap:4px;
-    }
-    .seg button{
-      border:none;background:transparent;padding:7px 13px;border-radius:10px;
-      font-size:13.5px;font-weight:650;color:var(--ink2);white-space:nowrap;
-    }
-    .seg button:hover{color:var(--ink)}
-    .seg button[aria-selected="true"]{background:var(--sf);color:var(--ink);box-shadow:0 1px 4px rgba(23,22,21,.08)}
-
-    .tool-tip{margin:0 0 12px;font-size:14px;font-weight:600;color:var(--cb)}
-    .qs-stack{display:flex;flex-direction:column;gap:12px}
+    .qs-h{text-align:center;max-width:36rem;margin:0 auto 24px}
+    .qs-h h2{font-size:clamp(1.5rem,2.6vw,2rem);font-weight:700;letter-spacing:-.025em;color:var(--ink)}
+    .qs-h p{margin-top:8px;font-size:var(--t-body);color:var(--ink2)}
+    .qs-seg-wrap{display:flex;justify-content:center;margin-bottom:20px}
+    .tool-tip{text-align:center;margin:0 auto 20px;max-width:42rem;font-size:var(--t-sm);color:var(--ink2)}
+    .qs-stack{display:flex;flex-direction:column;gap:14px;max-width:860px;margin:0 auto}
     .qs-box{
-      display:flex;align-items:center;justify-content:space-between;gap:14px;
-      padding:14px 16px;border-radius:14px;background:var(--bg);border:1px solid var(--bd);
+      display:flex;align-items:center;justify-content:space-between;gap:20px;
+      padding:22px 24px;border-radius:18px;background:var(--sf);border:1px solid var(--line);
     }
     .qs-col{flex:1;min-width:0}
-    .qs-lbl{font-size:13px;font-weight:700;color:var(--mut);margin-bottom:4px}
-    .qs-txt{margin:0;font-size:14px;line-height:1.65;color:var(--ink);overflow-wrap:anywhere;word-break:break-word}
-    .qs-txt.mono{font-family:var(--mono);font-size:13.5px}
-    .copy-btn{
-      flex-shrink:0;height:38px;padding:0 16px;border:1px solid var(--bd2);
-      background:var(--sf);color:var(--ink);font-size:13.5px;font-weight:700;
+    .qs-lbl{font-size:var(--t-sm);font-weight:600;color:var(--ink3);margin-bottom:6px}
+    .qs-txt{font-size:var(--t-body);line-height:1.65;color:var(--ink);overflow-wrap:anywhere;word-break:break-word}
+    .qs-txt.mono{font-family:var(--mono);font-size:var(--t-sm)}
+    .qs-ft{
+      max-width:860px;margin:20px auto 0;display:flex;align-items:center;
+      justify-content:space-between;flex-wrap:wrap;gap:10px 16px;font-size:var(--t-sm);color:var(--ink3);
     }
-    .qs-ft{margin-top:16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 16px}
-    .qs-more{font-size:13.5px;font-weight:650;color:var(--cb);white-space:nowrap}
-    .qs-more:hover{text-decoration:underline;text-underline-offset:3px}
 
-    /* 5 Templates Grid */
-    .tpl-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;padding-bottom:24px}
+    .tpl-head{text-align:center;max-width:36rem;margin:0 auto 36px}
+    .tpl-head h2{font-size:clamp(1.5rem,2.6vw,2rem);font-weight:700;letter-spacing:-.025em;color:var(--ink)}
+    .tpl-head p{margin-top:10px;font-size:var(--t-body);color:var(--ink2)}
+    .tpl-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;padding-bottom:84px}
     .tcard{
-      background:var(--sf);border:1px solid var(--bd);border-radius:20px;padding:22px;
-      display:flex;flex-direction:column;gap:12px;box-shadow:var(--sh1);
+      background:var(--bg-alt);border:1px solid transparent;border-radius:24px;
+      padding:28px;display:flex;flex-direction:column;gap:12px;
     }
-    .tcard:hover{border-color:var(--bd2);box-shadow:var(--sh3)}
-    .tcard.flash{border-color:var(--cb);box-shadow:0 0 0 4px rgba(35,71,229,.14)}
+    .tcard:hover{background:var(--sf);border-color:var(--line);box-shadow:var(--sh-card)}
+    .tcard.flash{background:var(--sf);border-color:var(--cb);box-shadow:0 0 0 4px rgba(35,71,229,.12)}
     .tcard.full{grid-column:span 2}
-    .t-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
-    .t-id{
-      padding:4px 11px;border-radius:9px;background:var(--ink);color:#FFF;
-      font:700 13.5px var(--mono);
-    }
-    .tcard h3{margin:0;font-size:17.5px;font-weight:800;letter-spacing:-.015em}
-    .tcard p{margin:0;font-size:14.5px;line-height:1.66;color:var(--ink2)}
+    .t-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+    .t-id{font-family:var(--mono);font-size:var(--t-sm);font-weight:600;color:var(--cb)}
+    .t-kind{font-size:var(--t-sm);color:var(--ink3)}
+    .tcard h3{font-size:var(--t-h3);font-weight:650;letter-spacing:-.02em;color:var(--ink)}
+    .tcard p{font-size:var(--t-body);line-height:1.65;color:var(--ink2)}
     .t-cmd{
-      padding:10px 12px;border-radius:11px;background:var(--bg);border:1px solid var(--bd);
-      font:13px/1.55 var(--mono);color:var(--ink);overflow-wrap:anywhere;word-break:break-word;
+      padding:12px 14px;border-radius:12px;background:var(--sf);border:1px solid var(--line);
+      font-family:var(--mono);font-size:var(--t-sm);line-height:1.55;color:var(--ink);
+      overflow-wrap:anywhere;word-break:break-word;
     }
-    .t-acts{margin-top:auto;display:flex;flex-wrap:wrap;gap:8px;padding-top:2px}
-    .chip-btn{
-      height:34px;padding:0 13px;border:1px solid var(--bd2);background:var(--sf);
-      color:var(--ink);font-size:13px;font-weight:650;
-    }
+    .t-acts{margin-top:auto;padding-top:4px;display:flex;flex-wrap:wrap;gap:10px}
 
     /* Footer */
-    footer{margin-top:40px;border-top:1px solid var(--bd);background:rgba(250,248,245,.82)}
+    footer{border-top:1px solid var(--line);background:var(--bg)}
     .ft-in{
-      max-width:var(--mw);margin:0 auto;padding:24px;
+      max-width:var(--mw);margin:0 auto;padding:24px 24px 56px;
       display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px 24px;
-      font-size:13.5px;color:var(--mut);
+      font-size:var(--t-sm);color:var(--ink3);
     }
-    .ft-b{display:inline-flex;align-items:center;gap:9px;color:var(--ink2);font-weight:700}
-    .ft-b img{width:22px;height:22px;border-radius:6px;object-fit:contain}
-    .ft-n{font-weight:500;color:var(--mut)}
-    .ft-l{display:flex;flex-wrap:wrap;gap:8px 20px}
-    .ft-l a{color:var(--ink2);font-weight:550}
-    .ft-l a:hover{color:var(--cb)}
+    .ft-b{display:inline-flex;align-items:center;gap:8px;color:var(--ink2);font-weight:550}
+    .ft-b img{width:20px;height:20px;border-radius:5px;object-fit:contain}
+    .ft-l{display:flex;flex-wrap:wrap;gap:8px 22px}
+    .ft-l a:hover{color:var(--ink)}
 
+    /* Progressive scroll-driven reveal (only when supported & motion allowed) */
     @media(prefers-reduced-motion:no-preference){
-      .float-pill{animation:bob 5.2s ease-in-out infinite}
-      @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+      @supports ((animation-timeline:view()) and (animation-range:entry)){
+        @keyframes softReveal{
+          from{opacity:.65;transform:translateY(14px)}
+          to{opacity:1;transform:translateY(0)}
+        }
+        .reveal{
+          animation:softReveal linear both;
+          animation-timeline:view();
+          animation-range:entry 0% entry 24%;
+        }
+      }
     }
     @media(prefers-reduced-motion:reduce){
       html{scroll-behavior:auto}
       *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
     }
+
     @media(max-width:960px){
-      .hero{padding:36px 0 32px}
-      .hero-g{grid-template-columns:1fr;gap:34px}
-      .hero-copy{max-width:640px}
-      .cmp-g,.case-grid,.tpl-grid,.steps-g{grid-template-columns:1fr}
-      .tcard.full{grid-column:span 1}
-      .bento{grid-template-columns:1fr}
-      .bcard,.bcard.wide{grid-column:span 1}
-      .step:not(:last-child)::after{display:none}
+      .cmp-grid{gap:36px 40px}
+      .bento,.case-grid,.tpl-grid,.steps-g{grid-template-columns:1fr}
+      .btile,.btile.wide,.tcard.full{grid-column:span 1}
+      .sec-band{padding:72px 0}
+      .closing{padding:72px 0}
     }
-    @media(max-width:760px){
+    @media(max-width:720px){
       .bar-in{
         display:grid;grid-template-columns:1fr auto;grid-template-areas:"brand act" "tabs tabs";
-        padding:10px 16px 11px;gap:10px 12px;
+        padding:10px 18px 0;gap:8px 12px;
       }
       .brand{grid-area:brand}
-      .nav-r{grid-area:act;gap:6px}
-      .main-tabs{grid-area:tabs;justify-self:stretch;display:grid;grid-template-columns:repeat(3,1fr);width:100%}
-      .main-tab{padding:7px 8px;text-align:center}
+      .nav-r{grid-area:act;gap:12px}
+      .main-tabs{
+        grid-area:tabs;justify-self:stretch;display:grid;grid-template-columns:repeat(3,1fr);gap:0;
+        border-top:1px solid var(--line);margin-inline:-18px;padding-inline:18px;
+      }
+      .main-tab{padding:11px 4px;text-align:center}
       .b-en{display:none}
-      .nav-lnk{padding:6px 9px}
-      .nav-cta{height:34px;padding:0 13px;font-size:13px}
     }
     @media(max-width:560px){
-      .wrap{padding:0 16px}
-      .hero{padding:24px 0 24px}
-      .page-head{padding:26px 0 18px}
-      .eyebrow{margin-bottom:14px}
-      h1{font-size:1.95rem;line-height:1.22}
-      .page-head h1{font-size:1.75rem}
-      .hero-sub{margin-top:12px;font-size:15px}
-      .ctas{margin-top:20px}
-      .ctas .btn{flex:1 1 140px;padding:0 16px;font-size:14.5px}
-      .notes{margin-top:18px;gap:6px 14px}
-      .float-pill,.dots,.ft-n{display:none}
-      .mbody{padding:14px 14px 16px;min-height:262px}
-      .mtabs{padding:10px 12px 0;gap:4px;overflow-x:auto;scrollbar-width:none}
-      .mtabs::-webkit-scrollbar{display:none}
-      .mtab{flex-shrink:0;padding:5px 10px}
-      .mk-ft{font-size:13px;padding:10px 14px}
-      .mk-ft span{white-space:nowrap}
-      .mk-sub-hide{display:none}
-      .sec{padding:24px 0}
-      .cmp-card,.bcard,.ccard,.tcard,.step{padding:20px 18px;border-radius:18px}
-      .cta-strip,.qs{padding:22px 18px;border-radius:20px}
-      .qs-box{flex-direction:column;align-items:stretch;gap:12px;padding:14px}
-      .copy-btn{width:100%}
-      .cta-acts{width:100%}
-      .cta-acts .btn{flex:1 1 140px}
-      .seg{width:100%}
-      .seg button{flex:1 1 auto;text-align:center;padding:7px 10px}
-      footer{margin-top:28px}
-      .ft-in{padding:20px 16px;flex-direction:column;align-items:flex-start;gap:12px}
-    }
-    @media(max-width:390px){
-      .b-cn{font-size:15.5px}
-      .brand img{width:26px;height:26px;border-radius:8px}
-      .nav-lnk{padding:5px 8px;font-size:13px}
-      .nav-cta{padding:0 11px}
+      .wrap{padding-inline:18px}
+      .hero{padding:40px 0 56px}
+      .hero h1{font-size:2.2rem;line-height:1.14}
+      .hero-sub{font-size:var(--t-body);margin-top:14px}
+      .hero-cta{margin-top:22px;width:100%}
+      .stage-wrap{margin-top:32px}
+      .stage-switcher{margin-bottom:14px}
+      .seg{max-width:100%;overflow-x:auto;scrollbar-width:none;flex-wrap:nowrap}
+      .seg::-webkit-scrollbar{display:none}
+      .seg-btn{padding:0 12px;flex-shrink:0}
+      .stage-bar{padding:12px 16px}
+      .stage-body{padding:20px 18px;min-height:244px}
+      .stage-foot{padding:11px 16px}
+      .sc-ft{flex-wrap:wrap}
+      .sec-band{padding:56px 0}
+      .sec-head{margin-bottom:32px}
+      .cmp-grid{grid-template-columns:1fr;gap:32px}
+      .btile,.ccard,.tcard{padding:24px 20px;border-radius:22px}
+      .qs{padding:24px 18px;border-radius:22px}
+      .qs-box{flex-direction:column;align-items:stretch;gap:14px;padding:16px}
+      .qs-box .btn-soft{width:100%}
+      .page-head{padding:40px 0 24px}
+      .closing{padding:56px 0}
+      .ft-in{padding:22px 18px 68px;flex-direction:column;align-items:flex-start}
     }
   </style>
 </head>
 <body id="top">
-  <header class="topbar tr" id="topbar">
+  <header class="topbar" id="topbar">
     <div class="bar-in">
       <button type="button" class="brand" id="brand-home" aria-label="返回兔贝 ToolBay 首页">
-        <img class="tr" src="/_sdk/logo.png" alt="兔贝 ToolBay" width="30" height="30" fetchpriority="high">
+        <img src="/_sdk/logo.png" alt="兔贝 ToolBay" width="22" height="22" fetchpriority="high">
         <span><span class="b-cn">兔贝</span><span class="b-en">ToolBay</span></span>
       </button>
 
       <nav class="main-tabs" role="tablist" aria-label="官网导航">
-        <button type="button" class="main-tab tr" role="tab" id="tab-home" data-view="home" aria-selected="true" aria-controls="view-home">首页</button>
-        <button type="button" class="main-tab tr" role="tab" id="tab-cases" data-view="cases" aria-selected="false" aria-controls="view-cases">创意示例</button>
-        <button type="button" class="main-tab tr" role="tab" id="tab-guide" data-view="guide" aria-selected="false" aria-controls="view-guide">AI 指南</button>
+        <button type="button" class="main-tab tr-btn" role="tab" id="tab-home" data-view="home" aria-selected="true" aria-controls="view-home">首页</button>
+        <button type="button" class="main-tab tr-btn" role="tab" id="tab-cases" data-view="cases" aria-selected="false" aria-controls="view-cases">创意示例</button>
+        <button type="button" class="main-tab tr-btn" role="tab" id="tab-guide" data-view="guide" aria-selected="false" aria-controls="view-guide">AI 指南</button>
       </nav>
 
       <div class="nav-r">
-        <a class="nav-lnk tr" id="nav-gallery" href="/">广场</a>
-        <a class="nav-cta pill tr" id="nav-publish" href="/console">进入工作台</a>
+        <a class="nav-lnk tr-btn" id="nav-gallery" href="/">广场</a>
+        <a class="nav-cta tr-btn" id="nav-publish" href="/console">进入工作台</a>
       </div>
     </div>
   </header>
@@ -538,100 +540,95 @@
   <main>
     <!-- TAB 1: 首页 -->
     <div class="view" id="view-home" role="tabpanel" aria-labelledby="tab-home">
-      <section class="hero" aria-labelledby="hero-h">
-        <div class="wrap hero-g">
-          <div class="hero-copy">
-            <div class="eyebrow pill"><span class="dot-live" aria-hidden="true"></span><span>兔贝 ToolBay · AI 时代微应用工坊</span></div>
-            <h1 id="hero-h">让 AI 写完<br>就能<span class="hl">直接上线用</span></h1>
-            <p class="hero-sub">把网页或 AI 生成的代码变成专属链接，几秒上线给团队用。自带数据保存、访问权限、密钥保护与实时通知，也支持部署在自有内网。</p>
-            <div class="ctas">
-              <a class="btn btn-p pill tr" id="hero-publish" href="/console"><span>进入工作台发布</span><span class="arr tr" aria-hidden="true">→</span></a>
-              <a class="btn pill tr" id="hero-lab" href="/t/lab/">逛逛能力体验馆</a>
-            </div>
-            <div class="notes" aria-label="核心亮点">
-              <span><i class="icb" aria-hidden="true"></i>一条命令直达专属链接</span>
-              <span><i class="icr" aria-hidden="true"></i>数据、登录与通知开箱即用</span>
-              <span><i class="imt" aria-hidden="true"></i>开源可私有化部署</span>
-            </div>
+      <section class="band-light hero" aria-labelledby="hero-h">
+        <div class="wrap">
+          <h1 id="hero-h">让 AI 写的工具，<br>立刻能用。</h1>
+          <p class="hero-sub">拖入网页，或一句话让 AI 发布。<br>几秒生成可分享链接，数据、登录与通知自然就绪。</p>
+          <div class="hero-cta">
+            <a class="btn-primary tr-btn" id="hero-publish" href="/console">进入工作台</a>
+            <a class="lnk-quiet tr-btn" id="hero-lab" href="/t/lab/"><span>逛逛能力体验馆</span><span class="chev" aria-hidden="true">›</span></a>
           </div>
 
-          <div class="pv-wrap" aria-label="真实团队微应用效果预览">
-            <div class="pv-aura" aria-hidden="true"></div>
-            <div class="float-pill pill" aria-hidden="true"><span class="dot-live"></span><span>交互预览 · 点击切换体验</span></div>
-            <div class="pv-card tr">
-              <div class="win-bar">
-                <div class="dots" aria-hidden="true"><b></b><b></b><b></b></div>
-                <div class="url-bar">
-                  <span class="url-txt">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18"/></svg>
-                    <span id="mock-url">示意预览 · 团队拼好饭</span>
-                  </span>
-                  <a class="url-copy pill tr" id="mock-lab" href="/t/lab/" target="_blank" rel="noopener noreferrer">打开在线体验 ↗</a>
-                </div>
+          <div class="stage-wrap" aria-label="交互预览">
+            <div class="stage-switcher">
+              <div class="seg" role="tablist" aria-label="示例微应用切换">
+                <button type="button" class="seg-btn tr-btn" role="tab" id="mt-lunch" data-sc="lunch" aria-selected="true" aria-controls="sc-lunch">团队拼好饭</button>
+                <button type="button" class="seg-btn tr-btn" role="tab" id="mt-ai" data-sc="ai" aria-selected="false" aria-controls="sc-ai">流式 AI 助手</button>
+                <button type="button" class="seg-btn tr-btn" role="tab" id="mt-bot" data-sc="bot" aria-selected="false" aria-controls="sc-bot">群通知卡片</button>
+              </div>
+            </div>
+
+            <div class="stage-card">
+              <div class="stage-bar">
+                <span class="stage-title-bar">
+                  <span class="stage-dot" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18"/></svg></span>
+                  <span id="mock-url">示意预览 · 团队拼好饭</span>
+                </span>
+                <a class="stage-live tr-btn" id="mock-lab" href="/t/lab/" target="_blank" rel="noopener noreferrer">打开在线体验 ↗</a>
               </div>
 
-              <div class="mtabs" role="tablist" aria-label="示例微应用切换">
-                <button type="button" class="mtab tr" role="tab" id="mt-lunch" data-sc="lunch" aria-selected="true" aria-controls="sc-lunch">团队拼好饭</button>
-                <button type="button" class="mtab tr" role="tab" id="mt-ai" data-sc="ai" aria-selected="false" aria-controls="sc-ai">流式 AI 助手</button>
-                <button type="button" class="mtab tr" role="tab" id="mt-bot" data-sc="bot" aria-selected="false" aria-controls="sc-bot">飞书事件卡片</button>
-              </div>
-
-              <div class="mbody">
-                <!-- Scene 1: Team Lunch Order -->
+              <div class="stage-body">
+                <!-- Scene 1: Poll -->
                 <div class="scene" id="sc-lunch" role="tabpanel" aria-labelledby="mt-lunch">
-                  <div class="sc-h">
-                    <div><h2>今日团队拼好饭</h2><p>点一下试试，实时汇总份数与备注</p></div>
-                    <span class="tag pill t-cb">数据自动保存</span>
+                  <div class="sc-head">
+                    <h2>今日团队拼好饭</h2>
+                    <span>点一下试试，份数实时汇总</span>
                   </div>
                   <div class="poll-list">
-                    <button type="button" class="poll-opt on tr" data-pi="0"><span class="p-fill" style="width:50%"></span><span class="p-l"><span class="p-r" aria-hidden="true"></span>招牌酸汤肥牛饭</span><span class="p-c">5 份</span></button>
-                    <button type="button" class="poll-opt tc tr" data-pi="1"><span class="p-fill" style="width:30%"></span><span class="p-l"><span class="p-r" aria-hidden="true"></span>现切潮汕牛肉粿</span><span class="p-c">3 份</span></button>
-                    <button type="button" class="poll-opt tm tr" data-pi="2"><span class="p-fill" style="width:20%"></span><span class="p-l"><span class="p-r" aria-hidden="true"></span>低脂牛油果鸡肉碗</span><span class="p-c">2 份</span></button>
+                    <button type="button" class="poll-opt on tr-btn" data-pi="0"><span class="p-fill" style="width:50%"></span><span class="p-l"><span class="p-r" aria-hidden="true"></span>招牌酸汤肥牛饭</span><span class="p-c">5 份</span></button>
+                    <button type="button" class="poll-opt tc tr-btn" data-pi="1"><span class="p-fill" style="width:30%"></span><span class="p-l"><span class="p-r" aria-hidden="true"></span>现切潮汕牛肉粿</span><span class="p-c">3 份</span></button>
+                    <button type="button" class="poll-opt tm tr-btn" data-pi="2"><span class="p-fill" style="width:20%"></span><span class="p-l"><span class="p-r" aria-hidden="true"></span>低脂牛油果鸡肉碗</span><span class="p-c">2 份</span></button>
                   </div>
-                  <div class="sc-ft"><span id="poll-st">已选定 · 共 10 位同事参与</span><span>可设口令与导出表格</span></div>
+                  <div class="sc-ft">
+                    <span id="poll-st">已选定 · 共 10 人参与</span>
+                    <span>支持访问口令与导出表格</span>
+                  </div>
                 </div>
 
-                <!-- Scene 2: Streaming AI Copilot -->
+                <!-- Scene 2: Streaming AI -->
                 <div class="scene" id="sc-ai" role="tabpanel" aria-labelledby="mt-ai" hidden>
-                  <div class="sc-h">
-                    <div><h2>研发团队发版助手</h2><p>点下方问题，体验逐字流式回答</p></div>
-                    <span class="tag pill t-cb">密钥安全托管</span>
+                  <div class="sc-head">
+                    <h2>团队发版助手</h2>
+                    <span>点选问题，体验逐字回复</span>
                   </div>
                   <div class="ai-chips" id="ai-chips">
-                    <button type="button" class="ai-chip on tr" data-ai="0">总结发版要点</button>
-                    <button type="button" class="ai-chip tr" data-ai="1">生成周会清单</button>
-                    <button type="button" class="ai-chip tr" data-ai="2">润色更新公告</button>
+                    <button type="button" class="ai-chip on tr-btn" data-ai="0">总结发版要点</button>
+                    <button type="button" class="ai-chip tr-btn" data-ai="1">生成周会清单</button>
+                    <button type="button" class="ai-chip tr-btn" data-ai="2">润色更新公告</button>
                   </div>
                   <div class="ai-stream">
-                    <div class="ai-q"><span class="dot-live" aria-hidden="true"></span><span id="ai-q-txt">发版要点速览</span></div>
+                    <div class="ai-q" id="ai-q-txt">发版要点速览</div>
                     <p class="ai-ans"><span id="ai-ans-txt"></span><span class="ai-cur" id="ai-cur" aria-hidden="true"></span></p>
                   </div>
-                  <div class="sc-ft"><span>模型密钥留存服务端 · 浏览器零暴露</span><button type="button" class="mbtn cb pill tr" id="ai-replay">重新演示</button></div>
+                  <div class="sc-ft">
+                    <span>密钥安全留在服务端</span>
+                    <button type="button" class="btn-soft tr-btn" id="ai-replay">重新演示</button>
+                  </div>
                 </div>
 
-                <!-- Scene 3: Feishu Event Bot -->
+                <!-- Scene 3: Feishu Bot -->
                 <div class="scene" id="sc-bot" role="tabpanel" aria-labelledby="mt-bot" hidden>
-                  <div class="sc-h">
-                    <div><h2>飞书实时事件机器人</h2><p>接收回调、核验来源并回推群卡片</p></div>
-                    <span class="tag pill t-cr">无需自建后端</span>
+                  <div class="sc-head">
+                    <h2>飞书实时通知</h2>
+                    <span>无需自建后台服务</span>
                   </div>
                   <div class="bot-card" aria-live="polite">
                     <div class="bot-top">
                       <span class="bot-title" id="bot-title">新工单已入库并提醒负责人</span>
-                      <span class="tag pill t-mt" id="bot-stat">已送达研发群</span>
+                      <span class="bot-stat" id="bot-stat">已送达研发群</span>
                     </div>
-                    <p class="bot-meta" id="bot-desc">收到外部系统回调后自动核验来源，已同步记录至在线台账并向团队群发送交互卡片。</p>
-                    <div class="bot-kv" id="bot-kv">
-                      <span>来源：客户反馈单</span>
-                      <span>动作：写入台账 + 群提醒</span>
-                    </div>
+                    <p class="bot-meta" id="bot-desc">收到外部消息后自动确认来源，写入在线台账并向团队群发送卡片提醒。</p>
+                    <div class="bot-kv" id="bot-kv">来源：客户反馈单 · 动作：写入台账并群提醒</div>
                   </div>
-                  <div class="sc-ft"><span id="bot-time">刚刚触发 · 自动记录审计日志</span><button type="button" class="mbtn cr pill tr" id="bot-next">模拟新事件</button></div>
+                  <div class="sc-ft">
+                    <span id="bot-time">刚刚触发 · 自动记录日志</span>
+                    <button type="button" class="btn-soft tr-btn" id="bot-next">模拟新事件</button>
+                  </div>
                 </div>
               </div>
 
-              <div class="mk-ft">
-                <span><img src="/_sdk/logo.png" alt="" width="18" height="18" aria-hidden="true">兔贝 ToolBay<span class="mk-sub-hide"> 托管运行</span></span>
+              <div class="stage-foot">
+                <span class="stage-brand"><img src="/_sdk/logo.png" alt="" width="16" height="16" aria-hidden="true">由兔贝托管运行</span>
                 <span id="mock-tag">手机电脑自适应</span>
               </div>
             </div>
@@ -639,102 +636,106 @@
         </div>
       </section>
 
-      <!-- Before vs After -->
-      <section class="sec" aria-labelledby="cmp-h">
-        <div class="wrap">
-          <div class="sec-h">
-            <h2 id="cmp-h">别让 1 分钟写出的好点子，卡在 2 天部署上</h2>
-            <p>AI 已经让写工具变得轻松，上线、协作与收尾同样应该顺手。</p>
+      <!-- Section 2: Open Before vs After -->
+      <section class="band-alt sec-band" aria-labelledby="cmp-h">
+        <div class="wrap reveal">
+          <div class="sec-head">
+            <h2 id="cmp-h">想法只需一分钟，上线也不该更久。</h2>
+            <p>省去繁琐部署，只专注把点子交到需要的人手里。</p>
           </div>
-          <div class="cmp-g">
-            <article class="cmp-card cmp-before">
-              <div class="cmp-hd">
-                <h3>以前：写完代码只是开始</h3>
-                <span class="tag pill t-st">传统上线流程</span>
-              </div>
+          <div class="cmp-grid">
+            <div class="cmp-col">
+              <h3>过去</h3>
               <ul class="cmp-list">
-                <li><span class="mk-x" aria-hidden="true">×</span><span>配服务器、域名与证书，做一个小工具也要折腾半天环境</span></li>
-                <li><span class="mk-x" aria-hidden="true">×</span><span>想保存团队数据或加上登录权限，不得不重写整套后端与数据库</span></li>
-                <li><span class="mk-x" aria-hidden="true">×</span><span>接入大模型或群通知时密钥不敢放前端，只能再搭中转服务</span></li>
-                <li><span class="mk-x" aria-hidden="true">×</span><span>同事用起来后难更新回滚，项目结束时也不好体面下线备份</span></li>
+                <li>配置服务器、域名与证书，做一个小工具也要折腾半天</li>
+                <li>想保存数据或加上登录，不得不补齐整套后台与数据库</li>
+                <li>接入大模型或群通知时不敢暴露密钥，还得另搭中转</li>
+                <li>大家用起来后难更新回退，活动结束也不好清理备份</li>
               </ul>
-            </article>
-
-            <article class="cmp-card cmp-after">
-              <div class="cmp-hd">
-                <h3>现在：写好就能直接用</h3>
-                <span class="tag pill t-cb">使用兔贝 ToolBay</span>
-              </div>
+            </div>
+            <div class="cmp-col now">
+              <h3>现在</h3>
               <ul class="cmp-list">
-                <li><span class="mk-v" aria-hidden="true">✓</span><span>拖入网页或一条命令上线，几秒拿到专属链接并支持安装到桌面</span></li>
-                <li><span class="mk-v" aria-hidden="true">✓</span><span>云端表格、配置存储、团队登录与文件托管开箱即用，零后端代码</span></li>
-                <li><span class="mk-v" aria-hidden="true">✓</span><span>模型密钥、外部凭据与回调核验由平台安全代管，安心用流式 AI</span></li>
-                <li><span class="mk-v" aria-hidden="true">✓</span><span>每次发布保留可回退版本，并内置冷静期提示、备份导出与归档退场</span></li>
+                <li>拖入文件或一句话上线，几秒拿到专属链接并支持安装到桌面</li>
+                <li>表格、参数存储、访客登录与文件保存开箱即用</li>
+                <li>大模型密钥与通知凭据由平台安全代管，安心用流式助手</li>
+                <li>每次发布自动保留旧版，随时回退、导出数据或只读归档</li>
               </ul>
-            </article>
+            </div>
           </div>
         </div>
       </section>
 
-      <!-- 5 Core Capabilities -->
-      <section class="sec" aria-labelledby="cap-h">
-        <div class="wrap">
-          <div class="sec-h">
-            <h2 id="cap-h">从个人灵感，到团队天天用的工具</h2>
-            <p>围绕真实微应用场景打磨，只留下你上线和协作真正需要的能力。</p>
+      <!-- Section 3: Sculpted Bento Grid -->
+      <section class="band-light sec-band" aria-labelledby="cap-h">
+        <div class="wrap reveal">
+          <div class="sec-head">
+            <h2 id="cap-h">轻巧外表下，所需皆已就位。</h2>
+            <p>从个人随手工具到团队日常应用，不堆砌多余设置。</p>
           </div>
           <div class="bento">
-            <article class="bcard wide tr">
-              <div class="vico t-cb" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg></div>
-              <h3>零门槛上线与一键回滚</h3>
-              <p>拖入单页网页、前端打包产物，或让 AI 助手一条命令直接发布。每次更新自动保留历史版本，随时预览旧版并一键回退，不影响线上已有数据。</p>
-              <div class="vmeta">几秒获得专属地址 · 手机电脑自适应</div>
+            <article class="btile wide tr-card">
+              <span class="btile-ico" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg></span>
+              <h3>拖入即上线，随时可回退</h3>
+              <p>拖入单页文件、打包目录，或让 AI 助手直接发布。每次更新自动保存历史版本，随时一键回退且不影响已有数据。</p>
+              <div class="vignette" aria-hidden="true">
+                <div class="ver-strip">
+                  <div class="ver-row">
+                    <span class="v-pill">v1</span>
+                    <span class="v-pill">v2</span>
+                    <span class="v-pill active">v3 · 当前线上</span>
+                    <span class="v-spacer"></span>
+                    <span class="v-act">一键回退</span>
+                  </div>
+                  <div class="ver-note"><strong>已保留历史版本 · 数据独立不变</strong><span>14:20</span></div>
+                </div>
+              </div>
             </article>
 
-            <article class="bcard wide tr">
-              <div class="vico t-cr" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="8" height="6" rx="2"/><rect x="15" y="14" width="6" height="6" rx="2"/></svg></div>
+            <article class="btile wide tr-card">
+              <span class="btile-ico" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="8" height="6" rx="2"/><rect x="15" y="14" width="6" height="6" rx="2"/></svg></span>
               <h3>数据、登录与文件开箱即用</h3>
-              <p>不用自己搭库写接口，页面自带云端表格、配置存储、访客登录与版本化文件托管；可按需限制读写权限，并随时一键导出完整数据备份。</p>
-              <div class="vmeta">支持访问口令 · 数据归你所有</div>
+              <p>不用自己搭库写接口，页面自带在线表格、参数配置、访客登录与文件存放；可设访问口令，随时导出完整备份。</p>
+              <div class="vignette" aria-hidden="true">
+                <div class="mini-sheet">
+                  <div class="ms-row head"><span>姓名</span><span>已选内容</span><span class="ms-link">导出表格</span></div>
+                  <div class="ms-row"><strong>林安</strong><span>酸汤肥牛饭</span><span>11:42</span></div>
+                  <div class="ms-row"><strong>周铭</strong><span>潮汕牛肉粿</span><span>11:45</span></div>
+                </div>
+              </div>
             </article>
 
-            <article class="bcard tr">
-              <div class="vico t-cb" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8"/><path d="M8 13h5"/></svg></div>
-              <h3>保护密钥的 AI 对话与实时回调</h3>
-              <p>模型密钥与外部凭据安全保存在服务端，轻松做出逐字流式回答的团队 AI 助手、自动核验来源的群机器人，以及定时同步与延迟审批。</p>
-              <div class="vmeta">密钥不进浏览器 · 事件自动留痕</div>
+            <article class="btile tr-card">
+              <span class="btile-ico" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
+              <h3>安全代管的 AI 与群通知</h3>
+              <p>密钥保存在服务端，轻松做出逐字回复的 AI 助手、自动推送卡片的群机器人与定时提醒。</p>
             </article>
 
-            <article class="bcard tr">
-              <div class="vico t-mt" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg></div>
-              <h3>团队协作与内网可控托管</h3>
-              <p>支持个人与团队空间分级协作、飞书及企业统一登录；整套平台开源轻盈，可完整部署在公司自有内网，内网接口访问按空间授权。</p>
-              <div class="vmeta">公网与企业内网均顺手</div>
+            <article class="btile tr-card">
+              <span class="btile-ico" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg></span>
+              <h3>团队空间与自有内网</h3>
+              <p>支持个人与团队协作、企业统一登录；整套平台开源轻盈，也可完整部署在自有内网。</p>
             </article>
 
-            <article class="bcard tr">
-              <div class="vico t-cr" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
-              <h3>零负担的优雅退场</h3>
-              <p>临时活动或试点工具结束时不再尴尬：支持只读归档、开启下线冷静期提示与一键导出备份，并由原作者自主决定是否开放复刻。</p>
-              <div class="vmeta">全生命周期清晰体面</div>
+            <article class="btile tr-card">
+              <span class="btile-ico" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
+              <h3>体面归档与随时带走</h3>
+              <p>活动结束时可切换只读归档、展示下线预告并一键打包带走，是否开放他人复制由你决定。</p>
             </article>
           </div>
         </div>
       </section>
 
-      <!-- Bottom Bridge Strip -->
-      <section class="sec" aria-labelledby="bridge-h">
-        <div class="wrap">
-          <div class="cta-strip">
-            <div>
-              <h2 id="bridge-h">想亲手试玩，还是直接让 AI 帮你做一个？</h2>
-              <p>在能力体验馆里实时体验在线表格读写与导出，或复制同款提示词交给常用 AI 助手几分钟上线。</p>
-            </div>
-            <div class="cta-acts">
-              <button type="button" class="btn btn-p pill tr" data-go-view="cases"><span>看 6 个创意示例</span><span class="arr tr" aria-hidden="true">→</span></button>
-              <button type="button" class="btn pill tr" data-go-view="guide">复制 AI 接入指南</button>
-              <a class="btn pill tr" id="bridge-gallery" href="/">去兔贝广场</a>
-            </div>
+      <!-- Section 4: Serene Closing -->
+      <section class="band-alt closing" aria-labelledby="bridge-h">
+        <div class="wrap reveal">
+          <img class="closing-logo" src="/_sdk/logo.png" alt="兔贝 ToolBay" width="46" height="46">
+          <h2 id="bridge-h">把下一个好点子，直接做成链接。</h2>
+          <p>先看看大家的创意示例，或复制一段话交给 AI 立刻开工。</p>
+          <div class="closing-cta">
+            <button type="button" class="btn-primary tr-btn" data-go-view="cases">看 6 个创意示例</button>
+            <button type="button" class="lnk-quiet tr-btn" data-go-view="guide"><span>复制 AI 接入指南</span><span class="chev" aria-hidden="true">›</span></button>
+            <a class="lnk-quiet tr-btn" id="bridge-gallery" href="/"><span>去兔贝广场</span><span class="chev" aria-hidden="true">›</span></a>
           </div>
         </div>
       </section>
@@ -742,192 +743,145 @@
 
     <!-- TAB 2: 创意示例 -->
     <div class="view" id="view-cases" role="tabpanel" aria-labelledby="tab-cases" hidden>
-      <section class="page-head" aria-labelledby="cases-h">
+      <section class="band-light page-head" aria-labelledby="cases-h">
         <div class="wrap">
-          <div class="eyebrow pill"><span class="dot-live" aria-hidden="true"></span><span>创意示例 · 6 类高频落地场景</span></div>
-          <h1 id="cases-h">看看团队都在用兔贝做什么</h1>
-          <p class="page-sub">从 1 分钟的离线小工具，到每天都在跑的 AI 助手、通知机器人与协作看板。挑一个贴近你需求的示例，一键复制同款提示词发给 AI 即可开始搭建。</p>
+          <h1 id="cases-h">看看大家用兔贝做什么</h1>
+          <p class="page-sub">从一分钟的本地小工具，到每天在跑的 AI 助手、通知机器人与协作看板。挑一个贴近需求的示例，复制提示词就能开始。</p>
 
-          <div class="filter-bar">
-            <div class="filters" role="group" aria-label="按场景筛选示例">
-              <button type="button" class="fbtn tr" data-cat="all" aria-pressed="true">全部 (6)</button>
-              <button type="button" class="fbtn tr" data-cat="ai" aria-pressed="false">AI 与智能体</button>
-              <button type="button" class="fbtn tr" data-cat="team" aria-pressed="false">团队协作</button>
-              <button type="button" class="fbtn tr" data-cat="auto" aria-pressed="false">自动通知与同步</button>
-              <button type="button" class="fbtn tr" data-cat="local" aria-pressed="false">离线效率</button>
+          <div class="filter-wrap">
+            <div class="seg" role="group" aria-label="按场景筛选示例">
+              <button type="button" class="seg-btn fbtn tr-btn" data-cat="all" aria-pressed="true">全部 (6)</button>
+              <button type="button" class="seg-btn fbtn tr-btn" data-cat="ai" aria-pressed="false">AI 助手</button>
+              <button type="button" class="seg-btn fbtn tr-btn" data-cat="team" aria-pressed="false">团队协作</button>
+              <button type="button" class="seg-btn fbtn tr-btn" data-cat="auto" aria-pressed="false">自动通知</button>
+              <button type="button" class="seg-btn fbtn tr-btn" data-cat="local" aria-pressed="false">离线工具</button>
             </div>
             <span class="fcount" id="case-count" aria-live="polite">当前展示 6 个示例</span>
           </div>
         </div>
       </section>
 
-      <section class="wrap" aria-label="微应用示例列表">
-        <div class="case-grid" id="case-grid">
-          <!-- Card 1: AI Streaming Assistant -->
-          <article class="ccard tr" data-cat="ai">
-            <div class="c-top">
-              <div class="c-top-l">
-                <span class="c-ico t-cb" aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.2 5.3L20 10l-4.5 3.6L16.8 19 12 16l-4.8 3 1.3-5.4L4 10l5.8-1.7L12 3z"/></svg></span>
-                <span class="tag pill t-cb">密钥安全托管</span>
+      <section class="band-light" aria-label="微应用示例列表">
+        <div class="wrap">
+          <div class="case-grid" id="case-grid">
+            <article class="ccard tr-card" data-cat="ai">
+              <div class="c-top">
+                <span class="c-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.2 5.3L20 10l-4.5 3.6L16.8 19 12 16l-4.8 3 1.3-5.4L4 10l5.8-1.7L12 3z"/></svg></span>
+                <span class="c-tpl">ai-chat</span>
               </div>
-              <span class="c-tpl">ai-chat</span>
-            </div>
-            <h2>AI 专题流式助手</h2>
-            <p class="c-desc">为团队沉淀专属问答、文案润色或需求评审小助手。模型密钥安全留在服务端绝不暴露给浏览器，页面原生支持流畅的逐字流式输出与登录控制。</p>
-            <div class="c-feats">
-              <span>✓ 逐字流式回复</span>
-              <span>✓ 服务端代管密钥</span>
-              <span>✓ 支持团队登录鉴权</span>
-            </div>
-            <div class="c-prompt">
-              <strong>同款 AI 提示词预览</strong>
-              请基于兔贝 ToolBay 的 ai-chat 模板，做一个「团队周报与对外公告润色助手」，支持切换风格、保留快捷指令并逐字流式输出回答，完成后发布成团队链接发给我。
-            </div>
-            <div class="c-foot">
-              <button type="button" class="btn btn-p btn-sm pill tr case-copy" data-prompt="请先阅读兔贝 ToolBay 接入指南，使用 ai-chat 模板帮我做一个「团队周报与对外公告润色 AI 助手」：内置常用润色风格与快捷指令，使用服务端受管模型连接保护密钥，页面支持逐字流式回答与团队登录访问，完成后发布到兔贝并把链接发给我。">复制同款 AI 提示词</button>
-              <button type="button" class="c-jump" data-jump-tpl="tpl-ai-chat">查看对应模板 →</button>
-            </div>
-          </article>
-
-          <!-- Card 2: Remote MCP Hub -->
-          <article class="ccard tr" data-cat="ai">
-            <div class="c-top">
-              <div class="c-top-l">
-                <span class="c-ico t-cb" aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="19" r="3"/><circle cx="19" cy="19" r="3"/><path d="M10.5 7.6L6.5 16.4"/><path d="M13.5 7.6l4 8.8"/><path d="M8 19h8"/></svg></span>
-                <span class="tag pill t-cb">统一智能体入口</span>
+              <h2>AI 专题流式助手</h2>
+              <p class="c-desc">为团队沉淀专属问答、文案润色或需求评审小助手。密钥留在服务端，页面支持流畅的逐字回复与登录控制。</p>
+              <div class="c-meta">逐字流式回复 · 密钥安全代管 · 团队登录</div>
+              <div class="c-prompt">
+                <strong>提示词预览</strong>
+                基于 ai-chat 模板做一个「团队周报与公告润色助手」，支持切换风格、保留快捷指令并逐字回复，完成后发布成团队链接。
               </div>
-              <span class="c-tpl">mcp-hub</span>
-            </div>
-            <h2>远程 MCP 聚合管控台</h2>
-            <p class="c-desc">把团队分散的业务接口与多个远程 MCP 工具收口到一个清晰面板里，统一托管访问凭据、启停开关与状态巡检，让 Claude Code、Cursor 等工具一站直连。</p>
-            <div class="c-feats">
-              <span>✓ 多工具聚合分发</span>
-              <span>✓ 凭据集中托管</span>
-              <span>✓ 一键生成接入配置</span>
-            </div>
-            <div class="c-prompt">
-              <strong>同款 AI 提示词预览</strong>
-              请基于兔贝 ToolBay 的 mcp-hub 模板，搭建「研发常用工具 MCP 聚合管控台」，集中查看上游连通状态、管理凭据并导出给 AI 编程工具使用。
-            </div>
-            <div class="c-foot">
-              <button type="button" class="btn btn-p btn-sm pill tr case-copy" data-prompt="请先阅读兔贝 ToolBay 接入指南，使用 mcp-hub 模板帮我搭建一个「团队远程 MCP 聚合管控台」：集中展示上游工具的启停与健康状态、通过受管连接保存访问凭据，并提供可直接复制到 Claude Code / Cursor / Codex 的接入配置，完成后发布到兔贝。">复制同款 AI 提示词</button>
-              <button type="button" class="c-jump" data-jump-tpl="tpl-mcp-hub">查看对应模板 →</button>
-            </div>
-          </article>
-
-          <!-- Card 3: Feishu / WeCom Realtime Notification Bot -->
-          <article class="ccard tr" data-cat="auto">
-            <div class="c-top">
-              <div class="c-top-l">
-                <span class="c-ico t-cr" aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></span>
-                <span class="tag pill t-cr">实时事件驱动</span>
+              <div class="c-foot">
+                <button type="button" class="btn-dark tr-btn case-copy" data-prompt="请先阅读兔贝 ToolBay 接入指南，使用 ai-chat 模板帮我做一个「团队周报与对外公告润色 AI 助手」：内置常用润色风格与快捷指令，使用服务端受管模型连接保护密钥，页面支持逐字流式回答与团队登录访问，完成后发布到兔贝并把链接发给我。">复制 AI 提示词</button>
+                <button type="button" class="lnk-quiet sm tr-btn" data-jump-tpl="tpl-ai-chat"><span>查看模板</span><span class="chev" aria-hidden="true">›</span></button>
               </div>
-              <span class="c-tpl">webhook-bot</span>
-            </div>
-            <h2>飞书 / 企微实时通知机器人</h2>
-            <p class="c-desc">无需单独维护后端服务器，直接接收飞书、企微或代码仓库的实时事件回调，自动核验请求来源、存入在线记录表，并第一时间把交互卡片推回团队群。</p>
-            <div class="c-feats">
-              <span>✓ 自动核验来源安全</span>
-              <span>✓ 事件自动留痕归档</span>
-              <span>✓ 群卡片实时回推</span>
-            </div>
-            <div class="c-prompt">
-              <strong>同款 AI 提示词预览</strong>
-              请基于兔贝 ToolBay 的 webhook-bot 模板，做一个「发版与工单实时通知机器人」，接收回调并核验来源后自动入库，同时推送飞书群通知卡片。
-            </div>
-            <div class="c-foot">
-              <button type="button" class="btn btn-p btn-sm pill tr case-copy" data-prompt="请先阅读兔贝 ToolBay 接入指南，使用 webhook-bot 模板帮我做一个「发版与工单实时通知机器人」：接收外部回调并自动核验请求来源、将关键事件存入在线记录表并即时向飞书或企微群发送提醒卡片，附带清晰的历史记录面板，发布到兔贝。">复制同款 AI 提示词</button>
-              <button type="button" class="c-jump" data-jump-tpl="tpl-webhook-bot">查看对应模板 →</button>
-            </div>
-          </article>
+            </article>
 
-          <!-- Card 4: Team Group Order & Approval Board -->
-          <article class="ccard tr" data-cat="team">
-            <div class="c-top">
-              <div class="c-top-l">
-                <span class="c-ico t-cr" aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span>
-                <span class="tag pill t-cr">数据开箱即用</span>
+            <article class="ccard tr-card" data-cat="ai">
+              <div class="c-top">
+                <span class="c-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="19" r="3"/><circle cx="19" cy="19" r="3"/><path d="M10.5 7.6L6.5 16.4"/><path d="M13.5 7.6l4 8.8"/><path d="M8 19h8"/></svg></span>
+                <span class="c-tpl">mcp-hub</span>
               </div>
-              <span class="c-tpl">spa-crud</span>
-            </div>
-            <h2>团队拼好饭 / 审批看板</h2>
-            <p class="c-desc">做团队拼单点餐、活动报名、内容投稿或轻量审批流。群里点开链接就能填写与实时查看汇总，支持设访问口令、限制仅允许提交，并一键导出表格。</p>
-            <div class="c-feats">
-              <span>✓ 云端表格实时同步</span>
-              <span>✓ 支持访问口令保护</span>
-              <span>✓ 一键导出 CSV 表格</span>
-            </div>
-            <div class="c-prompt">
-              <strong>同款 AI 提示词预览</strong>
-              请基于兔贝 ToolBay 的 spa-crud 模板，做一个「团队午餐拼单与审批看板」，支持一键勾选餐品、按品类汇总、设置群访问口令并一键导出名单。
-            </div>
-            <div class="c-foot">
-              <button type="button" class="btn btn-p btn-sm pill tr case-copy" data-prompt="请先阅读兔贝 ToolBay 接入指南，使用 spa-crud 模板帮我做一个「团队午餐拼单与轻量审批看板」：支持发布今日菜单、同事勾选餐品并填写备注、自动汇总各菜品份数、支持访问口令保护与一键导出 CSV 名单，完成后发布到兔贝并把链接发给我。">复制同款 AI 提示词</button>
-              <button type="button" class="c-jump" data-jump-tpl="tpl-spa-crud">查看对应模板 →</button>
-            </div>
-          </article>
-
-          <!-- Card 5: Scheduled External Sync Dashboard -->
-          <article class="ccard tr" data-cat="auto">
-            <div class="c-top">
-              <div class="c-top-l">
-                <span class="c-ico t-mt" aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg></span>
-                <span class="tag pill t-mt">定时同步与审批</span>
+              <h2>远程 MCP 聚合管控台</h2>
+              <p class="c-desc">把团队分散的业务接口与多个远程 MCP 工具收口到一个面板里，集中管理凭据、开关与状态，方便 AI 编程工具一站接入。</p>
+              <div class="c-meta">多工具聚合 · 凭据集中托管 · 一键生成配置</div>
+              <div class="c-prompt">
+                <strong>提示词预览</strong>
+                基于 mcp-hub 模板搭建「研发常用工具 MCP 聚合管控台」，集中查看连通状态、管理凭据并导出给 AI 编程工具使用。
               </div>
-              <span class="c-tpl">sync-dashboard</span>
-            </div>
-            <h2>外部数据定时同步看板</h2>
-            <p class="c-desc">按计划自动拉取外部系统状态并刷新可视化看板，出现异常立刻发群告警；还能串起跨小时延迟提醒与人工确认流程，等待期间几乎不占资源。</p>
-            <div class="c-feats">
-              <span>✓ 定时自动拉取刷新</span>
-              <span>✓ 异常即时发群告警</span>
-              <span>✓ 支持延迟与人工确认</span>
-            </div>
-            <div class="c-prompt">
-              <strong>同款 AI 提示词预览</strong>
-              请基于兔贝 ToolBay 的 sync-dashboard 模板，做一个「业务接口巡检定时同步看板」，定时拉取状态展示趋势、失败自动推群告警并支持人工确认归档。
-            </div>
-            <div class="c-foot">
-              <button type="button" class="btn btn-p btn-sm pill tr case-copy" data-prompt="请先阅读兔贝 ToolBay 接入指南，使用 sync-dashboard 模板帮我做一个「外部系统定时同步与巡检看板」：按计划自动拉取接口状态写入历史记录、看板展示最新健康度与明细、失败时立即发送飞书告警，并支持人工确认后归档记录，发布到兔贝。">复制同款 AI 提示词</button>
-              <button type="button" class="c-jump" data-jump-tpl="tpl-sync-dashboard">查看对应模板 →</button>
-            </div>
-          </article>
-
-          <!-- Card 6: Pure Local Offline Utility -->
-          <article class="ccard tr" data-cat="local">
-            <div class="c-top">
-              <div class="c-top-l">
-                <span class="c-ico t-mt" aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 18v3"/></svg></span>
-                <span class="tag pill t-mt">内网离线秒开</span>
+              <div class="c-foot">
+                <button type="button" class="btn-dark tr-btn case-copy" data-prompt="请先阅读兔贝 ToolBay 接入指南，使用 mcp-hub 模板帮我搭建一个「团队远程 MCP 聚合管控台」：集中展示上游工具的启停与健康状态、通过受管连接保存访问凭据，并提供可直接复制到 Claude Code / Cursor / Codex 的接入配置，完成后发布到兔贝。">复制 AI 提示词</button>
+                <button type="button" class="lnk-quiet sm tr-btn" data-jump-tpl="tpl-mcp-hub"><span>查看模板</span><span class="chev" aria-hidden="true">›</span></button>
               </div>
-              <span class="c-tpl">html / react</span>
-            </div>
-            <h2>纯本地离线效率工具</h2>
-            <p class="c-desc">把格式转换、图片裁剪、图表排版或业务计算器做成轻盈单页工具。零外部资源依赖、数据全程留在浏览器本地处理，在内网环境也能秒开并装到桌面。</p>
-            <div class="c-feats">
-              <span>✓ 数据不离本机浏览器</span>
-              <span>✓ 无外网也能流畅打开</span>
-              <span>✓ 一键安装到手机电脑</span>
-            </div>
-            <div class="c-prompt">
-              <strong>同款 AI 提示词预览</strong>
-              请使用兔贝 ToolBay 做一个纯本地离线运行的「JSON / YAML / 表格一键互转与美化工具」，不引用外部资源，界面自适应手机电脑并直接发布上线。
-            </div>
-            <div class="c-foot">
-              <button type="button" class="btn btn-p btn-sm pill tr case-copy" data-prompt="请先阅读兔贝 ToolBay 接入指南，帮我做一个纯本地离线运行的「JSON / YAML / 表格一键互转与美化工具」：所有数据处理均在浏览器本地完成、不依赖任何外部网络资源、手机电脑都顺手，并支持安装到桌面使用，完成后直接发布到兔贝并把链接发给我。">复制同款 AI 提示词</button>
-              <button type="button" class="c-jump" data-go-view="guide">查看接入步骤 →</button>
-            </div>
-          </article>
-        </div>
+            </article>
 
-        <div class="cta-strip" style="margin-top:8px">
-          <div>
-            <h2>想亲手体验真实的云端读写与导出？</h2>
-            <p>官方「兔贝能力全集」体验馆已经在线运行，直接进去点一点任务清单、换个主题色或导出一份备份。</p>
+            <article class="ccard tr-card" data-cat="auto">
+              <div class="c-top">
+                <span class="c-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></span>
+                <span class="c-tpl">webhook-bot</span>
+              </div>
+              <h2>飞书 / 企微实时通知机器人</h2>
+              <p class="c-desc">无需单独维护后台服务器，直接接收飞书、企微或代码仓库的消息，自动记录到在线台账并向团队群发送卡片提醒。</p>
+              <div class="c-meta">自动确认来源 · 记录留痕 · 群卡片推送</div>
+              <div class="c-prompt">
+                <strong>提示词预览</strong>
+                基于 webhook-bot 模板做一个「发版与工单实时通知机器人」，收到消息后自动记录并向飞书群发送提醒卡片。
+              </div>
+              <div class="c-foot">
+                <button type="button" class="btn-dark tr-btn case-copy" data-prompt="请先阅读兔贝 ToolBay 接入指南，使用 webhook-bot 模板帮我做一个「发版与工单实时通知机器人」：接收外部回调并自动核验请求来源、将关键事件存入在线记录表并即时向飞书或企微群发送提醒卡片，附带清晰的历史记录面板，发布到兔贝。">复制 AI 提示词</button>
+                <button type="button" class="lnk-quiet sm tr-btn" data-jump-tpl="tpl-webhook-bot"><span>查看模板</span><span class="chev" aria-hidden="true">›</span></button>
+              </div>
+            </article>
+
+            <article class="ccard tr-card" data-cat="team">
+              <div class="c-top">
+                <span class="c-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span>
+                <span class="c-tpl">spa-crud</span>
+              </div>
+              <h2>团队拼好饭 / 报名看板</h2>
+              <p class="c-desc">做团队拼单、活动报名、意见征集或轻量审批。群里点开链接就能填写与看汇总，支持访问口令与一键导出表格。</p>
+              <div class="c-meta">实时汇总 · 口令保护 · 导出表格</div>
+              <div class="c-prompt">
+                <strong>提示词预览</strong>
+                基于 spa-crud 模板做一个「团队午餐拼单与报名看板」，支持勾选餐品、按品类汇总、设置口令并导出名单。
+              </div>
+              <div class="c-foot">
+                <button type="button" class="btn-dark tr-btn case-copy" data-prompt="请先阅读兔贝 ToolBay 接入指南，使用 spa-crud 模板帮我做一个「团队午餐拼单与轻量审批看板」：支持发布今日菜单、同事勾选餐品并填写备注、自动汇总各菜品份数、支持访问口令保护与一键导出 CSV 名单，完成后发布到兔贝并把链接发给我。">复制 AI 提示词</button>
+                <button type="button" class="lnk-quiet sm tr-btn" data-jump-tpl="tpl-spa-crud"><span>查看模板</span><span class="chev" aria-hidden="true">›</span></button>
+              </div>
+            </article>
+
+            <article class="ccard tr-card" data-cat="auto">
+              <div class="c-top">
+                <span class="c-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg></span>
+                <span class="c-tpl">sync-dashboard</span>
+              </div>
+              <h2>外部数据定时同步看板</h2>
+              <p class="c-desc">按计划自动拉取外部系统状态并刷新看板，出现异常立刻发群提醒；支持延迟跟进与人工确认归档。</p>
+              <div class="c-meta">定时刷新 · 异常提醒 · 人工确认</div>
+              <div class="c-prompt">
+                <strong>提示词预览</strong>
+                基于 sync-dashboard 模板做一个「接口巡检定时同步看板」，定期拉取状态展示趋势，异常自动发群提醒。
+              </div>
+              <div class="c-foot">
+                <button type="button" class="btn-dark tr-btn case-copy" data-prompt="请先阅读兔贝 ToolBay 接入指南，使用 sync-dashboard 模板帮我做一个「外部系统定时同步与巡检看板」：按计划自动拉取接口状态写入历史记录、看板展示最新健康度与明细、失败时立即发送飞书告警，并支持人工确认后归档记录，发布到兔贝。">复制 AI 提示词</button>
+                <button type="button" class="lnk-quiet sm tr-btn" data-jump-tpl="tpl-sync-dashboard"><span>查看模板</span><span class="chev" aria-hidden="true">›</span></button>
+              </div>
+            </article>
+
+            <article class="ccard tr-card" data-cat="local">
+              <div class="c-top">
+                <span class="c-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 18v3"/></svg></span>
+                <span class="c-tpl">html / react</span>
+              </div>
+              <h2>纯本地离线效率工具</h2>
+              <p class="c-desc">把格式转换、图片裁剪或日常计算器做成轻盈单页工具。数据全程留在浏览器本地，无外网也能秒开并装到桌面。</p>
+              <div class="c-meta">本地处理 · 无外网可用 · 安装到桌面</div>
+              <div class="c-prompt">
+                <strong>提示词预览</strong>
+                做一个纯本地离线运行的「JSON / YAML / 表格互转工具」，不依赖外部资源，手机电脑都顺手并直接发布。
+              </div>
+              <div class="c-foot">
+                <button type="button" class="btn-dark tr-btn case-copy" data-prompt="请先阅读兔贝 ToolBay 接入指南，帮我做一个纯本地离线运行的「JSON / YAML / 表格一键互转与美化工具」：所有数据处理均在浏览器本地完成、不依赖任何外部网络资源、手机电脑都顺手，并支持安装到桌面使用，完成后直接发布到兔贝并把链接发给我。">复制 AI 提示词</button>
+                <button type="button" class="lnk-quiet sm tr-btn" data-go-view="guide"><span>接入步骤</span><span class="chev" aria-hidden="true">›</span></button>
+              </div>
+            </article>
           </div>
-          <div class="cta-acts">
-            <a class="btn btn-p pill tr" id="cases-lab" href="/t/lab/"><span>打开能力体验馆</span><span class="arr tr" aria-hidden="true">→</span></a>
-            <button type="button" class="btn pill tr" data-go-view="guide">前往 AI 指南</button>
+        </div>
+      </section>
+
+      <section class="band-alt closing" aria-labelledby="cases-close-h">
+        <div class="wrap">
+          <h2 id="cases-close-h">想亲手体验真实的读写与导出？</h2>
+          <p>官方「兔贝能力全集」已经在线运行，进去点一点清单、换个配色或导出一份备份。</p>
+          <div class="closing-cta">
+            <a class="btn-primary tr-btn" id="cases-lab" href="/t/lab/">打开能力体验馆</a>
+            <button type="button" class="lnk-quiet tr-btn" data-go-view="guide"><span>前往 AI 指南</span><span class="chev" aria-hidden="true">›</span></button>
           </div>
         </div>
       </section>
@@ -935,151 +889,152 @@
 
     <!-- TAB 3: AI 指南 -->
     <div class="view" id="view-guide" role="tabpanel" aria-labelledby="tab-guide" hidden>
-      <section class="page-head" aria-labelledby="guide-h">
+      <section class="band-light page-head" aria-labelledby="guide-h">
         <div class="wrap">
-          <div class="eyebrow pill"><span class="dot-live" aria-hidden="true"></span><span>AI 编程助手无缝协作</span></div>
-          <h1 id="guide-h">三步让 AI 写完就直接帮你上线</h1>
-          <p class="page-sub">不管你用 Claude Code、Cursor、Codex 还是 Antigravity，只需给它装好兔贝技能或发一句引导词，就能从对话一路走到可分享的在线链接。</p>
+          <h1 id="guide-h">告诉 AI，<br>剩下的交给兔贝。</h1>
+          <p class="page-sub">无论用豆包和网页版 AI，还是 Claude Code、Cursor、Codex、Antigravity，只需发一句话，就能把想法变成可分享的链接。</p>
         </div>
       </section>
 
-      <section class="wrap" aria-label="三步流程与一键配置">
-        <div class="steps-g">
-          <article class="step">
-            <span class="snum pill t-cb">01</span>
-            <h3>教 AI 认识兔贝</h3>
-            <p>复制下方引导提示词发给 AI，或在终端运行一条安装命令，让常用 AI 编程工具自动读懂兔贝的发布规范。</p>
-          </article>
-          <article class="step">
-            <span class="snum pill t-cr">02</span>
-            <h3>描述想法或选模板</h3>
-            <p>像平时聊天一样说出想解决的问题，或直接挑一套下方官方起步模板，AI 会按需自动配好页面、数据与通知。</p>
-          </article>
-          <article class="step">
-            <span class="snum pill t-mt">03</span>
-            <h3>一键发布拿到链接</h3>
-            <p>AI 自动完成打包上线并把专属网址交给你；后续要改界面或加功能，继续对话迭代即可，随时支持回退旧版。</p>
-          </article>
-        </div>
-
-        <!-- Ready-to-copy AI Tool Prompts & CLI -->
-        <div class="qs" aria-labelledby="qs-h">
-          <div class="qs-h">
-            <div>
-              <h2 id="qs-h">复制专属提示词或安装命令</h2>
-              <p>选择你正在使用的 AI 工具，复制下面内容即可开跑。</p>
-            </div>
-            <div class="seg" role="tablist" aria-label="AI 工具切换">
-              <button type="button" class="tr" role="tab" id="ai-tab-claude" data-tool="claude" aria-selected="true">Claude Code</button>
-              <button type="button" class="tr" role="tab" id="ai-tab-cursor" data-tool="cursor" aria-selected="false">Cursor</button>
-              <button type="button" class="tr" role="tab" id="ai-tab-codex" data-tool="codex" aria-selected="false">Codex</button>
-              <button type="button" class="tr" role="tab" id="ai-tab-antigravity" data-tool="antigravity" aria-selected="false">Antigravity</button>
-              <button type="button" class="tr" role="tab" id="ai-tab-cli" data-tool="cli" aria-selected="false">命令行安装</button>
-            </div>
+      <section class="band-light" aria-label="三步流程与工具指南">
+        <div class="wrap">
+          <div class="steps-g">
+            <article class="step">
+              <div class="s-lbl">第一步</div>
+              <h3>复制一句引导话</h3>
+              <p>在下面挑你正在用的 AI 工具，把提示词复制发送给它，无需提前了解复杂规则。</p>
+            </article>
+            <article class="step">
+              <div class="s-lbl">第二步</div>
+              <h3>像聊天一样提需求</h3>
+              <p>说出想做的小工具，或挑一套官方起步模板，AI 会把界面、数据与通知一并理好。</p>
+            </article>
+            <article class="step">
+              <div class="s-lbl">第三步</div>
+              <h3>拿到链接就能分享</h3>
+              <p>网页版 AI 生成的文件直接拖进工作台，本地编程助手会自动发布并把网址交给你。</p>
+            </article>
           </div>
 
-          <p class="tool-tip" id="tool-tip"></p>
+          <div class="qs" aria-labelledby="qs-h">
+            <div class="qs-h">
+              <h2 id="qs-h">选择你的 AI 工具</h2>
+              <p>复制下方内容，立刻开始制作与发布。</p>
+            </div>
 
-          <div class="qs-stack">
-            <div class="qs-box" id="box-prompt">
-              <div class="qs-col">
-                <div class="qs-lbl" id="lbl-prompt">发给 AI 的引导提示词</div>
-                <p class="qs-txt" id="out-prompt"></p>
+            <div class="qs-seg-wrap">
+              <div class="seg" role="tablist" aria-label="AI 工具切换">
+                <button type="button" class="seg-btn tr-btn" role="tab" id="ai-tab-doubao" data-tool="doubao" aria-selected="true">豆包 / 网页 AI</button>
+                <button type="button" class="seg-btn tr-btn" role="tab" id="ai-tab-claude" data-tool="claude" aria-selected="false">Claude Code</button>
+                <button type="button" class="seg-btn tr-btn" role="tab" id="ai-tab-cursor" data-tool="cursor" aria-selected="false">Cursor</button>
+                <button type="button" class="seg-btn tr-btn" role="tab" id="ai-tab-codex" data-tool="codex" aria-selected="false">Codex</button>
+                <button type="button" class="seg-btn tr-btn" role="tab" id="ai-tab-antigravity" data-tool="antigravity" aria-selected="false">Antigravity</button>
+                <button type="button" class="seg-btn tr-btn" role="tab" id="ai-tab-cli" data-tool="cli" aria-selected="false">命令行</button>
               </div>
-              <button type="button" class="copy-btn pill tr" id="copy-prompt">复制提示词</button>
             </div>
 
-            <div class="qs-box" id="box-cmd">
-              <div class="qs-col">
-                <div class="qs-lbl" id="lbl-cmd">可选：终端一键安装命令行与技能</div>
-                <p class="qs-txt mono" id="out-cmd"></p>
+            <p class="tool-tip" id="tool-tip"></p>
+
+            <div class="qs-stack">
+              <div class="qs-box" id="box-prompt">
+                <div class="qs-col">
+                  <div class="qs-lbl" id="lbl-prompt">发给 AI 的提示词</div>
+                  <p class="qs-txt" id="out-prompt"></p>
+                </div>
+                <button type="button" class="btn-soft tr-btn" id="copy-prompt">复制提示词</button>
               </div>
-              <button type="button" class="copy-btn pill tr" id="copy-cmd">复制命令</button>
+
+              <div class="qs-box" id="box-cmd" hidden>
+                <div class="qs-col">
+                  <div class="qs-lbl" id="lbl-cmd">可选：终端一键安装命令行与技能</div>
+                  <p class="qs-txt mono" id="out-cmd"></p>
+                </div>
+                <button type="button" class="btn-soft tr-btn" id="copy-cmd">复制命令</button>
+              </div>
+            </div>
+
+            <div class="qs-ft">
+              <span>装好后说「帮我做个……并发布到兔贝」即可自动上线</span>
+              <a class="lnk-quiet sm tr-btn" id="qs-more" href="/mcp-guide"><span>查看完整接入指引</span><span class="chev" aria-hidden="true">›</span></a>
             </div>
           </div>
 
-          <div class="qs-ft">
-            <span class="fcount">装好后直接说「帮我做个……并发布到兔贝」即可自动上线</span>
-            <a class="qs-more" id="qs-more" href="/mcp-guide">查看完整接入指引 →</a>
+          <div class="tpl-head">
+            <h2 id="tpl-h">5 套官方起步模板</h2>
+            <p>挑一个贴近场景的模板快速开始，或让 AI 直接帮你改。</p>
           </div>
-        </div>
 
-        <!-- 5 Ready-Made Starter Templates -->
-        <div class="sec-h" style="margin-top:8px">
-          <h2 id="tpl-h">5 套官方起步模板，按场景直接开箱</h2>
-          <p>无需从空白起步，挑贴近需求的模板一键初始化，或让 AI 直接改造。</p>
-        </div>
+          <div class="tpl-grid">
+            <article class="tcard tr-card" id="tpl-spa-crud">
+              <div class="t-head">
+                <span class="t-id">spa-crud</span>
+                <span class="t-kind">团队协作</span>
+              </div>
+              <h3>在线协作与数据看板</h3>
+              <p>适合拼单点餐、活动报名、投稿与团队看板。自带在线表格、筛选、访问口令与导出表格。</p>
+              <div class="t-cmd" data-cmd="toolbay init my-board --template spa-crud && cd my-board && toolbay deploy ./index.html">toolbay init my-board --template spa-crud &amp;&amp; cd my-board &amp;&amp; toolbay deploy ./index.html</div>
+              <div class="t-acts">
+                <button type="button" class="btn-soft tr-btn tpl-copy-cmd">复制命令</button>
+                <button type="button" class="btn-soft tr-btn tpl-copy-ai" data-ai="请使用兔贝 ToolBay 的 spa-crud 模板初始化一个团队协作看板项目，按我的业务字段改好界面并发布到兔贝。">复制 AI 提示词</button>
+              </div>
+            </article>
 
-        <div class="tpl-grid">
-          <article class="tcard tr" id="tpl-spa-crud">
-            <div class="t-head">
-              <span class="t-id">spa-crud</span>
-              <span class="tag pill t-cr">最常用 · 团队协作</span>
-            </div>
-            <h3>在线协作与数据看板</h3>
-            <p>适合拼单点餐、报名登记、内容投稿与团队看板。自带云端数据表、搜索筛选、访问口令与一键导出表格，也能让 AI 工具直接读写数据。</p>
-            <div class="t-cmd" data-cmd="toolbay init my-board --template spa-crud && cd my-board && toolbay deploy ./index.html">toolbay init my-board --template spa-crud &amp;&amp; cd my-board &amp;&amp; toolbay deploy ./index.html</div>
-            <div class="t-acts">
-              <button type="button" class="chip-btn pill tr tpl-copy-cmd">复制初始化命令</button>
-              <button type="button" class="chip-btn pill tr tpl-copy-ai" data-ai="请使用兔贝 ToolBay 的 spa-crud 模板初始化一个团队协作看板项目，按我的业务字段改好界面并发布到兔贝。">复制 AI 提示词</button>
-            </div>
-          </article>
+            <article class="tcard tr-card" id="tpl-ai-chat">
+              <div class="t-head">
+                <span class="t-id">ai-chat</span>
+                <span class="t-kind">AI 助手</span>
+              </div>
+              <h3>流式 AI 专题助手</h3>
+              <p>适合团队问答、文案润色与资料提炼。密钥安全保存在服务端，支持逐字回复与登录控制。</p>
+              <div class="t-cmd" data-cmd="toolbay init my-copilot --template ai-chat && cd my-copilot && toolbay deploy ./index.html">toolbay init my-copilot --template ai-chat &amp;&amp; cd my-copilot &amp;&amp; toolbay deploy ./index.html</div>
+              <div class="t-acts">
+                <button type="button" class="btn-soft tr-btn tpl-copy-cmd">复制命令</button>
+                <button type="button" class="btn-soft tr-btn tpl-copy-ai" data-ai="请使用兔贝 ToolBay 的 ai-chat 模板创建一个流式 AI 助手微应用，绑定受管模型连接保护密钥，完成后发布到兔贝。">复制 AI 提示词</button>
+              </div>
+            </article>
 
-          <article class="tcard tr" id="tpl-ai-chat">
-            <div class="t-head">
-              <span class="t-id">ai-chat</span>
-              <span class="tag pill t-cb">AI 助手 · 密钥托管</span>
-            </div>
-            <h3>流式 AI 专题助手</h3>
-            <p>适合团队专属问答、文案润色与资料提炼。模型密钥安全保存在服务端绝不外泄，页面原生支持逐字流式对话与登录控制。</p>
-            <div class="t-cmd" data-cmd="toolbay init my-copilot --template ai-chat && cd my-copilot && toolbay deploy ./index.html">toolbay init my-copilot --template ai-chat &amp;&amp; cd my-copilot &amp;&amp; toolbay deploy ./index.html</div>
-            <div class="t-acts">
-              <button type="button" class="chip-btn pill tr tpl-copy-cmd">复制初始化命令</button>
-              <button type="button" class="chip-btn pill tr tpl-copy-ai" data-ai="请使用兔贝 ToolBay 的 ai-chat 模板创建一个流式 AI 助手微应用，绑定受管模型连接保护密钥，完成后发布到兔贝。">复制 AI 提示词</button>
-            </div>
-          </article>
+            <article class="tcard tr-card" id="tpl-webhook-bot">
+              <div class="t-head">
+                <span class="t-id">webhook-bot</span>
+                <span class="t-kind">群通知</span>
+              </div>
+              <h3>飞书 / 企微实时通知机器人</h3>
+              <p>适合接入飞书、企微或代码仓库的实时提醒。自动记录事件并把提醒卡片推送到团队群。</p>
+              <div class="t-cmd" data-cmd="toolbay init my-bot --template webhook-bot && cd my-bot && toolbay deploy ./index.html">toolbay init my-bot --template webhook-bot &amp;&amp; cd my-bot &amp;&amp; toolbay deploy ./index.html</div>
+              <div class="t-acts">
+                <button type="button" class="btn-soft tr-btn tpl-copy-cmd">复制命令</button>
+                <button type="button" class="btn-soft tr-btn tpl-copy-ai" data-ai="请使用兔贝 ToolBay 的 webhook-bot 模板搭建一个飞书/企微实时通知机器人，接收回调、自动入库并推送群提醒卡片，发布到兔贝。">复制 AI 提示词</button>
+              </div>
+            </article>
 
-          <article class="tcard tr" id="tpl-webhook-bot">
-            <div class="t-head">
-              <span class="t-id">webhook-bot</span>
-              <span class="tag pill t-cr">群通知 · 实时回调</span>
-            </div>
-            <h3>飞书 / 企微实时事件机器人</h3>
-            <p>适合接入飞书、企微或代码仓库的实时事件提醒。自动核验来源安全、记录事件明细并把醒目的提醒卡片实时推回团队群。</p>
-            <div class="t-cmd" data-cmd="toolbay init my-bot --template webhook-bot && cd my-bot && toolbay deploy ./index.html">toolbay init my-bot --template webhook-bot &amp;&amp; cd my-bot &amp;&amp; toolbay deploy ./index.html</div>
-            <div class="t-acts">
-              <button type="button" class="chip-btn pill tr tpl-copy-cmd">复制初始化命令</button>
-              <button type="button" class="chip-btn pill tr tpl-copy-ai" data-ai="请使用兔贝 ToolBay 的 webhook-bot 模板搭建一个飞书/企微实时通知机器人，接收回调、自动入库并推送群提醒卡片，发布到兔贝。">复制 AI 提示词</button>
-            </div>
-          </article>
+            <article class="tcard tr-card" id="tpl-mcp-hub">
+              <div class="t-head">
+                <span class="t-id">mcp-hub</span>
+                <span class="t-kind">工具聚合</span>
+              </div>
+              <h3>远程 MCP 聚合管控台</h3>
+              <p>把团队内部接口与多个远程 MCP 服务收口为一个入口，集中托管凭据并方便 AI 工具接入。</p>
+              <div class="t-cmd" data-cmd="toolbay init my-mcp-hub --template mcp-hub && cd my-mcp-hub && toolbay deploy ./index.html">toolbay init my-mcp-hub --template mcp-hub &amp;&amp; cd my-mcp-hub &amp;&amp; toolbay deploy ./index.html</div>
+              <div class="t-acts">
+                <button type="button" class="btn-soft tr-btn tpl-copy-cmd">复制命令</button>
+                <button type="button" class="btn-soft tr-btn tpl-copy-ai" data-ai="请使用兔贝 ToolBay 的 mcp-hub 模板搭建一个远程 MCP 聚合管控台，集中托管上游工具凭据并生成 AI 编程工具接入配置，发布到兔贝。">复制 AI 提示词</button>
+              </div>
+            </article>
 
-          <article class="tcard tr" id="tpl-mcp-hub">
-            <div class="t-head">
-              <span class="t-id">mcp-hub</span>
-              <span class="tag pill t-cb">智能体 · 统一聚合</span>
-            </div>
-            <h3>远程 MCP 聚合管控台</h3>
-            <p>适合把团队内部接口与多个远程 MCP 服务收口成一个统一入口，集中托管凭据与开关状态，方便各类 AI 编程工具一站式接入。</p>
-            <div class="t-cmd" data-cmd="toolbay init my-mcp-hub --template mcp-hub && cd my-mcp-hub && toolbay deploy ./index.html">toolbay init my-mcp-hub --template mcp-hub &amp;&amp; cd my-mcp-hub &amp;&amp; toolbay deploy ./index.html</div>
-            <div class="t-acts">
-              <button type="button" class="chip-btn pill tr tpl-copy-cmd">复制初始化命令</button>
-              <button type="button" class="chip-btn pill tr tpl-copy-ai" data-ai="请使用兔贝 ToolBay 的 mcp-hub 模板搭建一个远程 MCP 聚合管控台，集中托管上游工具凭据并生成 AI 编程工具接入配置，发布到兔贝。">复制 AI 提示词</button>
-            </div>
-          </article>
-
-          <article class="tcard full tr" id="tpl-sync-dashboard">
-            <div class="t-head">
-              <span class="t-id">sync-dashboard</span>
-              <span class="tag pill t-mt">自动巡检 · 定时同步与审批</span>
-            </div>
-            <h3>外部数据定时同步与审批看板</h3>
-            <p>适合按计划拉取外部业务接口刷新可视化看板、出现异常立即发群告警，还内置跨小时延迟提醒与人工确认流转，等待期间零负担。</p>
-            <div class="t-cmd" data-cmd="toolbay init my-sync --template sync-dashboard && cd my-sync && toolbay deploy ./index.html">toolbay init my-sync --template sync-dashboard &amp;&amp; cd my-sync &amp;&amp; toolbay deploy ./index.html</div>
-            <div class="t-acts">
-              <button type="button" class="chip-btn pill tr tpl-copy-cmd">复制初始化命令</button>
-              <button type="button" class="chip-btn pill tr tpl-copy-ai" data-ai="请使用兔贝 ToolBay 的 sync-dashboard 模板搭建一个定时同步看板，按计划拉取外部接口刷新状态、失败时发群告警并支持人工确认流转，发布到兔贝。">复制 AI 提示词</button>
-            </div>
-          </article>
+            <article class="tcard full tr-card" id="tpl-sync-dashboard">
+              <div class="t-head">
+                <span class="t-id">sync-dashboard</span>
+                <span class="t-kind">定时同步</span>
+              </div>
+              <h3>外部数据定时同步与确认看板</h3>
+              <p>按计划拉取外部状态刷新看板，异常立刻发群提醒，支持延迟跟进与人工确认归档。</p>
+              <div class="t-cmd" data-cmd="toolbay init my-sync --template sync-dashboard && cd my-sync && toolbay deploy ./index.html">toolbay init my-sync --template sync-dashboard &amp;&amp; cd my-sync &amp;&amp; toolbay deploy ./index.html</div>
+              <div class="t-acts">
+                <button type="button" class="btn-soft tr-btn tpl-copy-cmd">复制命令</button>
+                <button type="button" class="btn-soft tr-btn tpl-copy-ai" data-ai="请使用兔贝 ToolBay 的 sync-dashboard 模板搭建一个定时同步看板，按计划拉取外部接口刷新状态、失败时发群告警并支持人工确认流转，发布到兔贝。">复制 AI 提示词</button>
+              </div>
+            </article>
+          </div>
         </div>
       </section>
     </div>
@@ -1087,13 +1042,13 @@
 
   <footer>
     <div class="ft-in">
-      <div class="ft-b"><img src="/_sdk/logo.png" alt="兔贝 ToolBay" width="22" height="22"><span>兔贝 ToolBay</span><span class="ft-n">· AI 时代微应用工坊</span></div>
+      <div class="ft-b"><img src="/_sdk/logo.png" alt="兔贝 ToolBay" width="20" height="20"><span>兔贝 ToolBay</span></div>
       <nav class="ft-l" aria-label="页脚导航">
-        <a class="tr" id="ft-gal" href="/">兔贝广场</a>
-        <a class="tr" id="ft-lab" href="/t/lab/">能力体验馆</a>
-        <a class="tr" id="ft-guide" href="/mcp-guide">接入指引</a>
-        <a class="tr" id="ft-terms" href="/terms">服务协议</a>
-        <a class="tr" id="ft-priv" href="/privacy">隐私政策</a>
+        <a class="tr-btn" id="ft-gal" href="/">兔贝广场</a>
+        <a class="tr-btn" id="ft-lab" href="/t/lab/">能力体验馆</a>
+        <a class="tr-btn" id="ft-guide" href="/mcp-guide">接入指引</a>
+        <a class="tr-btn" id="ft-terms" href="/terms">服务协议</a>
+        <a class="tr-btn" id="ft-priv" href="/privacy">隐私政策</a>
       </nav>
     </div>
   </footer>
@@ -1237,13 +1192,13 @@
       addEventListener('hashchange',syncHash);
       syncHash();
 
-      /* TAB 1: Interactive Browser Mockup */
+      /* TAB 1: Interactive Stage */
       var sc={
         lunch:{u:'示意预览 · 团队拼好饭',g:'手机电脑自适应'},
-        ai:{u:'示意预览 · 流式 AI 助手',g:'支持团队登录后使用'},
-        bot:{u:'示意预览 · 飞书事件卡片',g:'无需自建后端服务器'}
+        ai:{u:'示意预览 · 流式 AI 助手',g:'支持登录后使用'},
+        bot:{u:'示意预览 · 群通知卡片',g:'无需自建后台服务'}
       };
-      var curSc='lunch',stabs=[].slice.call(document.querySelectorAll('.mtab'));
+      var curSc='lunch',stabs=[].slice.call(document.querySelectorAll('.stage-switcher .seg-btn'));
       function goSc(k,anim){
         curSc=sc[k]?k:'lunch';
         stabs.forEach(function(b){b.setAttribute('aria-selected',b.getAttribute('data-sc')===curSc?'true':'false')});
@@ -1265,7 +1220,7 @@
         });
       });
 
-      /* Mockup Scene 1: Team Lunch Poll */
+      /* Scene 1: Poll */
       var bv=[4,3,2],pk=0,pb=[].slice.call(document.querySelectorAll('.poll-opt'));
       function rp(){
         var cs=bv.map(function(n,i){return n+(i===pk?1:0)}),tot=cs[0]+cs[1]+cs[2];
@@ -1274,16 +1229,16 @@
           b.querySelector('.p-fill').style.width=Math.round(cs[i]*100/tot)+'%';
           b.querySelector('.p-c').textContent=cs[i]+' 份';
         });
-        if($('poll-st'))$('poll-st').textContent='已选定 · 共 '+tot+' 位同事参与';
+        if($('poll-st'))$('poll-st').textContent='已选定 · 共 '+tot+' 人参与';
       }
       pb.forEach(function(b){b.addEventListener('click',function(){pk=+b.getAttribute('data-pi');rp()})});
       rp();
 
-      /* Mockup Scene 2: Streaming AI Simulation */
+      /* Scene 2: Streaming AI */
       var aiItems=[
-        {q:'发版要点速览',a:'1. 新增团队协作看板模板，支持一键导出表格。\n2. 群机器人支持自动核验来源并回推卡片。\n3. 控制台已支持历史版本一键回退。'},
-        {q:'周会跟进清单',a:'• 产品组：确认本周拼单与报名表单上线链接。\n• 研发组：接入统一模型连接，替换本地临时密钥。\n• 运营组：开启下线冷静期提示并导出历史活动名单。'},
-        {q:'对外更新公告润色',a:'「团队内部效率小站已升级上线！现在只需在群里点开链接，即可直接完成拼单接龙、文档润色与进度同步，手机电脑均可顺手使用。」'}
+        {q:'发版要点速览',a:'1. 新增团队协作看板模板，支持一键导出表格。\n2. 群机器人收到消息后自动记录并推送卡片。\n3. 工作台支持历史版本一键回退。'},
+        {q:'周会跟进清单',a:'• 产品组：确认本周拼单与报名表单的分享链接。\n• 研发组：接入统一模型连接，替换本地临时密钥。\n• 运营组：归档已结束的活动并导出历史名单。'},
+        {q:'对外更新公告润色',a:'「团队效率小站已升级上线。点开链接即可完成拼单、文案润色与进度同步，手机电脑都顺手。」'}
       ];
       var curAiIdx=0,aiTimer=null,aiChips=[].slice.call(document.querySelectorAll('#ai-chips .ai-chip'));
       function playAI(idx){
@@ -1300,17 +1255,17 @@
         aiTimer=setInterval(function(){
           pos+=2;aEl.textContent=item.a.slice(0,pos);
           if(pos>=item.a.length){clearInterval(aiTimer);aiTimer=null;if(curEl)curEl.style.display='none'}
-        },26);
+        },24);
       }
       aiChips.forEach(function(c){c.addEventListener('click',function(){playAI(+c.getAttribute('data-ai'))})});
       if($('ai-replay'))$('ai-replay').addEventListener('click',function(){playAI(curAiIdx)});
       playAI(0);
 
-      /* Mockup Scene 3: Feishu Bot Simulation */
+      /* Scene 3: Feishu Bot */
       var botEvents=[
-        {t:'新工单已入库并提醒负责人',s:'已送达研发群',d:'收到外部系统回调后自动核验来源，已同步记录至在线台账并向团队群发送交互卡片。',k:['来源：客户反馈单','动作：写入台账 + 群提醒'],tm:'刚刚触发 · 自动记录审计日志'},
-        {t:'新版本发布完成，已通知值班群',s:'已送达发布群',d:'检测到新版本激活上线，机器人已整理变更摘要并附带一键回退入口卡片推送到值班群。',k:['来源：版本发布','动作：群卡片通知'],tm:'2 分钟前 · 支持按群分组路由'},
-        {t:'定时数据同步完成，日报已送达',s:'已送达项目群',d:'外部业务接口巡检全部正常，最新指标已刷新至在线看板，今日汇总卡片已按时发出。',k:['来源：定时同步','动作：刷新看板 + 推日报'],tm:'每日 09:30 自动执行'}
+        {t:'新工单已入库并提醒负责人',s:'已送达研发群',d:'收到外部消息后自动确认来源，写入在线台账并向团队群发送卡片提醒。',k:'来源：客户反馈单 · 动作：写入台账并群提醒',tm:'刚刚触发 · 自动记录日志'},
+        {t:'新版本上线，已通知值班群',s:'已送达发布群',d:'检测到新版本启用后，已整理变更摘要并附带一键回退入口发到值班群。',k:'来源：版本发布 · 动作：群卡片通知',tm:'2 分钟前 · 支持按群路由'},
+        {t:'定时数据同步完成，日报已送达',s:'已送达项目群',d:'外部接口巡检正常，最新数据已刷新至在线看板，今日汇总卡片已按时发出。',k:'来源：定时同步 · 动作：刷新看板并推日报',tm:'每日 09:30 自动执行'}
       ];
       var botIdx=0;
       function renderBot(){
@@ -1318,17 +1273,13 @@
         if($('bot-title'))$('bot-title').textContent=ev.t;
         if($('bot-stat'))$('bot-stat').textContent=ev.s;
         if($('bot-desc'))$('bot-desc').textContent=ev.d;
+        if($('bot-kv'))$('bot-kv').textContent=ev.k;
         if($('bot-time'))$('bot-time').textContent=ev.tm;
-        var kv=$('bot-kv');
-        if(kv){
-          kv.innerHTML='';
-          ev.k.forEach(function(txt){var sp=document.createElement('span');sp.textContent=txt;kv.appendChild(sp)});
-        }
       }
       if($('bot-next'))$('bot-next').addEventListener('click',function(){botIdx=(botIdx+1)%botEvents.length;renderBot()});
       goSc('lunch',0);
 
-      /* TAB 2: Case Filter & Copy Prompt */
+      /* TAB 2: Filter & Copy Prompt */
       var fBtns=[].slice.call(document.querySelectorAll('.fbtn'));
       var cCards=[].slice.call(document.querySelectorAll('#case-grid .ccard'));
       fBtns.forEach(function(btn){
@@ -1353,45 +1304,52 @@
       var skillUrl=gOrigin+'/skills/toolbay/SKILL.md';
       var tgzUrl=gOrigin+'/downloads/toolbay-cli.tgz';
       var tools={
+        doubao:{
+          tip:'无需安装任何工具。把这段话发给豆包或网页版 AI，下载生成的文件后拖进兔贝即可。',
+          pLbl:'发给豆包 / 网页版 AI 的提示词',
+          prompt:'请帮我做一个单文件网页小工具（把样式和交互都写在一个文件里，不引用外部网络资源，手机和电脑都好用）。我的想法是：【在这里写你的需求，比如：团队周五下午茶拼单工具】。做好后给我下载链接，我直接拖进兔贝发布。',
+          cLbl:'',
+          cmd:''
+        },
         claude:{
-          tip:'Claude Code：发下面这句话即可读取最新规范，或在终端运行一键技能安装长期复用。',
+          tip:'发下面这句话即可读取最新规范，或在终端运行一键技能安装长期复用。',
           pLbl:'发给 Claude Code 的引导提示词',
           prompt:'请先阅读 '+skillUrl+' 了解兔贝 ToolBay 的模板与发布方式，之后帮我把想法做成微应用并直接发布成可分享的在线链接。',
-          cLbl:'推荐：终端安装命令行与 Claude Code 技能',
+          cLbl:'可选：终端安装命令行与 Claude Code 技能',
           cmd:'npm i -g '+tgzUrl+' && toolbay login --server '+gOrigin+' && toolbay skill install --agent claude'
         },
         cursor:{
-          tip:'Cursor：在 Agent 对话框粘贴下方提示词，即可自动按最轻量的官方模板构建并上线。',
+          tip:'在 Cursor Agent 对话框粘贴下方提示词，即可按最轻量的官方模板构建并上线。',
           pLbl:'发给 Cursor Agent 的引导提示词',
           prompt:'请阅读 '+skillUrl+' 了解兔贝 ToolBay，按最适合的官方模板帮我实现需求，并通过兔贝命令行直接部署后返回在线访问链接。',
-          cLbl:'推荐：终端安装命令行与 Cursor 技能',
+          cLbl:'可选：终端安装命令行与 Cursor 技能',
           cmd:'npm i -g '+tgzUrl+' && toolbay login --server '+gOrigin+' && toolbay skill install --agent cursor'
         },
         codex:{
-          tip:'Codex：在任务说明中附上下方提示词，或装好本地技能后直接让它初始化并发布模板。',
+          tip:'在任务说明中附上下方提示词，或装好本地技能后直接初始化并发布模板。',
           pLbl:'发给 Codex 的引导提示词',
           prompt:'请阅读 '+skillUrl+' 掌握兔贝 ToolBay 的项目结构与发布命令，帮我生成微应用代码并执行发布，最后返回线上地址。',
-          cLbl:'推荐：终端安装命令行与 Codex 技能',
+          cLbl:'可选：终端安装命令行与 Codex 技能',
           cmd:'npm i -g '+tgzUrl+' && toolbay login --server '+gOrigin+' && toolbay skill install --agent codex'
         },
         antigravity:{
-          tip:'Antigravity：直接发送下方引导词，AI 会自动挑选最轻量的起步模板完成开发与发布。',
+          tip:'直接发送下方引导词，AI 会自动挑选最轻量的起步模板完成开发与发布。',
           pLbl:'发给 Antigravity 的引导提示词',
           prompt:'请先阅读 '+skillUrl+' 了解兔贝 ToolBay，帮我按需挑选官方起步模板完成开发与验证，发布上线后把访问链接发给我。',
-          cLbl:'推荐：终端安装命令行与 Antigravity 技能',
+          cLbl:'可选：终端安装命令行与 Antigravity 技能',
           cmd:'npm i -g '+tgzUrl+' && toolbay login --server '+gOrigin+' && toolbay skill install --agent antigravity'
         },
         cli:{
-          tip:'通用终端安装：一次安装即可同时为 Claude Code、Cursor、Codex 与 Antigravity 装好技能。',
+          tip:'一次安装即可同时为常用 AI 编程工具装好兔贝技能。',
           pLbl:'全套工具一键安装与登录命令',
           prompt:'npm i -g '+tgzUrl+' && toolbay login --server '+gOrigin+' && toolbay skill install --agent all',
-          cLbl:'用官方模板 10 秒起步示例',
+          cLbl:'用官方模板快速起步',
           cmd:'toolbay init my-app --template spa-crud && cd my-app && toolbay deploy ./index.html'
         }
       };
-      var curTool='claude',tBtns=[].slice.call(document.querySelectorAll('.seg button[data-tool]'));
+      var curTool='doubao',tBtns=[].slice.call(document.querySelectorAll('.qs-seg-wrap .seg-btn[data-tool]'));
       function setTool(k){
-        curTool=tools[k]?k:'claude';
+        curTool=tools[k]?k:'doubao';
         var item=tools[curTool];
         tBtns.forEach(function(b){b.setAttribute('aria-selected',b.getAttribute('data-tool')===curTool?'true':'false')});
         if($('tool-tip'))$('tool-tip').textContent=item.tip;
@@ -1406,14 +1364,20 @@
           cpBtn.setAttribute('data-o',cpLbl);
           cpBtn.textContent=cpLbl;
         }
+        var cmdBox=$('box-cmd');
+        if(cmdBox){
+          cmdBox.hidden=!item.cmd;
+          if(item.cmd){
+            if($('lbl-cmd'))$('lbl-cmd').textContent=item.cLbl;
+            if($('out-cmd'))$('out-cmd').textContent=item.cmd;
+          }
+        }
         var ccBtn=$('copy-cmd');
         if(ccBtn&&ccBtn._t){
           clearTimeout(ccBtn._t);ccBtn._t=null;
           ccBtn.classList.remove('is-ok');
           ccBtn.textContent=ccBtn.getAttribute('data-o')||'复制命令';
         }
-        if($('lbl-cmd'))$('lbl-cmd').textContent=item.cLbl;
-        if($('out-cmd'))$('out-cmd').textContent=item.cmd;
       }
       tBtns.forEach(function(b,i){
         b.addEventListener('click',function(){setTool(b.getAttribute('data-tool'))});
@@ -1424,13 +1388,13 @@
           tBtns[n].focus();setTool(tBtns[n].getAttribute('data-tool'));
         });
       });
-      setTool('claude');
+      setTool('doubao');
 
       if($('copy-prompt'))$('copy-prompt').addEventListener('click',function(){
         var b=this;cp(tools[curTool].prompt).then(function(){fl(b,'已复制')}).catch(function(){});
       });
       if($('copy-cmd'))$('copy-cmd').addEventListener('click',function(){
-        var b=this;cp(tools[curTool].cmd).then(function(){fl(b,'已复制')}).catch(function(){});
+        var b=this;if(tools[curTool].cmd)cp(tools[curTool].cmd).then(function(){fl(b,'已复制')}).catch(function(){});
       });
 
       document.querySelectorAll('.tcard').forEach(function(card){
