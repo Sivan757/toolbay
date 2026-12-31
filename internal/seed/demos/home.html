@@ -244,10 +244,11 @@
       display:flex;flex-direction:column;min-height:312px;
     }
     .stage-right{
-      padding:18px 22px 18px;background:var(--bg);
+      padding:18px 22px 18px;background:var(--tint);
       border-left:1px solid var(--line);
       display:flex;flex-direction:column;gap:14px;
     }
+    .stage-right .seg{background:rgba(23,22,21,.055);border-color:rgba(23,22,21,.07)}
 
     .scene{flex:1;display:flex;flex-direction:column}
     .scene.anim-in{animation:scFade .2s var(--ease) both}
@@ -372,7 +373,11 @@
     .share-head{
       display:flex;align-items:center;justify-content:space-between;gap:10px;
     }
-    .share-lbl{font-size:var(--t-sm);font-weight:600;color:var(--ink2)}
+    .share-lbl{
+      display:inline-flex;align-items:center;gap:6px;
+      font-size:var(--t-sm);font-weight:600;color:var(--ink2);
+    }
+    .share-lbl svg{width:14px;height:14px;color:var(--cb);flex-shrink:0}
     .share-panel{display:flex;flex-direction:column;gap:12px;flex:1}
     .share-panel.anim-in{animation:scFade .2s var(--ease) both}
 
@@ -385,8 +390,8 @@
     .wx-card.sent{
       border-color:rgba(16,185,129,.38);
       box-shadow:0 4px 16px rgba(16,185,129,.09);
-      animation:cardSend .38s var(--ease);
     }
+    .wx-card.pulse{animation:cardSend .38s var(--ease)}
     @keyframes cardSend{
       0%{transform:translateY(0) scale(1)}
       40%{transform:translateY(-3px) scale(1.01)}
@@ -421,12 +426,17 @@
     .wx-pill.sent{color:var(--mti)}
 
     .btn-send{
-      width:100%;min-block-size:40px;padding:0 16px;border-radius:12px;border:0;
+      width:100%;min-block-size:40px;padding:0 16px;border-radius:12px;
+      border:1px solid transparent;
       background:var(--ink);color:#FFF;font-size:var(--t-sm);font-weight:600;
       display:inline-flex;align-items:center;justify-content:center;gap:7px;
     }
     .btn-send:hover{background:var(--cb)}
-    .btn-send.sent{background:var(--mti);color:#FFF}
+    .btn-send.sent{
+      background:var(--mts);color:var(--mti);
+      border-color:rgba(16,185,129,.35);
+    }
+    .btn-send.sent:hover{background:#E2F9EF;color:var(--mti)}
     .btn-send svg{width:15px;height:15px;flex-shrink:0}
 
     /* QR Mode Card */
@@ -847,7 +857,7 @@
             <span class="hero-line">AI 写的小工具</span>
             <span class="hero-line"><span class="hero-accent">分享出去</span>，点开就能用</span>
           </h1>
-          <p class="hero-sub rise-in d2">丢进兔贝，生成链接与二维码，发到微信群里<span class="nw">直接用</span>。</p>
+          <p class="hero-sub rise-in d2">丢进兔贝生成链接与二维码，<span class="nw">发到群里大家直接用</span>。</p>
           <div class="hero-cta rise-in d3">
             <a class="btn-primary tr-btn magnet" id="hero-publish" href="/console">去发布并分享</a>
             <a class="lnk-quiet tr-btn" id="hero-lab" href="/t/lab/"><span>先玩玩体验馆</span><span class="chev" aria-hidden="true">›</span></a>
@@ -907,10 +917,10 @@
                       <div class="sf-row"><span class="sf-who"><strong>周铭</strong><span class="sf-tag">自带帐篷</span></span><span class="sf-tm">5 分钟前</span></div>
                       <div class="sf-row"><span class="sf-who"><strong>苏苏</strong><span class="sf-tag">素食备注</span></span><span class="sf-tm">9 分钟前</span></div>
                     </div>
-                    <div class="live-note" id="signup-note" aria-live="polite"><span class="live-note-dot" aria-hidden="true"></span><span id="signup-note-txt">点「模拟发到群里」，体验新报名自动通知群里</span></div>
+                    <div class="live-note" id="signup-note" aria-live="polite"><span class="live-note-dot" aria-hidden="true"></span><span id="signup-note-txt">选好偏好提交报名，或点右侧发到群里看好友加入</span></div>
                     <div class="sc-ft">
                       <span id="signup-count">已报名 12 人</span>
-                      <button type="button" class="btn-mini tr-btn" id="btn-sim-signup">模拟朋友报名</button>
+                      <button type="button" class="btn-mini tr-btn" id="btn-sim-signup">提交我的报名</button>
                     </div>
                   </div>
 
@@ -938,7 +948,7 @@
                 <!-- Right Pane: One-Click Share Panel -->
                 <div class="stage-right" aria-label="一秒分享体验">
                   <div class="share-head">
-                    <span class="share-lbl">一秒分享</span>
+                    <span class="share-lbl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.59 13.51l6.83 3.98"/><path d="M15.41 6.51l-6.82 3.98"/></svg><span>一秒分享</span></span>
                     <div class="seg seg-sm" role="tablist" aria-label="分享形态切换">
                       <button type="button" class="seg-btn tr-btn" role="tab" id="sh-tab-wx" data-sh="wx" aria-selected="true" aria-controls="sh-panel-wx">发微信群</button>
                       <button type="button" class="seg-btn tr-btn" role="tab" id="sh-tab-qr" data-sh="qr" aria-selected="false" aria-controls="sh-panel-qr">扫二维码</button>
@@ -1012,7 +1022,7 @@
                 <span class="j-strip-ok">已上线</span>
               </div>
               <h3>把 AI 写的文件丢进来</h3>
-              <p>豆包或 AI 助手生成的网页，拖进来就有专属网址，不用买服务器。</p>
+              <p>豆包或 AI 助手写的网页，拖进来就有<span class="nw">专属网址</span>，不用买服务器。</p>
             </article>
 
             <article class="jcard tr-card">
@@ -1025,7 +1035,7 @@
                 </div>
               </div>
               <h3>发出去，谁点开都能用</h3>
-              <p>发到微信群、朋友圈或印在海报上，朋友免下载、免注册打开即填。</p>
+              <p>发到微信群、朋友圈或印在海报上，<span class="nw">免下载</span>、<span class="nw">免注册</span>打开即填。</p>
             </article>
 
             <article class="jcard tr-card">
@@ -1035,7 +1045,7 @@
                 <span class="j-strip-act">导出 Excel</span>
               </div>
               <h3>结果自动收成一张表</h3>
-              <p>投票、报名和留言实时汇总，再也不用翻群聊天一条条统计接龙。</p>
+              <p>投票、报名和留言<span class="nw">实时汇总</span>，再也不用翻群聊天一条条统计。</p>
             </article>
           </div>
         </div>
@@ -1051,7 +1061,7 @@
             <article class="btile tr-card">
               <span class="btile-ico" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.59 13.51l6.83 3.98"/><path d="M15.41 6.51l-6.82 3.98"/></svg></span>
               <h3>发给谁、怎么发，都顺手</h3>
-              <p>自带专属链接、二维码与熟人口令，公开或小圈子分享都<span class="nw">省心</span>。</p>
+              <p>自带专属链接、二维码与熟人口令，公开或<span class="nw">小圈子</span>分享都省心。</p>
               <div class="vignette">
                 <div class="vig-box">
                   <div class="vis-row" role="group" aria-label="可见范围预览">
@@ -1067,7 +1077,7 @@
             <article class="btile tr-card">
               <span class="btile-ico" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="8" height="6" rx="2"/><rect x="15" y="14" width="6" height="6" rx="2"/></svg></span>
               <h3>大家填的，自动汇成表</h3>
-              <p>报名、拼单、收意见不用建表，随时一键<span class="nw">导出 Excel</span>。</p>
+              <p>报名、拼单、收意见不用建表，随时<span class="nw">一键导出 Excel</span>。</p>
               <div class="vignette" aria-hidden="true">
                 <div class="vig-box">
                   <div class="ms-row head"><span>姓名</span><span>选了什么</span><span class="ms-link">导出表格</span></div>
@@ -1080,7 +1090,7 @@
             <article class="btile tr-card">
               <span class="btile-ico" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg></span>
               <h3>随时让 AI 改，改完原链接不变</h3>
-              <p>发到群里后想改字或加选项？随时更新，原链接照常可用，改乱也能退回。</p>
+              <p>发到群里后想改字或加选项？随时更新，<span class="nw">原链接不变</span>，<span class="nw">改乱也能退回</span>。</p>
               <div class="vignette" aria-hidden="true">
                 <div class="vig-box">
                   <div class="ver-row">
@@ -1097,7 +1107,7 @@
             <article class="btile tr-card">
               <span class="btile-ico" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></span>
               <h3>群里实时提醒，用完体面收尾</h3>
-              <p>有人填单自动通知到群，活动结束可定格只读，数据<span class="nw">随时打包带走</span>。</p>
+              <p>有人填单自动通知到群，活动结束<span class="nw">一键定格只读</span>，<span class="nw">数据随时打包带走</span>。</p>
               <div class="vignette" aria-hidden="true">
                 <div class="vig-box">
                   <div class="st-row">
@@ -1266,12 +1276,12 @@
             <article class="step">
               <div class="s-lbl">第二步</div>
               <h3>换成你的想法</h3>
-              <p>把括号里改成想做的小工具，直接发给它。</p>
+              <p>把括号里改成你的想法，<span class="nw">直接发给它</span>。</p>
             </article>
             <article class="step">
               <div class="s-lbl">第三步</div>
               <h3>丢进兔贝分享</h3>
-              <p>把做好的文件拖进兔贝，立刻拿到链接与<span class="nw">二维码</span>。</p>
+              <p>把文件拖进兔贝，立刻生成<span class="nw">链接与二维码</span>。</p>
             </article>
           </div>
 
@@ -1798,13 +1808,27 @@
         ai:{
           name:'文案助手',
           wxTitle:'周报与通知润色小助手',
-          wxDesc:'点开就能直接润色周报、发通知或理清单，免注册即用。'
+          wxDesc:'点开就能润色周报、发通知或理清单，免注册直接用。'
         }
       };
 
       var curSc='lunch',curSh='wx',isLocked=false;
+      var sentByScene={lunch:false,signup:false,ai:false};
+      var sendRound=0,sendTimer=null,resetBtnTimer=null;
       var stabs=[].slice.call(document.querySelectorAll('.stage-switcher .seg-btn'));
       var shtabs=[].slice.call(document.querySelectorAll('.share-head .seg-btn'));
+      var sendBtn=$('btn-sim-send'),sendTxt=$('btn-sim-send-txt'),wxCard=$('wx-card'),wxStat=$('wx-status');
+
+      function syncShareSendUI(){
+        var isSent=Boolean(sentByScene[curSc]);
+        if(wxCard){wxCard.classList.toggle('sent',isSent);wxCard.classList.remove('pulse')}
+        if(wxStat){
+          wxStat.textContent=isSent?'已发到微信群':'微信群卡片';
+          wxStat.classList.toggle('sent',isSent);
+        }
+        if(sendBtn)sendBtn.classList.remove('sent');
+        if(sendTxt)sendTxt.textContent=isSent?'再发一次，看好友互动':'模拟发到群里';
+      }
 
       function syncSharePreview(){
         var meta=scMeta[curSc]||scMeta.lunch;
@@ -1826,9 +1850,12 @@
           qb.classList.toggle('locked',isLocked);
           qb.innerHTML=isLocked?(lockSvg+'<span>已设熟人口令</span>'):'免下载 · 扫码即开';
         }
+        syncShareSendUI();
       }
 
       function goSc(k,anim){
+        if(sendTimer){clearTimeout(sendTimer);sendTimer=null}
+        if(resetBtnTimer){clearTimeout(resetBtnTimer);resetBtnTimer=null}
         curSc=scMeta[k]?k:'lunch';
         stabs.forEach(function(b){b.setAttribute('aria-selected',b.getAttribute('data-sc')===curSc?'true':'false')});
         Object.keys(scMeta).forEach(function(key){
@@ -1919,7 +1946,7 @@
       });
       var signupGuests=['小林','阿雅','大鹏','思思','阿杰'];
       var signupGuestIdx=0;
-      function addSignupEntry(who,tag){
+      function addSignupEntry(who,tag,noteMsg){
         var feed=$('signup-feed');
         if(!feed)return;
         signupTotal++;
@@ -1929,13 +1956,11 @@
         feed.insertBefore(row,feed.firstChild);
         while(feed.children.length>3)feed.removeChild(feed.lastChild);
         if($('signup-count'))$('signup-count').textContent='已报名 '+signupTotal+' 人';
-        showNote('signup-note','signup-note-txt','已自动通知群里：'+who+'完成了活动报名');
+        showNote('signup-note','signup-note-txt',noteMsg||('已自动通知群里：'+who+'完成了活动报名'));
       }
       if($('btn-sim-signup')){
         $('btn-sim-signup').addEventListener('click',function(){
-          var who=signupGuests[signupGuestIdx%signupGuests.length];
-          signupGuestIdx++;
-          addSignupEntry(who,activeTag);
+          addSignupEntry('我',activeTag,'我刚提交了报名 · 已自动同步表格与群里');
         });
       }
 
@@ -1990,22 +2015,23 @@
         {who:'阿泽',idx:0}
       ];
       var signupTagsPool=['自带帐篷','需要拼车','素食备注'];
-      var sendRound=0,sendTimer=null,resetBtnTimer=null;
-      var sendBtn=$('btn-sim-send'),sendTxt=$('btn-sim-send-txt'),wxCard=$('wx-card'),wxStat=$('wx-status');
       if(sendBtn){
         sendBtn.addEventListener('click',function(){
           var round=sendRound++;
           var targetSc=curSc;
-          if(sendTimer)clearTimeout(sendTimer);
-          if(resetBtnTimer)clearTimeout(resetBtnTimer);
+          if(sendTimer){clearTimeout(sendTimer);sendTimer=null}
+          if(resetBtnTimer){clearTimeout(resetBtnTimer);resetBtnTimer=null}
 
-          if(wxCard){wxCard.classList.remove('sent');void wxCard.offsetWidth;wxCard.classList.add('sent')}
+          sentByScene[targetSc]=true;
+          if(wxCard){wxCard.classList.add('sent');wxCard.classList.remove('pulse');void wxCard.offsetWidth;wxCard.classList.add('pulse')}
           if(wxStat){wxStat.textContent='已发到微信群';wxStat.classList.add('sent')}
           sendBtn.classList.add('sent');
           if(sendTxt)sendTxt.textContent='已发到微信群 · 好友点开中…';
 
-          var delay=reduceMotion?40:600;
+          var delay=reduceMotion?40:580;
           sendTimer=setTimeout(function(){
+            sendTimer=null;
+            if(curSc!==targetSc)return;
             if(targetSc==='lunch'){
               var lf=lunchFriends[round%lunchFriends.length];
               pollCounts[lf.idx]++;
@@ -2015,7 +2041,7 @@
               var who=signupGuests[signupGuestIdx%signupGuests.length];
               var tg=signupTagsPool[round%signupTagsPool.length];
               signupGuestIdx++;
-              addSignupEntry(who,tg);
+              addSignupEntry(who,tg,who+'刚通过群链接报名 · 已自动通知群里');
             }else if(targetSc==='ai'){
               var af=aiFriends[round%aiFriends.length];
               playAI(af.idx);
@@ -2023,7 +2049,8 @@
             }
             if(sendTxt)sendTxt.textContent='再发一次，看好友互动';
             resetBtnTimer=setTimeout(function(){
-              sendBtn.classList.remove('sent');
+              resetBtnTimer=null;
+              if(curSc===targetSc&&sendBtn)sendBtn.classList.remove('sent');
             },900);
           },delay);
         });
