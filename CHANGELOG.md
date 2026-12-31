@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.14.6] - 2026-12-31
+
+### English
+
+#### Changed
+- **Official Homepage React Bits AI Micro-Effects & Beginner-First Copy (`home.html` v6)**:
+  - Added 6 zero-CDN, `prefers-reduced-motion`-safe React Bits-inspired effects to `internal/seed/demos/home.html` while keeping the exact warm porcelain palette (`#FAF8F5` / `#F3EFE8` / `#171615` / `#2347E5`): ambient warm `Aurora` drift, `BlurText` hero resolve, inline `RotatingText` + `ShinyText` cobalt sheen (`拼单表` / `报名页` / `旅行单` / `小助手`), gliding `SpringTabs` pill thumbs, cursor-tracked `SpotlightCard` glows, and gentle `Magnet` + `<canvas>` `ClickSpark` on primary CTAs.
+  - Rewrote copy across all three views for everyday non-technical beginners (`AI 帮你写的 [拼单表]，发个链接就能用。`, `别让好点子停在聊天框里，丢进兔贝直接用。`, `改坏也不怕`, `大家填的，自动成表`, `不用懂代码，会聊天就能做应用。`), preserving zero external URLs, zero security warnings, and all required live links.
+
+### 中文
+
+#### 优化
+- **官方首页 React Bits 风格 AI 微动效与小白友好文案（`home.html` v6）**：
+  - 在保持暖奶瓷配色（`#FAF8F5` / `#F3EFE8` / `#171615` / `#2347E5`）的前提下，为 [home.html](internal/seed/demos/home.html) 引入 6 项零依赖、严格尊重 `prefers-reduced-motion` 的 React Bits 风格微动效：暖瓷极光 `Aurora`、首屏聚焦 `BlurText`、标题内联流光轮换词 `RotatingText + ShinyText`（`拼单表` / `报名页` / `旅行单` / `小助手`）、滑动胶囊 `SpringTabs`、卡片聚光 `SpotlightCard` 与主按钮 `Magnet + ClickSpark`。
+  - 全面打磨面向小白用户的文案（`AI 帮你写的 [拼单表]，发个链接就能用。`、`别让好点子停在聊天框里，丢进兔贝直接用。`、`改坏也不怕`、`大家填的，自动成表`、`不用懂代码，会聊天就能做应用。`），消除单字孤行换行，保持 `0` 外部 URL 与 `0` 安全告警。
+
+---
+
 ## [0.14.5] - 2026-12-31
 
 ### English

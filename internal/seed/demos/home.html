@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1.0">
   <meta name="theme-color" content="#FAF8F5">
-  <meta name="description" content="兔贝 ToolBay：让 AI 写的工具，立刻能用。拖进来或让 AI 直接发，几秒拿到专属链接。">
-  <title>兔贝 ToolBay · 让 AI 写的工具，立刻能用</title>
+  <meta name="description" content="兔贝 ToolBay：别让好点子停在聊天框里。把 AI 帮你写的拼单表、报名页、小助手丢进兔贝，发个链接谁点开都能用。">
+  <title>兔贝 ToolBay · AI 帮你写，发个链接就能用</title>
   <link rel="preload" as="image" href="/_sdk/logo.png" fetchpriority="high">
   <style>
     :root{
@@ -21,7 +21,7 @@
       --t-h3:1.25rem;--t-body:.9375rem;--t-sm:.8125rem;
       --sh-stage:0 2px 8px rgba(23,22,21,.03),0 22px 54px rgba(23,22,21,.065);
       --sh-card:0 2px 6px rgba(23,22,21,.03),0 14px 32px rgba(23,22,21,.05);
-      --sh-thumb:0 1px 3px rgba(23,22,21,.09),0 1px 1px rgba(23,22,21,.04);
+      --sh-thumb:0 1px 4px rgba(23,22,21,.1),0 1px 1px rgba(23,22,21,.04);
     }
     *,*::before,*::after{box-sizing:border-box}
     html{font-size:16px;scroll-behavior:smooth;overflow-x:clip}
@@ -99,8 +99,9 @@
       display:inline-flex;align-items:center;justify-content:center;gap:6px;
       min-block-size:44px;padding:0 24px;border-radius:999px;border:0;
       background:var(--cb);color:#FFF;font-size:var(--t-body);font-weight:550;white-space:nowrap;
+      will-change:transform;
     }
-    .btn-primary:hover{background:var(--cb2);transform:translateY(-1px);box-shadow:0 8px 22px rgba(35,71,229,.22)}
+    .btn-primary:hover{background:var(--cb2);box-shadow:0 8px 22px rgba(35,71,229,.22)}
     .btn-dark{
       display:inline-flex;align-items:center;justify-content:center;gap:6px;
       min-block-size:36px;padding:0 16px;border-radius:999px;border:0;
@@ -126,34 +127,84 @@
       background:var(--mts)!important;border-color:rgba(16,185,129,.4)!important;color:var(--mti)!important;
     }
 
-    /* Segmented control */
+    /* Segmented control with SpringTabs gliding thumb */
     .seg{
-      display:inline-flex;align-items:center;gap:2px;padding:4px;border-radius:999px;
+      position:relative;display:inline-flex;align-items:center;gap:2px;padding:4px;border-radius:999px;
       background:var(--bg-alt);border:1px solid var(--line);
     }
+    .seg-thumb{
+      position:absolute;top:4px;bottom:4px;left:0;border-radius:999px;
+      background:var(--sf);box-shadow:var(--sh-thumb);pointer-events:none;
+      opacity:0;z-index:0;
+      transition:transform .26s var(--ease),width .26s var(--ease),opacity .18s var(--ease);
+    }
+    .seg-thumb.ready{opacity:1}
     .seg-btn{
+      position:relative;z-index:1;
       border:0;background:transparent;border-radius:999px;
       min-block-size:32px;padding:0 15px;
       font-size:var(--t-sm);font-weight:500;color:var(--ink2);white-space:nowrap;
     }
     .seg-btn:hover{color:var(--ink)}
     .seg-btn[aria-selected="true"],.seg-btn[aria-pressed="true"]{
-      background:var(--sf);color:var(--ink);font-weight:600;box-shadow:var(--sh-thumb);
+      color:var(--ink);font-weight:600;
+    }
+    /* No-JS / pre-measure fallback */
+    .seg:not(.spring-ready) .seg-btn[aria-selected="true"],
+    .seg:not(.spring-ready) .seg-btn[aria-pressed="true"]{
+      background:var(--sf);box-shadow:var(--sh-thumb);
     }
 
     /* Full-bleed warm tonal bands */
     .band-light{background:var(--bg)}
     .band-alt{background:var(--bg-alt)}
 
-    /* TAB 1: Hero + Interactive Stage */
-    .hero{padding:76px 0 118px;text-align:center}
+    /* TAB 1: Hero with Warm Porcelain Aurora + BlurText + RotatingText + ShinyText */
+    .hero{
+      position:relative;overflow:hidden;
+      padding:74px 0 112px;text-align:center;
+    }
+    .hero::before{
+      content:"";position:absolute;inset:-10% -10% auto;height:520px;pointer-events:none;z-index:0;
+      background:
+        radial-gradient(42% 58% at 28% 28%,rgba(35,71,229,.075),transparent 72%),
+        radial-gradient(38% 54% at 72% 24%,rgba(242,100,48,.065),transparent 70%),
+        radial-gradient(34% 48% at 54% 48%,rgba(16,185,129,.045),transparent 72%);
+      mask-image:linear-gradient(to bottom,black 40%,transparent 100%);
+      -webkit-mask-image:linear-gradient(to bottom,black 40%,transparent 100%);
+    }
+    .hero > .wrap{position:relative;z-index:1}
     .hero h1{
-      font-size:clamp(2.5rem,5.2vw,4.1rem);font-weight:700;
-      line-height:1.1;letter-spacing:-.04em;color:var(--ink);
-      max-width:14em;margin-inline:auto;
+      font-size:clamp(2.3rem,5vw,3.95rem);font-weight:700;
+      line-height:1.16;letter-spacing:-.04em;color:var(--ink);
+      margin-inline:auto;
+    }
+    .hero-line{display:block}
+    .hero-rot-wrap{
+      position:relative;display:inline-grid;vertical-align:baseline;
+      justify-items:center;align-items:center;
+      overflow:hidden;cursor:pointer;
+      min-inline-size:3.12em;
+      padding-inline:.06em;margin-inline:.04em;
+      border-radius:10px;
+    }
+    .hero-rot-word{
+      grid-area:1 / 1;white-space:nowrap;
+      background:linear-gradient(110deg,#2347E5 28%,#5E7EFF 50%,#2347E5 72%);
+      background-size:240% 100%;
+      -webkit-background-clip:text;background-clip:text;
+      color:transparent;
+      opacity:0;transform:translateY(.55em);filter:blur(5px);
+      transition:transform .5s var(--ease),opacity .42s var(--ease),filter .45s var(--ease);
+    }
+    .hero-rot-word.is-active{
+      opacity:1;transform:translateY(0);filter:blur(0);
+    }
+    .hero-rot-word.is-exit{
+      opacity:0;transform:translateY(-.55em);filter:blur(5px);
     }
     .hero-sub{
-      margin:18px auto 0;max-width:34rem;
+      margin:20px auto 0;max-width:34rem;
       font-size:1.0625rem;line-height:1.6;color:var(--ink2);font-weight:400;
     }
     .hero-cta{
@@ -161,7 +212,39 @@
       flex-wrap:wrap;gap:14px 26px;
     }
 
-    .stage-wrap{max-width:860px;margin:48px auto 0;text-align:start}
+    @media(prefers-reduced-motion:no-preference){
+      .hero::before{animation:auroraDrift 16s ease-in-out infinite alternate}
+      @keyframes auroraDrift{
+        0%{transform:translate3d(-1.5%,0,0) scale(1)}
+        50%{transform:translate3d(1.8%,1.5%,0) scale(1.04)}
+        100%{transform:translate3d(-0.8%,-1%,0) scale(1.02)}
+      }
+      .hero-rot-word.is-active{animation:shinySweep 4.8s ease-in-out infinite}
+      @keyframes shinySweep{
+        0%{background-position:120% 0}
+        60%,100%{background-position:-120% 0}
+      }
+      .blur-in{animation:blurResolve .65s var(--ease) both}
+      .blur-in.d2{animation-delay:.09s}
+      .blur-in.d3{animation-delay:.18s}
+      @keyframes blurResolve{
+        from{opacity:.01;filter:blur(8px);transform:translateY(10px)}
+        to{opacity:1;filter:blur(0);transform:translateY(0)}
+      }
+    }
+
+    /* SpotlightCard surface glow */
+    .spot{position:relative;overflow:hidden;--mx:50%;--my:50%;--spot-op:0}
+    .spot::before{
+      content:"";position:absolute;inset:0;pointer-events:none;z-index:0;
+      background:radial-gradient(280px circle at var(--mx) var(--my),rgba(35,71,229,.07),transparent 72%);
+      opacity:var(--spot-op);
+      transition:opacity .28s var(--ease);
+    }
+    .spot > *{position:relative;z-index:1}
+
+    /* Floating Interactive Stage */
+    .stage-wrap{max-width:860px;margin:46px auto 0;text-align:start}
     .stage-switcher{display:flex;justify-content:center;margin-bottom:18px}
     .stage-card{
       background:var(--sf);border:1px solid var(--line);border-radius:24px;
@@ -263,23 +346,23 @@
 
     /* Section headers */
     .sec-band{padding:84px 0}
-    .sec-head{text-align:center;max-width:38rem;margin:0 auto 44px}
+    .sec-head{text-align:center;max-width:40rem;margin:0 auto 44px}
     .sec-head h2{
-      font-size:clamp(1.75rem,3.2vw,2.45rem);font-weight:700;
-      line-height:1.18;letter-spacing:-.03em;color:var(--ink);
+      font-size:clamp(1.7rem,3.1vw,2.4rem);font-weight:700;
+      line-height:1.2;letter-spacing:-.03em;color:var(--ink);
     }
 
-    /* Section 2: Lean Contrast */
-    .cmp-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:48px 72px;max-width:820px;margin:0 auto}
+    /* Section 2: Everyday Contrast */
+    .cmp-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:48px 72px;max-width:860px;margin:0 auto}
     .cmp-col{padding-top:22px;border-top:1px solid var(--line2)}
     .cmp-col.now{border-top:2px solid var(--cb)}
     .cmp-col h3{font-size:var(--t-h3);font-weight:650;letter-spacing:-.02em;margin-bottom:18px;color:var(--ink3)}
     .cmp-col.now h3{color:var(--ink)}
     .cmp-list{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:14px}
-    .cmp-list li{font-size:var(--t-body);line-height:1.6;color:var(--ink3)}
+    .cmp-list li{font-size:var(--t-body);line-height:1.65;color:var(--ink3)}
     .cmp-col.now .cmp-list li{color:var(--ink)}
 
-    /* Section 3: Sculpted Warm Bento */
+    /* Section 3: Sculpted Warm SpotlightCard Bento */
     .bento{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:18px}
     .btile{
       grid-column:span 2;background:var(--bg-alt);border-radius:24px;
@@ -287,10 +370,10 @@
       display:flex;flex-direction:column;
     }
     .btile.wide{grid-column:span 3}
-    .btile:hover{background:var(--sf);border-color:var(--line);box-shadow:var(--sh-card);transform:translateY(-2px)}
+    .btile:hover{background:var(--sf);border-color:rgba(35,71,229,.18);box-shadow:var(--sh-card);transform:translateY(-2px)}
     .btile-ico{color:var(--ink);margin-bottom:18px;display:inline-flex}
     .btile h3{font-size:var(--t-h3);font-weight:650;letter-spacing:-.02em;color:var(--ink);margin-bottom:8px}
-    .btile p{font-size:var(--t-body);line-height:1.58;color:var(--ink2)}
+    .btile p{font-size:var(--t-body);line-height:1.6;color:var(--ink2)}
 
     .vignette{margin-top:auto;padding-top:22px}
     .ver-strip,.mini-sheet{
@@ -320,19 +403,19 @@
     .closing{padding:80px 0;text-align:center}
     .closing-logo{width:44px;height:44px;border-radius:12px;margin:0 auto 20px;box-shadow:0 8px 22px rgba(23,22,21,.08)}
     .closing h2{
-      font-size:clamp(1.75rem,3.2vw,2.45rem);font-weight:700;
-      line-height:1.18;letter-spacing:-.03em;color:var(--ink);
+      font-size:clamp(1.7rem,3.1vw,2.4rem);font-weight:700;
+      line-height:1.2;letter-spacing:-.03em;color:var(--ink);
     }
     .closing-cta{
       margin-top:26px;display:inline-flex;align-items:center;justify-content:center;
       flex-wrap:wrap;gap:14px 26px;
     }
 
-    /* TAB 2: Cases (ultra-lean) */
+    /* TAB 2: Cases */
     .page-head{padding:58px 0 32px;text-align:center}
     .page-head h1{
-      font-size:clamp(2.125rem,4.2vw,3.15rem);font-weight:700;
-      line-height:1.12;letter-spacing:-.035em;color:var(--ink);
+      font-size:clamp(2.05rem,4vw,3.05rem);font-weight:700;
+      line-height:1.15;letter-spacing:-.035em;color:var(--ink);
     }
     .page-sub{margin:14px auto 0;max-width:34rem;font-size:1rem;line-height:1.6;color:var(--ink2)}
     .filter-wrap{margin-top:26px;display:flex;flex-direction:column;align-items:center;gap:10px}
@@ -343,7 +426,7 @@
       background:var(--bg-alt);border:1px solid transparent;border-radius:24px;
       padding:28px;display:flex;flex-direction:column;gap:12px;
     }
-    .ccard:hover{background:var(--sf);border-color:var(--line);box-shadow:var(--sh-card);transform:translateY(-2px)}
+    .ccard:hover{background:var(--sf);border-color:rgba(35,71,229,.18);box-shadow:var(--sh-card);transform:translateY(-2px)}
     .c-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
     .c-ico{color:var(--ink);display:inline-flex}
     .c-tpl{font-family:var(--mono);font-size:var(--t-sm);color:var(--ink3)}
@@ -377,7 +460,7 @@
     }
     .qs-col{flex:1;min-width:0}
     .qs-lbl{font-size:var(--t-sm);font-weight:600;color:var(--ink3);margin-bottom:5px}
-    .qs-txt{font-size:var(--t-body);line-height:1.6;color:var(--ink);overflow-wrap:anywhere;word-break:break-word}
+    .qs-txt{font-size:var(--t-body);line-height:1.65;color:var(--ink);overflow-wrap:anywhere;word-break:break-word}
     .qs-txt.mono{font-family:var(--mono);font-size:var(--t-sm)}
     .qs-ft{
       max-width:860px;margin:16px auto 0;display:flex;align-items:center;
@@ -385,13 +468,13 @@
     }
 
     .tpl-head{text-align:center;max-width:34rem;margin:0 auto 30px}
-    .tpl-head h2{font-size:clamp(1.5rem,2.6vw,1.9rem);font-weight:700;letter-spacing:-.025em;color:var(--ink)}
+    .tpl-head h2{font-size:clamp(1.35rem,2.2vw,1.7rem);font-weight:650;letter-spacing:-.025em;color:var(--ink)}
     .tpl-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;padding-bottom:76px}
     .tcard{
       background:var(--bg-alt);border:1px solid transparent;border-radius:22px;
       padding:26px;display:flex;flex-direction:column;gap:10px;
     }
-    .tcard:hover{background:var(--sf);border-color:var(--line);box-shadow:var(--sh-card)}
+    .tcard:hover{background:var(--sf);border-color:rgba(35,71,229,.18);box-shadow:var(--sh-card)}
     .tcard.flash{background:var(--sf);border-color:var(--cb);box-shadow:0 0 0 4px rgba(35,71,229,.12)}
     .tcard.full{grid-column:span 2}
     .t-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
@@ -418,6 +501,9 @@
     .ft-l{display:flex;flex-wrap:wrap;gap:8px 22px}
     .ft-l a:hover{color:var(--ink)}
 
+    /* ClickSpark overlay canvas */
+    #spark-canvas{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:99}
+
     @media(prefers-reduced-motion:no-preference){
       @supports ((animation-timeline:view()) and (animation-range:entry)){
         @keyframes softReveal{
@@ -434,6 +520,7 @@
     @media(prefers-reduced-motion:reduce){
       html{scroll-behavior:auto}
       *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+      .hero-rot-word{color:var(--cb);background:none;-webkit-background-clip:initial;background-clip:initial}
     }
 
     @media(max-width:960px){
@@ -458,11 +545,11 @@
     }
     @media(max-width:560px){
       .wrap{padding-inline:18px}
-      .hero{padding:42px 0 56px}
-      .hero h1{font-size:2.2rem;line-height:1.14}
+      .hero{padding:44px 0 58px}
+      .hero h1{font-size:1.95rem;line-height:1.22}
       .hero-sub{font-size:var(--t-body);margin-top:14px}
       .hero-cta{margin-top:22px;width:100%}
-      .stage-wrap{margin-top:30px}
+      .stage-wrap{margin-top:32px}
       .seg{max-width:100%;overflow-x:auto;scrollbar-width:none;flex-wrap:nowrap}
       .seg::-webkit-scrollbar{display:none}
       .seg-btn{padding:0 12px;flex-shrink:0}
@@ -508,35 +595,38 @@
     <div class="view" id="view-home" role="tabpanel" aria-labelledby="tab-home">
       <section class="band-light hero" aria-labelledby="hero-h">
         <div class="wrap">
-          <h1 id="hero-h">让 AI 写的工具，<br>立刻能用。</h1>
-          <p class="hero-sub">拖进来，或让 AI 直接发。几秒拿到专属链接。</p>
-          <div class="hero-cta">
-            <a class="btn-primary tr-btn" id="hero-publish" href="/console">进入工作台</a>
-            <a class="lnk-quiet tr-btn" id="hero-lab" href="/t/lab/"><span>能力体验馆</span><span class="chev" aria-hidden="true">›</span></a>
+          <h1 id="hero-h" class="blur-in">
+            <span class="hero-line">AI 帮你写的<span class="hero-rot-wrap" id="hero-rot" title="点击切换示例"><span class="hero-rot-word is-active">拼单表</span><span class="hero-rot-word">报名页</span><span class="hero-rot-word">旅行单</span><span class="hero-rot-word">小助手</span></span>，</span>
+            <span class="hero-line">发个链接就能用。</span>
+          </h1>
+          <p class="hero-sub blur-in d2">别让好点子停在聊天框里，丢进兔贝直接用。</p>
+          <div class="hero-cta blur-in d3">
+            <a class="btn-primary tr-btn magnet" data-spark="true" id="hero-publish" href="/console">去发布一个</a>
+            <a class="lnk-quiet tr-btn" id="hero-lab" href="/t/lab/"><span>先玩玩体验馆</span><span class="chev" aria-hidden="true">›</span></a>
           </div>
 
           <div class="stage-wrap" aria-label="交互预览">
             <div class="stage-switcher">
               <div class="seg" role="tablist" aria-label="示例微应用切换">
-                <button type="button" class="seg-btn tr-btn" role="tab" id="mt-lunch" data-sc="lunch" aria-selected="true" aria-controls="sc-lunch">拼好饭</button>
-                <button type="button" class="seg-btn tr-btn" role="tab" id="mt-ai" data-sc="ai" aria-selected="false" aria-controls="sc-ai">AI 助手</button>
-                <button type="button" class="seg-btn tr-btn" role="tab" id="mt-bot" data-sc="bot" aria-selected="false" aria-controls="sc-bot">群通知</button>
+                <button type="button" class="seg-btn tr-btn" role="tab" id="mt-lunch" data-sc="lunch" aria-selected="true" aria-controls="sc-lunch">一起点餐</button>
+                <button type="button" class="seg-btn tr-btn" role="tab" id="mt-ai" data-sc="ai" aria-selected="false" aria-controls="sc-ai">AI 写文案</button>
+                <button type="button" class="seg-btn tr-btn" role="tab" id="mt-bot" data-sc="bot" aria-selected="false" aria-controls="sc-bot">群里提醒</button>
               </div>
             </div>
 
-            <div class="stage-card">
+            <div class="stage-card spot">
               <div class="stage-bar">
                 <span class="stage-title-bar">
                   <span class="stage-ico" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18"/></svg></span>
-                  <span id="mock-url">拼好饭 · 交互预览</span>
+                  <span id="mock-url">一起点餐 · 点一下试试</span>
                 </span>
-                <a class="stage-live tr-btn" id="mock-lab" href="/t/lab/" target="_blank" rel="noopener noreferrer">打开体验馆 ↗</a>
+                <a class="stage-live tr-btn" id="mock-lab" href="/t/lab/" target="_blank" rel="noopener noreferrer">体验完整版 ↗</a>
               </div>
 
               <div class="stage-body">
                 <div class="scene" id="sc-lunch" role="tabpanel" aria-labelledby="mt-lunch">
                   <div class="sc-head">
-                    <h2>今日拼好饭</h2>
+                    <h2>今天中午吃什么</h2>
                     <span>点一下试试</span>
                   </div>
                   <div class="poll-list">
@@ -545,52 +635,52 @@
                     <button type="button" class="poll-opt tm tr-btn" data-pi="2"><span class="p-fill" style="width:20%"></span><span class="p-l"><span class="p-r" aria-hidden="true"></span>牛油果鸡肉碗</span><span class="p-c">2 份</span></button>
                   </div>
                   <div class="sc-ft">
-                    <span id="poll-st">已选定 · 共 10 人</span>
-                    <span>可设口令与导出</span>
+                    <span id="poll-st">已选好 · 共 10 人</span>
+                    <span>自动汇成表格</span>
                   </div>
                 </div>
 
                 <div class="scene" id="sc-ai" role="tabpanel" aria-labelledby="mt-ai" hidden>
                   <div class="sc-head">
-                    <h2>发版助手</h2>
-                    <span>点选体验流式回复</span>
+                    <h2>周报润色小助手</h2>
+                    <span>点选看效果</span>
                   </div>
                   <div class="ai-chips" id="ai-chips">
-                    <button type="button" class="ai-chip on tr-btn" data-ai="0">发版要点</button>
-                    <button type="button" class="ai-chip tr-btn" data-ai="1">周会清单</button>
-                    <button type="button" class="ai-chip tr-btn" data-ai="2">更新公告</button>
+                    <button type="button" class="ai-chip on tr-btn" data-ai="0">写周报</button>
+                    <button type="button" class="ai-chip tr-btn" data-ai="1">发通知</button>
+                    <button type="button" class="ai-chip tr-btn" data-ai="2">理清单</button>
                   </div>
                   <div class="ai-stream">
                     <p class="ai-ans"><span id="ai-ans-txt"></span><span class="ai-cur" id="ai-cur" aria-hidden="true"></span></p>
                   </div>
                   <div class="sc-ft">
-                    <span>密钥留服务端</span>
-                    <button type="button" class="btn-soft tr-btn" id="ai-replay">重播</button>
+                    <span>打开就能问</span>
+                    <button type="button" class="btn-soft tr-btn" id="ai-replay">再看一遍</button>
                   </div>
                 </div>
 
                 <div class="scene" id="sc-bot" role="tabpanel" aria-labelledby="mt-bot" hidden>
                   <div class="sc-head">
-                    <h2>群通知</h2>
-                    <span>无需自建后台</span>
+                    <h2>群里自动提醒</h2>
+                    <span>不用盯表格</span>
                   </div>
                   <div class="bot-card" aria-live="polite">
                     <div class="bot-top">
-                      <span class="bot-title" id="bot-title">新工单已入库</span>
-                      <span class="bot-stat" id="bot-stat">已送达</span>
+                      <span class="bot-title" id="bot-title">有人刚提交了报名</span>
+                      <span class="bot-stat" id="bot-stat">已发群里</span>
                     </div>
-                    <p class="bot-meta" id="bot-desc">已写入在线台账，并推送卡片到研发群。</p>
+                    <p class="bot-meta" id="bot-desc">名单自动记进表格，顺手在群里提醒你。</p>
                   </div>
                   <div class="sc-ft">
-                    <span id="bot-time">刚刚触发</span>
-                    <button type="button" class="btn-soft tr-btn" id="bot-next">模拟新事件</button>
+                    <span id="bot-time">刚刚</span>
+                    <button type="button" class="btn-soft tr-btn" id="bot-next">换一条看看</button>
                   </div>
                 </div>
               </div>
 
               <div class="stage-foot">
                 <span class="stage-brand"><img src="/_sdk/logo.png" alt="" width="16" height="16" aria-hidden="true">兔贝托管</span>
-                <span id="mock-tag">手机电脑通用</span>
+                <span id="mock-tag">微信与电脑都能打开</span>
               </div>
             </div>
           </div>
@@ -600,23 +690,23 @@
       <section class="band-alt sec-band" aria-labelledby="cmp-h">
         <div class="wrap reveal">
           <div class="sec-head">
-            <h2 id="cmp-h">写只要一分钟，上线也是。</h2>
+            <h2 id="cmp-h">写只要一分钟，用起来也该这么简单。</h2>
           </div>
           <div class="cmp-grid">
             <div class="cmp-col">
-              <h3>过去</h3>
+              <h3>以前</h3>
               <ul class="cmp-list">
-                <li>配服务器、域名与证书</li>
-                <li>补写后端与数据库</li>
-                <li>自建中转藏密钥</li>
+                <li>AI 写好的网页，只能躺在电脑文件夹里</li>
+                <li>发给朋友打不开，填完一关就没了</li>
+                <li>想改两个字，还得从头折腾一遍</li>
               </ul>
             </div>
             <div class="cmp-col now">
-              <h3>兔贝</h3>
+              <h3>有了兔贝</h3>
               <ul class="cmp-list">
-                <li>拖入或一句话，几秒成链</li>
-                <li>表格、登录、文件开箱即用</li>
-                <li>密钥代管，版本随时回退</li>
+                <li>拖进来就是网址，微信点开就能用</li>
+                <li>投票、报名和留言，自动帮你存成表格</li>
+                <li>随时让 AI 改，改乱了点一下退回上一版</li>
               </ul>
             </div>
           </div>
@@ -626,56 +716,56 @@
       <section class="band-light sec-band" aria-labelledby="cap-h">
         <div class="wrap reveal">
           <div class="sec-head">
-            <h2 id="cap-h">轻巧外表，能力齐全。</h2>
+            <h2 id="cap-h">你只管想点子，剩下的交给我们。</h2>
           </div>
           <div class="bento">
-            <article class="btile wide tr-card">
+            <article class="btile wide tr-card spot">
               <span class="btile-ico" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg></span>
-              <h3>随时回退</h3>
-              <p>每次更新自动留档，回退不影响数据。</p>
+              <h3>改坏也不怕</h3>
+              <p>每次更新都会留一份旧版，随时退回，数据不丢。</p>
               <div class="vignette" aria-hidden="true">
                 <div class="ver-strip">
                   <div class="ver-row">
                     <span class="v-pill">v1</span>
                     <span class="v-pill">v2</span>
-                    <span class="v-pill active">v3 · 线上</span>
+                    <span class="v-pill active">v3 · 使用中</span>
                     <span class="v-spacer"></span>
-                    <span class="v-act">回退</span>
+                    <span class="v-act">退回上一版</span>
                   </div>
-                  <div class="ver-note"><strong>数据独立不变</strong><span>14:20</span></div>
+                  <div class="ver-note"><strong>原有数据不受影响</strong><span>14:20</span></div>
                 </div>
               </div>
             </article>
 
-            <article class="btile wide tr-card">
+            <article class="btile wide tr-card spot">
               <span class="btile-ico" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="8" height="6" rx="2"/><rect x="15" y="14" width="6" height="6" rx="2"/></svg></span>
-              <h3>自带数据与登录</h3>
-              <p>表格、登录与文件现成可用，一键导出。</p>
+              <h3>大家填的，自动成表</h3>
+              <p>报名、点餐、收意见不用建表，一键导成 Excel。</p>
               <div class="vignette" aria-hidden="true">
                 <div class="mini-sheet">
-                  <div class="ms-row head"><span>姓名</span><span>内容</span><span class="ms-link">导出</span></div>
+                  <div class="ms-row head"><span>姓名</span><span>选了什么</span><span class="ms-link">导成表格</span></div>
                   <div class="ms-row"><strong>林安</strong><span>酸汤肥牛饭</span><span>11:42</span></div>
                   <div class="ms-row"><strong>周铭</strong><span>潮汕牛肉粿</span><span>11:45</span></div>
                 </div>
               </div>
             </article>
 
-            <article class="btile tr-card">
+            <article class="btile tr-card spot">
+              <span class="btile-ico" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span>
+              <h3>加把锁，只给熟人看</h3>
+              <p>设访问口令或登录后才能打开，私密内容放心放。</p>
+            </article>
+
+            <article class="btile tr-card spot">
               <span class="btile-ico" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
-              <h3>安全 AI 与群通知</h3>
-              <p>密钥留服务端，支持流式对话与群卡片。</p>
+              <h3>AI 与群提醒直接用</h3>
+              <p>做成专属小助手，或有人填单时自动发消息到群里。</p>
             </article>
 
-            <article class="btile tr-card">
-              <span class="btile-ico" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg></span>
-              <h3>团队空间与内网</h3>
-              <p>支持协作与企业登录，也可内网自托管。</p>
-            </article>
-
-            <article class="btile tr-card">
+            <article class="btile tr-card spot">
               <span class="btile-ico" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
-              <h3>体面归档</h3>
-              <p>活动结束可只读留存，随时打包带走。</p>
+              <h3>用完体面收尾</h3>
+              <p>活动结束可设为只读留念，数据随时打包带走。</p>
             </article>
           </div>
         </div>
@@ -684,11 +774,11 @@
       <section class="band-alt closing" aria-labelledby="bridge-h">
         <div class="wrap reveal">
           <img class="closing-logo" src="/_sdk/logo.png" alt="兔贝 ToolBay" width="44" height="44">
-          <h2 id="bridge-h">把想法，直接变成链接。</h2>
+          <h2 id="bridge-h">下一个小灵感，这次让它上线。</h2>
           <div class="closing-cta">
-            <button type="button" class="btn-primary tr-btn" data-go-view="cases">看创意示例</button>
-            <button type="button" class="lnk-quiet tr-btn" data-go-view="guide"><span>AI 接入指南</span><span class="chev" aria-hidden="true">›</span></button>
-            <a class="lnk-quiet tr-btn" id="bridge-gallery" href="/"><span>兔贝广场</span><span class="chev" aria-hidden="true">›</span></a>
+            <button type="button" class="btn-primary tr-btn magnet" data-spark="true" data-go-view="cases">看看大家做了什么</button>
+            <button type="button" class="lnk-quiet tr-btn" data-go-view="guide"><span>怎么跟 AI 说</span><span class="chev" aria-hidden="true">›</span></button>
+            <a class="lnk-quiet tr-btn" id="bridge-gallery" href="/"><span>逛兔贝广场</span><span class="chev" aria-hidden="true">›</span></a>
           </div>
         </div>
       </section>
@@ -698,16 +788,16 @@
     <div class="view" id="view-cases" role="tabpanel" aria-labelledby="tab-cases" hidden>
       <section class="band-light page-head" aria-labelledby="cases-h">
         <div class="wrap">
-          <h1 id="cases-h">看看大家做什么</h1>
-          <p class="page-sub">点一下复制提示词，发给 AI 就能做同款。</p>
+          <h1 id="cases-h">原来这些，跟 AI 说一句就能做</h1>
+          <p class="page-sub">点一下复制话术，发给豆包或你的 AI 助手就能开工。</p>
 
           <div class="filter-wrap">
             <div class="seg" role="group" aria-label="按场景筛选示例">
               <button type="button" class="seg-btn fbtn tr-btn" data-cat="all" aria-pressed="true">全部</button>
-              <button type="button" class="seg-btn fbtn tr-btn" data-cat="ai" aria-pressed="false">AI 助手</button>
-              <button type="button" class="seg-btn fbtn tr-btn" data-cat="team" aria-pressed="false">团队协作</button>
-              <button type="button" class="seg-btn fbtn tr-btn" data-cat="auto" aria-pressed="false">自动通知</button>
-              <button type="button" class="seg-btn fbtn tr-btn" data-cat="local" aria-pressed="false">离线工具</button>
+              <button type="button" class="seg-btn fbtn tr-btn" data-cat="team" aria-pressed="false">日常协作</button>
+              <button type="button" class="seg-btn fbtn tr-btn" data-cat="ai" aria-pressed="false">AI 小助手</button>
+              <button type="button" class="seg-btn fbtn tr-btn" data-cat="auto" aria-pressed="false">自动提醒</button>
+              <button type="button" class="seg-btn fbtn tr-btn" data-cat="local" aria-pressed="false">随手小工具</button>
             </div>
             <span class="fcount" id="case-count" aria-live="polite">共 6 个示例</span>
           </div>
@@ -717,81 +807,81 @@
       <section class="band-light" aria-label="微应用示例列表">
         <div class="wrap">
           <div class="case-grid" id="case-grid">
-            <article class="ccard tr-card" data-cat="ai">
-              <div class="c-top">
-                <span class="c-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.2 5.3L20 10l-4.5 3.6L16.8 19 12 16l-4.8 3 1.3-5.4L4 10l5.8-1.7L12 3z"/></svg></span>
-                <span class="c-tpl">ai-chat</span>
-              </div>
-              <h2>AI 流式助手</h2>
-              <p class="c-desc">密钥留在服务端，支持逐字回复与团队登录。</p>
-              <div class="c-foot">
-                <button type="button" class="btn-dark tr-btn case-copy" data-prompt="请先阅读兔贝 ToolBay 接入指南，使用 ai-chat 模板帮我做一个「团队周报与对外公告润色 AI 助手」：内置常用润色风格与快捷指令，使用服务端受管模型连接保护密钥，页面支持逐字流式回答与团队登录访问，完成后发布到兔贝并把链接发给我。">复制提示词</button>
-                <button type="button" class="lnk-quiet sm tr-btn" data-jump-tpl="tpl-ai-chat"><span>查看模板</span><span class="chev" aria-hidden="true">›</span></button>
-              </div>
-            </article>
-
-            <article class="ccard tr-card" data-cat="ai">
-              <div class="c-top">
-                <span class="c-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="19" r="3"/><circle cx="19" cy="19" r="3"/><path d="M10.5 7.6L6.5 16.4"/><path d="M13.5 7.6l4 8.8"/><path d="M8 19h8"/></svg></span>
-                <span class="c-tpl">mcp-hub</span>
-              </div>
-              <h2>MCP 聚合管控台</h2>
-              <p class="c-desc">收口多个远程工具与凭据，方便 AI 一站接入。</p>
-              <div class="c-foot">
-                <button type="button" class="btn-dark tr-btn case-copy" data-prompt="请先阅读兔贝 ToolBay 接入指南，使用 mcp-hub 模板帮我搭建一个「团队远程 MCP 聚合管控台」：集中展示上游工具的启停与健康状态、通过受管连接保存访问凭据，并提供可直接复制到 Claude Code / Cursor / Codex 的接入配置，完成后发布到兔贝。">复制提示词</button>
-                <button type="button" class="lnk-quiet sm tr-btn" data-jump-tpl="tpl-mcp-hub"><span>查看模板</span><span class="chev" aria-hidden="true">›</span></button>
-              </div>
-            </article>
-
-            <article class="ccard tr-card" data-cat="auto">
-              <div class="c-top">
-                <span class="c-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></span>
-                <span class="c-tpl">webhook-bot</span>
-              </div>
-              <h2>飞书 / 企微机器人</h2>
-              <p class="c-desc">接收消息自动记账，实时向团队群推卡片。</p>
-              <div class="c-foot">
-                <button type="button" class="btn-dark tr-btn case-copy" data-prompt="请先阅读兔贝 ToolBay 接入指南，使用 webhook-bot 模板帮我做一个「发版与工单实时通知机器人」：接收外部回调并自动核验请求来源、将关键事件存入在线记录表并即时向飞书或企微群发送提醒卡片，附带清晰的历史记录面板，发布到兔贝。">复制提示词</button>
-                <button type="button" class="lnk-quiet sm tr-btn" data-jump-tpl="tpl-webhook-bot"><span>查看模板</span><span class="chev" aria-hidden="true">›</span></button>
-              </div>
-            </article>
-
-            <article class="ccard tr-card" data-cat="team">
+            <article class="ccard tr-card spot" data-cat="team">
               <div class="c-top">
                 <span class="c-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span>
                 <span class="c-tpl">spa-crud</span>
               </div>
-              <h2>团队拼单与报名</h2>
-              <p class="c-desc">点开即填实时汇总，支持口令与导出表格。</p>
+              <h2>团队拼饭与活动报名</h2>
+              <p class="c-desc">发群里就能勾选统计，还能一键导成表格。</p>
               <div class="c-foot">
-                <button type="button" class="btn-dark tr-btn case-copy" data-prompt="请先阅读兔贝 ToolBay 接入指南，使用 spa-crud 模板帮我做一个「团队午餐拼单与轻量审批看板」：支持发布今日菜单、同事勾选餐品并填写备注、自动汇总各菜品份数、支持访问口令保护与一键导出 CSV 名单，完成后发布到兔贝并把链接发给我。">复制提示词</button>
+                <button type="button" class="btn-dark tr-btn case-copy" data-prompt="请先阅读兔贝 ToolBay 接入指南，使用 spa-crud 模板帮我做一个「团队午餐拼单与活动报名表」：支持填写菜单、同事勾选并备注、自动汇总份数、设访问口令并一键导成 Excel 表格，完成后发布到兔贝并把链接发给我。">复制话术</button>
                 <button type="button" class="lnk-quiet sm tr-btn" data-jump-tpl="tpl-spa-crud"><span>查看模板</span><span class="chev" aria-hidden="true">›</span></button>
               </div>
             </article>
 
-            <article class="ccard tr-card" data-cat="auto">
+            <article class="ccard tr-card spot" data-cat="ai">
               <div class="c-top">
-                <span class="c-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg></span>
-                <span class="c-tpl">sync-dashboard</span>
+                <span class="c-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.2 5.3L20 10l-4.5 3.6L16.8 19 12 16l-4.8 3 1.3-5.4L4 10l5.8-1.7L12 3z"/></svg></span>
+                <span class="c-tpl">ai-chat</span>
               </div>
-              <h2>定时同步看板</h2>
-              <p class="c-desc">定期拉取状态刷新看板，异常自动发群提醒。</p>
+              <h2>专属文案与周报助手</h2>
+              <p class="c-desc">存好常用语气，点开链接就能直接润色回答。</p>
               <div class="c-foot">
-                <button type="button" class="btn-dark tr-btn case-copy" data-prompt="请先阅读兔贝 ToolBay 接入指南，使用 sync-dashboard 模板帮我做一个「外部系统定时同步与巡检看板」：按计划自动拉取接口状态写入历史记录、看板展示最新健康度与明细、失败时立即发送飞书告警，并支持人工确认后归档记录，发布到兔贝。">复制提示词</button>
-                <button type="button" class="lnk-quiet sm tr-btn" data-jump-tpl="tpl-sync-dashboard"><span>查看模板</span><span class="chev" aria-hidden="true">›</span></button>
+                <button type="button" class="btn-dark tr-btn case-copy" data-prompt="请先阅读兔贝 ToolBay 接入指南，使用 ai-chat 模板帮我做一个「周报与通知润色小助手」：内置常用风格和快捷按钮，支持逐字回答与登录访问，完成后发布到兔贝并把链接发给我。">复制话术</button>
+                <button type="button" class="lnk-quiet sm tr-btn" data-jump-tpl="tpl-ai-chat"><span>查看模板</span><span class="chev" aria-hidden="true">›</span></button>
               </div>
             </article>
 
-            <article class="ccard tr-card" data-cat="local">
+            <article class="ccard tr-card spot" data-cat="auto">
+              <div class="c-top">
+                <span class="c-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></span>
+                <span class="c-tpl">webhook-bot</span>
+              </div>
+              <h2>填单自动提醒到群里</h2>
+              <p class="c-desc">有人报名或反馈，第一时间发卡片到飞书或企微群。</p>
+              <div class="c-foot">
+                <button type="button" class="btn-dark tr-btn case-copy" data-prompt="请先阅读兔贝 ToolBay 接入指南，使用 webhook-bot 模板帮我做一个「提交自动提醒机器人」：收到消息后记进在线表格，同时发提醒卡片到飞书或企微群，完成后发布到兔贝。">复制话术</button>
+                <button type="button" class="lnk-quiet sm tr-btn" data-jump-tpl="tpl-webhook-bot"><span>查看模板</span><span class="chev" aria-hidden="true">›</span></button>
+              </div>
+            </article>
+
+            <article class="ccard tr-card spot" data-cat="local">
               <div class="c-top">
                 <span class="c-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 18v3"/></svg></span>
                 <span class="c-tpl">html / react</span>
               </div>
-              <h2>本地离线小工具</h2>
-              <p class="c-desc">数据不离本机，断网秒开也能装到桌面。</p>
+              <h2>不用联网的随手小工具</h2>
+              <p class="c-desc">图片裁剪、格式转换或预算表，手机电脑都能秒开。</p>
               <div class="c-foot">
-                <button type="button" class="btn-dark tr-btn case-copy" data-prompt="请先阅读兔贝 ToolBay 接入指南，帮我做一个纯本地离线运行的「JSON / YAML / 表格一键互转与美化工具」：所有数据处理均在浏览器本地完成、不依赖任何外部网络资源、手机电脑都顺手，并支持安装到桌面使用，完成后直接发布到兔贝并把链接发给我。">复制提示词</button>
+                <button type="button" class="btn-dark tr-btn case-copy" data-prompt="请帮我做一个纯本地运行的单文件小工具（不引用外部网络资源，手机和微信里都能流畅打开）：【这里写需求，比如图片裁剪、旅行预算分摊表】。做好后给我下载，我直接拖进兔贝发布。">复制话术</button>
                 <button type="button" class="lnk-quiet sm tr-btn" data-go-view="guide"><span>接入步骤</span><span class="chev" aria-hidden="true">›</span></button>
+              </div>
+            </article>
+
+            <article class="ccard tr-card spot" data-cat="auto">
+              <div class="c-top">
+                <span class="c-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg></span>
+                <span class="c-tpl">sync-dashboard</span>
+              </div>
+              <h2>每天自动刷新的看板</h2>
+              <p class="c-desc">定时把数据刷新成图表，有异常立刻通知你。</p>
+              <div class="c-foot">
+                <button type="button" class="btn-dark tr-btn case-copy" data-prompt="请先阅读兔贝 ToolBay 接入指南，使用 sync-dashboard 模板帮我做一个「每日自动刷新看板」：按计划更新状态并展示记录，出现异常时发消息提醒，完成后发布到兔贝。">复制话术</button>
+                <button type="button" class="lnk-quiet sm tr-btn" data-jump-tpl="tpl-sync-dashboard"><span>查看模板</span><span class="chev" aria-hidden="true">›</span></button>
+              </div>
+            </article>
+
+            <article class="ccard tr-card spot" data-cat="ai">
+              <div class="c-top">
+                <span class="c-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="19" r="3"/><circle cx="19" cy="19" r="3"/><path d="M10.5 7.6L6.5 16.4"/><path d="M13.5 7.6l4 8.8"/><path d="M8 19h8"/></svg></span>
+                <span class="c-tpl">mcp-hub</span>
+              </div>
+              <h2>多工具统一面板</h2>
+              <p class="c-desc">给进阶团队用，把分散的 AI 工具收进一个入口。</p>
+              <div class="c-foot">
+                <button type="button" class="btn-dark tr-btn case-copy" data-prompt="请先阅读兔贝 ToolBay 接入指南，使用 mcp-hub 模板帮我搭建一个「团队远程 MCP 聚合管控台」：集中管理多个上游工具开关与凭据，并提供给 AI 编程工具的接入配置，完成后发布到兔贝。">复制话术</button>
+                <button type="button" class="lnk-quiet sm tr-btn" data-jump-tpl="tpl-mcp-hub"><span>查看模板</span><span class="chev" aria-hidden="true">›</span></button>
               </div>
             </article>
           </div>
@@ -800,10 +890,10 @@
 
       <section class="band-alt closing" aria-labelledby="cases-close-h">
         <div class="wrap">
-          <h2 id="cases-close-h">想先亲手试玩？</h2>
+          <h2 id="cases-close-h">想先亲手点一点？</h2>
           <div class="closing-cta">
-            <a class="btn-primary tr-btn" id="cases-lab" href="/t/lab/">打开能力体验馆</a>
-            <button type="button" class="lnk-quiet tr-btn" data-go-view="guide"><span>AI 指南</span><span class="chev" aria-hidden="true">›</span></button>
+            <a class="btn-primary tr-btn magnet" data-spark="true" id="cases-lab" href="/t/lab/">去能力体验馆</a>
+            <button type="button" class="lnk-quiet tr-btn" data-go-view="guide"><span>怎么跟 AI 说</span><span class="chev" aria-hidden="true">›</span></button>
           </div>
         </div>
       </section>
@@ -813,8 +903,8 @@
     <div class="view" id="view-guide" role="tabpanel" aria-labelledby="tab-guide" hidden>
       <section class="band-light page-head" aria-labelledby="guide-h">
         <div class="wrap">
-          <h1 id="guide-h">发给 AI，<br>剩下的交给兔贝。</h1>
-          <p class="page-sub">支持豆包等网页 AI，也支持常用编程助手。</p>
+          <h1 id="guide-h">不用懂代码，<br>会聊天就能做应用。</h1>
+          <p class="page-sub">豆包或编程助手都能用，三步上线。</p>
         </div>
       </section>
 
@@ -823,24 +913,24 @@
           <div class="steps-g">
             <article class="step">
               <div class="s-lbl">第一步</div>
-              <h3>复制提示词</h3>
-              <p>选你常用的 AI 工具，点一下复制。</p>
+              <h3>复制这段话</h3>
+              <p>在下面选你平时用的 AI，点一下复制。</p>
             </article>
             <article class="step">
               <div class="s-lbl">第二步</div>
-              <h3>说出想法</h3>
-              <p>直接描述想要的小工具即可。</p>
+              <h3>换成你的想法</h3>
+              <p>把括号里改成你想做的小工具，发给它。</p>
             </article>
             <article class="step">
               <div class="s-lbl">第三步</div>
-              <h3>发布成链接</h3>
-              <p>拖进工作台，或由 AI 自动上线。</p>
+              <h3>拖进来就有网址</h3>
+              <p>把 AI 给的文件拖进兔贝，立刻拿到链接。</p>
             </article>
           </div>
 
           <div class="qs" aria-labelledby="qs-h">
             <div class="qs-h">
-              <h2 id="qs-h">选择你的 AI 工具</h2>
+              <h2 id="qs-h">你平时用哪个 AI？</h2>
             </div>
 
             <div class="qs-seg-wrap">
@@ -859,7 +949,7 @@
             <div class="qs-stack">
               <div class="qs-box" id="box-prompt">
                 <div class="qs-col">
-                  <div class="qs-lbl" id="lbl-prompt">提示词</div>
+                  <div class="qs-lbl" id="lbl-prompt">直接复制发送</div>
                   <p class="qs-txt" id="out-prompt"></p>
                 </div>
                 <button type="button" class="btn-soft tr-btn" id="copy-prompt">复制</button>
@@ -880,53 +970,53 @@
           </div>
 
           <div class="tpl-head">
-            <h2 id="tpl-h">5 套起步模板</h2>
+            <h2 id="tpl-h">进阶：开发者起步模板</h2>
           </div>
 
           <div class="tpl-grid">
-            <article class="tcard tr-card" id="tpl-spa-crud">
+            <article class="tcard tr-card spot" id="tpl-spa-crud">
               <div class="t-head">
                 <span class="t-id">spa-crud</span>
-                <span class="t-kind">团队协作</span>
+                <span class="t-kind">日常协作</span>
               </div>
               <h3>在线协作看板</h3>
               <p>自带表格、筛选、口令与导出。</p>
               <div class="t-cmd" data-cmd="toolbay init my-board --template spa-crud && cd my-board && toolbay deploy ./index.html">toolbay init my-board --template spa-crud &amp;&amp; cd my-board &amp;&amp; toolbay deploy ./index.html</div>
               <div class="t-acts">
                 <button type="button" class="btn-soft tr-btn tpl-copy-cmd">复制命令</button>
-                <button type="button" class="btn-soft tr-btn tpl-copy-ai" data-ai="请使用兔贝 ToolBay 的 spa-crud 模板初始化一个团队协作看板项目，按我的业务字段改好界面并发布到兔贝。">复制提示词</button>
+                <button type="button" class="btn-soft tr-btn tpl-copy-ai" data-ai="请使用兔贝 ToolBay 的 spa-crud 模板初始化一个团队协作看板项目，按我的业务字段改好界面并发布到兔贝。">复制话术</button>
               </div>
             </article>
 
-            <article class="tcard tr-card" id="tpl-ai-chat">
+            <article class="tcard tr-card spot" id="tpl-ai-chat">
               <div class="t-head">
                 <span class="t-id">ai-chat</span>
-                <span class="t-kind">AI 助手</span>
+                <span class="t-kind">AI 小助手</span>
               </div>
               <h3>流式 AI 助手</h3>
               <p>密钥留服务端，支持逐字回复与登录。</p>
               <div class="t-cmd" data-cmd="toolbay init my-copilot --template ai-chat && cd my-copilot && toolbay deploy ./index.html">toolbay init my-copilot --template ai-chat &amp;&amp; cd my-copilot &amp;&amp; toolbay deploy ./index.html</div>
               <div class="t-acts">
                 <button type="button" class="btn-soft tr-btn tpl-copy-cmd">复制命令</button>
-                <button type="button" class="btn-soft tr-btn tpl-copy-ai" data-ai="请使用兔贝 ToolBay 的 ai-chat 模板创建一个流式 AI 助手微应用，绑定受管模型连接保护密钥，完成后发布到兔贝。">复制提示词</button>
+                <button type="button" class="btn-soft tr-btn tpl-copy-ai" data-ai="请使用兔贝 ToolBay 的 ai-chat 模板创建一个流式 AI 助手微应用，绑定受管模型连接保护密钥，完成后发布到兔贝。">复制话术</button>
               </div>
             </article>
 
-            <article class="tcard tr-card" id="tpl-webhook-bot">
+            <article class="tcard tr-card spot" id="tpl-webhook-bot">
               <div class="t-head">
                 <span class="t-id">webhook-bot</span>
-                <span class="t-kind">群通知</span>
+                <span class="t-kind">自动提醒</span>
               </div>
               <h3>群通知机器人</h3>
               <p>收消息自动入库，并向群里发卡片。</p>
               <div class="t-cmd" data-cmd="toolbay init my-bot --template webhook-bot && cd my-bot && toolbay deploy ./index.html">toolbay init my-bot --template webhook-bot &amp;&amp; cd my-bot &amp;&amp; toolbay deploy ./index.html</div>
               <div class="t-acts">
                 <button type="button" class="btn-soft tr-btn tpl-copy-cmd">复制命令</button>
-                <button type="button" class="btn-soft tr-btn tpl-copy-ai" data-ai="请使用兔贝 ToolBay 的 webhook-bot 模板搭建一个飞书/企微实时通知机器人，接收回调、自动入库并推送群提醒卡片，发布到兔贝。">复制提示词</button>
+                <button type="button" class="btn-soft tr-btn tpl-copy-ai" data-ai="请使用兔贝 ToolBay 的 webhook-bot 模板搭建一个飞书/企微实时通知机器人，接收回调、自动入库并推送群提醒卡片，发布到兔贝。">复制话术</button>
               </div>
             </article>
 
-            <article class="tcard tr-card" id="tpl-mcp-hub">
+            <article class="tcard tr-card spot" id="tpl-mcp-hub">
               <div class="t-head">
                 <span class="t-id">mcp-hub</span>
                 <span class="t-kind">工具聚合</span>
@@ -936,11 +1026,11 @@
               <div class="t-cmd" data-cmd="toolbay init my-mcp-hub --template mcp-hub && cd my-mcp-hub && toolbay deploy ./index.html">toolbay init my-mcp-hub --template mcp-hub &amp;&amp; cd my-mcp-hub &amp;&amp; toolbay deploy ./index.html</div>
               <div class="t-acts">
                 <button type="button" class="btn-soft tr-btn tpl-copy-cmd">复制命令</button>
-                <button type="button" class="btn-soft tr-btn tpl-copy-ai" data-ai="请使用兔贝 ToolBay 的 mcp-hub 模板搭建一个远程 MCP 聚合管控台，集中托管上游工具凭据并生成 AI 编程工具接入配置，发布到兔贝。">复制提示词</button>
+                <button type="button" class="btn-soft tr-btn tpl-copy-ai" data-ai="请使用兔贝 ToolBay 的 mcp-hub 模板搭建一个远程 MCP 聚合管控台，集中托管上游工具凭据并生成 AI 编程工具接入配置，发布到兔贝。">复制话术</button>
               </div>
             </article>
 
-            <article class="tcard full tr-card" id="tpl-sync-dashboard">
+            <article class="tcard full tr-card spot" id="tpl-sync-dashboard">
               <div class="t-head">
                 <span class="t-id">sync-dashboard</span>
                 <span class="t-kind">定时同步</span>
@@ -950,7 +1040,7 @@
               <div class="t-cmd" data-cmd="toolbay init my-sync --template sync-dashboard && cd my-sync && toolbay deploy ./index.html">toolbay init my-sync --template sync-dashboard &amp;&amp; cd my-sync &amp;&amp; toolbay deploy ./index.html</div>
               <div class="t-acts">
                 <button type="button" class="btn-soft tr-btn tpl-copy-cmd">复制命令</button>
-                <button type="button" class="btn-soft tr-btn tpl-copy-ai" data-ai="请使用兔贝 ToolBay 的 sync-dashboard 模板搭建一个定时同步看板，按计划拉取外部接口刷新状态、失败时发群告警并支持人工确认流转，发布到兔贝。">复制提示词</button>
+                <button type="button" class="btn-soft tr-btn tpl-copy-ai" data-ai="请使用兔贝 ToolBay 的 sync-dashboard 模板搭建一个定时同步看板，按计划拉取外部接口刷新状态、失败时发群告警并支持人工确认流转，发布到兔贝。">复制话术</button>
               </div>
             </article>
           </div>
@@ -972,6 +1062,7 @@
     </div>
   </footer>
   <span class="sr" id="sr" aria-live="polite"></span>
+  <canvas id="spark-canvas" aria-hidden="true"></canvas>
 
   <script>
     (function(){
@@ -1039,6 +1130,124 @@
       var bar=$('topbar'),onS=function(){bar&&bar.classList.toggle('scrolled',scrollY>8)};
       addEventListener('scroll',onS,{passive:true});onS();
 
+      var reduceMotion=Boolean(window.matchMedia&&window.matchMedia('(prefers-reduced-motion:reduce)').matches);
+      var finePointer=Boolean(window.matchMedia&&window.matchMedia('(pointer:fine)').matches);
+
+      /* React Bits #1: RotatingText + ShinyText in Hero H1 */
+      var rotWrap=$('hero-rot');
+      if(rotWrap){
+        var rotWords=[].slice.call(rotWrap.querySelectorAll('.hero-rot-word'));
+        var rotIdx=0;
+        function advanceRot(){
+          var prev=rotWords[rotIdx];
+          rotIdx=(rotIdx+1)%rotWords.length;
+          var next=rotWords[rotIdx];
+          if(prev){prev.classList.remove('is-active');prev.classList.add('is-exit');setTimeout(function(){prev.classList.remove('is-exit')},480)}
+          if(next){next.classList.remove('is-exit');next.classList.add('is-active')}
+        }
+        rotWrap.addEventListener('click',advanceRot);
+        if(!reduceMotion&&rotWords.length>1){
+          setInterval(advanceRot,2800);
+        }
+      }
+
+      /* React Bits #2: SpringTabs gliding thumb */
+      var springUpdaters=[];
+      function initSpringTabs(seg){
+        var thumb=document.createElement('span');
+        thumb.className='seg-thumb';
+        thumb.setAttribute('aria-hidden','true');
+        seg.insertBefore(thumb,seg.firstChild);
+        function update(){
+          var active=seg.querySelector('[aria-selected="true"],[aria-pressed="true"]');
+          if(!active||!active.offsetWidth){thumb.classList.remove('ready');return}
+          thumb.style.width=active.offsetWidth+'px';
+          thumb.style.transform='translate3d('+active.offsetLeft+'px,0,0)';
+          thumb.classList.add('ready');
+          seg.classList.add('spring-ready');
+        }
+        springUpdaters.push(update);
+        if(typeof ResizeObserver==='function'){
+          var ro=new ResizeObserver(update);
+          ro.observe(seg);
+        }
+        setTimeout(update,0);
+        return update;
+      }
+      [].slice.call(document.querySelectorAll('.seg')).forEach(initSpringTabs);
+      addEventListener('resize',function(){springUpdaters.forEach(function(fn){fn()})});
+      function syncAllSpringTabs(){
+        requestAnimationFrame(function(){springUpdaters.forEach(function(fn){fn()})});
+      }
+
+      /* React Bits #3: SpotlightCard warm cursor-tracked glow */
+      if(finePointer&&!reduceMotion){
+        [].slice.call(document.querySelectorAll('.spot')).forEach(function(el){
+          el.addEventListener('pointermove',function(e){
+            var r=el.getBoundingClientRect();
+            el.style.setProperty('--mx',(e.clientX-r.left).toFixed(1)+'px');
+            el.style.setProperty('--my',(e.clientY-r.top).toFixed(1)+'px');
+            el.style.setProperty('--spot-op','1');
+          });
+          el.addEventListener('pointerleave',function(){
+            el.style.setProperty('--spot-op','0');
+          });
+        });
+
+        /* React Bits #4: Gentle Magnet pull on primary CTAs */
+        [].slice.call(document.querySelectorAll('.magnet')).forEach(function(el){
+          el.addEventListener('pointermove',function(e){
+            var r=el.getBoundingClientRect();
+            var dx=Math.max(-4,Math.min(4,(e.clientX-(r.left+r.width/2))*0.14));
+            var dy=Math.max(-4,Math.min(4,(e.clientY-(r.top+r.height/2))*0.14));
+            el.style.transform='translate3d('+dx.toFixed(2)+'px,'+dy.toFixed(2)+'px,0)';
+          });
+          el.addEventListener('pointerleave',function(){
+            el.style.transform='';
+          });
+        });
+      }
+
+      /* React Bits #5: ClickSpark subtle radial burst on primary CTA */
+      var spCanvas=$('spark-canvas');
+      if(spCanvas&&!reduceMotion){
+        var sctx=spCanvas.getContext('2d'),sparks=[],sraf=0;
+        function sizeSpark(){
+          var dpr=Math.min(devicePixelRatio||1,2);
+          spCanvas.width=innerWidth*dpr;spCanvas.height=innerHeight*dpr;
+          sctx.setTransform(dpr,0,0,dpr,0,0);
+        }
+        sizeSpark();addEventListener('resize',sizeSpark);
+        function drawSparks(now){
+          sctx.clearRect(0,0,innerWidth,innerHeight);
+          var alive=[];
+          for(var i=0;i<sparks.length;i++){
+            var sp=sparks[i],t=(now-sp.t0)/260;
+            if(t>=1)continue;
+            alive.push(sp);
+            var ease=1-Math.pow(1-t,3),dist=ease*18,len=(1-ease)*7;
+            var cx=Math.cos(sp.a),sy=Math.sin(sp.a);
+            sctx.strokeStyle='rgba(35,71,229,'+(0.85*(1-t)).toFixed(3)+')';
+            sctx.lineWidth=1.8;sctx.lineCap='round';
+            sctx.beginPath();
+            sctx.moveTo(sp.x+cx*dist,sp.y+sy*dist);
+            sctx.lineTo(sp.x+cx*(dist+len),sp.y+sy*(dist+len));
+            sctx.stroke();
+          }
+          sparks=alive;
+          sraf=sparks.length?requestAnimationFrame(drawSparks):0;
+        }
+        document.addEventListener('pointerdown',function(e){
+          var btn=e.target&&e.target.closest?e.target.closest('[data-spark="true"]'):null;
+          if(!btn)return;
+          var now=performance.now();
+          for(var i=0;i<6;i++){
+            sparks.push({x:e.clientX,y:e.clientY,a:(Math.PI*2*i)/6+0.25,t0:now});
+          }
+          if(!sraf)sraf=requestAnimationFrame(drawSparks);
+        },{passive:true});
+      }
+
       var sr=$('sr');
       function cp(t){
         if(navigator.clipboard&&navigator.clipboard.writeText)return navigator.clipboard.writeText(t).catch(function(){return fb(t)});
@@ -1072,6 +1281,7 @@
           var on=k===next;p.hidden=!on;
           if(on&&opts.anim){p.classList.remove('anim-in');void p.offsetWidth;p.classList.add('anim-in')}
         });
+        syncAllSpringTabs();
         if(opts.hash!==false){
           try{history.replaceState(null,'','#'+next)}catch(e){}
         }
@@ -1113,9 +1323,9 @@
 
       /* TAB 1: Interactive Stage */
       var sc={
-        lunch:{u:'拼好饭 · 交互预览',g:'手机电脑通用'},
-        ai:{u:'AI 助手 · 交互预览',g:'支持登录使用'},
-        bot:{u:'群通知 · 交互预览',g:'无需自建后台'}
+        lunch:{u:'一起点餐 · 点一下试试',g:'微信与电脑都能打开'},
+        ai:{u:'AI 写文案 · 点一下试试',g:'不用懂代码，打开就能问'},
+        bot:{u:'群里提醒 · 点一下试试',g:'不用盯表格，消息自动到群'}
       };
       var curSc='lunch',stabs=[].slice.call(document.querySelectorAll('.stage-switcher .seg-btn'));
       function goSc(k,anim){
@@ -1127,6 +1337,7 @@
         });
         if($('mock-url'))$('mock-url').textContent=sc[curSc].u;
         if($('mock-tag'))$('mock-tag').textContent=sc[curSc].g;
+        syncAllSpringTabs();
         if(curSc==='ai'&&anim)playAI(curAiIdx);
       }
       stabs.forEach(function(b,i){
@@ -1148,16 +1359,16 @@
           b.querySelector('.p-fill').style.width=Math.round(cs[i]*100/tot)+'%';
           b.querySelector('.p-c').textContent=cs[i]+' 份';
         });
-        if($('poll-st'))$('poll-st').textContent='已选定 · 共 '+tot+' 人';
+        if($('poll-st'))$('poll-st').textContent='已选好 · 共 '+tot+' 人';
       }
       pb.forEach(function(b){b.addEventListener('click',function(){pk=+b.getAttribute('data-pi');rp()})});
       rp();
 
       /* Scene 2: Streaming AI */
       var aiItems=[
-        '1. 新增协作看板模板，支持一键导出。\n2. 群机器人自动入库并推送提醒卡片。',
-        '• 产品：确认本周拼单分享链接。\n• 研发：统一托管模型密钥。',
-        '「团队效率小站已上线，点开即可拼单、润色与同步。」'
+        '这周完成了活动报名表和午饭拼单工具，大家发到群里就能直接填，周五再一键导成表格。',
+        '各位好，周末露营报名表已开放。点开链接选好装备与餐食，明天下午 5 点前截止统计。',
+        '1. 确认周六集合时间\n2. 收集大家饮食禁忌\n3. 统计好人数直接导表发车队'
       ];
       var curAiIdx=0,aiTimer=null,aiChips=[].slice.call(document.querySelectorAll('#ai-chips .ai-chip'));
       function playAI(idx){
@@ -1166,14 +1377,14 @@
         if(aiTimer){clearInterval(aiTimer);aiTimer=null}
         var txt=aiItems[idx],aEl=$('ai-ans-txt'),curEl=$('ai-cur');
         if(!aEl)return;
-        if(matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches){
+        if(reduceMotion){
           aEl.textContent=txt;if(curEl)curEl.style.display='none';return;
         }
         var pos=0;aEl.textContent='';if(curEl)curEl.style.display='inline-block';
         aiTimer=setInterval(function(){
           pos+=2;aEl.textContent=txt.slice(0,pos);
           if(pos>=txt.length){clearInterval(aiTimer);aiTimer=null;if(curEl)curEl.style.display='none'}
-        },24);
+        },26);
       }
       aiChips.forEach(function(c){c.addEventListener('click',function(){playAI(+c.getAttribute('data-ai'))})});
       if($('ai-replay'))$('ai-replay').addEventListener('click',function(){playAI(curAiIdx)});
@@ -1181,9 +1392,9 @@
 
       /* Scene 3: Bot */
       var botEvents=[
-        {t:'新工单已入库',s:'已送达',d:'已写入在线台账，并推送卡片到研发群。',tm:'刚刚触发'},
-        {t:'新版本已上线',s:'已送达',d:'已整理变更摘要并推送到值班群。',tm:'2 分钟前'},
-        {t:'定时同步完成',s:'已送达',d:'最新指标已刷新，今日汇总已发出。',tm:'09:30 执行'}
+        {t:'有人刚提交了报名',s:'已发群里',d:'名单自动记进表格，顺手在群里提醒你。',tm:'刚刚'},
+        {t:'新版本已生效',s:'已发群里',d:'页面刚更新好了，原来收集的数据都还在。',tm:'2 分钟前'},
+        {t:'今日人数已汇总',s:'已发群里',d:'目前 12 人参加，点开就能直接导出表格。',tm:'09:30'}
       ];
       var botIdx=0;
       function renderBot(){
@@ -1209,6 +1420,7 @@
             c.hidden=!show;if(show)vis++;
           });
           if($('case-count'))$('case-count').textContent='共 '+vis+' 个示例';
+          syncAllSpringTabs();
         });
       });
       document.querySelectorAll('.case-copy').forEach(function(b){
@@ -1222,21 +1434,21 @@
       var tgzUrl=gOrigin+'/downloads/toolbay-cli.tgz';
       var tools={
         doubao:{
-          tip:'无需安装工具，生成文件后直接拖进兔贝。',
-          pLbl:'发给豆包 / 网页 AI',
-          prompt:'请帮我做一个单文件网页小工具（不引用外部资源，手机电脑都能用）。需求：【写下想法】。做好后给我下载。',
+          tip:'不用装任何软件，做好文件直接拖进兔贝就行。',
+          pLbl:'直接复制发给豆包 / 网页 AI',
+          prompt:'请帮我做一个单文件网页小工具（不依赖外部网络，手机和微信里都能流畅打开）。我想做的是：【例如：周末露营分工与报名表】。做好后请给我下载，我直接拖进兔贝就能发给大家用。',
           cLbl:'',
           cmd:''
         },
         claude:{
-          tip:'复制即可读取规范并直接发布。',
+          tip:'复制下面一句话，它会自动看懂兔贝并帮你上线。',
           pLbl:'发给 Claude Code',
           prompt:'请阅读 '+skillUrl+'，帮我把想法做成微应用并发布到兔贝。',
           cLbl:'可选：安装技能',
           cmd:'npm i -g '+tgzUrl+' && toolbay login --server '+gOrigin+' && toolbay skill install --agent claude'
         },
         cursor:{
-          tip:'粘贴到 Cursor Agent 对话框即可。',
+          tip:'粘贴到 Cursor 对话框即可。',
           pLbl:'发给 Cursor',
           prompt:'请阅读 '+skillUrl+'，用最合适的模板实现需求并发布到兔贝。',
           cLbl:'可选：安装技能',
@@ -1294,6 +1506,7 @@
           ccBtn.classList.remove('is-ok');
           ccBtn.textContent='复制';
         }
+        syncAllSpringTabs();
       }
       tBtns.forEach(function(b,i){
         b.addEventListener('click',function(){setTool(b.getAttribute('data-tool'))});

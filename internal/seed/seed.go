@@ -70,9 +70,9 @@ func EnsureDemos(svc *service.Service) error {
 	if _, _, err := svc.Publish(service.PublishInput{
 		Slug:             "home",
 		Name:             "兔贝 ToolBay 官方首页",
-		Description:      "兔贝（ToolBay）官方首页，让 AI 写的工具立刻能用，几秒生成可分享微应用链接。",
+		Description:      "兔贝（ToolBay）官方首页，别让好点子停在聊天框里，把 AI 写的工具丢进来就能发给大家用。",
 		Category:         "官方",
-		Changelog:        "v5：对齐全站暖奶瓷色系（#FAF8F5 / #F3EFE8 / #171615 / #2347E5）并大幅精简文案逾 60%",
+		Changelog:        "v6：融入 React Bits 风格零依赖微动效（暖瓷极光、BlurText、RotatingText+ShinyText、SpringTabs、SpotlightCard、Magnet+ClickSpark）并重塑面向小白用户的精炼文案",
 		Visibility:       "public",
 		Pinned:           &pinnedHome,
 		StrictCSP:        &strict,
