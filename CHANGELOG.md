@@ -6,6 +6,54 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.14.2] - 2026-12-31
+
+### English
+
+#### Added
+- **Simplified AI-First Publish Flow & Non-Technical Guide (`PublishSheet`, `MCPView`)**:
+  - New app publishing now defaults to **Let AI Build It** (`让 AI 帮我做`) with an idea input, quick-fill templates, and one-click prompt generators for both local AI coding assistants and conversational web/mobile AI (e.g., Doubao).
+  - Simplified file upload and paste tabs to remove HTML jargon, surface **Who can view** directly, and move advanced settings (passcode, category, custom URL path, CDN, and admin-only script isolation) into a collapsible **More options** drawer.
+  - Reframed `/mcp` UI as **Build with AI** (`用 AI 做应用`) with developer tools, CLI commands, access keys, and raw `SKILL.md` collapsed by default.
+- **Lean Progressive `SKILL.md` (`toolbay-cli@0.14.2`)**:
+  - Slimmed canonical bootstrap `skills/toolbay/SKILL.md` from 3,437 bytes to ~2 KB (`<= 2,200` byte test guard) by moving the full L0–L4 architecture decision tree and plain-Chinese audience-first UX conventions into `skills/toolbay/references/sdk-and-app.md`.
+
+#### Changed
+- **Studio UX Overhaul & Audience-First Information Architecture**:
+  - Replaced stacked multi-row toolbars in `ToolWorkspace` with a collapsible 3-tier desktop left sidebar (`应用与数据` / `管理与设置` / collapsible `进阶与开发`, auto-collapsed for non-admin users), compact `48px` headers, and a mobile drawer menu.
+  - Rebalanced `CreatorConsoleView` into an adaptive 2-column app grid with search, clickable KPIs, streamlined 4 primary shortcuts (`收集的数据` / `访问统计` / `历史版本` / `应用设置`), and `更多` menu grouping.
+  - Unified boolean toggles across Studio to `.tb-switch`, enforced minimum `13px` (`.t-sm`) typography, and removed technical jargon across ordinary-user surfaces (`PV`/`UV`/`KV`/`CSV`/`SHA-256`/`Slug`/internal engine names) while keeping the Admin Panel detailed and categorized for platform administrators.
+
+#### Fixed
+- **Modal & Workspace Stability and Mobile Layout Hygiene**:
+  - Fixed a React `<StrictMode>` race in `ModalDialog` where queued async `'close'` events could dismiss `PublishSheet` immediately after opening.
+  - Fixed a React hook-order crash (`#310`) in `ToolWorkspace` when expanding/auto-opening advanced sidebar groups.
+  - Fixed logged-in mobile navigation dead-ends, duplicate mobile header logos, and mobile card-crush layouts; verified zero horizontal overflow across `1440×900` and `390×844`.
+
+### 中文
+
+#### 新增
+- **简化 AI 对话优先的发布流程与新手引导（`PublishSheet`、`MCPView`）**：
+  - 发布新应用默认进入 **「让 AI 帮我做」** 模式，提供需求输入框与常见模板，一键生成可直接复制给**本地 AI 助手**或**豆包 / 网页版 AI** 的提问话术。
+  - 简化「上传文件 / 粘贴内容」界面，移除 HTML 术语，直接露出 **「谁可以看到」**，并将密码保护、分类、封面图、自定义网址及仅管理员可见的脚本隔离项收进可折叠的 **「更多选项」**。
+  - 将原 `AI 接入` 界面升级为 **「用 AI 做应用」**，CLI 命令、授权密钥与 `SKILL.md` 原文收进默认折叠的「开发者工具与技能文档（高级）」。
+- **`SKILL.md` 渐进式瘦身（`toolbay-cli@0.14.2`）**：
+  - 将入口 `skills/toolbay/SKILL.md` 从 3,437 字节精简至约 2 KB（单元测试门禁 `<= 2,200` 字节），完整 L0–L4 架构决策树与面向非技术用户的界面文案规范迁入 `skills/toolbay/references/sdk-and-app.md`。
+
+#### 变更
+- **Studio 交互重构与面向受众的信息分层**：
+  - 将应用工作台多层顶栏重构为左侧 **三层可折叠导航栏**（`应用与数据` / `管理与设置` / 可折叠的 `进阶与开发`，非管理员默认收起）+ `48px` 单层顶栏 + 移动端抽屉菜单。
+  - 创作者控制台升级为自适应双列应用网格，新增搜索与可点击指标卡，卡片高频入口收敛为 `收集的数据 / 访问统计 / 历史版本 / 应用设置` 与 `更多` 分组菜单。
+  - 全站布尔开关统一为 `.tb-switch`，最小字号统一 `13px`（`.t-sm`），全面清理普通用户侧技术术语（`PV`/`UV`/`KV`/`CSV`/`SHA-256`/`Slug` 与内部实现词），主打 **「导出 Excel 表格」** 等日常表达；管理员后台完整保留分类细致的运维与监控面板。
+
+#### 修复
+- **弹窗、工作台稳定性与移动端布局修复**：
+  - 修复 React `<StrictMode>` 下 `ModalDialog` 异步排队 `'close'` 事件导致发布弹窗秒关的问题。
+  - 修复 `ToolWorkspace` 新增 `useEffect` 位于条件返回之后引发的 React `#310` 报错。
+  - 修复移动端登录后缺少导航入口、重复 Logo 及卡片挤压问题，桌面 `1440×900` 与移动 `390×844` 均保持 `0` 横向溢出。
+
+---
+
 ## [0.14.1] - 2026-12-29
 
 ### English
