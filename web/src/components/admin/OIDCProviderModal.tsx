@@ -24,7 +24,7 @@ export const OIDCProviderModal: React.FC<{ ctrl: AdminOIDCPanelController }> = (
           <div className="flex items-start justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
             <div>
               <h3 id="oidc-provider-modal-title" className="t-heading">
-                {editing ? `编辑登录源：${editing.name}` : '新增 OAuth2 / OIDC 登录源'}
+                {editing ? `编辑登录源：${editing.name}` : '新增统一登录源'}
               </h3>
               <p className="t-sm mt-1 text-[var(--ink-secondary)]">
                 凭据加密保存，编辑时留空密钥将保持不变
@@ -275,35 +275,50 @@ export const OIDCProviderModal: React.FC<{ ctrl: AdminOIDCPanelController }> = (
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-3">
-                <label className="t-sm inline-flex cursor-pointer items-center gap-2 text-[var(--ink-primary)]">
-                  <input
-                    type="checkbox"
-                    checked={form.enabled}
-                    onChange={(e) => setForm((prev) => ({ ...prev, enabled: e.target.checked }))}
-                  />
-                  <span>启用该登录方式</span>
-                </label>
-                <label className="t-sm inline-flex cursor-pointer items-center gap-2 text-[var(--ink-primary)]">
-                  <input
-                    type="checkbox"
-                    checked={form.auto_register}
-                    onChange={(e) =>
-                      setForm((prev) => ({ ...prev, auto_register: e.target.checked }))
+              <div className="space-y-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-3.5">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="t-sm font-medium text-[var(--ink-primary)]">启用该登录方式</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={form.enabled}
+                    aria-label="启用该登录方式"
+                    onClick={() => setForm((prev) => ({ ...prev, enabled: !prev.enabled }))}
+                    className="tb-switch"
+                  >
+                    <span className="tb-switch-thumb" />
+                  </button>
+                </div>
+                <div className="flex items-center justify-between gap-3 border-t border-[var(--border-hairline)] pt-2.5">
+                  <span className="t-sm text-[var(--ink-primary)]">首次登录自动建号并创建个人空间</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={form.auto_register}
+                    aria-label="首次登录自动建号并创建个人空间"
+                    onClick={() =>
+                      setForm((prev) => ({ ...prev, auto_register: !prev.auto_register }))
                     }
-                  />
-                  <span>首次登录自动建号并创建个人空间</span>
-                </label>
-                <label className="t-sm inline-flex cursor-pointer items-center gap-2 text-[var(--ink-primary)]">
-                  <input
-                    type="checkbox"
-                    checked={form.auto_link_email}
-                    onChange={(e) =>
-                      setForm((prev) => ({ ...prev, auto_link_email: e.target.checked }))
+                    className="tb-switch"
+                  >
+                    <span className="tb-switch-thumb" />
+                  </button>
+                </div>
+                <div className="flex items-center justify-between gap-3 border-t border-[var(--border-hairline)] pt-2.5">
+                  <span className="t-sm text-[var(--ink-primary)]">已验证邮箱自动关联存量账号</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={form.auto_link_email}
+                    aria-label="已验证邮箱自动关联存量账号"
+                    onClick={() =>
+                      setForm((prev) => ({ ...prev, auto_link_email: !prev.auto_link_email }))
                     }
-                  />
-                  <span>已验证邮箱自动关联存量账号</span>
-                </label>
+                    className="tb-switch"
+                  >
+                    <span className="tb-switch-thumb" />
+                  </button>
+                </div>
               </div>
 
               {/* Optional manual endpoint overrides */}

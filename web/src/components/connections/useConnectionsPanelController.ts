@@ -96,19 +96,19 @@ export const PROVIDER_META: Record<
     category: 'notify',
   },
   llm_provider: {
-    label: '大模型网关 (LLM Provider)',
+    label: '大模型网关',
     shortLabel: 'LLM 网关',
     badgeClass: 'bg-[var(--violet-soft)] text-[var(--violet)]',
     category: 'runtime',
   },
   upstream_mcp: {
-    label: '远程 MCP 上游 (Streamable HTTP)',
+    label: '远程 MCP 服务',
     shortLabel: '远程 MCP',
     badgeClass: 'bg-[var(--coral-soft)] text-[var(--coral)]',
     category: 'runtime',
   },
   external_http: {
-    label: '外部 HTTP 服务 (External API)',
+    label: '外部 HTTP 服务',
     shortLabel: '外部 HTTP',
     badgeClass: 'bg-[var(--amber-soft)] text-[var(--warn)]',
     category: 'runtime',

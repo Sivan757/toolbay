@@ -138,7 +138,7 @@ export const ConnectionsPanel: React.FC<ConnectionsPanelProps> = (props) => {
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           {mode === 'console' && (
-            <div className="no-scrollbar max-w-full overflow-x-auto">
+            <div className="tb-scroll-fade-x no-scrollbar max-w-full">
               <SpringTabs
                 layoutId="connections-scope-filter"
                 size="sm"
@@ -163,7 +163,7 @@ export const ConnectionsPanel: React.FC<ConnectionsPanelProps> = (props) => {
             </div>
           )}
 
-          <div className="no-scrollbar max-w-full overflow-x-auto">
+          <div className="tb-scroll-fade-x no-scrollbar max-w-full">
             <SpringTabs
               layoutId="connections-category-filter"
               size="sm"
@@ -263,7 +263,7 @@ export const ConnectionsPanel: React.FC<ConnectionsPanelProps> = (props) => {
                   key={conn.id}
                   className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 transition-colors ease-studio hover:border-[var(--border-strong)]"
                 >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span

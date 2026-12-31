@@ -160,19 +160,29 @@ export const NotifyRuleModal: React.FC<{ ctrl: ToolNotificationsPanelController 
                 ) : (
                   <div className="space-y-3">
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      {EVENT_OPTIONS.map((opt) => (
-                        <label
-                          key={opt.value}
-                          className="t-sm flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-[var(--ink-primary)]"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={form.events.includes(opt.value)}
-                            onChange={() => toggleEventSelection(opt.value)}
-                          />
-                          <span className="truncate">{opt.label}</span>
-                        </label>
-                      ))}
+                      {EVENT_OPTIONS.map((opt) => {
+                        const selected = form.events.includes(opt.value);
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={() => toggleEventSelection(opt.value)}
+                            className={`t-sm flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors ${
+                              selected
+                                ? 'border-[var(--accent)] bg-[var(--accent-soft)] font-medium text-[var(--accent)]'
+                                : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:border-[var(--border-strong)]'
+                            }`}
+                          >
+                            <span className="truncate">{opt.label}</span>
+                            <span
+                              className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                                selected ? 'bg-[var(--accent)]' : 'bg-[var(--border-strong)]'
+                              }`}
+                            />
+                          </button>
+                        );
+                      })}
                     </div>
 
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -295,16 +305,23 @@ export const NotifyRuleModal: React.FC<{ ctrl: ToolNotificationsPanelController 
                   </div>
                 </div>
 
-                <label className="t-sm inline-flex cursor-pointer items-center gap-2 text-[var(--ink-primary)]">
-                  <input
-                    type="checkbox"
-                    checked={form.mention_all}
-                    onChange={(e) =>
-                      setForm((prev) => ({ ...prev, mention_all: e.target.checked }))
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2.5">
+                  <span className="t-sm text-[var(--ink-primary)]">
+                    发送时 @所有人（适用于飞书群机器人卡片/文本消息）
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={form.mention_all}
+                    aria-label="发送时 @所有人"
+                    onClick={() =>
+                      setForm((prev) => ({ ...prev, mention_all: !prev.mention_all }))
                     }
-                  />
-                  <span>发送时 @所有人（适用于飞书群机器人卡片/文本消息）</span>
-                </label>
+                    className="tb-switch"
+                  >
+                    <span className="tb-switch-thumb" />
+                  </button>
+                </div>
               </div>
 
               <NotifyRuleAdvancedSection ctrl={ctrl} />

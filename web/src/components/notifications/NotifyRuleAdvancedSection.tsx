@@ -222,14 +222,21 @@ export const NotifyRuleAdvancedSection: React.FC<{ ctrl: ToolNotificationsPanelC
                 )}
               </div>
 
-              <label className="t-sm inline-flex cursor-pointer items-center gap-2 text-[var(--ink-primary)]">
-                <input
-                  type="checkbox"
-                  checked={form.enabled}
-                  onChange={(e) => setForm((prev) => ({ ...prev, enabled: e.target.checked }))}
-                />
-                <span>保存后立即启用调度 / 事件监听</span>
-              </label>
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-3">
+                <span className="t-sm font-medium text-[var(--ink-primary)]">
+                  保存后立即启用调度 / 事件监听
+                </span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={form.enabled}
+                  aria-label="保存后立即启用调度 / 事件监听"
+                  onClick={() => setForm((prev) => ({ ...prev, enabled: !prev.enabled }))}
+                  className="tb-switch"
+                >
+                  <span className="tb-switch-thumb" />
+                </button>
+              </div>
     </>
   );
 };

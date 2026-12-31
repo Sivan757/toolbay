@@ -418,10 +418,10 @@ export const WorkspaceSettingsView: React.FC<WorkspaceSettingsViewProps> = ({
                 onChange={(e) => setInviteRole(e.target.value as WorkspaceRole)}
                 className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
               >
-                {canAssignOwner && <option value="owner">所有者 (owner)</option>}
-                <option value="admin">管理员 (admin)</option>
-                <option value="developer">开发者 (developer)</option>
-                <option value="viewer">只读成员 (viewer)</option>
+                {canAssignOwner && <option value="owner">所有者</option>}
+                <option value="admin">管理员</option>
+                <option value="developer">开发者</option>
+                <option value="viewer">只读成员</option>
               </select>
             </div>
 
@@ -473,7 +473,7 @@ export const WorkspaceSettingsView: React.FC<WorkspaceSettingsViewProps> = ({
               return (
                 <div
                   key={m.id || m.user_id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3"
+                  className="flex flex-col gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="flex min-w-0 items-center gap-3">
                     {m.avatar ? (
@@ -557,7 +557,7 @@ export const WorkspaceSettingsView: React.FC<WorkspaceSettingsViewProps> = ({
           <div className="min-w-0">
             <h2 className="t-heading flex items-center gap-2">
               <Globe className="h-4 w-4 text-[var(--accent)]" />
-              <span>内网主机访问授权（Private Host Grants）</span>
+              <span>内网主机访问授权</span>
             </h2>
             <p className="t-sm mt-1 text-[var(--ink-secondary)]">
               本空间内的请求函数、定时脚本、工作流与受管连接仅可访问以下已授权的内网域名（需同时位于平台允许池内）
@@ -609,27 +609,30 @@ export const WorkspaceSettingsView: React.FC<WorkspaceSettingsViewProps> = ({
                     {privateHostsInfo.platform_pool.map((host) => {
                       const checked = privateHostDraft.includes(host);
                       return (
-                        <label
+                        <button
                           key={host}
-                          className={`t-sm t-mono inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 transition-colors ${
+                          type="button"
+                          aria-pressed={checked}
+                          onClick={() =>
+                            setPrivateHostDraft((prev) =>
+                              prev.includes(host)
+                                ? prev.filter((h) => h !== host)
+                                : [...prev, host]
+                            )
+                          }
+                          className={`t-sm t-mono inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 transition-colors ${
                             checked
-                              ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                              ? 'border-[var(--accent)] bg-[var(--accent-soft)] font-medium text-[var(--accent)]'
                               : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]'
                           }`}
                         >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() =>
-                              setPrivateHostDraft((prev) =>
-                                prev.includes(host)
-                                  ? prev.filter((h) => h !== host)
-                                  : [...prev, host]
-                              )
-                            }
+                          <span
+                            className={`h-2 w-2 rounded-full ${
+                              checked ? 'bg-[var(--accent)]' : 'bg-[var(--border-strong)]'
+                            }`}
                           />
                           <span>{host}</span>
-                        </label>
+                        </button>
                       );
                     })}
                   </div>

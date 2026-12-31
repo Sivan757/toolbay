@@ -14,10 +14,10 @@ export const AdminOIDCPanel: React.FC = () => {
           <div className="min-w-0">
             <h2 className="t-heading flex items-center gap-2">
               <KeyRound className="h-4 w-4 text-[var(--accent)]" />
-              <span>OAuth2 / OIDC 统一登录源 ({providers.length})</span>
+              <span>统一登录源（单点登录 / 飞书）({providers.length})</span>
             </h2>
             <p className="t-sm mt-1 text-[var(--ink-secondary)]">
-              配置 Logto、通用 OIDC 或飞书 OAuth2 平台登录。外部登录仅负责身份认证与姓名/头像资料同步，飞书群机器人消息请在「通知通道」中独立配置。
+              配置 Logto、通用单点登录（OIDC）或飞书登录。外部登录仅负责身份认证与姓名/头像资料同步，飞书群机器人消息请在「工作台 → 连接与通知」中独立配置。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -65,7 +65,7 @@ export const AdminOIDCPanel: React.FC = () => {
               尚未配置 OAuth2 / OIDC 登录源
             </p>
             <p className="t-sm mt-1 text-[var(--ink-secondary)]">
-              添加 Logto / 通用 OIDC（自动支持 Discovery 与 ES384/RS256 JWKS）或飞书 OAuth2，用户即可一键登录 Studio 与微应用沙盒。
+              添加 Logto / 通用单点登录（自动发现端点与公钥校验）或飞书登录，用户即可一键登录 Studio 与微应用沙盒。
             </p>
           </div>
         ) : (
@@ -80,7 +80,7 @@ export const AdminOIDCPanel: React.FC = () => {
                   key={item.id}
                   className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 transition-colors ease-studio hover:border-[var(--border-strong)]"
                 >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span

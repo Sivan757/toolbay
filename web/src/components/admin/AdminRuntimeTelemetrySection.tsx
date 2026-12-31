@@ -46,7 +46,7 @@ export const AdminRuntimeTelemetrySection: React.FC<{ ctrl: AdminPanelViewContro
               }`}
             >
               <Shield className="h-3.5 w-3.5" />
-              {profile === 'intranet' ? '内网模式 (intranet)' : '严格公网模式 (strict)'}
+              {profile === 'intranet' ? '内网模式' : '严格公网模式'}
             </span>
           </div>
           <p className="t-sm mt-1 text-[var(--ink-secondary)]">
@@ -95,12 +95,12 @@ export const AdminRuntimeTelemetrySection: React.FC<{ ctrl: AdminPanelViewContro
       ) : (
         <div className="mt-5 space-y-5">
           {/* 3 Summary KPI Cards */}
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-4">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="t-sm flex items-center gap-1.5 font-medium text-[var(--ink-secondary)]">
                   <Zap className="h-4 w-4 text-[var(--accent)]" />
-                  请求函数 (/_fn)
+                  请求函数
                 </span>
                 <span
                   className={`t-sm t-num rounded-md px-2 py-0.5 font-semibold ${
@@ -128,7 +128,7 @@ export const AdminRuntimeTelemetrySection: React.FC<{ ctrl: AdminPanelViewContro
               <div className="flex items-center justify-between">
                 <span className="t-sm flex items-center gap-1.5 font-medium text-[var(--ink-secondary)]">
                   <Terminal className="h-4 w-4 text-[var(--coral)]" />
-                  定时脚本 (Jobs)
+                  定时脚本
                 </span>
                 <span
                   className={`t-sm t-num rounded-md px-2 py-0.5 font-semibold ${

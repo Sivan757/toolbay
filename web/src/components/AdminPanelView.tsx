@@ -49,7 +49,7 @@ export const AdminPanelView: React.FC = () => {
     <div className="mt-6 space-y-6">
       {/* Platform Admin Sub-navigation */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="max-w-full overflow-x-auto">
+        <div className="tb-scroll-fade-x no-scrollbar max-w-full">
           <SpringTabs
             layoutId="admin-section-tabs"
             size="sm"
@@ -114,36 +114,36 @@ export const AdminPanelView: React.FC = () => {
 
         {systemStats ? (
           <div className="mt-5 space-y-4">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-3">
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-3 sm:px-4">
                 <div className="t-sm text-[var(--ink-secondary)]">系统版本</div>
                 <div className="t-body t-mono mt-1 font-semibold text-[var(--ink-primary)]">
                   {formatVersion(systemStats.version)}
                 </div>
               </div>
 
-              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-3">
+              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-3 sm:px-4">
                 <div className="t-sm text-[var(--ink-secondary)]">数据库大小</div>
                 <div className="t-body t-num mt-1 font-semibold text-[var(--ink-primary)]">
                   {formatBytes(systemStats.database_bytes)}
                 </div>
               </div>
 
-              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-3">
+              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-3 sm:px-4">
                 <div className="t-sm text-[var(--ink-secondary)]">静态资源存储</div>
                 <div className="t-body t-num mt-1 font-semibold text-[var(--ink-primary)]">
                   {systemStats.cas_blob_count ?? 0} 个 · {formatBytes(systemStats.cas_total_bytes)}
                 </div>
               </div>
 
-              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-3">
+              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-3 sm:px-4">
                 <div className="t-sm text-[var(--ink-secondary)]">待写入访问队列</div>
                 <div className="t-body t-num mt-1 font-semibold text-[var(--ink-primary)]">
                   {systemStats.pending_analytics_count ?? 0} 条
                 </div>
               </div>
 
-              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-3">
+              <div className="col-span-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-3 sm:px-4 lg:col-span-1">
                 <div className="t-sm text-[var(--ink-secondary)]">工具与版本统计</div>
                 <div className="t-body t-num mt-1 font-semibold text-[var(--ink-primary)]">
                   {systemStats.tool_count ?? 0} 个应用 · {systemStats.version_count ?? 0} 个版本
@@ -232,18 +232,11 @@ export const AdminPanelView: React.FC = () => {
               type="button"
               role="switch"
               aria-checked={requireInvite}
+              aria-label="仅允许凭邀请码注册"
               onClick={() => setRequireInvite((v) => !v)}
-              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ease-studio ${
-                requireInvite
-                  ? 'border-[var(--accent)] bg-[var(--accent)]'
-                  : 'border-[var(--border-strong)] bg-[var(--bg-subtle)]'
-              }`}
+              className="tb-switch"
             >
-              <span
-                className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform ease-studio ${
-                  requireInvite ? 'translate-x-6' : 'translate-x-1'
-                }`}
-              />
+              <span className="tb-switch-thumb" />
             </button>
           </div>
 
@@ -284,16 +277,16 @@ export const AdminPanelView: React.FC = () => {
           <div>
             <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
               <label className="t-sm block font-medium text-[var(--ink-primary)]">
-                平台内网主机允许池（Platform Private Host Allowlist Pool）
+                平台内网主机允许池
               </label>
               <span
                 className={`t-sm rounded-md px-2 py-0.5 font-medium ${
-                  (settings?.runtime_profile || 'strict') === 'intranet'
+                  settings?.runtime_profile === 'intranet'
                     ? 'bg-[var(--mint-soft)] text-[var(--ok)]'
                     : 'bg-[var(--accent-soft)] text-[var(--accent)]'
                 }`}
               >
-                当前运行策略：{settings?.runtime_profile || 'strict'}
+                当前策略：{settings?.runtime_profile === 'intranet' ? '内网模式' : '严格公网模式'}
               </span>
             </div>
             <input
