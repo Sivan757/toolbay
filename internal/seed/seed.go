@@ -72,7 +72,7 @@ func EnsureDemos(svc *service.Service) error {
 		Name:             "兔贝 ToolBay 官方首页",
 		Description:      "兔贝（ToolBay）官方首页，让 AI 写的工具立刻能用，几秒生成可分享微应用链接。",
 		Category:         "官方",
-		Changelog:        "v4：Apple 极简克制美学重构官方首页，重塑居中舞台、轻量排版层级与豆包/本地 AI 双通道指南",
+		Changelog:        "v5：对齐全站暖奶瓷色系（#FAF8F5 / #F3EFE8 / #171615 / #2347E5）并大幅精简文案逾 60%",
 		Visibility:       "public",
 		Pinned:           &pinnedHome,
 		StrictCSP:        &strict,

@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.14.5] - 2026-12-31
+
+### English
+
+#### Changed
+- **Official Homepage Warm Porcelain Alignment & Copy Tightening (`home.html` v5)**:
+  - Aligned `internal/seed/demos/home.html` tokens 1:1 with ToolBay's signature warm porcelain palette (`#FAF8F5` canvas, `#F3EFE8` tonal bands/cards, `#FFFFFF` elevated stage, `#E8E4DC` hairlines, `#171615` / `#54514B` / `#6E6A63` warm inks, `#2347E5` cobalt accent) while keeping the Apple-inspired zero-clutter layout and frosted glass topbar.
+  - Tightened copy across all 3 views by over 60% (`home` scroll height `3008px → 2624px`, `cases` `2134px → 1479px`, `home` visible text `519` chars, `cases` `344` chars), removing redundant subtitles, duplicated prompt preview boxes, and verbose descriptions.
+
+### 中文
+
+#### 优化
+- **官方首页对齐暖奶瓷色系并大幅精简文案（`home.html` v5）**：
+  - 将 [home.html](internal/seed/demos/home.html) 主题色 1:1 对齐 ToolBay 全站暖奶瓷色系（`#FAF8F5` 画布、`#F3EFE8` 色带/卡片、`#FFFFFF` 悬浮舞台、`#E8E4DC` 细线、`#171615` / `#54514B` / `#6E6A63` 暖墨、`#2347E5` 钴蓝主色），消除与广场/工作台之间的冷暖色差。
+  - 大幅精简全部三视图文案逾 60%（首页总高度 `3008px → 2624px`、创意示例 `2134px → 1479px`，首页可见字数仅 `519` 字、示例页仅 `344` 字），去掉多余副标题、重复提示词预览框与长段落。
+
+---
+
 ## [0.14.4] - 2026-12-31
 
 ### English
