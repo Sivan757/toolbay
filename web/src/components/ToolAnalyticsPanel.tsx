@@ -169,29 +169,29 @@ export const ToolAnalyticsPanel: React.FC<ToolAnalyticsPanelProps> = ({
 
   const kpiCards = [
     {
-      label: '浏览 PV',
-      hint: `近 ${days} 天页面访问`,
+      label: '页面浏览',
+      hint: `近 ${days} 天总打开次数`,
       value: data.totals.views.toLocaleString(),
       icon: Eye,
       iconClass: 'bg-[var(--accent-soft)] text-[var(--accent)]',
     },
     {
-      label: '访客 UV',
-      hint: '去重独立访客',
+      label: '访问人数',
+      hint: '去重后的独立访客数',
       value: data.totals.uv.toLocaleString(),
       icon: Users,
       iconClass: 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)]',
     },
     {
-      label: '总交互',
-      hint: '写入与事件合计',
+      label: '操作次数',
+      hint: '提交数据与按钮点击合计',
       value: data.totals.interactions.toLocaleString(),
       icon: Activity,
       iconClass: 'bg-[var(--mint-soft)] text-[var(--ok)]',
     },
     {
-      label: '写入 / 事件',
-      hint: '数据写入 · 自定义埋点',
+      label: '数据提交 / 按钮统计',
+      hint: '提交表格 · 自定义统计',
       value: (
         <>
           {data.totals.data_writes.toLocaleString()}{' '}
@@ -209,9 +209,9 @@ export const ToolAnalyticsPanel: React.FC<ToolAnalyticsPanelProps> = ({
       {/* Unified Header & Period toggle */}
       <div className="flex flex-wrap items-start justify-between gap-3 sm:items-center">
         <div className="min-w-0">
-          <h2 className="t-heading">访问与交互分析</h2>
+          <h2 className="t-heading">访问统计</h2>
           <p className="t-sm mt-0.5 text-[var(--ink-secondary)]">
-            自动汇总独立访客、页面浏览、在线数据写入与自定义埋点维度拆解
+            查看近期的浏览次数、访问人数和互动情况
           </p>
         </div>
         <SpringTabs
@@ -263,10 +263,10 @@ export const ToolAnalyticsPanel: React.FC<ToolAnalyticsPanelProps> = ({
             </h3>
             <div className="t-sm flex items-center gap-3 text-[var(--ink-secondary)]">
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-sm bg-[var(--accent)]" /> 浏览 PV
+                <span className="h-2.5 w-2.5 rounded-sm bg-[var(--accent)]" /> 浏览次数
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-sm bg-[var(--ok)]" /> 交互次数
+                <span className="h-2.5 w-2.5 rounded-sm bg-[var(--ok)]" /> 操作次数
               </span>
             </div>
           </div>
@@ -276,14 +276,14 @@ export const ToolAnalyticsPanel: React.FC<ToolAnalyticsPanelProps> = ({
               <span className="font-semibold text-[var(--ink-primary)]">{activeDay.day}</span>
               <span className="inline-flex items-center gap-1 text-[var(--ink-secondary)]">
                 <span className="h-2 w-2 rounded-full bg-[var(--accent)]" />
-                PV <strong className="text-[var(--ink-primary)]">{activeDay.views}</strong>
+                浏览 <strong className="text-[var(--ink-primary)]">{activeDay.views}</strong>
               </span>
               <span className="text-[var(--ink-secondary)]">
-                UV <strong className="text-[var(--ink-primary)]">{activeDay.uv}</strong>
+                访客 <strong className="text-[var(--ink-primary)]">{activeDay.uv}</strong>
               </span>
               <span className="inline-flex items-center gap-1 text-[var(--ink-secondary)]">
                 <span className="h-2 w-2 rounded-full bg-[var(--ok)]" />
-                交互 <strong className="text-[var(--ink-primary)]">{activeDay.interactions}</strong>
+                操作 <strong className="text-[var(--ink-primary)]">{activeDay.interactions}</strong>
               </span>
             </div>
           )}
@@ -417,8 +417,8 @@ export const ToolAnalyticsPanel: React.FC<ToolAnalyticsPanelProps> = ({
                 <tr className="t-sm border-b border-[var(--border-hairline)] text-[var(--ink-muted)]">
                   <th className="py-2 pr-2 font-medium sm:pr-3">版本</th>
                   <th className="py-2 px-1.5 font-medium sm:px-2.5">浏览</th>
-                  <th className="py-2 px-1.5 font-medium sm:px-2.5">UV</th>
-                  <th className="py-2 px-1.5 font-medium sm:px-2.5">交互</th>
+                  <th className="py-2 px-1.5 font-medium sm:px-2.5">访客</th>
+                  <th className="py-2 px-1.5 font-medium sm:px-2.5">操作</th>
                   <th className="py-2 pl-1.5 text-right font-medium sm:pl-2.5">反馈</th>
                 </tr>
               </thead>
@@ -482,9 +482,9 @@ export const ToolAnalyticsPanel: React.FC<ToolAnalyticsPanelProps> = ({
 
             {data.events.length === 0 ? (
               <div className="mt-4 rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)]/70 px-4 py-6 text-center">
-                <p className="t-sm font-medium text-[var(--ink-primary)]">暂未收到自定义埋点事件</p>
+                <p className="t-sm font-medium text-[var(--ink-primary)]">暂未收到自定义统计事件</p>
                 <p className="t-sm mt-1 text-[var(--ink-secondary)]">
-                  在微应用关键按钮或提交动作中调用下方代码，即可实时追踪转化与交互。
+                  想知道大家最常点哪个按钮？只需跟 AI 说「帮我统计每个按钮的点击次数」即可自动接入。
                 </p>
               </div>
             ) : (
@@ -530,11 +530,14 @@ export const ToolAnalyticsPanel: React.FC<ToolAnalyticsPanelProps> = ({
             )}
           </div>
 
-          <div className="mt-5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="t-sm flex items-center gap-1.5 font-medium text-[var(--ink-primary)]">
-                <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" /> SDK 埋点示例
-              </div>
+          <details className="mt-5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
+            <summary className="t-sm flex cursor-pointer items-center justify-between gap-2 font-medium text-[var(--ink-secondary)] select-none hover:text-[var(--ink-primary)]">
+              <span className="inline-flex items-center gap-1.5">
+                <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" /> 开发者参考代码
+              </span>
+              <span className="t-sm text-[var(--ink-muted)]">展开查看</span>
+            </summary>
+            <div className="mt-2.5 flex items-center justify-end">
               <button
                 type="button"
                 onClick={() => void handleCopySnippet()}
@@ -554,7 +557,7 @@ export const ToolAnalyticsPanel: React.FC<ToolAnalyticsPanelProps> = ({
             <p className="t-sm t-mono mt-2 break-words rounded-lg bg-[var(--bg-surface)] px-2.5 py-2 text-[var(--ink-secondary)]">
               {SDK_SNIPPET}
             </p>
-          </div>
+          </details>
         </div>
       </div>
 

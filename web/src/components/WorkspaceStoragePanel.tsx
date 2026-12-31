@@ -5,6 +5,8 @@ import {
   Bell,
   Box,
   Check,
+  ChevronDown,
+  ChevronRight,
   Copy,
   Database,
   HardDrive,
@@ -66,6 +68,7 @@ export const WorkspaceStoragePanel: React.FC<WorkspaceStoragePanelProps> = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [copiedKey, setCopiedKey] = useState('');
+  const [devSnippetsOpen, setDevSnippetsOpen] = useState(false);
 
   const workspaceTarget = activeWorkspace?.id || activeWorkspace?.slug || '';
 
@@ -530,47 +533,61 @@ export const WorkspaceStoragePanel: React.FC<WorkspaceStoragePanelProps> = ({
             </ol>
           </section>
 
-          <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6">
-            <div className="flex items-center gap-2">
-              <Terminal className="h-4 w-4 text-[var(--ink-secondary)]" />
-              <h2 className="t-heading">开发者快捷指令</h2>
-            </div>
+          <section className="overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
+            <button
+              type="button"
+              onClick={() => setDevSnippetsOpen((v) => !v)}
+              aria-expanded={devSnippetsOpen}
+              className="flex w-full items-center justify-between gap-2 px-5 py-4 text-left transition-colors ease-studio hover:bg-[var(--bg-canvas)] sm:px-6"
+            >
+              <span className="flex items-center gap-2">
+                <Terminal className="h-4 w-4 text-[var(--ink-secondary)]" />
+                <span className="t-heading">开发者快捷指令</span>
+              </span>
+              {devSnippetsOpen ? (
+                <ChevronDown className="h-4 w-4 text-[var(--ink-muted)]" />
+              ) : (
+                <ChevronRight className="h-4 w-4 text-[var(--ink-muted)]" />
+              )}
+            </button>
 
-            <div className="mt-4 space-y-3">
-              <div>
-                <div className="t-sm mb-1.5 flex items-center justify-between text-[var(--ink-secondary)]">
-                  <span>命令行工具</span>
-                  <button
-                    type="button"
-                    onClick={() => void copySnippet('cli', cliSnippet)}
-                    className="inline-flex items-center gap-1 text-[var(--accent)] hover:underline"
-                  >
-                    {copiedKey === 'cli' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                    {copiedKey === 'cli' ? '已复制' : '复制'}
-                  </button>
+            {devSnippetsOpen && (
+              <div className="space-y-3 border-t border-[var(--border-hairline)] p-5 sm:p-6">
+                <div>
+                  <div className="t-sm mb-1.5 flex items-center justify-between text-[var(--ink-secondary)]">
+                    <span>命令行工具</span>
+                    <button
+                      type="button"
+                      onClick={() => void copySnippet('cli', cliSnippet)}
+                      className="inline-flex items-center gap-1 text-[var(--accent)] hover:underline"
+                    >
+                      {copiedKey === 'cli' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                      {copiedKey === 'cli' ? '已复制' : '复制'}
+                    </button>
+                  </div>
+                  <pre className="t-sm t-mono overflow-x-auto rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2.5 text-[var(--ink-primary)]">
+                    {cliSnippet}
+                  </pre>
                 </div>
-                <pre className="t-sm t-mono overflow-x-auto rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2.5 text-[var(--ink-primary)]">
-                  {cliSnippet}
-                </pre>
-              </div>
 
-              <div>
-                <div className="t-sm mb-1.5 flex items-center justify-between text-[var(--ink-secondary)]">
-                  <span>应用内存储</span>
-                  <button
-                    type="button"
-                    onClick={() => void copySnippet('sdk', sdkSnippet)}
-                    className="inline-flex items-center gap-1 text-[var(--accent)] hover:underline"
-                  >
-                    {copiedKey === 'sdk' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                    {copiedKey === 'sdk' ? '已复制' : '复制'}
-                  </button>
+                <div>
+                  <div className="t-sm mb-1.5 flex items-center justify-between text-[var(--ink-secondary)]">
+                    <span>应用内存储</span>
+                    <button
+                      type="button"
+                      onClick={() => void copySnippet('sdk', sdkSnippet)}
+                      className="inline-flex items-center gap-1 text-[var(--accent)] hover:underline"
+                    >
+                      {copiedKey === 'sdk' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                      {copiedKey === 'sdk' ? '已复制' : '复制'}
+                    </button>
+                  </div>
+                  <pre className="t-sm t-mono overflow-x-auto rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2.5 text-[var(--ink-primary)]">
+                    {sdkSnippet}
+                  </pre>
                 </div>
-                <pre className="t-sm t-mono overflow-x-auto rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2.5 text-[var(--ink-primary)]">
-                  {sdkSnippet}
-                </pre>
               </div>
-            </div>
+            )}
           </section>
         </aside>
       </div>

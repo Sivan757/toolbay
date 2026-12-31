@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, Copy, Package, Trash2, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Copy, Package, Trash2, X } from 'lucide-react';
 import { api } from '../../api';
 import { ModalDialog } from '../ModalDialog';
 import { SpringTabs } from '../motion';
@@ -40,39 +40,64 @@ export const DataModalsAndBlobsSection: React.FC<{ ctrl: DataWorkspaceController
     handleCopyBlobURL,
   } = ctrl;
 
+  const [blobsExpanded, setBlobsExpanded] = React.useState(false);
+  const showBlobsBody = blobsExpanded || blobs.items.length > 0;
+
   return (
     <>
-      {/* Versioned Blobs Hosting Section */}
+      {/* Versioned Blobs Hosting Section (collapsed single-row bar when empty) */}
       <section className="mt-6 overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-5 py-4">
-          <div className="min-w-0">
-            <h3 className="t-heading flex items-center gap-2">
-              <Package className="h-4 w-4 shrink-0 text-[var(--accent)]" />
-              <span>文件包托管</span>
-            </h3>
-            <p className="t-sm mt-0.5 text-[var(--ink-secondary)]">
-              查看与管理应用附带的下载文件包及版本链接
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="t-sm t-num rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1 font-medium text-[var(--ink-primary)]">
-              总存储：{formatBytes(blobs.total_bytes)}
+        {!loading && blobs.items.length === 0 ? (
+          <button
+            type="button"
+            onClick={() => setBlobsExpanded((v) => !v)}
+            aria-expanded={showBlobsBody}
+            className="flex w-full items-center justify-between gap-3 px-5 py-3.5 text-left transition-colors ease-studio hover:bg-[var(--bg-canvas)]"
+          >
+            <span className="t-sm inline-flex items-center gap-2 font-medium text-[var(--ink-secondary)]">
+              {showBlobsBody ? (
+                <ChevronDown className="h-4 w-4 text-[var(--ink-muted)]" />
+              ) : (
+                <ChevronRight className="h-4 w-4 text-[var(--ink-muted)]" />
+              )}
+              <Package className="h-4 w-4 text-[var(--ink-muted)]" />
+              <span>附件与文件包（暂无）</span>
             </span>
-            <span className="t-sm t-num rounded-lg bg-[var(--bg-subtle)] px-2.5 py-1 text-[var(--ink-secondary)]">
-              {blobs.items.length} 个包
-            </span>
+            <span className="t-sm text-[var(--ink-muted)]">{showBlobsBody ? '收起' : '展开'}</span>
+          </button>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-5 py-4">
+            <div className="min-w-0">
+              <h3 className="t-heading flex items-center gap-2">
+                <Package className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+                <span>附件与文件包</span>
+              </h3>
+              <p className="t-sm mt-0.5 text-[var(--ink-secondary)]">
+                查看与管理应用附带的下载文件包及版本链接
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="t-sm t-num rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1 font-medium text-[var(--ink-primary)]">
+                总存储：{formatBytes(blobs.total_bytes)}
+              </span>
+              <span className="t-sm t-num rounded-lg bg-[var(--bg-subtle)] px-2.5 py-1 text-[var(--ink-secondary)]">
+                {blobs.items.length} 个包
+              </span>
+            </div>
           </div>
-        </div>
+        )}
 
         {loading && blobs.items.length === 0 ? (
-          <div className="t-body py-12 text-center text-[var(--ink-muted)]">正在加载压缩包列表...</div>
+          <div className="t-body py-12 text-center text-[var(--ink-muted)]">正在加载文件包列表...</div>
         ) : blobs.items.length === 0 ? (
-          <div className="px-6 py-12 text-center">
-            <p className="t-heading">暂无托管文件包</p>
-            <p className="t-body mx-auto mt-1.5 max-w-md text-[var(--ink-secondary)]">
-              上传文件包后，可在此查看版本、文件大小并复制下载链接。
-            </p>
-          </div>
+          showBlobsBody && (
+            <div className="border-t border-[var(--border-hairline)] px-6 py-10 text-center">
+              <p className="t-body font-medium text-[var(--ink-primary)]">暂无托管附件或文件包</p>
+              <p className="t-sm mx-auto mt-1.5 max-w-md text-[var(--ink-secondary)]">
+                应用附带的可下载文件会集中展示在这里，方便查看大小并复制下载链接。
+              </p>
+            </div>
+          )
         ) : (
           <div className="divide-y divide-[var(--border-hairline)]">
             {blobs.items.map((pkg) => (
@@ -132,7 +157,7 @@ export const DataModalsAndBlobsSection: React.FC<{ ctrl: DataWorkspaceController
                             <div className="t-sm t-num flex flex-wrap items-center gap-x-3 gap-y-1 text-[var(--ink-muted)]">
                               <span>{formatBytes(ver.size)}</span>
                               <span className="t-mono" title={ver.sha256}>
-                                SHA-256: {shortSha}
+                                校验码 {shortSha}
                               </span>
                               {ver.released_at && <span>{ver.released_at.slice(0, 10)}</span>}
                               {ver.changelog && (
@@ -220,8 +245,8 @@ export const DataModalsAndBlobsSection: React.FC<{ ctrl: DataWorkspaceController
                     setEditorMode(m);
                   }}
                   options={[
-                    { value: 'form', label: '表单模式' },
-                    { value: 'json', label: 'JSON 模式' },
+                    { value: 'form', label: '表单编辑' },
+                    { value: 'json', label: '代码编辑' },
                   ]}
                 />
                 <button
@@ -279,8 +304,8 @@ export const DataModalsAndBlobsSection: React.FC<{ ctrl: DataWorkspaceController
                         }
                         className="t-body w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2"
                       >
-                        <option value="true">是 (true)</option>
-                        <option value="false">否 (false)</option>
+                        <option value="true">是</option>
+                        <option value="false">否</option>
                       </select>
                     ) : (
                       <input
@@ -361,7 +386,7 @@ export const DataModalsAndBlobsSection: React.FC<{ ctrl: DataWorkspaceController
           className="min-h-0 flex-1 overflow-y-auto p-6 space-y-4"
         >
           <div className="flex items-center justify-between">
-            <h3 id="data-kv-modal-title" className="t-heading">编辑配置项</h3>
+            <h3 id="data-kv-modal-title" className="t-heading">编辑应用参数</h3>
               <button
                 type="button"
                 onClick={() => setKvModalOpen(false)}
@@ -372,19 +397,19 @@ export const DataModalsAndBlobsSection: React.FC<{ ctrl: DataWorkspaceController
             </div>
             <div>
               <label className="t-sm mb-1 block font-medium text-[var(--ink-secondary)]">
-                配置键名
+                参数名称
               </label>
               <input
                 required
                 value={kvKey}
                 onChange={(e) => setKvKey(e.target.value)}
-                placeholder="例如：app_config"
+                placeholder="例如：notice_text"
                 className="t-body w-full rounded-lg border border-[var(--border-hairline)] px-3 py-2"
               />
             </div>
             <div>
               <label className="t-sm mb-1 block font-medium text-[var(--ink-secondary)]">
-                配置内容（支持文本或 JSON）
+                参数内容
               </label>
               <textarea
                 rows={7}

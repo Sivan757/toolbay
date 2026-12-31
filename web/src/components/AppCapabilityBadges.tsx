@@ -29,8 +29,8 @@ export function getAppCapabilityBadges(
   if (tool.cross_origin_isolated) {
     items.push({
       key: 'isolated',
-      label: '独立加速',
-      title: '该应用启用了独立高性能计算环境',
+      label: '高性能模式',
+      title: '该应用启用了高性能计算模式',
       className: 'bg-[var(--violet-soft)] text-[var(--violet)]',
       icon: <Zap className="h-3 w-3 shrink-0" />,
     });
@@ -38,7 +38,7 @@ export function getAppCapabilityBadges(
   if (tool.proxy_allow && tool.proxy_allow.length > 0) {
     items.push({
       key: 'proxy',
-      label: '联网代理',
+      label: '联网数据',
       title: '该应用通过平台安全通道读取公开数据',
       className: 'bg-[var(--accent-soft)] text-[var(--accent)]',
       icon: <ArrowLeftRight className="h-3 w-3 shrink-0" />,
@@ -56,7 +56,7 @@ export function getAppCapabilityBadges(
   if (tool.allow_external_cdn) {
     items.push({
       key: 'cdn',
-      label: '外部资源',
+      label: '含外部素材',
       title: '该应用会加载外部图片、字体或样式资源',
       className:
         'border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-secondary)]',
@@ -66,7 +66,7 @@ export function getAppCapabilityBadges(
   if (opts?.includeRemix && tool.allow_remix) {
     items.push({
       key: 'remix',
-      label: '可复刻',
+      label: '可复制',
       title: '支持复制一份属于自己的版本进行调整',
       className: 'bg-[var(--mint-soft)] text-[var(--ok)]',
       icon: <GitFork className="h-3 w-3 shrink-0" />,

@@ -62,6 +62,7 @@ function StudioShell() {
   const [remixSourceSlug, setRemixSourceSlug] = useState('');
   const [pendingAuthRemixSlug, setPendingAuthRemixSlug] = useState('');
   const [publishTarget, setPublishTarget] = useState<ToolItem | null | undefined>(undefined);
+  const [publishInitialMode, setPublishInitialMode] = useState<'ai' | 'file' | 'paste' | undefined>(undefined);
   const [droppedFile, setDroppedFile] = useState<File | null>(null);
   const [windowDragging, setWindowDragging] = useState(false);
   const [detailTool, setDetailTool] = useState<ToolItem | null>(null);
@@ -365,7 +366,16 @@ function StudioShell() {
 
       {router.view === 'mcp' && (
         <Suspense fallback={<ViewFallback />}>
-          <MCPView isLoggedIn={isLoggedIn} onNeedLogin={() => setAuthModalMode('login')} onOpenTokens={() => openConsoleTab('tokens')} />
+          <MCPView
+            isLoggedIn={isLoggedIn}
+            onNeedLogin={() => setAuthModalMode('login')}
+            onOpenTokens={() => openConsoleTab('tokens')}
+            onOpenPublish={(mode) => {
+              setDroppedFile(null);
+              setPublishInitialMode(mode);
+              setPublishTarget(null);
+            }}
+          />
         </Suspense>
       )}
 
@@ -412,7 +422,7 @@ function StudioShell() {
             <Upload className="h-8 w-8 text-[var(--accent)]" />
             <p className="t-heading mt-3">松开即可发布到 兔贝 ToolBay</p>
             <p className="t-body mt-1 text-[var(--ink-secondary)]">
-              支持单个 .html 文件或纯前端构建 .zip 压缩包
+              支持 AI 生成的网页文件或压缩包
             </p>
           </div>
         </div>
@@ -480,6 +490,7 @@ function StudioShell() {
           <PublishSheet
             existingTool={publishTarget}
             initialFile={droppedFile}
+            initialMode={publishInitialMode}
             isAdmin={isAdmin}
             quota={session.quota}
             workspaces={session.workspaces}
@@ -487,10 +498,12 @@ function StudioShell() {
             onClose={() => {
               setPublishTarget(undefined);
               setDroppedFile(null);
+              setPublishInitialMode(undefined);
             }}
             onPublished={(tool) => {
               setPublishTarget(undefined);
               setDroppedFile(null);
+              setPublishInitialMode(undefined);
               router.openToolDetail(
                 tool.slug,
                 'preview',

@@ -2,9 +2,27 @@
 
 Load this guide when scaffolding or building micro-apps, choosing frontend frameworks or WebAssembly modes, configuring `toolbay.json`, calling `window.ToolBay`, managing quotas/SEO/thumbnails, or deploying and pulling sources.
 
-## 1. Framework Freedom & 2-Tier Stack Matrix
+## 1. AI Architecture Decision Tree & Stack Matrix
 
-**ToolBay enforces security capability boundaries, not framework restrictions.** Default strict CSP blocks unapproved external origins, not bundled JavaScript, CSS, fonts, icons, or WebAssembly served from the app's own bundle.
+Default to the lightest layer (keep simple apps zero-backend). **ToolBay enforces security capability boundaries, not framework restrictions.** Default strict CSP blocks unapproved external origins, not bundled JavaScript, CSS, fonts, icons, or WebAssembly served from the app's own bundle.
+
+| Layer | When to Use | Primitives | `--template` |
+|---|---|---|---|
+| **L0 UI/Wasm** | Tools, charts, browser Wasm | HTML or Vite+React (`base:'./'`) | `html`, `react` |
+| **L1 Data/API** | Boards, forms, CRUD MCP | `ToolBay.kv`/`table`/`auth`/`blobs`, `toolbay.api.json` | `spa-crud` |
+| **L2 Sync Job** | Periodic HTTP sync + alerts | `toolbay job` + `notify` | `sync-dashboard` |
+| **L3 `/_fn`/Stream/MCP** | Secret proxy, LLM SSE, webhook HMAC, remote MCP hub | `/_fn`, `ctx.crypto`/`conn`/`proxyStream`, `kind:"script"`, `mcp_gateway` | `ai-chat`, `webhook-bot`, `mcp-hub` |
+| **L4 Workflow** | Multi-hour sleep/approval (0 RAM) | `toolbay wf` (`step.run`/`sleep`/`waitForEvent`) | `sync-dashboard` |
+| **Tier 2 External** | `stdio` MCPHub (`npx`/`uvx`), Playwright, Python, FFmpeg, WS | Host externally; bridge via `conn` (`upstream_mcp`/`llm_provider`/`external_http`) | `mcp-hub`, `ai-chat` |
+
+### Audience-First UX Conventions
+
+Many ToolBay creators and end users are everyday non-technical users (comfortable with Office Word/Excel/PPT and conversational AI assistants like Doubao). When generating apps for them:
+- Write visible UI copy in plain, friendly Chinese — avoid exposing technical jargon such as `KV`, `CRUD`, `JSON`, `API`, `SDK`, `Webhook`, `Slug`, or `CSP`.
+- Default to clean form/table layouts with one-click CSV/Excel export when collecting records.
+- Persist collected data automatically via `ToolBay.table(...)` so users can immediately view and export submissions from their ToolBay workspace.
+
+### Detailed 2-Tier Stack Matrix
 
 | App Profile | Recommended Stack | Build Rules | Scaffold & Deploy |
 |---|---|---|---|

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import { ChevronDown, ChevronRight, X } from 'lucide-react';
 import { api } from '../api';
 import type { ToolItem } from '../types';
 import { useToast } from './Toast';
@@ -40,6 +40,7 @@ export const RemixModal: React.FC<RemixModalProps> = ({ sourceSlug, onClose, onS
   const [newSlug, setNewSlug] = useState(() => buildDefaultRemixSlug(sourceSlug));
   const [name, setName] = useState('');
   const [visibility, setVisibility] = useState<'public' | 'private'>('private');
+  const [showCustomSlug, setShowCustomSlug] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -88,41 +89,20 @@ export const RemixModal: React.FC<RemixModalProps> = ({ sourceSlug, onClose, onS
       >
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 className="t-heading">复刻微应用源码</h2>
+            <h2 className="t-heading">复制一份到我的空间</h2>
             <p className="t-sm mt-1 text-[var(--ink-secondary)]">
-              基于 <span className="t-mono font-medium text-[var(--ink-primary)]">{sourceSlug}</span> 创建属于你的独立副本（不包含原作者线上数据）。
+              基于「<span className="font-medium text-[var(--ink-primary)]">{sourceSlug}</span>」创建属于你的独立应用（空白数据，不包含原作者收集的内容）。
             </p>
           </div>
           <button
             type="button"
             disabled={submitting}
             onClick={onClose}
-            aria-label="关闭复刻窗口"
+            aria-label="关闭窗口"
             className="rounded-md p-1 text-[var(--ink-muted)] hover:text-[var(--ink-primary)] disabled:opacity-50"
           >
             <X className="h-4 w-4" />
           </button>
-        </div>
-
-        <div>
-          <label className="t-sm mb-1.5 block font-medium text-[var(--ink-secondary)]">
-            新应用访问标识
-          </label>
-          <input
-            required
-            value={newSlug}
-            onChange={(e) => {
-              setNewSlug(e.target.value.toLowerCase());
-              if (error) setError('');
-            }}
-            placeholder={`${sourceSlug}-copy`}
-            spellCheck={false}
-            autoCapitalize="none"
-            className="t-body t-mono w-full rounded-lg border border-[var(--border-hairline)] px-3 py-2 focus:border-[var(--accent)] focus:outline-none"
-          />
-          <p className="t-sm mt-1 text-[var(--ink-muted)]">
-            仅限小写字母、数字和连字符 -，长度 2-80 位。
-          </p>
         </div>
 
         <div>
@@ -132,23 +112,54 @@ export const RemixModal: React.FC<RemixModalProps> = ({ sourceSlug, onClose, onS
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="留空则保留原作者名称 + (复刻)"
+            placeholder="留空则保留原名称 + (副本)"
             className="t-body w-full rounded-lg border border-[var(--border-hairline)] px-3 py-2 focus:border-[var(--accent)] focus:outline-none"
           />
         </div>
 
         <div>
           <label className="t-sm mb-1.5 block font-medium text-[var(--ink-secondary)]">
-            可见范围
+            谁可以看到
           </label>
           <select
             value={visibility}
             onChange={(e) => setVisibility(e.target.value as 'public' | 'private')}
             className="t-body w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 focus:border-[var(--accent)] focus:outline-none"
           >
-            <option value="private">私密（仅直链可访问）</option>
-            <option value="public">公开（展示在广场）</option>
+            <option value="private">仅链接可见</option>
+            <option value="public">公开展示在广场</option>
           </select>
+        </div>
+
+        <div className="border-t border-[var(--border-hairline)] pt-2">
+          <button
+            type="button"
+            onClick={() => setShowCustomSlug((v) => !v)}
+            className="t-sm inline-flex items-center gap-1 font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+          >
+            {showCustomSlug ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+            自定义网址（可选）
+          </button>
+
+          {showCustomSlug && (
+            <div className="mt-2.5">
+              <input
+                required
+                value={newSlug}
+                onChange={(e) => {
+                  setNewSlug(e.target.value.toLowerCase());
+                  if (error) setError('');
+                }}
+                placeholder={`${sourceSlug}-copy`}
+                spellCheck={false}
+                autoCapitalize="none"
+                className="t-body t-mono w-full rounded-lg border border-[var(--border-hairline)] px-3 py-2 focus:border-[var(--accent)] focus:outline-none"
+              />
+              <p className="t-sm mt-1 text-[var(--ink-muted)]">
+                仅限小写字母、数字和连字符 -，长度 2-80 位。
+              </p>
+            </div>
+          )}
         </div>
 
         {error && <p className="t-sm text-[var(--danger)]">{error}</p>}

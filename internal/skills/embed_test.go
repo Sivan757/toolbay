@@ -76,8 +76,8 @@ func TestCanonicalSkillParityAndAPISpecExample(t *testing.T) {
 	if string(RenderSkill("")) != string(canonEntry) {
 		t.Fatalf("embedded SKILL.md is out of sync with skills/toolbay/SKILL.md (run ./scripts/sync-cli.sh)")
 	}
-	if len(canonEntry) > 3500 {
-		t.Fatalf("expected lean bootstrap SKILL.md <= 3500 bytes, got %d", len(canonEntry))
+	if len(canonEntry) > 2200 {
+		t.Fatalf("expected lean bootstrap SKILL.md <= 2200 bytes, got %d", len(canonEntry))
 	}
 
 	for _, topic := range Topics() {

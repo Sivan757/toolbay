@@ -66,7 +66,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
           <div>
             <BlurText text="兔贝微应用广场" as="h1" className="t-display" />
             <p className="t-body mt-1.5 text-[var(--ink-secondary)]">
-              拖入单页 HTML 或让 AI 一句话直发，1 秒拥有独立域名与云端存储
+              让 AI 帮你做个小工具，拖进来或一句话发布，立刻获得在线网址与数据收集表格
             </p>
           </div>
 
@@ -89,8 +89,8 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="筛选工具或空间..."
-                aria-label="筛选工具或空间"
+                placeholder="搜索应用或空间..."
+                aria-label="搜索应用或空间"
                 className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] py-2 pl-9 pr-8 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
               />
               {search && (
@@ -127,8 +127,8 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
             <p className="t-heading">还没有符合条件的微应用</p>
             <p className="t-body mt-1.5 text-[var(--ink-secondary)]">
               {categoryFilter !== '全部' || search
-                ? '试试切换分类或清空搜索关键词，也可以直接拖入 .html 文件发布新应用。'
-                : '直接将 .html 文件拖到页面任意位置，即可立刻生成可分享的在线工具。'}
+                ? '试试切换分类或清空搜索关键词，也可以直接拖入 AI 生成的网页文件发布新应用。'
+                : '把 AI 做好的网页文件拖到这里，就能立刻生成可分享的在线应用。'}
             </p>
             {(categoryFilter !== '全部' || search) && (
               <button
@@ -238,7 +238,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                       )}
                       {canRemix && (
                         <span className="t-sm inline-flex items-center gap-1 rounded-md bg-[var(--accent-soft)] px-2 py-0.5 font-medium text-[var(--accent)]">
-                          可复刻
+                          可复制
                         </span>
                       )}
                       {lifecycleLabel && (
@@ -256,7 +256,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                       )}
                       {tool.visibility === 'private' && (
                         <span className="t-sm inline-flex items-center rounded-md bg-[var(--bg-subtle)] px-2 py-0.5 font-medium text-[var(--ink-secondary)]">
-                          仅直链
+                          仅链接可见
                         </span>
                       )}
                       <AppCapabilityBadges tool={tool} max={2} includeRemix={false} />
@@ -272,7 +272,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                             className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
                           >
                             <GitFork className="h-3.5 w-3.5" />
-                            复刻
+                            复制一份
                           </button>
                         )}
                         {tool.can_manage && (

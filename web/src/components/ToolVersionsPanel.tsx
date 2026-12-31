@@ -6,7 +6,6 @@ import {
   ExternalLink,
   Eye,
   FileCode2,
-  Hash,
   MessageSquareText,
   Plus,
   RotateCcw,
@@ -29,7 +28,7 @@ function formatPublishVia(via?: string): string {
   if (!via) return '';
   if (via === 'web') return '网页端';
   if (via === 'seed') return '系统内置';
-  if (via === 'token') return 'API 令牌';
+  if (via === 'token') return 'AI 自动发布';
   return via;
 }
 
@@ -53,13 +52,13 @@ export const ToolVersionsPanel: React.FC<ToolVersionsPanelProps> = ({
       <div className="flex flex-wrap items-start justify-between gap-3 pb-5 sm:items-end">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="t-heading">版本历史</h2>
+            <h2 className="t-heading">历史版本</h2>
             <span className="t-sm t-num rounded-md bg-[var(--bg-subtle)] px-2 py-0.5 font-medium text-[var(--ink-secondary)]">
-              共 {versions.length} 个快照
+              共 {versions.length} 个历史版本
             </span>
           </div>
           <p className="t-sm mt-1 text-[var(--ink-secondary)]">
-            每次发布都会保留历史版本，切换或回滚版本不会影响已有业务数据。
+            每次发布都会自动备份旧版本，随时可以恢复到之前的版本，不会丢失已收集的数据。
           </p>
         </div>
         <button
@@ -173,10 +172,6 @@ export const ToolVersionsPanel: React.FC<ToolVersionsPanelProps> = ({
                         <FileCode2 className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
                         {v.file_count} 个文件 · {formatBytes(v.total_bytes)}
                       </span>
-                      <span className="t-sm t-mono t-num inline-flex items-center gap-1 rounded-md bg-[var(--bg-canvas)] px-2 py-0.5 text-[var(--ink-secondary)]">
-                        <Hash className="h-3 w-3 text-[var(--ink-muted)]" />
-                        {v.bundle_hash.slice(0, 8)}
-                      </span>
                       {v.views_total !== undefined && (
                         <span className="t-sm t-num inline-flex items-center gap-1 rounded-md bg-[var(--bg-canvas)] px-2 py-0.5 text-[var(--ink-secondary)]">
                           <Eye className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
@@ -210,7 +205,7 @@ export const ToolVersionsPanel: React.FC<ToolVersionsPanelProps> = ({
                         className="t-sm inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] disabled:opacity-50"
                       >
                         <Download className="h-3.5 w-3.5" />
-                        {downloadingVersion === v.version ? '下载中...' : '下载源码'}
+                        {downloadingVersion === v.version ? '下载中...' : '下载文件包'}
                       </button>
                     )}
                     <button

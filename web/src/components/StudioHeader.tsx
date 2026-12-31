@@ -62,7 +62,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
   const navOptions: { value: 'gallery' | 'console' | 'mcp'; label: string }[] = [
     { value: 'gallery', label: '广场' },
     ...(isLoggedIn ? [{ value: 'console' as const, label: '工作台' }] : []),
-    { value: 'mcp', label: 'AI 接入' },
+    { value: 'mcp', label: '用 AI 做' },
   ];
   const avatarInitial = (user?.name || user?.email || 'U').slice(0, 1).toUpperCase();
 
@@ -240,7 +240,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
               onClick={() => onNavigate(view === 'mcp' ? 'gallery' : 'mcp')}
               className="t-sm md:hidden shrink-0 whitespace-nowrap rounded-lg px-2 py-1 font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
             >
-              {view === 'mcp' ? '广场' : 'AI 接入'}
+              {view === 'mcp' ? '广场' : '用 AI 做'}
             </button>
           )}
 
@@ -310,7 +310,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
                     className="t-sm inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-lg bg-[var(--ink-primary)] px-2.5 sm:px-3.5 py-1.5 font-medium text-white transition-opacity ease-studio hover:opacity-90"
                   >
                     <Plus className="h-4 w-4" />
-                    <span className="hidden sm:inline">发布工具</span>
+                    <span className="hidden sm:inline">发布应用</span>
                     <span className="sm:hidden">发布</span>
                   </button>
                 </Magnet>
@@ -368,7 +368,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
                       </div>
                       <div className="t-sm mt-2 flex flex-wrap items-center gap-1.5 text-[var(--ink-secondary)]">
                         <span className="rounded-md bg-[var(--bg-subtle)] px-2 py-0.5">
-                          {user.is_admin ? '管理员' : '开发者'}
+                          {user.is_admin ? '管理员' : '创作者'}
                         </span>
                       </div>
                     </div>
@@ -389,7 +389,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
                           }`}
                         >
                           <LayoutGrid className="h-4 w-4 opacity-80" />
-                          <span>工具广场</span>
+                          <span>应用广场</span>
                         </button>
                         <button
                           type="button"
@@ -406,7 +406,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
                           }`}
                         >
                           <Wrench className="h-4 w-4 opacity-80" />
-                          <span>创作者工作台</span>
+                          <span>我的工作台</span>
                         </button>
                         <button
                           type="button"
@@ -423,7 +423,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
                           }`}
                         >
                           <Bot className="h-4 w-4 opacity-80" />
-                          <span>AI 接入</span>
+                          <span>用 AI 做应用</span>
                         </button>
                         <div className="my-1 border-t border-[var(--border-hairline)]" />
                       </div>

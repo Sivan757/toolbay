@@ -17,18 +17,18 @@ export interface DataWorkspaceProps {
 
 export const ACL_LABELS: Record<TableACLMode, { short: string; full: string; badgeClass: string }> = {
   read_write: {
-    short: '公开读写',
-    full: '公开读写',
+    short: '可编辑',
+    full: '所有人可填写和修改',
     badgeClass: 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)]',
   },
   append_only: {
-    short: '仅新增',
-    full: '仅允许新增记录',
+    short: '仅提交',
+    full: '仅允许提交，不可改他人数据',
     badgeClass: 'bg-[var(--accent-soft)] text-[var(--accent)]',
   },
   read_only: {
-    short: '只读',
-    full: '访客只读',
+    short: '仅查看',
+    full: '仅查看，不可修改',
     badgeClass: 'bg-[var(--amber-soft)] text-[var(--warn)]',
   },
 };

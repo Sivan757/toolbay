@@ -16,6 +16,7 @@ import {
   ToolWorkspaceSidebar,
   buildWorkspaceNavGroups,
   findActiveWorkspaceNavItem,
+  isAdvancedWorkspaceNavItem,
   type WorkspaceNavItem,
   type WorkspaceNavItemId,
 } from './workspace/ToolWorkspaceSidebar';
@@ -23,6 +24,7 @@ import { useToolWorkspaceController } from './workspace/useToolWorkspaceControll
 import type { ToolWorkspaceProps } from './workspace/useToolWorkspaceController';
 
 const SIDEBAR_COLLAPSE_KEY = 'toolbay_ws_sidebar_collapsed';
+const SIDEBAR_ADVANCED_KEY = 'toolbay_ws_sidebar_adv_open';
 
 const loadAppAPIPanel = () => import('./AppAPIPanel');
 const loadDataWorkspace = () => import('./DataWorkspace');
@@ -89,6 +91,16 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
       return false;
     }
   });
+  const [advancedOpen, setAdvancedOpen] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem(SIDEBAR_ADVANCED_KEY);
+      if (saved === '1') return true;
+      if (saved === '0') return false;
+    } catch {
+      // ignore storage errors
+    }
+    return Boolean(props.isAdmin);
+  });
 
   useEffect(() => {
     try {
@@ -97,6 +109,18 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
       // ignore storage errors
     }
   }, [sidebarCollapsed]);
+
+  const toggleAdvanced = () => {
+    setAdvancedOpen((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SIDEBAR_ADVANCED_KEY, next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   const {
     slug,
@@ -135,6 +159,15 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
     handleDownloadVersion,
   } = ctrl;
 
+  const activeNavIdEarly: WorkspaceNavItemId =
+    tab === 'preview' ? (sourceSplitMode ? 'source' : 'preview') : tab;
+
+  useEffect(() => {
+    if (isAdvancedWorkspaceNavItem(activeNavIdEarly)) {
+      setAdvancedOpen(true);
+    }
+  }, [activeNavIdEarly]);
+
   const navGroups = useMemo(() => {
     if (!tool) return [];
     return buildWorkspaceNavGroups({
@@ -168,8 +201,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
 
   const lifecycleStatus: ToolLifecycleStatus = tool.lifecycle_status || 'active';
   const sunsetDate = tool.sunset_at ? tool.sunset_at.slice(0, 10) : '';
-  const activeNavId: WorkspaceNavItemId =
-    tab === 'preview' ? (sourceSplitMode ? 'source' : 'preview') : tab;
+  const activeNavId: WorkspaceNavItemId = activeNavIdEarly;
   const activeNavItem = findActiveWorkspaceNavItem(navGroups, activeNavId);
 
   const handleSelectNav = (item: WorkspaceNavItem) => {
@@ -206,6 +238,8 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
           groups={navGroups}
           activeId={activeNavId}
           collapsed={sidebarCollapsed}
+          advancedOpen={advancedOpen}
+          onToggleAdvanced={toggleAdvanced}
           onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
           onSelect={handleSelectNav}
           onHoverItem={handleHoverNav}
@@ -346,7 +380,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
             <div className="border-t border-[var(--border-hairline)] bg-[var(--accent-soft)] px-4 py-2 sm:px-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="t-sm text-[var(--ink-primary)]">
-                  当前正在预览历史版本 v{previewVersion}，访客打开直链默认访问的是线上 v{tool.active_version}。
+                  当前正在预览历史版本 v{previewVersion}，访客打开链接默认看到的是当前线上版本 v{tool.active_version}。
                 </span>
                 {canManage && (
                   <button
@@ -605,6 +639,8 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
           toolName={tool.name}
           groups={navGroups}
           activeId={activeNavId}
+          advancedOpen={advancedOpen}
+          onToggleAdvanced={toggleAdvanced}
           onSelect={handleSelectNav}
         />
       )}

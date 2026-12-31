@@ -85,9 +85,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         {
           id: 'act-publish',
           section: '快捷操作与导航',
-          title: '发布新的 HTML / ZIP 微应用',
+          title: '发布新应用',
           subtitle: activeWorkspace ? `默认发布到「${activeWorkspace.name}」` : undefined,
-          keywords: 'publish upload html zip 发布 上传 新建',
+          keywords: 'publish upload html zip ai 发布 上传 新建',
           icon: <Plus className="h-4 w-4 text-[var(--accent)]" />,
           onRun: () => {
             onClose();
@@ -97,8 +97,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         {
           id: 'nav-console-apps',
           section: '快捷操作与导航',
-          title: '工作台 · 应用',
-          keywords: 'console overview apps 工作台 应用 总览 反馈 流量',
+          title: '工作台 · 我的应用',
+          keywords: 'console overview apps 工作台 应用 我的应用 总览 反馈 流量',
           icon: <Layers className="h-4 w-4 text-[var(--ink-secondary)]" />,
           onRun: () => {
             onClose();
@@ -108,8 +108,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         {
           id: 'nav-console-storage',
           section: '快捷操作与导航',
-          title: '工作台 · 存储',
-          keywords: 'storage quota cas blob kv 存储 配额 空间 占用',
+          title: '工作台 · 空间用量',
+          keywords: 'storage quota cas blob kv 存储 配额 空间 占用 用量',
           icon: <HardDrive className="h-4 w-4 text-[var(--ink-secondary)]" />,
           onRun: () => {
             onClose();
@@ -119,8 +119,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         {
           id: 'nav-console-tokens',
           section: '快捷操作与导航',
-          title: '工作台 · 令牌',
-          keywords: 'token api key cli oauth 令牌 凭证 密钥 授权',
+          title: '工作台 · 授权密钥',
+          keywords: 'token api key cli oauth 令牌 凭证 密钥 授权 口令',
           icon: <KeyRound className="h-4 w-4 text-[var(--ink-secondary)]" />,
           onRun: () => {
             onClose();
@@ -130,8 +130,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         {
           id: 'nav-console-connections',
           section: '快捷操作与导航',
-          title: '工作台 · 连接与通知',
-          keywords: 'connections feishu webhook llm mcp external_http 飞书 通知 通道 连接 大模型',
+          title: '工作台 · 消息与连接',
+          keywords: 'connections feishu webhook llm mcp external_http 飞书 通知 通道 连接 大模型 消息提醒',
           icon: <Bell className="h-4 w-4 text-[var(--ink-secondary)]" />,
           onRun: () => {
             onClose();
@@ -141,7 +141,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         {
           id: 'nav-console-workspace',
           section: '快捷操作与导航',
-          title: '工作台 · 成员',
+          title: '工作台 · 空间成员',
           keywords: 'workspace members team 空间 团队 成员 权限',
           icon: <Users className="h-4 w-4 text-[var(--ink-secondary)]" />,
           onRun: () => {
@@ -181,7 +181,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     items.push({
       id: 'nav-mcp',
       section: '快捷操作与导航',
-      title: '打开 AI 接入指南（CLI & Skills）',
+      title: '打开「用 AI 做应用」指南',
       keywords: 'mcp ai agent cli skill claude cursor 接入 技能',
       icon: <Bot className="h-4 w-4 text-[var(--ink-secondary)]" />,
       onRun: () => {

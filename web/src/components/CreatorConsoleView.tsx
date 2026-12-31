@@ -72,16 +72,16 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = (props) => 
     if (scopedTools.length === 0 && !activeWorkspace) {
       return (
         <div className="mt-6 rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-20 text-center">
-          <p className="t-heading">还没有发布过微应用</p>
+          <p className="t-heading">还没有发布过应用</p>
           <p className="t-body mt-2 text-[var(--ink-secondary)]">
-            上传单个 HTML 文件或前端构建压缩包到 兔贝 ToolBay，即可获得在线数据表、访问统计、口令保护与定时通知。
+            把 AI 做好的应用发布到兔贝，即可自动获得在线网址、数据收集表格、访问统计与密码保护。
           </p>
           <button
             type="button"
             onClick={onOpenPublish}
             className="t-sm mt-6 inline-flex items-center gap-1.5 rounded-lg bg-[var(--ink-primary)] px-4 py-2 font-medium text-white transition-opacity ease-studio hover:opacity-90"
           >
-            <Plus className="h-4 w-4" /> 发布第一个工具
+            <Plus className="h-4 w-4" /> 发布第一个应用
           </button>
         </div>
       );
@@ -104,7 +104,7 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = (props) => 
             </div>
             <div className="t-display t-num mt-2">{totals.tool_count}</div>
             <div className="t-sm t-num mt-2 flex flex-wrap items-center justify-between gap-2 text-[var(--ink-muted)]">
-              <span>{totals.public_count} 公开 · {totals.private_count} 直链</span>
+              <span>{totals.public_count} 公开 · {totals.private_count} 仅链接可见</span>
               <span
                 role="button"
                 tabIndex={0}
@@ -121,7 +121,7 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = (props) => 
                 }}
                 className="font-medium text-[var(--accent)] hover:underline"
               >
-                存储概览
+                空间用量
               </span>
             </div>
           </button>
@@ -133,17 +133,17 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = (props) => 
             </div>
             <div className="t-display t-num mt-2">{totals.views.toLocaleString()}</div>
             <p className="t-sm t-num mt-2 text-[var(--ink-muted)]">
-              独立访客 {totals.uv.toLocaleString()} UV
+              独立访问人数 {totals.uv.toLocaleString()} 人
             </p>
           </div>
 
           <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5 sm:p-5">
             <div className="flex items-center justify-between text-[var(--ink-secondary)]">
-              <span className="t-sm font-medium">近 {overview.days} 日交互</span>
+              <span className="t-sm font-medium">近 {overview.days} 日操作</span>
               <Activity className="h-4 w-4 text-[var(--ok)]" />
             </div>
             <div className="t-display t-num mt-2">{totals.interactions.toLocaleString()}</div>
-            <p className="t-sm mt-2 text-[var(--ink-muted)]">数据写入与埋点事件</p>
+            <p className="t-sm mt-2 text-[var(--ink-muted)]">填写表单与点击记录</p>
           </div>
 
           <button
@@ -198,14 +198,14 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = (props) => 
             {activeTab === 'admin'
               ? '平台登录、全局通道、配额与系统运维'
               : activeTab === 'storage'
-                ? '查看空间存储占用、配额与关联资源'
+                ? '查看当前空间的使用量与剩余额度'
                 : activeTab === 'tokens'
-                  ? '管理已授权设备与访问令牌'
+                  ? '管理已授权设备和外部接入密钥'
                   : activeTab === 'connections'
-                    ? '配置可复用的大模型网关、远程 MCP、外部 API 与通知通道'
+                    ? '管理消息提醒通道与外部服务连接'
                     : activeTab === 'workspace_settings'
-                      ? '维护空间信息与成员角色权限'
-                      : `管理空间应用、近 ${overview?.days ?? 7} 日流量与反馈`}
+                      ? '管理当前空间的成员与访问权限'
+                      : `查看我的应用、近 ${overview?.days ?? 7} 日访问与用户反馈`}
           </p>
         </div>
         {activeTab === 'apps' && (
@@ -236,20 +236,20 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = (props) => 
             else if (v === 'workspace_settings') void loadWorkspaceSettingsView();
           }}
           options={[
-            { value: 'apps', label: '应用', icon: <Layers className="hidden h-3.5 w-3.5 sm:block" /> },
-            { value: 'storage', label: '存储', icon: <HardDrive className="hidden h-3.5 w-3.5 sm:block" /> },
-            { value: 'tokens', label: '令牌', icon: <KeyRound className="hidden h-3.5 w-3.5 sm:block" /> },
-            { value: 'connections', label: '连接与通知', icon: <Bell className="hidden h-3.5 w-3.5 sm:block" /> },
+            { value: 'apps', label: '我的应用', icon: <Layers className="hidden h-3.5 w-3.5 sm:block" /> },
+            { value: 'storage', label: '空间用量', icon: <HardDrive className="hidden h-3.5 w-3.5 sm:block" /> },
+            { value: 'connections', label: '消息与连接', icon: <Bell className="hidden h-3.5 w-3.5 sm:block" /> },
             {
               value: 'workspace_settings',
-              label: '成员',
+              label: '空间成员',
               icon: <Users className="hidden h-3.5 w-3.5 sm:block" />,
             },
+            { value: 'tokens', label: '授权密钥', icon: <KeyRound className="hidden h-3.5 w-3.5 sm:block" /> },
             ...(isAdmin
               ? [
                   {
                     value: 'admin' as const,
-                    label: '管理',
+                    label: '管理后台',
                     icon: <Shield className="hidden h-3.5 w-3.5 sm:block" />,
                   },
                 ]

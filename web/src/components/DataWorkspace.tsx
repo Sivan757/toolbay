@@ -1,5 +1,5 @@
 import React from 'react';
-import { Download, Plus, Search, Shield, Table2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, Download, Plus, Search, Shield, Table2 } from 'lucide-react';
 import { api } from '../api';
 import { ConfirmDialog } from './ConfirmDialog';
 import type { KVEntry, TableACLMode } from '../types';
@@ -13,6 +13,8 @@ export const DataWorkspace: React.FC<DataWorkspaceProps> = (props) => {
   const { slug, notify, summary, selectedTable, setSelectedTable, setRows, search, setSearch, loading, aclSavingTable, ruleTableName, setRuleTableName, ruleMode, setRuleMode, ruleSaving, setKvModalOpen, setKvKey, setKvText, confirmState, setConfirmState, confirmLoading, setConfirmLoading, loadSummary, allTables, currentTableMode, handleChangeTableACL, handleCreateRule, columns, filteredRows, openAddRow, openEditRow } = ctrl;
   const activeTableReqRef = React.useRef<string>('');
   const [ruleFormOpen, setRuleFormOpen] = React.useState(false);
+  const [paramsOpen, setParamsOpen] = React.useState(false);
+  const showParams = paramsOpen || summary.kv.length > 0;
   return (
     <div className="mx-auto max-w-[1360px] px-4 py-6 sm:px-6">
       <div className="overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
@@ -20,7 +22,7 @@ export const DataWorkspace: React.FC<DataWorkspaceProps> = (props) => {
           {/* Left sidebar */}
           <aside className="border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-4 lg:border-b-0 lg:border-r">
             <div className="flex items-center justify-between">
-              <span className="t-sm font-semibold text-[var(--ink-primary)]">数据表</span>
+              <span className="t-sm font-semibold text-[var(--ink-primary)]">收集的数据表</span>
               <button
                 type="button"
                 onClick={openAddRow}
@@ -84,7 +86,7 @@ export const DataWorkspace: React.FC<DataWorkspaceProps> = (props) => {
                 className="t-sm inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors hover:text-[var(--ink-primary)]"
               >
                 <Shield className="h-3.5 w-3.5 text-[var(--accent)]" />
-                <span>{ruleFormOpen ? '收起权限规则配置' : '预置表权限规则'}</span>
+                <span>{ruleFormOpen ? '收起权限设置' : '高级：提前设置表格权限'}</span>
               </button>
 
               {ruleFormOpen && (
@@ -95,7 +97,7 @@ export const DataWorkspace: React.FC<DataWorkspaceProps> = (props) => {
                   <input
                     value={ruleTableName}
                     onChange={(e) => setRuleTableName(e.target.value)}
-                    placeholder="输入表名，如 submissions"
+                    placeholder="输入表名，如 报名表"
                     className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:bg-[var(--bg-surface)] focus:outline-none"
                   />
                   <div className="flex items-center gap-1.5">
@@ -105,9 +107,9 @@ export const DataWorkspace: React.FC<DataWorkspaceProps> = (props) => {
                       onChange={(e) => setRuleMode(e.target.value as TableACLMode)}
                       className="t-sm min-w-0 flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-1.5 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
                     >
-                      <option value="read_write">公开读写</option>
-                      <option value="append_only">仅允许新增记录</option>
-                      <option value="read_only">访客只读</option>
+                      <option value="read_write">所有人可填写和修改</option>
+                      <option value="append_only">仅允许提交，不可改他人数据</option>
+                      <option value="read_only">仅查看，不可修改</option>
                     </select>
                     <button
                       type="submit"
@@ -122,11 +124,24 @@ export const DataWorkspace: React.FC<DataWorkspaceProps> = (props) => {
             </div>
 
             <div className="mt-6 border-t border-[var(--border-hairline)] pt-4">
-              <div className="flex items-center justify-between">
-                <span className="t-sm font-semibold text-[var(--ink-primary)]">配置项 (KV)</span>
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setParamsOpen((v) => !v)}
+                  aria-expanded={showParams}
+                  className="t-sm inline-flex items-center gap-1 font-semibold text-[var(--ink-primary)] hover:text-[var(--accent)]"
+                >
+                  {showParams ? (
+                    <ChevronDown className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
+                  ) : (
+                    <ChevronRight className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
+                  )}
+                  <span>应用参数设置（{summary.kv.length}）</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => {
+                    setParamsOpen(true);
                     setKvKey('');
                     setKvText('{\n  "notice": "欢迎使用"\n}');
                     setKvModalOpen(true);
@@ -136,9 +151,10 @@ export const DataWorkspace: React.FC<DataWorkspaceProps> = (props) => {
                   + 新增
                 </button>
               </div>
+              {showParams && (
               <div className="mt-2.5 space-y-2">
                 {summary.kv.length === 0 ? (
-                  <p className="t-sm py-2 text-[var(--ink-muted)]">暂无配置项</p>
+                  <p className="t-sm py-2 text-[var(--ink-muted)]">暂无应用参数</p>
                 ) : (
                   summary.kv.map((kv: KVEntry) => (
                     <div
@@ -169,8 +185,8 @@ export const DataWorkspace: React.FC<DataWorkspaceProps> = (props) => {
                             type="button"
                             onClick={() =>
                               setConfirmState({
-                                title: `删除配置项 ${kv.key}`,
-                                description: '删除后工具将无法再读取该配置值，确认继续吗？',
+                                title: `删除参数 ${kv.key}`,
+                                description: '删除后应用将无法再读取该参数，确认继续吗？',
                                 onConfirm: async () => {
                                   await api.deleteKV(slug, kv.key);
                                   notify(`已删除 ${kv.key}`, 'success');
@@ -192,6 +208,7 @@ export const DataWorkspace: React.FC<DataWorkspaceProps> = (props) => {
                   ))
                 )}
               </div>
+              )}
             </div>
           </aside>
 
@@ -219,9 +236,9 @@ export const DataWorkspace: React.FC<DataWorkspaceProps> = (props) => {
                       }
                       className="t-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 font-medium text-[var(--ink-primary)] focus:border-[var(--accent)] focus:bg-[var(--bg-surface)] focus:outline-none disabled:opacity-60"
                     >
-                      <option value="read_write">公开读写</option>
-                      <option value="append_only">仅允许新增记录</option>
-                      <option value="read_only">访客只读</option>
+                      <option value="read_write">所有人可填写和修改</option>
+                      <option value="append_only">仅允许提交，不可改他人数据</option>
+                      <option value="read_only">仅查看，不可修改</option>
                     </select>
                   </div>
 
@@ -237,15 +254,16 @@ export const DataWorkspace: React.FC<DataWorkspaceProps> = (props) => {
                     </div>
                     <button
                       type="button"
+                      title="导出 CSV 文件，可用 Excel 或 WPS 直接打开"
                       onClick={() => api.downloadExport(slug, selectedTable, 'csv')}
-                      className="t-sm inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
+                      className="t-sm inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
                     >
-                      <Download className="h-3.5 w-3.5" /> 导出 CSV
+                      <Download className="h-3.5 w-3.5" /> 导出 Excel 表格
                     </button>
                     <button
                       type="button"
                       onClick={() => api.downloadExport(slug, selectedTable, 'json')}
-                      className="t-sm inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
+                      className="t-sm inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 text-[var(--ink-muted)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
                     >
                       <Download className="h-3.5 w-3.5" /> JSON
                     </button>
@@ -333,16 +351,16 @@ export const DataWorkspace: React.FC<DataWorkspaceProps> = (props) => {
               </>
             ) : (
               <div className="flex flex-col items-center justify-center px-6 py-24 text-center">
-                <p className="t-heading">暂无线上数据</p>
+                <p className="t-heading">还没有收集到数据</p>
                 <p className="t-body mt-1.5 max-w-md text-[var(--ink-secondary)]">
-                  工具调用 ToolBay.table() 写入数据时会自动创建表结构，你也可以现在手动新增第一条记录。
+                  当有人在你的应用中提交信息后，数据会自动汇总到这里，像 Excel 一样查看和导出；你也可以先手动添加一条。
                 </p>
                 <button
                   type="button"
                   onClick={openAddRow}
                   className="t-sm mt-5 inline-flex items-center gap-1.5 rounded-lg bg-[var(--ink-primary)] px-4 py-2 font-medium text-white"
                 >
-                  <Plus className="h-4 w-4" /> 新增第一条记录
+                  <Plus className="h-4 w-4" /> 添加第一条数据
                 </button>
               </div>
             )}

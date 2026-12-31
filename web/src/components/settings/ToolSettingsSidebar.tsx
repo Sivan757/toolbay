@@ -31,8 +31,7 @@ export const ToolSettingsSidebar: React.FC<{ ctrl: ToolSettingsPanelController }
             </span>
           </div>
           <p className="t-sm mt-1.5 text-[var(--ink-secondary)]">
-            支持 PNG / JPG / WebP（≤ 2 MB），发布新版本或使用 CLI{' '}
-            <code className="t-mono">toolbay thumbnail capture</code> 可随时刷新。
+            支持 PNG / JPG / WebP（≤ 2 MB），发布新版本或点击「重截预览图」可随时更新。
           </p>
           {effectiveThumbTag && (tool.visibility !== 'private' || privateThumbPreview) && (
             <div className="mt-3 aspect-[16/10] w-full overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)]">
@@ -46,11 +45,6 @@ export const ToolSettingsSidebar: React.FC<{ ctrl: ToolSettingsPanelController }
                 className="block h-full w-full object-cover object-top"
               />
             </div>
-          )}
-          {tool.has_custom_thumbnail && tool.thumbnail_tag && (
-            <p className="t-sm t-mono mt-1.5 text-[var(--ink-muted)]">
-              缩略图标识：{tool.thumbnail_tag}
-            </p>
           )}
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <label className="t-sm inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]">
@@ -104,13 +98,8 @@ export const ToolSettingsSidebar: React.FC<{ ctrl: ToolSettingsPanelController }
             </span>
           </div>
           <p className="t-sm mt-1.5 text-[var(--ink-secondary)]">
-            用于微信、飞书、Slack 等链接分享卡片预览（支持 PNG / JPG，大小不超过 2 MB）。
+            用于微信、飞书、钉钉等聊天窗口分享卡片的封面预览（支持 PNG / JPG，不超过 2 MB）。
           </p>
-          {tool.has_custom_og_image && tool.og_image_tag && (
-            <p className="t-sm t-mono mt-1.5 text-[var(--ink-muted)]">
-              封面标识：{tool.og_image_tag}
-            </p>
-          )}
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <label className="t-sm inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]">
               <Upload className="h-4 w-4 text-[var(--ink-secondary)]" />
@@ -341,9 +330,9 @@ export const ToolSettingsSidebar: React.FC<{ ctrl: ToolSettingsPanelController }
         </div>
 
         <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
-          <h3 className="t-heading text-[var(--danger)]">删除工具</h3>
+          <h3 className="t-heading text-[var(--danger)]">删除应用</h3>
           <p className="t-sm mt-1.5 text-[var(--ink-secondary)]">
-            将永久删除此工具的全部历史版本、KV 配置以及在线表格数据。
+            将永久删除此应用的全部历史版本、参数设置和已收集的表格数据。
           </p>
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <button
@@ -354,7 +343,7 @@ export const ToolSettingsSidebar: React.FC<{ ctrl: ToolSettingsPanelController }
               }}
               className="t-sm inline-flex items-center gap-1.5 rounded-lg border border-[var(--danger)]/40 px-3.5 py-2 font-medium text-[var(--danger)] transition-colors ease-studio hover:bg-[var(--danger)]/5"
             >
-              <Trash2 className="h-4 w-4" /> 永久删除工具
+              <Trash2 className="h-4 w-4" /> 永久删除应用
             </button>
             {isAdmin && (
               <button

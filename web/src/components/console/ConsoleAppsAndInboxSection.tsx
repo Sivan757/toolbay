@@ -57,12 +57,14 @@ const AppMoreMenu: React.FC<AppMoreMenuProps> = ({ slug, onOpenTool }) => {
     };
   }, [open]);
 
-  const items: { tab: StudioWorkspaceTab; label: string; icon: React.ReactNode }[] = [
-    { tab: 'versions', label: '版本历史', icon: <GitBranch className="h-3.5 w-3.5" /> },
+  const primaryItems: { tab: StudioWorkspaceTab; label: string; icon: React.ReactNode }[] = [
+    { tab: 'notifications', label: '消息提醒', icon: <Bell className="h-3.5 w-3.5" /> },
+  ];
+  const advancedItems: { tab: StudioWorkspaceTab; label: string; icon: React.ReactNode }[] = [
+    { tab: 'api', label: 'AI 与外部接口', icon: <Bot className="h-3.5 w-3.5" /> },
     { tab: 'functions', label: '请求函数', icon: <Zap className="h-3.5 w-3.5" /> },
-    { tab: 'workflows', label: '轻工作流', icon: <Workflow className="h-3.5 w-3.5" /> },
-    { tab: 'notifications', label: '消息推送', icon: <Bell className="h-3.5 w-3.5" /> },
-    { tab: 'jobs', label: '定时脚本', icon: <Terminal className="h-3.5 w-3.5" /> },
+    { tab: 'workflows', label: '自动化流程', icon: <Workflow className="h-3.5 w-3.5" /> },
+    { tab: 'jobs', label: '定时任务', icon: <Terminal className="h-3.5 w-3.5" /> },
   ];
 
   return (
@@ -82,9 +84,26 @@ const AppMoreMenu: React.FC<AppMoreMenuProps> = ({ slug, onOpenTool }) => {
       {open && (
         <div
           role="menu"
-          className="tb-animate-slide-up absolute bottom-full right-0 z-30 mb-1.5 w-40 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1.5 shadow-lg"
+          className="tb-animate-slide-up absolute bottom-full right-0 z-30 mb-1.5 w-44 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1.5 shadow-lg"
         >
-          {items.map((item) => (
+          {primaryItems.map((item) => (
+            <button
+              key={item.tab}
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                onOpenTool(slug, item.tab);
+              }}
+              className="t-sm flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </button>
+          ))}
+          <div className="my-1 border-t border-[var(--border-hairline)]" />
+          <div className="t-sm px-2.5 py-1 text-[var(--ink-muted)]">进阶与开发</div>
+          {advancedItems.map((item) => (
             <button
               key={item.tab}
               type="button"
@@ -184,7 +203,7 @@ export const ConsoleAppsAndInboxSection: React.FC<{ ctrl: CreatorConsoleViewCont
               options={[
                 { value: 'all', label: '全部' },
                 { value: 'feedback', label: '待反馈' },
-                { value: 'passcode', label: '口令' },
+                { value: 'passcode', label: '密码' },
               ]}
             />
           </div>
@@ -262,11 +281,11 @@ export const ConsoleAppsAndInboxSection: React.FC<{ ctrl: CreatorConsoleViewCont
                               : 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)]'
                           }`}
                         >
-                          {tool.visibility === 'public' ? '公开' : '仅直链'}
+                          {tool.visibility === 'public' ? '公开' : '仅链接可见'}
                         </span>
                         {tool.has_passcode && (
                           <span className="t-sm inline-flex items-center gap-1 rounded-md bg-[var(--accent-soft)] px-2 py-0.5 font-medium text-[var(--accent)]">
-                            <Lock className="h-3.5 w-3.5" /> 口令
+                            <Lock className="h-3.5 w-3.5" /> 密码
                           </span>
                         )}
                         {tool.lifecycle_status === 'archived' && (
@@ -301,8 +320,8 @@ export const ConsoleAppsAndInboxSection: React.FC<{ ctrl: CreatorConsoleViewCont
 
                       <div className="t-sm t-num mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[var(--ink-muted)]">
                         <span>7日浏览 {tool.views_7d ?? 0}</span>
-                        <span>UV {tool.uv_7d ?? 0}</span>
-                        <span>交互 {tool.interactions_7d ?? 0}</span>
+                        <span>访客 {tool.uv_7d ?? 0} 人</span>
+                        <span>操作 {tool.interactions_7d ?? 0} 次</span>
                       </div>
                     </div>
 
@@ -348,28 +367,28 @@ export const ConsoleAppsAndInboxSection: React.FC<{ ctrl: CreatorConsoleViewCont
                         onClick={() => onOpenTool(tool.slug, 'data')}
                         className="t-sm inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
                       >
-                        <Database className="h-3.5 w-3.5" /> 数据
+                        <Database className="h-3.5 w-3.5" /> 收集的数据
                       </button>
                       <button
                         type="button"
                         onClick={() => onOpenTool(tool.slug, 'analytics')}
                         className="t-sm inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
                       >
-                        <BarChart3 className="h-3.5 w-3.5" /> 分析
+                        <BarChart3 className="h-3.5 w-3.5" /> 访问统计
                       </button>
                       <button
                         type="button"
-                        onClick={() => onOpenTool(tool.slug, 'api')}
+                        onClick={() => onOpenTool(tool.slug, 'versions')}
                         className="t-sm inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
                       >
-                        <Bot className="h-3.5 w-3.5" /> 接口
+                        <GitBranch className="h-3.5 w-3.5" /> 历史版本
                       </button>
                       <button
                         type="button"
                         onClick={() => onOpenTool(tool.slug, 'settings')}
                         className="t-sm inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
                       >
-                        <Settings className="h-3.5 w-3.5" /> 设置
+                        <Settings className="h-3.5 w-3.5" /> 应用设置
                       </button>
                       {openFeedback > 0 && (
                         <button
