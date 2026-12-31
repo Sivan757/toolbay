@@ -227,9 +227,14 @@ function StudioShell() {
                   : 'pkce'
             }
             user={session.user}
+            sessionLoading={session.loading}
             onNeedLogin={() => setAuthModalMode('login')}
             onBackHome={router.goHomeFromOAuth}
             onUserUpdated={session.setUser}
+            onSwitchAccount={() => {
+              session.clearAuth();
+              setAuthModalMode('login');
+            }}
           />
         </Suspense>
         {authModalMode && (

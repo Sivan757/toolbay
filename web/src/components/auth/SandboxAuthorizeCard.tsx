@@ -19,6 +19,7 @@ interface SandboxAuthorizeCardProps {
   onApproved: (fallbackMsg: string) => void;
   onCancel: () => void;
   onOpenProfile: () => void;
+  onSwitchAccount?: () => void;
   profilePatch?: Pick<UserActor, 'id' | 'name' | 'handle' | 'avatar'> | null;
 }
 
@@ -45,6 +46,7 @@ export const SandboxAuthorizeCard: React.FC<SandboxAuthorizeCardProps> = ({
   onApproved,
   onCancel,
   onOpenProfile,
+  onSwitchAccount,
   profilePatch,
 }) => {
   const { notify } = useToast();
@@ -317,13 +319,24 @@ export const SandboxAuthorizeCard: React.FC<SandboxAuthorizeCardProps> = ({
             )}
           </div>
         </div>
-        <button
-          type="button"
-          onClick={onOpenProfile}
-          className="t-sm shrink-0 rounded-lg px-2 py-1 font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)]"
-        >
-          修改昵称
-        </button>
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={onOpenProfile}
+            className="t-sm shrink-0 rounded-lg px-2 py-1 font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)]"
+          >
+            修改昵称
+          </button>
+          {onSwitchAccount && (
+            <button
+              type="button"
+              onClick={onSwitchAccount}
+              className="t-sm shrink-0 rounded-lg px-2 py-1 font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[#171615]"
+            >
+              切换账号
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="space-y-2 rounded-xl border border-[#E8E4DC] bg-[#FAF8F5] p-3.5">

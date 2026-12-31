@@ -110,6 +110,9 @@ func TestOneTapPromptHeadersAndSandboxAuthTxHandoff(t *testing.T) {
 	if !strings.Contains(recPrompt.Body.String(), "使用兔贝账号登录") {
 		t.Fatalf("unexpected One Tap HTML body")
 	}
+	if !strings.Contains(recPrompt.Body.String(), "使用其他账号") || !strings.Contains(recPrompt.Body.String(), "switch_account=1") {
+		t.Fatalf("expected One Tap HTML to include switch account support")
+	}
 
 	// 4. Full tx -> pending poll -> sandbox-authorize (tx_id) -> approved poll (sets HttpOnly cookie) -> expired replay.
 	txID := "tx_onetap_0123456789abcdef"

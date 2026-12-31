@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, ShieldCheck, XCircle } from 'lucide-react';
 import { api } from '../api';
 import { getCategoryAccentHex } from '../categories';
@@ -11,9 +11,11 @@ import { SandboxAuthorizeCard } from './auth/SandboxAuthorizeCard';
 interface OAuthAuthorizeViewProps {
   mode: 'pkce' | 'device' | 'sandbox';
   user: UserActor | null;
+  sessionLoading?: boolean;
   onNeedLogin: () => void;
   onBackHome: () => void;
   onUserUpdated?: (user: UserActor) => void;
+  onSwitchAccount?: () => void;
 }
 
 function parseSafeOrigin(raw: string): string {
@@ -58,9 +60,11 @@ function formatOriginHost(origin: string): string {
 export const OAuthAuthorizeView: React.FC<OAuthAuthorizeViewProps> = ({
   mode,
   user,
+  sessionLoading = false,
   onNeedLogin,
   onBackHome,
   onUserUpdated,
+  onSwitchAccount,
 }) => {
   const { notify } = useToast();
   const locationSearch = window.location.search;
@@ -97,7 +101,10 @@ export const OAuthAuthorizeView: React.FC<OAuthAuthorizeViewProps> = ({
   const sandboxTx = (params.get('tx') || '').trim();
   const sandboxReturnURLParam = (params.get('return_url') || '').trim();
   const sandboxPrompt = params.get('prompt') === 'consent' ? 'consent' : 'auto';
+  const wantsSwitchAccount = params.get('switch_account') === '1';
   const requestedScopes = useMemo(() => parseRequestedScopes(params.get('scopes')), [params]);
+  const autoPromptedRef = useRef(false);
+  const switchedAccountRef = useRef(false);
 
   const targetOrigin = useMemo(() => parseSafeOrigin(sandboxOriginParam), [sandboxOriginParam]);
   const safeReturnURL = useMemo(
@@ -105,6 +112,24 @@ export const OAuthAuthorizeView: React.FC<OAuthAuthorizeViewProps> = ({
     [sandboxReturnURLParam, targetOrigin]
   );
   const sandboxDisplayName = sandboxInitialName || sandboxSlug || '此微应用';
+
+  useEffect(() => {
+    if (mode !== 'sandbox' || sessionLoading || doneStatus) return;
+    if (wantsSwitchAccount && user && onSwitchAccount && !switchedAccountRef.current) {
+      switchedAccountRef.current = true;
+      autoPromptedRef.current = true;
+      const nextParams = new URLSearchParams(window.location.search);
+      nextParams.delete('switch_account');
+      const qs = nextParams.toString();
+      window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`);
+      onSwitchAccount();
+      return;
+    }
+    if (!user && !autoPromptedRef.current) {
+      autoPromptedRef.current = true;
+      onNeedLogin();
+    }
+  }, [mode, sessionLoading, user, doneStatus, wantsSwitchAccount, onSwitchAccount, onNeedLogin]);
 
   useEffect(() => {
     if (mode !== 'device' || !user || !userCode.trim()) return;
@@ -200,6 +225,10 @@ export const OAuthAuthorizeView: React.FC<OAuthAuthorizeViewProps> = ({
       setSandboxFallbackMsg('已暂不授权，可以关闭此窗口返回应用');
       setDoneStatus('denied');
       window.close();
+      return;
+    }
+    if (safeReturnURL) {
+      window.location.href = safeReturnURL;
       return;
     }
     onBackHome();
@@ -320,6 +349,7 @@ export const OAuthAuthorizeView: React.FC<OAuthAuthorizeViewProps> = ({
             }}
             onCancel={handleSandboxCancel}
             onOpenProfile={() => setProfileModalOpen(true)}
+            onSwitchAccount={onSwitchAccount}
           />
         ) : mode === 'pkce' ? (
           <div className="mt-6 space-y-5">

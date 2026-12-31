@@ -9,6 +9,7 @@ import type { AuthModalProps } from './auth/useAuthModalController';
 export const AuthModal: React.FC<AuthModalProps> = (props) => {
   const ctrl = useAuthModalController(props);
   const { config, onClose, passwordLoginEnabled, registrationAllowed, mode, setMode, oidcProviders, loadingProviders, redirectingSlug, showEmergencyPassword, setShowEmergencyPassword, email, setEmail, name, setName, inviteCode, setInviteCode, password, setPassword, passwordConfirm, setPasswordConfirm, showPassword, setShowPassword, showPasswordConfirm, setShowPasswordConfirm, website, setWebsite, acceptedTerms, setAcceptedTerms, termsOpen, setTermsOpen, submitting, error, setError, turnstileLoading, turnstileError, usePowFallback, turnstileContainerRef, turnstileSiteKey, termsUrl, privacyUrl, handleStartOIDC, showPasswordForm, switchMode, handleSubmit, submitLabel } = ctrl;
+  const isSandboxAuth = Boolean(props.returnTo && props.returnTo.startsWith('/oauth/sandbox'));
   return (
     <div
       onClick={onClose}
@@ -33,7 +34,9 @@ export const AuthModal: React.FC<AuthModalProps> = (props) => {
               </h2>
               <p className="t-sm text-[var(--ink-muted)]">
                 {mode === 'login'
-                  ? '登录后管理你的微应用与在线数据'
+                  ? isSandboxAuth
+                    ? '登录后将自动返回应用完成授权'
+                    : '登录后管理你的微应用与在线数据'
                   : '一键发布单页微应用与云端存储'}
               </p>
             </div>
@@ -410,7 +413,7 @@ export const AuthModal: React.FC<AuthModalProps> = (props) => {
           className="t-body mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--ink-primary)] py-2.5 font-medium text-white shadow-sm transition-all ease-studio hover:opacity-92 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45"
         >
           {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-          <span>{submitLabel}</span>
+          <span>{isSandboxAuth && mode === 'login' && !submitting ? '登录并继续授权' : submitLabel}</span>
         </button>
 
         {/* Footer switch hint */}

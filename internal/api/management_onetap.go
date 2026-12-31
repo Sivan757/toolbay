@@ -168,7 +168,7 @@ func renderOneTapPromptHTML(nonce, bootJSON string) string {
   :root{color-scheme:light;--bg:#FFFFFF;--canvas:#FAF8F5;--line:#E8E4DC;--ink:#171615;--ink2:#54514B;--muted:#7A756C;--accent:#2347E5;--ok:#10B981;--danger:#DC2626}
   *{box-sizing:border-box}
   html,body{margin:0;padding:0;background:transparent;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif;color:var(--ink);font-size:13px;line-height:1.45;overflow:hidden}
-  .card{margin:0;background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:14px 15px 13px;box-shadow:0 12px 32px rgba(23,22,21,.10),0 2px 6px rgba(23,22,21,.04)}
+  .card{margin:0;background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:14px 15px 13px}
   .hdr{display:flex;align-items:center;gap:9px;margin-bottom:10px}
   .logo{width:24px;height:24px;border-radius:7px;object-fit:cover;flex:0 0 auto;border:1px solid var(--line);background:var(--canvas)}
   .title-wrap{min-width:0;flex:1}
@@ -344,6 +344,9 @@ func renderOneTapPromptHTML(nonce, bootJSON string) string {
         '</label>' +
       '</div>' +
       '<button type="button" class="btn btn-primary" id="tb-continue">以 ' + esc(name) + ' 继续</button>' +
+      '<div class="btn-row">' +
+        '<button type="button" class="btn btn-secondary" id="tb-switch-account">使用其他账号</button>' +
+      '</div>' +
       '<p class="note">不会提供邮箱、密码或账号管理权限</p>'
     );
     var avImg = root.querySelector('img.avatar');
@@ -356,6 +359,12 @@ func renderOneTapPromptHTML(nonce, bootJSON string) string {
       });
     }
     bindClose('dismissed');
+    var switchBtn = document.getElementById('tb-switch-account');
+    if(switchBtn){
+      switchBtn.addEventListener('click',function(){
+        startExternalLogin('', true);
+      });
+    }
     var continueBtn = document.getElementById('tb-continue');
     continueBtn.addEventListener('click',function(){
       var share = Boolean(document.getElementById('tb-share-profile').checked);
@@ -402,7 +411,7 @@ func renderOneTapPromptHTML(nonce, bootJSON string) string {
     });
   }
 
-  function buildAuthPageURL(providerSlug){
+  function buildAuthPageURL(providerSlug, switchAccount){
     var qs = 'slug=' + encodeURIComponent(CFG.slug) +
       '&origin=' + encodeURIComponent(CFG.origin) +
       '&state=' + encodeURIComponent(CFG.state);
@@ -411,6 +420,9 @@ func renderOneTapPromptHTML(nonce, bootJSON string) string {
     }
     if(CFG.prompt === 'consent'){
       qs += '&prompt=consent';
+    }
+    if(switchAccount){
+      qs += '&switch_account=1';
     }
     if(activeTx){
       qs += '&tx=' + encodeURIComponent(activeTx);
@@ -468,16 +480,16 @@ func renderOneTapPromptHTML(nonce, bootJSON string) string {
     postParent({type:'toolbay:onetap-status',state:CFG.state,status:'waiting_popup',height:Math.ceil(root.getBoundingClientRect().height)});
   }
 
-  function startExternalLogin(providerSlug){
+  function startExternalLogin(providerSlug, switchAccount){
     lastProviderSlug = providerSlug || '';
     if(isMobileLike()){
-      postParent({type:'toolbay:onetap-redirect',state:CFG.state,providerSlug:lastProviderSlug,scopes:CFG.requestedScopes,prompt:CFG.prompt});
+      postParent({type:'toolbay:onetap-redirect',state:CFG.state,providerSlug:lastProviderSlug,scopes:CFG.requestedScopes,prompt:CFG.prompt,switchAccount:Boolean(switchAccount)});
       return;
     }
-    lastPopupURL = buildAuthPageURL(lastProviderSlug);
+    lastPopupURL = buildAuthPageURL(lastProviderSlug, switchAccount);
     var popup = openCenteredPopup(lastPopupURL);
     if(!popup || popup.closed || typeof popup.closed === 'undefined'){
-      postParent({type:'toolbay:onetap-redirect',state:CFG.state,providerSlug:lastProviderSlug,scopes:CFG.requestedScopes,prompt:CFG.prompt});
+      postParent({type:'toolbay:onetap-redirect',state:CFG.state,providerSlug:lastProviderSlug,scopes:CFG.requestedScopes,prompt:CFG.prompt,switchAccount:Boolean(switchAccount)});
       return;
     }
     renderWaiting();

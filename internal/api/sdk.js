@@ -172,6 +172,9 @@
     if (o.prompt === 'auto' || o.prompt === 'consent') {
       qs += '&prompt=' + encodeURIComponent(o.prompt);
     }
+    if (o.switchAccount) {
+      qs += '&switch_account=1';
+    }
     if (txId) {
       qs += '&tx=' + encodeURIComponent(txId);
     }
@@ -199,6 +202,9 @@
     }
     if (o.prompt === 'auto' || o.prompt === 'consent') {
       qs += '&prompt=' + encodeURIComponent(o.prompt);
+    }
+    if (o.switchAccount) {
+      qs += '&switch_account=1';
     }
     if (o.autoSelect === false) {
       qs += '&auto_select=0';
@@ -233,7 +239,7 @@
       style.textContent = [
         ':host{all:initial;position:fixed;top:16px;right:16px;z-index:2147483647;width:344px;max-width:calc(100vw - 24px);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif;pointer-events:none}',
         '@media(max-width:480px){:host{top:12px;right:12px;left:12px;width:auto;max-width:none}}',
-        '.ot-card{pointer-events:auto;width:100%;border-radius:16px;overflow:hidden;transform:translateY(-10px);opacity:0;transition:opacity .2s ease,transform .22s cubic-bezier(.16,1,.3,1)}',
+        '.ot-card{pointer-events:auto;width:100%;border-radius:16px;overflow:hidden;box-shadow:0 14px 36px rgba(23,22,21,.14),0 2px 8px rgba(23,22,21,.06);transform:translateY(-10px);opacity:0;transition:opacity .2s ease,transform .22s cubic-bezier(.16,1,.3,1)}',
         '.ot-card.visible{transform:translateY(0);opacity:1}',
         '.ot-card.hidden{position:fixed;top:-9999px;left:-9999px;width:344px;height:1px;opacity:0;pointer-events:none;visibility:hidden}',
         '.ot-frame{width:100%;height:190px;border:0;display:block;background:transparent}',
@@ -282,8 +288,9 @@
     var o = opts || {};
     hideAuthStatusToast();
 
-    var name = String(user.name || user.handle || '兔贝用户');
-    var initial = name.slice(0, 1).toUpperCase();
+    var isAnonUser = !user.name && !user.handle;
+    var name = isAnonUser ? '匿名身份' : String(user.name || user.handle);
+    var initial = isAnonUser ? '匿' : name.slice(0, 1).toUpperCase();
     var toast = global.document.createElement('div');
     toast.className = 'ot-toast';
 
@@ -312,7 +319,7 @@
 
     var toastMsg = global.document.createElement('span');
     toastMsg.className = 'ot-msg';
-    toastMsg.textContent = '已使用 ' + name + ' 的兔贝账号登录';
+    toastMsg.textContent = isAnonUser ? '已使用匿名身份登录' : ('已使用 ' + name + ' 的兔贝账号登录');
     toast.appendChild(toastMsg);
 
     if (o.suggestReload) {
@@ -729,7 +736,7 @@
           detach();
           if (global.location) {
             global.location.href = buildSandboxAuthURL(
-              { scopes: d.scopes || o.scopes, prompt: d.prompt || o.prompt },
+              { scopes: d.scopes || o.scopes, prompt: d.prompt || o.prompt, switchAccount: Boolean(d.switchAccount) },
               nonce,
               '',
               true,
@@ -885,6 +892,7 @@
           if (exRes && exRes.user) {
             setSessionFlag(authLogoutKey(), false);
             notifyAuthChange(exRes.user);
+            showAuthStatusToast(exRes.user, { suggestReload: false });
           }
         }
         var res = await request('/auth/me');

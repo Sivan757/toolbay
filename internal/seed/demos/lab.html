@@ -200,6 +200,217 @@
       color: #FFFFFF;
     }
 
+    /* Topbar Auth Slot */
+    .topbar-auth {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .topbar-user-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 34px;
+      padding: 0 6px 0 6px;
+      border-radius: 999px;
+      border: 1.5px solid var(--border-hairline);
+      background-color: var(--bg-card);
+      font-size: 13px;
+      color: var(--ink-primary);
+      max-width: 240px;
+    }
+
+    .topbar-avatar {
+      width: 22px;
+      height: 22px;
+      border-radius: 999px;
+      object-fit: cover;
+      flex-shrink: 0;
+      border: 1px solid var(--border-hairline);
+      background-color: var(--bg-canvas);
+    }
+
+    .topbar-avatar-fb {
+      width: 22px;
+      height: 22px;
+      border-radius: 999px;
+      flex-shrink: 0;
+      background-color: var(--ink-primary);
+      color: #FFFFFF;
+      font-size: 11.5px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .topbar-user-name {
+      font-weight: 650;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+
+    .topbar-logout-btn {
+      border: 0;
+      background-color: var(--bg-subtle);
+      color: var(--ink-secondary);
+      border-radius: 999px;
+      height: 24px;
+      padding: 0 9px;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+      transition: background-color 0.14s ease, color 0.14s ease;
+    }
+
+    .topbar-logout-btn:hover {
+      background-color: var(--danger-soft);
+      color: var(--danger);
+    }
+
+    /* Section 01: Auth Card */
+    .auth-panel-box {
+      border: 1.5px solid var(--border-hairline);
+      border-radius: 14px;
+      background-color: var(--bg-canvas);
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .auth-user-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .auth-identity {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+      flex: 1 1 240px;
+    }
+
+    .auth-avatar-lg {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      object-fit: cover;
+      flex-shrink: 0;
+      border: 1.5px solid var(--border-hairline);
+      background-color: var(--bg-card);
+    }
+
+    .auth-avatar-lg-fb {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      flex-shrink: 0;
+      background-color: var(--ink-primary);
+      color: #FFFFFF;
+      font-size: 17px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .auth-avatar-lg-fb.is-guest {
+      background-color: var(--bg-subtle);
+      color: var(--ink-muted);
+      border: 1.5px dashed var(--border-strong);
+    }
+
+    .auth-meta {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .auth-name-line {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .auth-name {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--ink-primary);
+      overflow-wrap: anywhere;
+    }
+
+    .auth-scope-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 650;
+      background-color: var(--mint-soft);
+      color: #047857;
+      white-space: nowrap;
+    }
+
+    .auth-scope-pill.is-anon {
+      background-color: var(--amber-soft);
+      color: #B45309;
+    }
+
+    .auth-sub-line {
+      margin-top: 3px;
+      font-size: 12.5px;
+      color: var(--ink-secondary);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-family: var(--font-mono);
+    }
+
+    .auth-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .auth-status-msg {
+      font-size: 13px;
+      color: var(--ink-secondary);
+      min-height: 18px;
+    }
+
+    .auth-status-msg.is-err {
+      color: var(--danger);
+    }
+
+    .auth-status-msg.is-ok {
+      color: #047857;
+    }
+
+    .author-tag {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background-color: var(--accent-soft);
+      color: var(--accent);
+      font-size: 11.5px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .author-tag.is-other {
+      background-color: var(--bg-subtle);
+      color: var(--ink-secondary);
+    }
+
     /* Main Shell */
     .shell {
       max-width: 1260px;
@@ -1272,8 +1483,9 @@
       </div>
 
       <nav class="topbar-links" aria-label="官方页面导航">
+        <div id="topbarAuthSlot" class="topbar-auth"></div>
         <a id="backStudioLink" class="nav-pill" href="/">← 兔贝广场</a>
-        <a id="officialHomeLink" class="nav-pill is-primary" href="/t/home/">官方首页</a>
+        <a id="officialHomeLink" class="nav-pill" href="/t/home/">官方首页</a>
       </nav>
     </div>
   </header>
@@ -1298,20 +1510,36 @@
 
       <div class="section-tabs" role="group" aria-label="实验室模块切换">
         <button type="button" class="tab-pill" data-panel="all" aria-pressed="true">全部能力</button>
-        <button type="button" class="tab-pill" data-panel="table" aria-pressed="false">1. 云端表格</button>
-        <button type="button" class="tab-pill" data-panel="kv" aria-pressed="false">2. KV 配置</button>
-        <button type="button" class="tab-pill" data-panel="export" aria-pressed="false">3. 一键导出</button>
-        <button type="button" class="tab-pill" data-panel="telemetry" aria-pressed="false">4. 埋点与反馈</button>
+        <button type="button" class="tab-pill" data-panel="auth" aria-pressed="false">1. 账号登录</button>
+        <button type="button" class="tab-pill" data-panel="table" aria-pressed="false">2. 云端表格</button>
+        <button type="button" class="tab-pill" data-panel="kv" aria-pressed="false">3. 实时配置</button>
+        <button type="button" class="tab-pill" data-panel="export" aria-pressed="false">4. 一键导出</button>
+        <button type="button" class="tab-pill" data-panel="telemetry" aria-pressed="false">5. 统计与反馈</button>
       </div>
     </section>
 
     <div class="lab-grid">
       <div class="lab-main">
+        <!-- Section 0: Visitor Auth (ToolBay.auth) -->
+        <section class="lab-card" data-section="auth" aria-label="账号登录与身份识别">
+          <header class="card-head">
+            <div class="card-head-left">
+              <span class="card-tag tag-mint">01 · ToolBay.auth</span>
+              <h2 class="card-title">账号登录与身份识别</h2>
+              <p class="card-sub">支持右上角一键登录、弹窗登录、页面跳转与匿名模式；不暴露邮箱或密码，登录状态自动同步至任务清单与反馈表单。</p>
+            </div>
+          </header>
+          <div class="card-body">
+            <div class="auth-panel-box" id="authStatusCard" aria-live="polite"></div>
+            <div class="auth-status-msg" id="authActionMsg" style="margin-top:10px;"></div>
+          </div>
+        </section>
+
         <!-- Section 1: Table CRUD -->
         <section class="lab-card" data-section="table" aria-label="云端表格 CRUD">
           <header class="card-head">
             <div class="card-head-left">
-              <span class="card-tag tag-cobalt">01 · ToolBay.table('tasks')</span>
+              <span class="card-tag tag-cobalt">02 · ToolBay.table('tasks')</span>
               <h2 class="card-title">云端表格实时 CRUD 清单</h2>
               <p class="card-sub">支持新增任务、优先级切换、双击标题重命名、勾选完成与删除，刷新页面数据不丢失。</p>
             </div>
@@ -1348,6 +1576,7 @@
                 <button type="button" class="seg-btn" data-filter="all" aria-pressed="true">全部</button>
                 <button type="button" class="seg-btn" data-filter="pending" aria-pressed="false">进行中</button>
                 <button type="button" class="seg-btn" data-filter="done" aria-pressed="false">已完成</button>
+                <button type="button" class="seg-btn" id="filterMineBtn" data-filter="mine" aria-pressed="false" hidden>仅看我的</button>
               </div>
               <div class="search-box">
                 <svg class="search-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -1366,7 +1595,7 @@
         <section class="lab-card" data-section="kv" aria-label="KV 实时配置台">
           <header class="card-head">
             <div class="card-head-left">
-              <span class="card-tag tag-coral">02 · ToolBay.kv ('lab_config')</span>
+              <span class="card-tag tag-coral">03 · ToolBay.kv ('lab_config')</span>
               <h2 class="card-title">KV 实时配置台与主题工坊</h2>
               <p class="card-sub">修改欢迎标题、切换整页主题主色或点赞热度，即时写入云端键值存储。</p>
             </div>
@@ -1425,7 +1654,7 @@
         <section class="lab-card" data-section="export" aria-label="一键数据导出与全量快照">
           <header class="card-head">
             <div class="card-head-left">
-              <span class="card-tag tag-mint">03 · EXPORT &amp; SNAPSHOT</span>
+              <span class="card-tag tag-mint">04 · EXPORT &amp; SNAPSHOT</span>
               <h2 class="card-title">一键数据导出 &amp; 全量快照</h2>
               <p class="card-sub">随时把结构化云端表格或应用全量备份包直接下载到本地，数据完全由你掌控。</p>
             </div>
@@ -1463,7 +1692,7 @@
         <section class="lab-card" data-section="telemetry" aria-label="埋点、版本反馈与只读保护">
           <header class="card-head">
             <div class="card-head-left">
-              <span class="card-tag tag-violet">04 · TRACK / FEEDBACK / INFO</span>
+              <span class="card-tag tag-violet">05 · TRACK / FEEDBACK / INFO</span>
               <h2 class="card-title">自定义埋点、版本反馈与只读保护</h2>
               <p class="card-sub">零配置事件统计、用户评分建议直达控制台，以及归档只读状态保护。</p>
             </div>
@@ -1575,6 +1804,12 @@
 
       function createLocalShim() {
         var prefix = 'tb_local_lab:';
+        var localAuthListeners = [];
+        function notifyLocalAuth(u) {
+          for (var i = 0; i < localAuthListeners.length; i++) {
+            try { localAuthListeners[i](u); } catch (_) {}
+          }
+        }
         function readJson(key, fallback) {
           try {
             var raw = window.localStorage.getItem(prefix + key);
@@ -1599,6 +1834,36 @@
               apiBase: '/_data/lab',
               lifecycle: { status: 'active' }
             };
+          },
+          auth: {
+            getUser: async function () {
+              return readJson('user', null);
+            },
+            login: async function (opts) {
+              var o = opts || {};
+              var isAnon = Array.isArray(o.scopes) && o.scopes.indexOf('profile') === -1;
+              var u = isAnon
+                ? { id: 'loc_user_1', name: '', handle: '', avatar: '' }
+                : { id: 'loc_user_1', name: '本地体验用户', handle: 'demo', avatar: '' };
+              writeJson('user', u);
+              notifyLocalAuth(u);
+              return u;
+            },
+            prompt: async function (opts) {
+              return this.login(opts);
+            },
+            dismissPrompt: function () {},
+            onChange: function (cb) {
+              if (typeof cb === 'function') localAuthListeners.push(cb);
+              return function () {
+                localAuthListeners = localAuthListeners.filter(function (fn) { return fn !== cb; });
+              };
+            },
+            logout: async function () {
+              writeJson('user', null);
+              notifyLocalAuth(null);
+              return { ok: true };
+            }
           },
           track: async function (eventName, meta) {
             return { ok: true, event: eventName, meta: meta || {} };
@@ -1675,6 +1940,10 @@
         search: '',
         tasks: [],
         editingId: null,
+        user: null,
+        authBusy: false,
+        authMsg: '',
+        authMsgTone: '',
         labConfig: Object.assign({}, DEFAULT_CONFIG),
         kvConfigured: false,
         fbKind: 'idea',
@@ -1685,6 +1954,10 @@
       };
 
       var els = {
+        topbarAuthSlot: document.getElementById('topbarAuthSlot'),
+        authStatusCard: document.getElementById('authStatusCard'),
+        authActionMsg: document.getElementById('authActionMsg'),
+        filterMineBtn: document.getElementById('filterMineBtn'),
         backStudioLink: document.getElementById('backStudioLink'),
         officialHomeLink: document.getElementById('officialHomeLink'),
         brandHomeLink: document.getElementById('brandHomeLink'),
@@ -1836,8 +2109,269 @@
           title: String(d.title || '').trim() || '未命名任务',
           priority: normalizePriority(d.priority),
           category: String(d.category || '效率').trim() || '效率',
-          done: Boolean(d.done)
+          done: Boolean(d.done),
+          authorId: d.authorId ? String(d.authorId) : '',
+          authorName: d.authorName ? String(d.authorName) : ''
         };
+      }
+
+      function friendlyAuthError(err) {
+        var raw = (err && err.message) ? String(err.message) : '';
+        if (raw.indexOf('cancelled') !== -1) return '已取消登录';
+        if (raw.indexOf('timed out') !== -1) return '登录超时，请重试';
+        return raw || '登录失败，请稍后重试';
+      }
+
+      function setAuthMessage(msg, tone) {
+        state.authMsg = msg || '';
+        state.authMsgTone = tone || '';
+        if (!els.authActionMsg) return;
+        els.authActionMsg.textContent = state.authMsg;
+        els.authActionMsg.className = 'auth-status-msg' + (tone === 'err' ? ' is-err' : tone === 'ok' ? ' is-ok' : '');
+      }
+
+      function makeAvatarElement(user, imgCls, fbCls) {
+        var label = (user && (user.name || user.handle)) ? String(user.name || user.handle) : '匿';
+        var initial = label.slice(0, 1).toUpperCase();
+        if (user && user.avatar) {
+          var img = document.createElement('img');
+          img.className = imgCls;
+          img.src = user.avatar;
+          img.alt = '';
+          img.addEventListener('error', function () {
+            var fb = document.createElement('span');
+            fb.className = fbCls;
+            fb.textContent = initial;
+            if (img.parentNode) img.parentNode.replaceChild(fb, img);
+          });
+          return img;
+        }
+        var fb = document.createElement('span');
+        fb.className = fbCls;
+        fb.textContent = initial;
+        return fb;
+      }
+
+      function renderAuthUI() {
+        var u = state.user;
+        var displayName = u ? (u.name || '匿名访客') : '';
+        var isAnon = Boolean(u && !u.name);
+
+        // Topbar auth slot
+        if (els.topbarAuthSlot) {
+          els.topbarAuthSlot.innerHTML = '';
+          if (u) {
+            var pill = document.createElement('div');
+            pill.className = 'topbar-user-pill';
+            pill.id = 'topbarUserPill';
+            pill.appendChild(makeAvatarElement(u, 'topbar-avatar', 'topbar-avatar-fb'));
+            var nameSpan = document.createElement('span');
+            nameSpan.className = 'topbar-user-name';
+            nameSpan.textContent = displayName;
+            pill.appendChild(nameSpan);
+            var topLogout = document.createElement('button');
+            topLogout.type = 'button';
+            topLogout.className = 'topbar-logout-btn';
+            topLogout.id = 'topbarLogoutBtn';
+            topLogout.textContent = '退出';
+            topLogout.addEventListener('click', function () { handleLogout(); });
+            pill.appendChild(topLogout);
+            els.topbarAuthSlot.appendChild(pill);
+          } else {
+            var loginBtn = document.createElement('button');
+            loginBtn.type = 'button';
+            loginBtn.className = 'nav-pill is-primary';
+            loginBtn.id = 'topbarLoginBtn';
+            loginBtn.textContent = '登录兔贝账号';
+            loginBtn.addEventListener('click', function () { handleLogin(undefined, 'AUTH.LOGIN (One Tap)'); });
+            els.topbarAuthSlot.appendChild(loginBtn);
+          }
+        }
+
+        // Toggle "仅看我的" filter pill
+        if (els.filterMineBtn) {
+          els.filterMineBtn.hidden = !u;
+        }
+
+        // Auth section card
+        if (!els.authStatusCard) return;
+        els.authStatusCard.innerHTML = '';
+
+        var row = document.createElement('div');
+        row.className = 'auth-user-row';
+
+        var identity = document.createElement('div');
+        identity.className = 'auth-identity';
+
+        if (u) {
+          identity.appendChild(makeAvatarElement(u, 'auth-avatar-lg', 'auth-avatar-lg-fb'));
+          var meta = document.createElement('div');
+          meta.className = 'auth-meta';
+          var nameLine = document.createElement('div');
+          nameLine.className = 'auth-name-line';
+          var nameEl = document.createElement('span');
+          nameEl.className = 'auth-name';
+          nameEl.id = 'authUserName';
+          nameEl.textContent = displayName;
+          nameLine.appendChild(nameEl);
+          var badge = document.createElement('span');
+          badge.className = 'auth-scope-pill' + (isAnon ? ' is-anon' : '');
+          badge.id = 'authScopeBadge';
+          badge.textContent = isAnon ? '仅匿名标识' : '实名身份';
+          nameLine.appendChild(badge);
+          meta.appendChild(nameLine);
+
+          var subLine = document.createElement('div');
+          subLine.className = 'auth-sub-line';
+          if (u.handle) {
+            var hSpan = document.createElement('span');
+            hSpan.textContent = '@' + u.handle;
+            subLine.appendChild(hSpan);
+          }
+          var idSpan = document.createElement('span');
+          var shortId = String(u.id || '').slice(0, 12);
+          idSpan.textContent = 'ID: ' + (shortId || '-');
+          subLine.appendChild(idSpan);
+          meta.appendChild(subLine);
+          identity.appendChild(meta);
+        } else {
+          var guestAv = document.createElement('span');
+          guestAv.className = 'auth-avatar-lg-fb is-guest';
+          guestAv.textContent = '?';
+          identity.appendChild(guestAv);
+          var gMeta = document.createElement('div');
+          gMeta.className = 'auth-meta';
+          var gName = document.createElement('div');
+          gName.className = 'auth-name';
+          gName.textContent = '当前为游客浏览';
+          var gSub = document.createElement('div');
+          gSub.style.cssText = 'font-size:13px;color:var(--ink-secondary);margin-top:2px;';
+          gSub.textContent = '登录后添加任务会自动标记创建者，并可一键筛选「仅看我的」。';
+          gMeta.appendChild(gName);
+          gMeta.appendChild(gSub);
+          identity.appendChild(gMeta);
+        }
+
+        row.appendChild(identity);
+        els.authStatusCard.appendChild(row);
+
+        var actions = document.createElement('div');
+        actions.className = 'auth-actions';
+
+        function mkBtn(id, label, cls, handler) {
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.id = id;
+          b.className = cls;
+          b.textContent = label;
+          b.disabled = Boolean(state.authBusy);
+          b.addEventListener('click', handler);
+          return b;
+        }
+
+        if (u) {
+          actions.appendChild(mkBtn('authReconsentBtn', '重新授权 / 切换匿名', 'btn btn-accent', function () {
+            handleLogin({ prompt: 'consent' }, 'AUTH.LOGIN (consent)');
+          }));
+          actions.appendChild(mkBtn('authRefreshBtn', '刷新登录态', 'btn', function () {
+            handleRefreshAuth();
+          }));
+          actions.appendChild(mkBtn('authLogoutBtn', '退出登录', 'btn', function () {
+            handleLogout();
+          }));
+        } else {
+          actions.appendChild(mkBtn('authLoginOneTapBtn', '一键登录（推荐）', 'btn btn-accent', function () {
+            handleLogin(undefined, 'AUTH.LOGIN (One Tap)');
+          }));
+          actions.appendChild(mkBtn('authLoginPopupBtn', '弹窗登录', 'btn', function () {
+            handleLogin({ mode: 'popup' }, 'AUTH.LOGIN (popup)');
+          }));
+          actions.appendChild(mkBtn('authLoginRedirectBtn', '跳转登录', 'btn', function () {
+            handleLogin({ mode: 'redirect' }, 'AUTH.LOGIN (redirect)');
+          }));
+          actions.appendChild(mkBtn('authLoginAnonBtn', '仅匿名身份登录', 'btn', function () {
+            handleLogin({ scopes: ['id'], prompt: 'consent' }, 'AUTH.LOGIN (anon)');
+          }));
+        }
+
+        els.authStatusCard.appendChild(actions);
+      }
+
+      function applyUser(user, source) {
+        state.user = user || null;
+        if (state.user) {
+          if (els.fbContactInput && els.fbContactInput.value.trim() === '') {
+            els.fbContactInput.value = state.user.name || (state.user.handle ? '@' + state.user.handle : '');
+          }
+        } else if (state.filter === 'mine') {
+          state.filter = 'all';
+          var filterBtns = document.querySelectorAll('[data-filter]');
+          for (var i = 0; i < filterBtns.length; i++) {
+            filterBtns[i].setAttribute('aria-pressed', filterBtns[i].getAttribute('data-filter') === 'all' ? 'true' : 'false');
+          }
+        }
+        renderAuthUI();
+        renderTasks();
+        if (source === 'onChange') {
+          addLog('AUTH.ON_CHANGE', true, 1, compactSnippet(state.user ? { id: state.user.id, name: state.user.name || '(anon)' } : null));
+        }
+      }
+
+      async function handleLogin(opts, opLabel) {
+        if (!sdk.auth || typeof sdk.auth.login !== 'function') return;
+        state.authBusy = true;
+        setAuthMessage(opts && opts.mode === 'redirect' ? '正在跳转到登录页面...' : '请在右上角卡片或弹出窗口中完成登录...', '');
+        renderAuthUI();
+        try {
+          var u = await runSDK(opLabel || 'AUTH.LOGIN', opts || { mode: 'onetap' }, function () {
+            return sdk.auth.login(opts);
+          });
+          if (u) {
+            applyUser(u, 'login');
+            setAuthMessage('已登录为 ' + (u.name || '匿名访客'), 'ok');
+          }
+        } catch (err) {
+          setAuthMessage(friendlyAuthError(err), 'err');
+        } finally {
+          state.authBusy = false;
+          renderAuthUI();
+        }
+      }
+
+      async function handleRefreshAuth() {
+        if (!sdk.auth || typeof sdk.auth.getUser !== 'function') return;
+        state.authBusy = true;
+        renderAuthUI();
+        try {
+          var u = await runSDK('AUTH.GET_USER', { prompt: false }, function () {
+            return sdk.auth.getUser({ prompt: false });
+          });
+          applyUser(u, 'refresh');
+          setAuthMessage(u ? ('当前登录状态正常：' + (u.name || '匿名访客')) : '当前未登录', u ? 'ok' : '');
+        } catch (err) {
+          setAuthMessage(friendlyAuthError(err), 'err');
+        } finally {
+          state.authBusy = false;
+          renderAuthUI();
+        }
+      }
+
+      async function handleLogout() {
+        if (!sdk.auth || typeof sdk.auth.logout !== 'function') return;
+        state.authBusy = true;
+        renderAuthUI();
+        try {
+          await runSDK('AUTH.LOGOUT', {}, function () {
+            return sdk.auth.logout();
+          });
+          applyUser(null, 'logout');
+          setAuthMessage('已退出登录', '');
+        } catch (err) {
+          setAuthMessage(friendlyAuthError(err), 'err');
+        } finally {
+          state.authBusy = false;
+          renderAuthUI();
+        }
       }
 
       function applyAccentTheme(hex) {
@@ -1885,8 +2419,11 @@
         var out = state.tasks.filter(function (item) {
           if (state.filter === 'pending' && item.done) return false;
           if (state.filter === 'done' && !item.done) return false;
+          if (state.filter === 'mine') {
+            if (!state.user || !item.authorId || item.authorId !== state.user.id) return false;
+          }
           if (q) {
-            var hay = (item.title + ' ' + item.category + ' ' + item.priority).toLowerCase();
+            var hay = (item.title + ' ' + item.category + ' ' + item.priority + ' ' + item.authorName).toLowerCase();
             if (hay.indexOf(q) === -1) return false;
           }
           return true;
@@ -1999,6 +2536,14 @@
         cat.className = 'cat-tag';
         cat.textContent = task.category;
 
+        var authorEl = null;
+        if (task.authorName || task.authorId) {
+          var isMine = Boolean(state.user && task.authorId && task.authorId === state.user.id);
+          authorEl = document.createElement('span');
+          authorEl.className = 'author-tag' + (isMine ? '' : ' is-other');
+          authorEl.textContent = isMine ? '我添加的' : ('由 ' + (task.authorName || '访客'));
+        }
+
         var editBtn = document.createElement('button');
         editBtn.type = 'button';
         editBtn.className = 'icon-btn';
@@ -2023,6 +2568,7 @@
 
         meta.appendChild(prioBtn);
         meta.appendChild(cat);
+        if (authorEl) meta.appendChild(authorEl);
         meta.appendChild(editBtn);
         meta.appendChild(delBtn);
 
@@ -2147,21 +2693,25 @@
 
       async function saveLabConfig(nextPartial) {
         if (guardReadOnly('KV.SET')) return false;
+        var prev = Object.assign({}, state.labConfig);
         var next = {
           title: String(nextPartial.title !== undefined ? nextPartial.title : state.labConfig.title).trim() || DEFAULT_CONFIG.title,
           accent: ACCENT_PALETTE[nextPartial.accent] ? nextPartial.accent : state.labConfig.accent,
           sparks: typeof nextPartial.sparks === 'number' ? nextPartial.sparks : state.labConfig.sparks
         };
+        // Optimistically update local config so consecutive rapid edits never clobber each other
+        state.labConfig = next;
+        state.kvConfigured = true;
+        renderKV();
         try {
           await runSDK('KV.SET', { key: 'lab_config', value: next }, function () {
             return sdk.kv.set('lab_config', next);
           });
-          state.labConfig = next;
-          state.kvConfigured = true;
-          renderKV();
           renderInspector();
           return true;
         } catch (err) {
+          state.labConfig = prev;
+          renderKV();
           handleSdkError(err);
           return false;
         }
@@ -2329,6 +2879,10 @@
             category: els.newTaskCategory.value || '效率',
             done: false
           };
+          if (state.user) {
+            payload.authorId = state.user.id;
+            payload.authorName = state.user.name || '匿名访客';
+          }
           els.addTaskBtn.disabled = true;
           try {
             var row = await runSDK('TABLE.ADD', payload, function () {
@@ -2471,6 +3025,13 @@
         setupExports();
         bindEvents();
         renderRuntimeInfo();
+        renderAuthUI();
+
+        if (sdk.auth && typeof sdk.auth.onChange === 'function') {
+          sdk.auth.onChange(function (u) {
+            applyUser(u, 'onChange');
+          });
+        }
 
         if (isReadOnly()) {
           showNotice('当前微应用处于只读归档保护模式，所有写入操作将提示只读拦截，仍可浏览与导出数据。', false);
@@ -2483,11 +3044,17 @@
             }),
             runSDK('TABLE.LIST', { table: 'tasks' }, function () {
               return tasksTable.list();
-            })
+            }),
+            (sdk.auth && typeof sdk.auth.getUser === 'function')
+              ? runSDK('AUTH.GET_USER', {}, function () {
+                  return sdk.auth.getUser();
+                }).catch(function () { return null; })
+              : Promise.resolve(null)
           ]);
 
           var cfg = results[0];
           var rows = results[1];
+          var initialUser = results[2];
 
           if (cfg && typeof cfg === 'object') {
             state.kvConfigured = true;
@@ -2499,6 +3066,9 @@
           }
           if (Array.isArray(rows)) {
             state.tasks = rows.map(normalizeRow);
+          }
+          if (initialUser) {
+            applyUser(initialUser, 'init');
           }
         } catch (err) {
           handleSdkError(err);

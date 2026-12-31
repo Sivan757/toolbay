@@ -113,6 +113,23 @@ func TestEnsureDemosSeedsCleanOfficialMicroApps(t *testing.T) {
 		t.Fatalf("expected lab second in gallery, got %+v", listed[1])
 	}
 
+	if bytes.Contains(labHTML, []byte("http://")) || bytes.Contains(labHTML, []byte("https://")) {
+		t.Fatalf("lab.html must not contain literal http:// or https:// URLs")
+	}
+	for _, marker := range []string{
+		"sdk.auth.getUser",
+		"sdk.auth.login",
+		"sdk.auth.logout",
+		"sdk.auth.onChange",
+		"topbarLoginBtn",
+		"topbarLogoutBtn",
+		"filterMineBtn",
+	} {
+		if !bytes.Contains(labHTML, []byte(marker)) {
+			t.Fatalf("lab.html missing required auth integration marker %q", marker)
+		}
+	}
+
 	forbiddenWord := []byte("窥视")
 	for _, doc := range []struct {
 		name string
