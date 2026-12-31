@@ -22,7 +22,7 @@ const STATUS_FILTER_OPTIONS: { value: '' | FunctionStatus; label: string }[] = [
   { value: '', label: '全部状态' },
   { value: 'error', label: '错误' },
   { value: 'timeout', label: '超时' },
-  { value: 'oom', label: 'OOM' },
+  { value: 'oom', label: '超出内存' },
   { value: 'streamed', label: '流式透传' },
   { value: 'ok', label: '成功' },
 ];

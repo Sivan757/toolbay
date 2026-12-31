@@ -26,27 +26,27 @@ export const FUNCTION_AUTH_MODE_META: Record<
   { label: string; shortLabel: string; hint: string; badgeClass: string }
 > = {
   visitor: {
-    label: '访客会话 (visitor)',
+    label: '访客会话',
     shortLabel: '访客会话',
-    hint: '要求前端通过 ToolBay.auth 登录后的访客 Cookie，ctx.req.visitor 自动注入身份。',
+    hint: '要求前端通过 ToolBay.auth 登录后的访客会话，脚本可通过 ctx.req.visitor 读取身份。',
     badgeClass: 'bg-[var(--accent-soft)] text-[var(--accent)]',
   },
   public: {
-    label: '公开回调 (public)',
+    label: '公开回调',
     shortLabel: '公开回调',
-    hint: '无需 ToolBay 登录态，适合外部 Webhook；强烈建议用 ctx.crypto 校验签名。',
+    hint: '无需登录即可访问，适合外部 Webhook 回调；建议用 ctx.crypto 校验签名。',
     badgeClass: 'bg-[var(--coral-soft)] text-[var(--coral)]',
   },
   workspace: {
-    label: '工作空间成员 (workspace)',
+    label: '工作空间成员',
     shortLabel: '工作空间',
-    hint: '仅允许当前应用所属工作空间的已登录成员或空间令牌调用，ctx.req.actor 自动注入。',
+    hint: '仅允许当前应用所属工作空间的已登录成员或空间令牌调用，可通过 ctx.req.actor 读取身份。',
     badgeClass: 'bg-[var(--mint-soft)] text-[var(--ok)]',
   },
   token: {
-    label: 'API 令牌 (token)',
+    label: 'API 令牌',
     shortLabel: 'API 令牌',
-    hint: '要求携带 Bearer tb_... 或 X-ToolBay-API-Key 令牌，并按方法校验 data:read / data:write。',
+    hint: '要求携带 Bearer tb_... 或 X-ToolBay-API-Key 令牌，并按方法校验数据读写权限。',
     badgeClass: 'bg-[var(--violet-soft)] text-[var(--violet)]',
   },
 };

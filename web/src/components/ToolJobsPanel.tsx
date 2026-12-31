@@ -315,8 +315,8 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
                     }`}
                   >
                     {caps.runtime_profile === 'intranet'
-                      ? '内网策略 (intranet)'
-                      : '严格公网策略 (strict)'}
+                      ? '内网协作模式'
+                      : '公网安全模式'}
                   </span>
                 )}
                 <span className="t-sm inline-flex items-center gap-1 rounded-full bg-[var(--bg-canvas)] px-2.5 py-0.5 text-[var(--ink-secondary)] border border-[var(--border-hairline)]">
@@ -373,8 +373,8 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
             <span>
               当前为只读视图：
               {caps.runtime_profile === 'intranet'
-                ? '仅平台管理员或工作区 owner / admin / developer 可创建、修改或触发定时脚本。'
-                : '仅平台管理员或工作区 owner / admin 可创建、修改或触发定时脚本。'}
+                ? '仅平台管理员或工作区管理员、开发者可创建、修改或触发定时脚本。'
+                : '当前处于公网安全模式，仅平台管理员或工作区管理员可创建、修改或触发定时脚本。'}
             </span>
           </div>
         )}
@@ -413,7 +413,7 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
                   key={job.id}
                   className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 transition-colors hover:border-[var(--border-strong)]"
                 >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0 flex-1 space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="t-body font-semibold text-[var(--ink-primary)]">
@@ -483,14 +483,29 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
                       )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex max-w-full flex-wrap items-center gap-1.5 sm:shrink-0 sm:justify-end">
                       {canManage && (
-                        <>
+                        <button
+                          type="button"
+                          onClick={() => void handleRun(job, false)}
+                          disabled={runningKey !== ''}
+                          className="t-sm inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                        >
+                          {runningKey === `${job.id}:real` ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Play className="h-3.5 w-3.5" />
+                          )}
+                          运行
+                        </button>
+                      )}
+                      <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-0.5">
+                        {canManage && (
                           <button
                             type="button"
                             onClick={() => void handleRun(job, true)}
                             disabled={runningKey !== ''}
-                            className="t-sm inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] px-2.5 py-1.5 text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)] disabled:opacity-50"
+                            className="t-sm inline-flex items-center gap-1 rounded-md px-2 py-1 text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)] disabled:opacity-50"
                           >
                             {runningKey === `${job.id}:dry` ? (
                               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -499,57 +514,44 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
                             )}
                             试跑
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleRun(job, false)}
-                            disabled={runningKey !== ''}
-                            className="t-sm inline-flex items-center gap-1 rounded-lg bg-[var(--accent)] px-2.5 py-1.5 font-medium text-white hover:opacity-90 disabled:opacity-50"
-                          >
-                            {runningKey === `${job.id}:real` ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <Play className="h-3.5 w-3.5" />
-                            )}
-                            运行
-                          </button>
-                        </>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => void openRunsModal(job)}
-                        className="t-sm inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] px-2.5 py-1.5 text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
-                      >
-                        <History className="h-3.5 w-3.5" />
-                        日志
-                      </button>
-                      {canManage && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => openEdit(job)}
-                            className="t-sm inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] px-2.5 py-1.5 text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
-                          >
-                            <Edit3 className="h-3.5 w-3.5" />
-                            编辑
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleToggle(job)}
-                            disabled={togglingId === job.id}
-                            className="t-sm rounded-lg border border-[var(--border-hairline)] px-2.5 py-1.5 text-[var(--ink-secondary)] hover:border-[var(--border-strong)] disabled:opacity-50"
-                          >
-                            {job.enabled ? '暂停' : '启用'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDeleteTarget(job)}
-                            aria-label="删除任务"
-                            className="t-sm rounded-lg border border-[var(--border-hairline)] p-1.5 text-[var(--danger)] hover:bg-[var(--danger)]/10"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </>
-                      )}
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void openRunsModal(job)}
+                          className="t-sm inline-flex items-center gap-1 rounded-md px-2 py-1 text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]"
+                        >
+                          <History className="h-3.5 w-3.5" />
+                          日志
+                        </button>
+                        {canManage && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openEdit(job)}
+                              className="t-sm inline-flex items-center gap-1 rounded-md px-2 py-1 text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" />
+                              编辑
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleToggle(job)}
+                              disabled={togglingId === job.id}
+                              className="t-sm rounded-md px-2 py-1 text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)] disabled:opacity-50"
+                            >
+                              {job.enabled ? '暂停' : '启用'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(job)}
+                              aria-label="删除任务"
+                              className="t-sm rounded-md p-1.5 text-[var(--danger)] transition-colors hover:bg-[var(--danger)]/10"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -646,15 +648,19 @@ export const ToolJobsPanel: React.FC<ToolJobsPanelProps> = ({
                     {p.label}
                   </button>
                 ))}
-                <label className="t-sm ml-auto inline-flex items-center gap-1.5 text-[var(--ink-primary)]">
-                  <input
-                    type="checkbox"
-                    checked={formEnabled}
-                    onChange={(e) => setFormEnabled(e.target.checked)}
-                    className="rounded border-[var(--border-strong)]"
-                  />
-                  启用定时调度
-                </label>
+                <div className="ml-auto inline-flex items-center gap-2">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={formEnabled}
+                    aria-label="启用定时调度"
+                    onClick={() => setFormEnabled((v) => !v)}
+                    className="tb-switch"
+                  >
+                    <span className="tb-switch-thumb" />
+                  </button>
+                  <span className="t-sm text-[var(--ink-primary)]">启用定时调度</span>
+                </div>
               </div>
 
               {/* Network Permissions */}
@@ -792,14 +798,33 @@ ctx.secret(k) -> 读取加密密钥    ctx.sleep(ms) -> 限速等待(<=5000ms)
 ctx.log       -> info(...) / warn(...) / error(...)`}
                   </pre>
                 )}
-                <textarea
-                  required
-                  rows={12}
-                  value={formScript}
-                  onChange={(e) => setFormScript(e.target.value)}
-                  spellCheck={false}
-                  className="t-sm w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 font-mono leading-relaxed text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
-                />
+                <div className="overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] focus-within:border-[var(--accent)]">
+                  <textarea
+                    required
+                    rows={12}
+                    value={formScript}
+                    onChange={(e) => setFormScript(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Tab') {
+                        e.preventDefault();
+                        const el = e.currentTarget;
+                        const start = el.selectionStart;
+                        const end = el.selectionEnd;
+                        const next = formScript.slice(0, start) + '  ' + formScript.slice(end);
+                        setFormScript(next);
+                        window.requestAnimationFrame(() => {
+                          el.selectionStart = el.selectionEnd = start + 2;
+                        });
+                      }
+                    }}
+                    spellCheck={false}
+                    className="t-sm block w-full resize-y bg-[var(--bg-surface)] p-3.5 font-mono leading-relaxed text-[var(--ink-primary)] focus:outline-none"
+                  />
+                  <div className="t-sm t-num flex items-center justify-between border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-1.5 text-[var(--ink-muted)]">
+                    <span>{formScript ? formScript.split('\n').length : 0} 行 · {formScript.length} 字符</span>
+                    <span>Tab 插入 2 空格缩进</span>
+                  </div>
+                </div>
               </div>
 
               {/* Optional Collapsed Advanced Limits */}

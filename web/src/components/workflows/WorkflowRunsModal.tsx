@@ -138,7 +138,7 @@ export const WorkflowRunsModal: React.FC<WorkflowRunsModalProps> = ({
     if (!runDetail) return;
     const eventKey = signalEventKey.trim();
     if (!eventKey) {
-      notify('请填写事件键 (event_key)', 'error');
+      notify('请填写事件键', 'error');
       return;
     }
     let payload: unknown;
@@ -184,7 +184,7 @@ export const WorkflowRunsModal: React.FC<WorkflowRunsModalProps> = ({
             工作流运行时间线：{workflow?.name ?? ''}
           </h3>
           <p className="t-sm text-[var(--ink-muted)]">
-            查看每个实例的步骤状态（run / sleep / wait_event），并在挂起时发送事件信号恢复执行
+            查看每个实例的步骤状态，并在挂起时发送事件信号恢复执行
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -328,13 +328,11 @@ export const WorkflowRunsModal: React.FC<WorkflowRunsModalProps> = ({
                 >
                   <div className="t-sm flex items-center gap-1.5 font-semibold text-[var(--warn)]">
                     <Radio className="h-4 w-4" />
-                    <span>实例正在等待事件信号 — 发送 Resume Signal 立即唤醒</span>
+                    <span>实例正在等待事件信号 — 发送唤醒信号立即恢复</span>
                   </div>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <label className="block space-y-1">
-                      <span className="t-sm font-medium text-[var(--ink-primary)]">
-                        事件键 (event_key)
-                      </span>
+                      <span className="t-sm font-medium text-[var(--ink-primary)]">事件键</span>
                       <input
                         required
                         value={signalEventKey}
@@ -345,7 +343,7 @@ export const WorkflowRunsModal: React.FC<WorkflowRunsModalProps> = ({
                     </label>
                     <label className="block space-y-1">
                       <span className="t-sm font-medium text-[var(--ink-primary)]">
-                        事件载荷 Payload (JSON)
+                        事件数据（JSON）
                       </span>
                       <textarea
                         rows={3}
@@ -457,7 +455,7 @@ export const WorkflowRunsModal: React.FC<WorkflowRunsModalProps> = ({
                 <div className="grid gap-3 sm:grid-cols-2">
                   {runDetail.input_json !== undefined && runDetail.input_json !== null && (
                     <div className="space-y-1">
-                      <div className="t-sm font-medium text-[var(--ink-secondary)]">触发输入 (input)</div>
+                      <div className="t-sm font-medium text-[var(--ink-secondary)]">触发输入</div>
                       <pre className="t-sm t-mono max-h-40 overflow-auto rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5 text-[var(--ink-primary)]">
                         {JSON.stringify(runDetail.input_json, null, 2)}
                       </pre>
@@ -465,7 +463,7 @@ export const WorkflowRunsModal: React.FC<WorkflowRunsModalProps> = ({
                   )}
                   {runDetail.output_json !== undefined && runDetail.output_json !== null && (
                     <div className="space-y-1">
-                      <div className="t-sm font-medium text-[var(--ink-secondary)]">最终输出 (output)</div>
+                      <div className="t-sm font-medium text-[var(--ink-secondary)]">最终输出</div>
                       <pre className="t-sm t-mono max-h-40 overflow-auto rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5 text-[var(--ink-primary)]">
                         {JSON.stringify(runDetail.output_json, null, 2)}
                       </pre>

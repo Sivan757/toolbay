@@ -223,7 +223,7 @@ export const FunctionTestModal: React.FC<FunctionTestModalProps> = ({
           {method !== 'GET' && (
             <div className="space-y-1">
               <div className="flex items-center justify-between gap-2">
-                <span className="t-sm font-medium text-[var(--ink-secondary)]">请求体 (Body)</span>
+                <span className="t-sm font-medium text-[var(--ink-secondary)]">请求体</span>
                 <div className="inline-flex rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-0.5">
                   <button
                     type="button"
@@ -254,6 +254,19 @@ export const FunctionTestModal: React.FC<FunctionTestModalProps> = ({
                 spellCheck={false}
                 value={bodyRaw}
                 onChange={(e) => setBodyRaw(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Tab') {
+                    e.preventDefault();
+                    const el = e.currentTarget;
+                    const start = el.selectionStart;
+                    const end = el.selectionEnd;
+                    const next = bodyRaw.slice(0, start) + '  ' + bodyRaw.slice(end);
+                    setBodyRaw(next);
+                    window.requestAnimationFrame(() => {
+                      el.selectionStart = el.selectionEnd = start + 2;
+                    });
+                  }
+                }}
                 placeholder={bodyMode === 'json' ? '{"key": "value"}' : '原始文本请求体'}
                 className="t-sm t-mono w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5 leading-relaxed text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
               />
@@ -261,14 +274,21 @@ export const FunctionTestModal: React.FC<FunctionTestModalProps> = ({
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <label className="t-sm inline-flex cursor-pointer items-center gap-2 text-[var(--ink-primary)]">
-              <input
-                type="checkbox"
-                checked={dryRun}
-                onChange={(e) => setDryRun(e.target.checked)}
-              />
-              <span>Dry-Run 模式（不写入业务数据 / 不建立真实长流）</span>
-            </label>
+            <div className="inline-flex items-center gap-2.5">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={dryRun}
+                aria-label="模拟运行，不写入业务数据"
+                onClick={() => setDryRun((v) => !v)}
+                className="tb-switch"
+              >
+                <span className="tb-switch-thumb" />
+              </button>
+              <span className="t-sm text-[var(--ink-primary)]">
+                模拟运行（不写入业务数据、不建立长流）
+              </span>
+            </div>
             <button
               type="submit"
               disabled={running}
@@ -339,7 +359,7 @@ export const FunctionTestModal: React.FC<FunctionTestModalProps> = ({
 
               {responseHeaders.length > 0 && (
                 <div className="space-y-1">
-                  <div className="t-sm font-medium text-[var(--ink-primary)]">响应头 (Headers)</div>
+                  <div className="t-sm font-medium text-[var(--ink-primary)]">响应头</div>
                   <div className="overflow-x-auto rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5">
                     <div className="space-y-1">
                       {responseHeaders.map(([k, v]) => (
@@ -354,7 +374,7 @@ export const FunctionTestModal: React.FC<FunctionTestModalProps> = ({
               )}
 
               <div className="space-y-1">
-                <div className="t-sm font-medium text-[var(--ink-primary)]">响应体 (Response)</div>
+                <div className="t-sm font-medium text-[var(--ink-primary)]">响应体</div>
                 <pre className="t-sm t-mono max-h-56 overflow-auto rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 text-[var(--ink-primary)] whitespace-pre-wrap break-all">
                   {result.json !== undefined && result.json !== null
                     ? JSON.stringify(result.json, null, 2)
