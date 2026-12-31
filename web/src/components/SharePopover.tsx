@@ -21,7 +21,7 @@ export const SharePopover: React.FC<SharePopoverProps> = ({
 }) => {
   const { notify } = useToast();
   const [open, setOpen] = useState(false);
-  const [qrSvg, setQrSvg] = useState('');
+  const [qrDataUrl, setQrDataUrl] = useState('');
   const [copiedKey, setCopiedKey] = useState('');
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -30,20 +30,21 @@ export const SharePopover: React.FC<SharePopoverProps> = ({
   useEffect(() => {
     if (!open) return;
     let active = true;
+    setQrDataUrl('');
     import('qrcode')
       .then(({ default: QRCode }) =>
-        QRCode.toString(qrTarget, {
-          type: 'svg',
-          margin: 1,
-          width: 164,
-          color: { dark: '#141413', light: '#FFFFFF' },
+        QRCode.toDataURL(qrTarget, {
+          width: 320,
+          margin: 2,
+          errorCorrectionLevel: 'M',
+          color: { dark: '#171615', light: '#FFFFFF' },
         })
       )
-      .then((svg) => {
-        if (active) setQrSvg(svg);
+      .then((url) => {
+        if (active) setQrDataUrl(url);
       })
       .catch(() => {
-        if (active) setQrSvg('');
+        if (active) setQrDataUrl('');
       });
     return () => {
       active = false;
@@ -57,8 +58,17 @@ export const SharePopover: React.FC<SharePopoverProps> = ({
         setOpen(false);
       }
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+      }
+    };
     document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKeyDown);
+    };
   }, [open]);
 
   const copy = async (key: string, text: string, msg = '链接已复制到剪贴板') => {
@@ -91,7 +101,7 @@ export const SharePopover: React.FC<SharePopoverProps> = ({
       </button>
 
       {open && (
-        <div className="tb-animate-slide-up absolute right-0 top-full z-40 mt-2 w-80 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 shadow-xl">
+        <div className="tb-animate-slide-up absolute right-0 top-full z-40 mt-2 w-[min(20rem,calc(100vw-2rem))] rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 shadow-xl">
           <div className="flex items-center justify-between">
             <span className="t-heading">分享与扫码打开</span>
             <button
@@ -159,13 +169,24 @@ export const SharePopover: React.FC<SharePopoverProps> = ({
             </button>
 
             <div className="flex items-center gap-3.5 border-t border-[var(--border-hairline)] pt-3">
-              <div
-                className="h-24 w-24 shrink-0 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-white p-1"
-                dangerouslySetInnerHTML={{ __html: qrSvg }}
-              />
+              <div className="flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-white p-1">
+                {qrDataUrl ? (
+                  <img
+                    src={qrDataUrl}
+                    alt="扫码打开应用"
+                    width={112}
+                    height={112}
+                    className="block h-full w-full object-contain"
+                  />
+                ) : (
+                  <div className="h-full w-full animate-pulse rounded-lg bg-[var(--bg-subtle)]" />
+                )}
+              </div>
               <div className="space-y-2">
                 <p className="t-sm text-[var(--ink-secondary)]">
-                  手机扫码即可直接打开使用，无需登录。
+                  {hasPasscode
+                    ? '手机扫码打开，输入口令即可使用。'
+                    : '手机扫码即可直接打开使用，无需登录。'}
                 </p>
                 <a
                   href={qrTarget}

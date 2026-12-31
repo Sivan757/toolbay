@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.14.8] - 2026-12-31
+
+### English
+
+#### Fixed
+- **Clipped QR Code in Studio `SharePopover`**:
+  - Replaced `QRCode.toString(..., { type: 'svg', width: 164 })` + `dangerouslySetInnerHTML` (which overflowed the `96×96px` container and clipped away the right/bottom finder patterns, making the code unscannable) with a crisp `320px` PNG data URL (`QRCode.toDataURL` with `margin: 2` and `errorCorrectionLevel: 'M'`) rendered inside a `112×112px` responsive `<img>` (`h-full w-full object-contain`). This guarantees crisp scannability at any DPR and enables mobile WeChat long-press recognition and desktop right-click saving.
+  - Added `Escape` key dismissal, mobile-safe popover width (`w-[min(20rem,calc(100vw-2rem))]`), and accurate passcode hint copy when `hasPasscode` is enabled.
+
+### 中文
+
+#### 修复
+- **Studio `SharePopover` 分享二维码裁切无法扫码**：
+  - 原实现将 `164×164px` 的 SVG 通过 `dangerouslySetInnerHTML` 直接插入 `96×96px` 的 `overflow-hidden` 容器且未限制尺寸，导致右侧与底部定位角被裁掉无法扫码。现改为 `QRCode.toDataURL` 生成高清 `320px` PNG（`margin: 2`、`errorCorrectionLevel: 'M'`）并以 `<img>` 完整缩放渲染（`112×112px`、`object-contain`），同时支持手机微信长按识别与电脑右键保存。
+  - 补充 `Escape` 快捷键关闭、窄屏安全宽度（`w-[min(20rem,calc(100vw-2rem))]`）与口令保护场景提示文案。
+
+---
+
 ## [0.14.7] - 2026-12-31
 
 ### English
