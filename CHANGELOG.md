@@ -6,6 +6,48 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.14.3] - 2026-12-31
+
+### English
+
+#### Added
+- **Official `lab` Showcase `ToolBay.auth` Integration**:
+  - Updated the official interactive `lab` demo (`https://lab.app.toolbay.kapukapu.cn/`) with end-to-end `ToolBay.auth` support: topbar login/logout pill, dedicated `01 · ToolBay.auth` playground (One Tap, popup, redirect, anonymous mode, scope/consent retry, state refresh, and logout), task creator attribution with a "Mine only" (`仅看我的`) filter, feedback contact auto-prefill, and real-time `onChange` syncing while maintaining `0` external URLs and `0` scanner warnings.
+- **Repeatable Login E2E Suite (`scripts/e2e-lab-auth.mjs`)**:
+  - Added a real-browser E2E runner covering 9 user journeys (guest CRUD, One Tap signed-out → popup login, One Tap consent card, scope upgrade & anonymous mode, redirect-mode cancel return, signed-in logout, and desktop `1440×900` / mobile `390×844` layout hygiene).
+
+#### Changed
+- **Sandbox Login UX Polish (`OAuthAuthorizeView`, `SandboxAuthorizeCard`, `AuthModal`, `sdk.js`, One Tap)**:
+  - Auto-opens `AuthModal` when signed out on `/oauth/sandbox`, adds sandbox-aware login subtitle and CTA, adds explicit `切换账号` / `使用其他账号` actions (`switch_account=1`), displays a top-right toast on redirect-mode return, and clarifies anonymous login feedback (`已使用匿名身份登录`).
+
+#### Fixed
+- **Redirect Cancel & Iframe Shadow Clipping**:
+  - Fixed redirect-mode authorization cancel returning to Studio `/` instead of the app's `safeReturnURL`.
+  - Fixed One Tap card elevation shadow clipping inside the cross-origin iframe by moving the shadow onto `.ot-card`.
+- **`lab.html` Rapid-Click Config Race**:
+  - Fixed a rapid-click race condition in `saveLabConfig` by optimistically merging state before `ToolBay.kv.set` (with rollback on failure).
+
+### 中文
+
+#### 新增
+- **官方 `lab` 体验馆接入 `ToolBay.auth` 账号登录**：
+  - 升级官方互动体验馆（`https://lab.app.toolbay.kapukapu.cn/`），完整演示顶栏登录/退出胶囊、专属 `01 · ToolBay.auth` 体验区（一键登录、弹窗登录、跳转登录、匿名模式、重新授权/切换匿名、刷新登录态、退出登录）、任务创建者归属与「仅看我的」筛选、反馈联系方式自动回填及 `onChange` 实时同步，同时保持 `0` 外部 URL 与 `0` 安全告警。
+- **可复用真实浏览器 E2E 测试套件（`scripts/e2e-lab-auth.mjs`）**：
+  - 覆盖 9 条核心链路（访客增删改查、未登录一键登录 → 弹窗登录、一键登录授权卡、权限升级与匿名模式、跳转登录取消回跳、已登录退出，以及桌面 `1440×900` / 手机 `390×844` 零横向溢出校验）。
+
+#### 优化
+- **沙箱登录体验打磨（`OAuthAuthorizeView`、`SandboxAuthorizeCard`、`AuthModal`、`sdk.js`、一键登录卡片）**：
+  - 在 `/oauth/sandbox` 未登录时自动弹出登录框，补充沙箱场景副标题与按钮文案，增加「切换账号」/「使用其他账号」（`switch_account=1`），跳转登录回跳后展示右上角提示，并优化匿名登录提示文案（`已使用匿名身份登录`）。
+
+#### 修复
+- **跳转取消回跳与跨源阴影裁切**：
+  - 修复跳转登录取消授权时误跳回 Studio 首页 `/` 而非原应用 `safeReturnURL` 的问题。
+  - 将一键登录卡片阴影移至 `.ot-card` 内部，修复跨源 iframe 边缘裁切阴影的问题。
+- **`lab.html` 快速连续点击配置竞态**：
+  - 优化 `saveLabConfig`，在调用 `ToolBay.kv.set` 前乐观合并状态并在失败时回滚，避免连点主题色与点赞时互相覆盖。
+
+---
+
 ## [0.14.2] - 2026-12-31
 
 ### English

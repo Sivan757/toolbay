@@ -89,9 +89,9 @@ func EnsureDemos(svc *service.Service) error {
 	if _, _, err := svc.Publish(service.PublishInput{
 		Slug:             "lab",
 		Name:             "兔贝能力全集",
-		Description:      "官方互动体验馆，亲手体验在线清单、主题换色、一键导出与反馈等核心能力。",
+		Description:      "官方互动体验馆，亲手体验账号登录、在线清单、主题换色、一键导出与反馈等核心能力。",
 		Category:         "官方",
-		Changelog:        "v1：兔贝能力全集（云端表格 CRUD、KV 配置台、一键导出与全量快照、埋点反馈及底层 API 透视台）",
+		Changelog:        "v2：兔贝能力全集（ToolBay.auth 账号登录与匿名模式、云端表格 CRUD 与个人任务筛选、KV 配置台、一键导出与全量快照、埋点反馈及底层 API 透视台）",
 		Visibility:       "public",
 		StrictCSP:        &strict,
 		AllowExternalCDN: &allowCDN,
