@@ -4,12 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1.0">
   <meta name="theme-color" content="#FAF8F5">
-  <meta name="description" content="兔贝 ToolBay：别让好点子停在聊天框里。把 AI 帮你写的拼单表、报名页、小助手丢进兔贝，发个链接谁点开都能用。">
-  <title>兔贝 ToolBay · AI 帮你写，发个链接就能用</title>
+  <meta name="description" content="兔贝 ToolBay：把 AI 写的小工具丢进兔贝，一键生成专属链接、二维码与微信群卡片，发到群里大家点开就能用。">
+  <title>兔贝 ToolBay · AI 写的小工具，分享出去就能用</title>
   <link rel="preload" as="image" href="/_sdk/logo.png" fetchpriority="high">
   <style>
     :root{
-      --bg:#FAF8F5;--bg-alt:#F3EFE8;--sf:#FFFFFF;
+      --bg:#FAF8F5;--bg-alt:#F3EFE8;--sf:#FFFFFF;--tint:#F7F4EE;
       --ink:#171615;--ink2:#54514B;--ink3:#6E6A63;
       --line:#E8E4DC;--line2:#D4CEC2;
       --cb:#2347E5;--cb2:#1B39C4;--cbs:#EEF2FF;
@@ -18,13 +18,14 @@
       --sans:-apple-system,BlinkMacSystemFont,"SF Pro Display","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
       --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
       --mw:1080px;--ease:cubic-bezier(.22,1,.36,1);
-      --t-h3:1.25rem;--t-body:.9375rem;--t-sm:.8125rem;
-      --sh-stage:0 2px 8px rgba(23,22,21,.03),0 22px 54px rgba(23,22,21,.065);
-      --sh-card:0 2px 6px rgba(23,22,21,.03),0 14px 32px rgba(23,22,21,.05);
-      --sh-thumb:0 1px 4px rgba(23,22,21,.1),0 1px 1px rgba(23,22,21,.04);
+      --t-h3:1.1875rem;--t-body:.9375rem;--t-sm:.8125rem;
+      --sh-stage:0 1px 3px rgba(23,22,21,.03),0 18px 46px rgba(23,22,21,.06);
+      --sh-card:0 1px 2px rgba(23,22,21,.025),0 6px 18px rgba(23,22,21,.032);
+      --sh-card-h:0 2px 6px rgba(23,22,21,.035),0 14px 30px rgba(23,22,21,.062);
+      --sh-thumb:0 1px 3px rgba(23,22,21,.09),0 1px 1px rgba(23,22,21,.04);
     }
     *,*::before,*::after{box-sizing:border-box}
-    html{font-size:16px;scroll-behavior:smooth;overflow-x:clip}
+    html{font-size:16px;overflow-x:clip}
     body{
       margin:0;min-height:100dvh;display:flex;flex-direction:column;
       font-family:var(--sans);font-size:var(--t-body);line-height:1.6;
@@ -38,22 +39,23 @@
     h1,h2,h3{margin:0;text-wrap:balance}
     p,li{margin:0;text-wrap:pretty}
     [hidden]{display:none!important}
-    :focus-visible{outline:2px solid var(--cb);outline-offset:3px;border-radius:6px}
+    :focus-visible{outline:2px solid var(--cb);outline-offset:3px;border-radius:8px}
     .wrap{width:100%;max-width:var(--mw);margin:0 auto;padding-inline:24px}
     .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+    .nw{white-space:nowrap}
 
     .tr-btn{transition:background-color .18s var(--ease),color .18s var(--ease),border-color .18s var(--ease),box-shadow .18s var(--ease),transform .18s var(--ease)}
-    .tr-card{transition:transform .24s var(--ease),background-color .24s var(--ease),border-color .24s var(--ease),box-shadow .24s var(--ease)}
+    .tr-card{transition:transform .24s var(--ease),border-color .24s var(--ease),box-shadow .24s var(--ease)}
 
     /* Ultra-slim frosted warm topbar */
     .topbar{
       position:sticky;top:0;z-index:40;
-      background:rgba(250,248,245,.82);
+      background:rgba(250,248,245,.86);
       backdrop-filter:saturate(160%) blur(18px);-webkit-backdrop-filter:saturate(160%) blur(18px);
       border-bottom:1px solid transparent;
       transition:background-color .22s var(--ease),border-color .22s var(--ease);
     }
-    .topbar.scrolled{background:rgba(250,248,245,.94);border-bottom-color:var(--line)}
+    .topbar.scrolled{background:rgba(250,248,245,.95);border-bottom-color:var(--line)}
     .bar-in{
       max-width:var(--mw);margin:0 auto;padding-inline:24px;min-block-size:52px;
       display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:16px;
@@ -75,8 +77,7 @@
     .main-tab:hover{color:var(--ink)}
     .main-tab[aria-selected="true"]{color:var(--ink);font-weight:600}
     .main-tab[aria-selected="true"]::after{
-      content:"";position:absolute;inset:auto 0 0;border-block-end:2px solid var(--ink);
-      border-radius:2px;
+      content:"";position:absolute;inset:auto 0 0;border-block-end:2px solid var(--ink);border-radius:2px;
     }
 
     .nav-r{justify-self:end;display:inline-flex;align-items:center;gap:16px}
@@ -91,17 +92,16 @@
 
     /* Main panels */
     main{flex:1}
-    .view.anim-in{animation:viewFade .24s var(--ease) both}
-    @keyframes viewFade{from{opacity:.35;transform:translateY(6px)}to{opacity:1;transform:none}}
+    .view.anim-in{animation:viewFade .22s var(--ease) both}
+    @keyframes viewFade{from{opacity:.4;transform:translateY(5px)}to{opacity:1;transform:none}}
 
-    /* Actions */
+    /* Buttons & links */
     .btn-primary{
       display:inline-flex;align-items:center;justify-content:center;gap:6px;
-      min-block-size:44px;padding:0 24px;border-radius:999px;border:0;
+      min-block-size:42px;padding:0 24px;border-radius:999px;border:0;
       background:var(--cb);color:#FFF;font-size:var(--t-body);font-weight:550;white-space:nowrap;
-      will-change:transform;
     }
-    .btn-primary:hover{background:var(--cb2);box-shadow:0 8px 22px rgba(35,71,229,.22)}
+    .btn-primary:hover{background:var(--cb2);box-shadow:0 8px 20px rgba(35,71,229,.2)}
     .btn-dark{
       display:inline-flex;align-items:center;justify-content:center;gap:6px;
       min-block-size:36px;padding:0 16px;border-radius:999px;border:0;
@@ -114,7 +114,7 @@
       border:1px solid var(--line2);background:var(--sf);color:var(--ink);
       font-size:var(--t-sm);font-weight:550;white-space:nowrap;
     }
-    .btn-soft:hover{border-color:#BDB5A7;background:#FFF}
+    .btn-soft:hover{border-color:#BFB8A9;background:#FFF}
     .lnk-quiet{
       display:inline-flex;align-items:center;gap:4px;border:0;background:transparent;padding:6px 2px;
       font-size:var(--t-body);font-weight:500;color:var(--cb);white-space:nowrap;
@@ -124,7 +124,7 @@
     .lnk-quiet .chev{display:inline-block;transition:transform .18s var(--ease)}
     .lnk-quiet:hover .chev{transform:translateX(3px)}
     .is-ok{
-      background:var(--mts)!important;border-color:rgba(16,185,129,.4)!important;color:var(--mti)!important;
+      background:var(--mts)!important;border-color:rgba(16,185,129,.42)!important;color:var(--mti)!important;
     }
 
     /* Segmented control with SpringTabs gliding thumb */
@@ -132,12 +132,14 @@
       position:relative;display:inline-flex;align-items:center;gap:2px;padding:4px;border-radius:999px;
       background:var(--bg-alt);border:1px solid var(--line);
     }
+    .seg-sm{padding:3px}
     .seg-thumb{
       position:absolute;top:4px;bottom:4px;left:0;border-radius:999px;
       background:var(--sf);box-shadow:var(--sh-thumb);pointer-events:none;
       opacity:0;z-index:0;
-      transition:transform .26s var(--ease),width .26s var(--ease),opacity .18s var(--ease);
+      transition:transform .24s var(--ease),width .24s var(--ease),opacity .16s var(--ease);
     }
+    .seg-sm .seg-thumb{top:3px;bottom:3px}
     .seg-thumb.ready{opacity:1}
     .seg-btn{
       position:relative;z-index:1;
@@ -145,132 +147,112 @@
       min-block-size:32px;padding:0 15px;
       font-size:var(--t-sm);font-weight:500;color:var(--ink2);white-space:nowrap;
     }
+    .seg-sm .seg-btn{min-block-size:28px;padding:0 12px}
     .seg-btn:hover{color:var(--ink)}
-    .seg-btn[aria-selected="true"],.seg-btn[aria-pressed="true"]{
-      color:var(--ink);font-weight:600;
-    }
-    /* No-JS / pre-measure fallback */
+    .seg-btn[aria-selected="true"],.seg-btn[aria-pressed="true"]{color:var(--ink);font-weight:600}
     .seg:not(.spring-ready) .seg-btn[aria-selected="true"],
     .seg:not(.spring-ready) .seg-btn[aria-pressed="true"]{
       background:var(--sf);box-shadow:var(--sh-thumb);
     }
 
-    /* Full-bleed warm tonal bands */
+    /* Tonal bands */
     .band-light{background:var(--bg)}
     .band-alt{background:var(--bg-alt)}
 
-    /* TAB 1: Hero with Warm Porcelain Aurora + BlurText + RotatingText + ShinyText */
+    /* TAB 1: Hero (crafted to fit H1 + CTA + full dual-pane share stage cleanly in 1440x900) */
     .hero{
       position:relative;overflow:hidden;
-      padding:74px 0 112px;text-align:center;
+      padding:38px 0 78px;text-align:center;
     }
     .hero::before{
-      content:"";position:absolute;inset:-10% -10% auto;height:520px;pointer-events:none;z-index:0;
+      content:"";position:absolute;inset:0 0 auto;height:440px;pointer-events:none;z-index:0;
       background:
-        radial-gradient(42% 58% at 28% 28%,rgba(35,71,229,.075),transparent 72%),
-        radial-gradient(38% 54% at 72% 24%,rgba(242,100,48,.065),transparent 70%),
-        radial-gradient(34% 48% at 54% 48%,rgba(16,185,129,.045),transparent 72%);
-      mask-image:linear-gradient(to bottom,black 40%,transparent 100%);
-      -webkit-mask-image:linear-gradient(to bottom,black 40%,transparent 100%);
+        radial-gradient(38% 52% at 30% 24%,rgba(35,71,229,.036),transparent 72%),
+        radial-gradient(36% 48% at 72% 20%,rgba(242,100,48,.032),transparent 72%);
     }
     .hero > .wrap{position:relative;z-index:1}
     .hero h1{
-      font-size:clamp(2.3rem,5vw,3.95rem);font-weight:700;
-      line-height:1.16;letter-spacing:-.04em;color:var(--ink);
+      font-size:clamp(2.05rem,4.1vw,3.35rem);font-weight:700;
+      line-height:1.15;letter-spacing:-.038em;color:var(--ink);
       margin-inline:auto;
     }
     .hero-line{display:block}
-    .hero-rot-wrap{
-      position:relative;display:inline-grid;vertical-align:baseline;
-      justify-items:center;align-items:center;
-      overflow:hidden;cursor:pointer;
-      min-inline-size:3.12em;
-      padding-inline:.06em;margin-inline:.04em;
-      border-radius:10px;
-    }
-    .hero-rot-word{
-      grid-area:1 / 1;white-space:nowrap;
-      background:linear-gradient(110deg,#2347E5 28%,#5E7EFF 50%,#2347E5 72%);
-      background-size:240% 100%;
-      -webkit-background-clip:text;background-clip:text;
-      color:transparent;
-      opacity:0;transform:translateY(.55em);filter:blur(5px);
-      transition:transform .5s var(--ease),opacity .42s var(--ease),filter .45s var(--ease);
-    }
-    .hero-rot-word.is-active{
-      opacity:1;transform:translateY(0);filter:blur(0);
-    }
-    .hero-rot-word.is-exit{
-      opacity:0;transform:translateY(-.55em);filter:blur(5px);
-    }
+    .hero-accent{color:var(--cb)}
     .hero-sub{
-      margin:20px auto 0;max-width:34rem;
-      font-size:1.0625rem;line-height:1.6;color:var(--ink2);font-weight:400;
+      margin:14px auto 0;max-width:36rem;
+      font-size:1.03125rem;line-height:1.58;color:var(--ink2);font-weight:400;
     }
     .hero-cta{
-      margin-top:26px;display:inline-flex;align-items:center;justify-content:center;
-      flex-wrap:wrap;gap:14px 26px;
+      margin-top:20px;display:inline-flex;align-items:center;justify-content:center;
+      flex-wrap:wrap;gap:12px 24px;
     }
 
     @media(prefers-reduced-motion:no-preference){
-      .hero::before{animation:auroraDrift 16s ease-in-out infinite alternate}
-      @keyframes auroraDrift{
-        0%{transform:translate3d(-1.5%,0,0) scale(1)}
-        50%{transform:translate3d(1.8%,1.5%,0) scale(1.04)}
-        100%{transform:translate3d(-0.8%,-1%,0) scale(1.02)}
-      }
-      .hero-rot-word.is-active{animation:shinySweep 4.8s ease-in-out infinite}
-      @keyframes shinySweep{
-        0%{background-position:120% 0}
-        60%,100%{background-position:-120% 0}
-      }
-      .blur-in{animation:blurResolve .65s var(--ease) both}
-      .blur-in.d2{animation-delay:.09s}
-      .blur-in.d3{animation-delay:.18s}
-      @keyframes blurResolve{
-        from{opacity:.01;filter:blur(8px);transform:translateY(10px)}
-        to{opacity:1;filter:blur(0);transform:translateY(0)}
+      .rise-in{animation:fadeRise .46s var(--ease) both}
+      .rise-in.d2{animation-delay:.06s}
+      .rise-in.d3{animation-delay:.12s}
+      .rise-in.d4{animation-delay:.16s}
+      @keyframes fadeRise{
+        from{opacity:0;transform:translateY(8px)}
+        to{opacity:1;transform:none}
       }
     }
 
-    /* SpotlightCard surface glow */
-    .spot{position:relative;overflow:hidden;--mx:50%;--my:50%;--spot-op:0}
-    .spot::before{
-      content:"";position:absolute;inset:0;pointer-events:none;z-index:0;
-      background:radial-gradient(280px circle at var(--mx) var(--my),rgba(35,71,229,.07),transparent 72%);
-      opacity:var(--spot-op);
-      transition:opacity .28s var(--ease);
-    }
-    .spot > *{position:relative;z-index:1}
-
-    /* Floating Interactive Stage */
-    .stage-wrap{max-width:860px;margin:46px auto 0;text-align:start}
-    .stage-switcher{display:flex;justify-content:center;margin-bottom:18px}
+    /* Dual-Pane Interactive Share Stage */
+    .stage-wrap{max-width:960px;margin:26px auto 0;text-align:start}
+    .stage-switcher{display:flex;justify-content:center;margin-bottom:14px}
     .stage-card{
       background:var(--sf);border:1px solid var(--line);border-radius:24px;
       box-shadow:var(--sh-stage);overflow:hidden;
     }
     .stage-bar{
       display:flex;align-items:center;justify-content:space-between;gap:12px;
-      padding:13px 22px;border-bottom:1px solid var(--line);background:#FCFBF9;
+      padding:11px 20px;border-bottom:1px solid var(--line);background:#FCFBF9;
     }
-    .stage-title-bar{
-      display:inline-flex;align-items:center;gap:8px;min-width:0;
-      font-size:var(--t-sm);font-weight:500;color:var(--ink2);
+    .stage-meta{display:inline-flex;align-items:center;gap:9px;min-width:0}
+    .live-dot{
+      width:8px;height:8px;border-radius:50%;background:var(--mt);flex-shrink:0;
+      box-shadow:0 0 0 3px rgba(16,185,129,.16);
     }
-    .stage-title-bar span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    .stage-ico{width:14px;height:14px;display:inline-flex;color:var(--ink3);flex-shrink:0}
+    .stage-app-name{
+      font-size:var(--t-sm);font-weight:600;color:var(--ink);
+      overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+    }
+    .perm-badge{
+      display:inline-flex;align-items:center;gap:5px;flex-shrink:0;
+      padding:2px 10px;border-radius:999px;
+      background:var(--tint);border:1px solid var(--line);
+      font-size:var(--t-sm);font-weight:500;color:var(--ink2);line-height:1.45;
+      transition:background-color .2s var(--ease),border-color .2s var(--ease),color .2s var(--ease);
+    }
+    .perm-badge.locked{
+      background:var(--cbs);border-color:rgba(35,71,229,.22);color:var(--cb);
+    }
+    .perm-badge svg{width:12px;height:12px;flex-shrink:0}
     .stage-live{
       flex-shrink:0;font-size:var(--t-sm);font-weight:550;color:var(--cb);white-space:nowrap;
       display:inline-flex;align-items:center;gap:4px;
     }
     .stage-live:hover{color:var(--cb2)}
 
-    .stage-body{padding:26px 32px 24px;min-height:254px;display:flex;flex-direction:column}
+    /* Dual pane grid */
+    .stage-grid{
+      display:grid;grid-template-columns:1.15fr 1fr;
+    }
+    .stage-left{
+      padding:22px 26px 20px;background:var(--sf);
+      display:flex;flex-direction:column;min-height:312px;
+    }
+    .stage-right{
+      padding:18px 22px 18px;background:var(--bg);
+      border-left:1px solid var(--line);
+      display:flex;flex-direction:column;gap:14px;
+    }
+
     .scene{flex:1;display:flex;flex-direction:column}
     .scene.anim-in{animation:scFade .2s var(--ease) both}
-    @keyframes scFade{from{opacity:.3;transform:translateY(4px)}to{opacity:1;transform:none}}
-    .sc-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:16px;flex-wrap:wrap}
+    @keyframes scFade{from{opacity:.35;transform:translateY(4px)}to{opacity:1;transform:none}}
+    .sc-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap}
     .sc-head h2{font-size:var(--t-h3);font-weight:650;letter-spacing:-.02em;color:var(--ink)}
     .sc-head span{font-size:var(--t-sm);color:var(--ink3)}
 
@@ -279,12 +261,18 @@
     .poll-opt{
       position:relative;overflow:hidden;width:100%;
       display:flex;align-items:center;justify-content:space-between;gap:12px;
-      padding:12px 16px;border-radius:14px;text-align:start;
-      background:#F7F4EE;border:1px solid transparent;
+      padding:11px 15px;border-radius:14px;text-align:start;
+      background:var(--tint);border:1px solid transparent;
       font-size:var(--t-body);font-weight:500;color:var(--ink);
     }
     .poll-opt:hover{background:#F0ECE3}
     .poll-opt.on{background:#F4F7FF;border-color:rgba(35,71,229,.22)}
+    .poll-opt.bump{animation:rowPulse .52s var(--ease)}
+    @keyframes rowPulse{
+      0%{box-shadow:0 0 0 0 rgba(16,185,129,.34)}
+      45%{box-shadow:0 0 0 4px rgba(16,185,129,.18)}
+      100%{box-shadow:0 0 0 0 rgba(16,185,129,0)}
+    }
     .p-fill{
       position:absolute;inset:0 auto 0 0;width:0;
       background:rgba(35,71,229,.09);transition:width .36s var(--ease);pointer-events:none;
@@ -302,18 +290,47 @@
     .poll-opt.on .p-r::after{content:"";width:6px;height:6px;border-radius:50%;background:#FFF}
     .p-c{font-size:var(--t-sm);font-weight:600;color:var(--ink2)}
 
-    /* Scene 2: Streaming AI */
-    .ai-chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+    /* Scene 2: Activity Signup */
+    .tag-row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+    .tag-chip{
+      border:1px solid var(--line);background:var(--tint);color:var(--ink2);
+      border-radius:999px;min-block-size:32px;padding:0 13px;
+      font-size:var(--t-sm);font-weight:500;
+    }
+    .tag-chip:hover{color:var(--ink);border-color:var(--line2)}
+    .tag-chip[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:#FFF}
+    .signup-feed{
+      display:flex;flex-direction:column;gap:7px;flex:1;
+    }
+    .sf-row{
+      display:flex;align-items:center;justify-content:space-between;gap:10px;
+      padding:9px 13px;border-radius:12px;background:var(--tint);border:1px solid transparent;
+      font-size:var(--t-sm);color:var(--ink2);
+    }
+    .sf-row.is-new{
+      background:var(--mts);border-color:rgba(16,185,129,.26);
+      animation:scFade .26s var(--ease) both;
+    }
+    .sf-who{display:inline-flex;align-items:center;gap:8px;min-width:0}
+    .sf-who strong{color:var(--ink);font-weight:600}
+    .sf-tag{
+      padding:1px 8px;border-radius:999px;background:var(--sf);border:1px solid var(--line);
+      font-size:var(--t-sm);color:var(--ink2);white-space:nowrap;
+    }
+    .sf-tm{color:var(--ink3);white-space:nowrap;flex-shrink:0}
+
+    /* Scene 3: Streaming AI */
+    .ai-chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
     .ai-chip{
-      border:1px solid var(--line);background:#F7F4EE;color:var(--ink2);
+      border:1px solid var(--line);background:var(--tint);color:var(--ink2);
       border-radius:999px;min-block-size:32px;padding:0 14px;
       font-size:var(--t-sm);font-weight:500;
     }
     .ai-chip:hover{color:var(--ink);border-color:var(--line2)}
     .ai-chip.on{background:var(--ink);border-color:var(--ink);color:#FFF}
     .ai-stream{
-      flex:1;padding:18px 20px;border-radius:16px;background:#F7F4EE;
-      font-size:var(--t-body);line-height:1.7;color:var(--ink);min-height:98px;
+      flex:1;padding:15px 17px;border-radius:14px;background:var(--tint);
+      font-size:var(--t-body);line-height:1.68;color:var(--ink);min-height:104px;
     }
     .ai-ans{white-space:pre-line;color:var(--ink)}
     .ai-cur{
@@ -322,160 +339,386 @@
     }
     @keyframes blink{50%{opacity:0}}
 
-    /* Scene 3: Bot */
-    .bot-card{
-      padding:22px 24px;border-radius:18px;background:#F7F4EE;
-      display:flex;flex-direction:column;gap:8px;
+    /* Live arrival status strip inside left pane (calm resting guide -> mint live event) */
+    .live-note{
+      margin-top:12px;min-block-size:34px;
+      display:flex;align-items:center;gap:8px;
+      padding:6px 12px;border-radius:10px;
+      background:var(--bg);border:1px solid var(--line);
+      font-size:var(--t-sm);color:var(--ink3);font-weight:450;
+      transition:background-color .24s var(--ease),border-color .24s var(--ease),color .24s var(--ease);
     }
-    .bot-top{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
-    .bot-title{font-size:1.0625rem;font-weight:650;letter-spacing:-.015em;color:var(--ink)}
-    .bot-stat{font-size:var(--t-sm);font-weight:600;color:var(--mti)}
-    .bot-meta{font-size:var(--t-body);color:var(--ink2)}
+    .live-note.show{
+      background:var(--mts);border-color:rgba(16,185,129,.26);
+      color:var(--mti);font-weight:550;
+      animation:scFade .24s var(--ease) both;
+    }
+    .live-note-dot{width:7px;height:7px;border-radius:50%;background:var(--line2);flex-shrink:0;transition:background-color .22s var(--ease)}
+    .live-note.show .live-note-dot{background:var(--mt)}
 
     .sc-ft{
-      margin-top:auto;padding-top:16px;display:flex;align-items:center;
+      margin-top:auto;padding-top:12px;display:flex;align-items:center;
       justify-content:space-between;gap:12px;font-size:var(--t-sm);color:var(--ink3);
     }
-    .stage-foot{
-      display:flex;align-items:center;justify-content:space-between;gap:12px;
-      padding:12px 22px;border-top:1px solid var(--line);background:#FCFBF9;
+    .btn-mini{
+      display:inline-flex;align-items:center;justify-content:center;
+      min-block-size:30px;padding:0 12px;border-radius:999px;
+      border:1px solid var(--line2);background:var(--sf);color:var(--ink);
+      font-size:var(--t-sm);font-weight:550;white-space:nowrap;
+    }
+    .btn-mini:hover{border-color:#BDB5A7;background:#FFF}
+
+    /* Right Pane: One-Click Share Panel */
+    .share-head{
+      display:flex;align-items:center;justify-content:space-between;gap:10px;
+    }
+    .share-lbl{font-size:var(--t-sm);font-weight:600;color:var(--ink2)}
+    .share-panel{display:flex;flex-direction:column;gap:12px;flex:1}
+    .share-panel.anim-in{animation:scFade .2s var(--ease) both}
+
+    /* WeChat Group Share Card Preview */
+    .wx-card{
+      background:var(--sf);border:1px solid var(--line);border-radius:16px;
+      padding:15px 16px 12px;box-shadow:var(--sh-card);
+      transition:transform .26s var(--ease),border-color .22s var(--ease),box-shadow .24s var(--ease);
+    }
+    .wx-card.sent{
+      border-color:rgba(16,185,129,.38);
+      box-shadow:0 4px 16px rgba(16,185,129,.09);
+      animation:cardSend .38s var(--ease);
+    }
+    @keyframes cardSend{
+      0%{transform:translateY(0) scale(1)}
+      40%{transform:translateY(-3px) scale(1.01)}
+      100%{transform:translateY(0) scale(1)}
+    }
+    .wx-top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+    .wx-info{min-width:0;flex:1}
+    .wx-title{
+      font-size:var(--t-body);font-weight:650;line-height:1.38;color:var(--ink);
+      margin-bottom:5px;
+    }
+    .wx-desc{
+      font-size:var(--t-sm);line-height:1.5;color:var(--ink2);
+      display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+    }
+    .wx-thumb{
+      width:44px;height:44px;border-radius:10px;flex-shrink:0;
+      background:var(--bg);border:1px solid var(--line);
+      display:flex;align-items:center;justify-content:center;padding:5px;
+    }
+    .wx-thumb img{width:32px;height:32px;border-radius:7px;object-fit:contain}
+    .wx-foot{
+      margin-top:12px;padding-top:10px;border-top:1px solid var(--line);
+      display:flex;align-items:center;justify-content:space-between;gap:8px;
       font-size:var(--t-sm);color:var(--ink3);
     }
-    .stage-brand{display:inline-flex;align-items:center;gap:7px;color:var(--ink2);font-weight:500}
+    .wx-src{display:inline-flex;align-items:center;gap:5px;min-width:0}
+    .wx-src svg{width:13px;height:13px;flex-shrink:0;color:var(--cb)}
+    .wx-pill{
+      flex-shrink:0;font-size:var(--t-sm);font-weight:550;color:var(--ink3);
+    }
+    .wx-pill.sent{color:var(--mti)}
+
+    .btn-send{
+      width:100%;min-block-size:40px;padding:0 16px;border-radius:12px;border:0;
+      background:var(--ink);color:#FFF;font-size:var(--t-sm);font-weight:600;
+      display:inline-flex;align-items:center;justify-content:center;gap:7px;
+    }
+    .btn-send:hover{background:var(--cb)}
+    .btn-send.sent{background:var(--mti);color:#FFF}
+    .btn-send svg{width:15px;height:15px;flex-shrink:0}
+
+    /* QR Mode Card */
+    .qr-card{
+      margin-block:auto;
+      background:var(--sf);border:1px solid var(--line);border-radius:16px;
+      padding:16px;box-shadow:var(--sh-card);
+      display:flex;align-items:center;gap:16px;
+    }
+    .qr-box{
+      width:118px;height:118px;flex-shrink:0;border-radius:12px;
+      background:#FFFFFF;border:1px solid var(--line);overflow:hidden;
+      display:flex;align-items:center;justify-content:center;
+    }
+    .qr-box svg{width:100%;height:100%;display:block}
+    .qr-copy{min-width:0;flex:1;display:flex;flex-direction:column;gap:6px}
+    .qr-title{font-size:var(--t-body);font-weight:650;color:var(--ink);line-height:1.35}
+    .qr-desc{font-size:var(--t-sm);line-height:1.52;color:var(--ink2)}
+    .qr-badge{
+      align-self:flex-start;display:inline-flex;align-items:center;gap:5px;
+      padding:2px 9px;border-radius:999px;background:var(--tint);
+      font-size:var(--t-sm);font-weight:500;color:var(--ink2);
+    }
+    .qr-badge.locked{background:var(--cbs);color:var(--cb)}
+    .qr-badge svg{width:12px;height:12px;flex-shrink:0}
+
+    /* Anchored minimal bottom control row in Share Pane */
+    .share-controls{
+      margin-top:auto;padding-top:12px;border-top:1px solid var(--line);
+      display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+    }
+    .lock-switch{
+      display:inline-flex;align-items:center;gap:8px;
+      border:0;background:transparent;padding:4px 2px;
+      font-size:var(--t-sm);font-weight:550;color:var(--ink2);white-space:nowrap;
+    }
+    .lock-switch:hover{color:var(--ink)}
+    .sw-track{
+      position:relative;width:34px;height:20px;border-radius:999px;
+      background:#DBD5C9;transition:background-color .2s var(--ease);flex-shrink:0;
+    }
+    .sw-knob{
+      position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;
+      background:#FFF;box-shadow:0 1px 3px rgba(23,22,21,.22);
+      transition:transform .2s var(--ease);
+    }
+    .lock-switch[aria-checked="true"]{color:var(--ink)}
+    .lock-switch[aria-checked="true"] .sw-track{background:var(--cb)}
+    .lock-switch[aria-checked="true"] .sw-knob{transform:translateX(14px)}
+
+    .copy-url-btn{
+      display:inline-flex;align-items:center;gap:5px;
+      min-block-size:32px;padding:0 12px;border-radius:999px;
+      border:1px solid var(--line2);background:var(--sf);color:var(--ink);
+      font-size:var(--t-sm);font-weight:550;white-space:nowrap;
+    }
+    .copy-url-btn:hover{border-color:#BFB8A9;background:#FFF}
+
+    /* Stage Bottom Bar */
+    .stage-foot{
+      display:flex;align-items:center;justify-content:space-between;gap:12px;
+      padding:10px 20px;border-top:1px solid var(--line);background:#FCFBF9;
+      font-size:var(--t-sm);color:var(--ink3);
+    }
+    .stage-brand{display:inline-flex;align-items:center;gap:7px;color:var(--ink2);font-weight:550}
     .stage-brand img{width:16px;height:16px;border-radius:4px;object-fit:contain}
 
     /* Section headers */
-    .sec-band{padding:84px 0}
-    .sec-head{text-align:center;max-width:40rem;margin:0 auto 44px}
+    .sec-band{padding:80px 0}
+    .sec-head{text-align:center;max-width:40rem;margin:0 auto 42px}
     .sec-head h2{
-      font-size:clamp(1.7rem,3.1vw,2.4rem);font-weight:700;
-      line-height:1.2;letter-spacing:-.03em;color:var(--ink);
+      font-size:clamp(1.65rem,3vw,2.35rem);font-weight:700;
+      line-height:1.22;letter-spacing:-.03em;color:var(--ink);
     }
 
-    /* Section 2: Everyday Contrast */
-    .cmp-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:48px 72px;max-width:860px;margin:0 auto}
-    .cmp-col{padding-top:22px;border-top:1px solid var(--line2)}
-    .cmp-col.now{border-top:2px solid var(--cb)}
-    .cmp-col h3{font-size:var(--t-h3);font-weight:650;letter-spacing:-.02em;margin-bottom:18px;color:var(--ink3)}
-    .cmp-col.now h3{color:var(--ink)}
-    .cmp-list{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:14px}
-    .cmp-list li{font-size:var(--t-body);line-height:1.65;color:var(--ink3)}
-    .cmp-col.now .cmp-list li{color:var(--ink)}
+    /* Section 2: Three-Step Share Journey */
+    .journey-grid{
+      display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;
+    }
+    .jcard{
+      background:var(--sf);border:1px solid var(--line);border-radius:22px;
+      padding:24px;box-shadow:var(--sh-card);
+      display:flex;flex-direction:column;gap:12px;
+    }
+    .jcard:hover{transform:translateY(-2px);border-color:var(--line2);box-shadow:var(--sh-card-h)}
+    .j-num{
+      font-family:var(--mono);font-size:var(--t-sm);font-weight:650;color:var(--cb);
+    }
+    .j-strip{
+      display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;
+      padding:10px 12px;border-radius:12px;background:var(--bg);border:1px solid var(--line);
+      font-size:var(--t-sm);color:var(--ink2);
+    }
+    .j-strip-file{font-family:var(--mono);color:var(--ink);font-weight:550}
+    .j-strip-ok{display:inline-flex;align-items:center;gap:5px;color:var(--mti);font-weight:600}
+    .j-strip-ok::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--mt)}
+    .j-strip-chips{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+    .j-chip{
+      padding:2px 9px;border-radius:999px;background:var(--sf);border:1px solid var(--line);
+      font-size:var(--t-sm);color:var(--ink);font-weight:500;
+    }
+    .j-strip-act{color:var(--cb);font-weight:600}
+    .jcard h3{font-size:var(--t-h3);font-weight:650;letter-spacing:-.02em;color:var(--ink);margin-top:2px}
+    .jcard p{font-size:var(--t-body);line-height:1.62;color:var(--ink2)}
 
-    /* Section 3: Sculpted Warm SpotlightCard Bento */
-    .bento{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:18px}
+    /* Section 3: 2x2 Warm Porcelain Bento */
+    .bento{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
     .btile{
-      grid-column:span 2;background:var(--bg-alt);border-radius:24px;
-      padding:30px 28px;border:1px solid transparent;
+      background:var(--sf);border:1px solid var(--line);border-radius:24px;
+      padding:28px;box-shadow:var(--sh-card);
       display:flex;flex-direction:column;
     }
-    .btile.wide{grid-column:span 3}
-    .btile:hover{background:var(--sf);border-color:rgba(35,71,229,.18);box-shadow:var(--sh-card);transform:translateY(-2px)}
-    .btile-ico{color:var(--ink);margin-bottom:18px;display:inline-flex}
+    .btile:hover{transform:translateY(-2px);border-color:var(--line2);box-shadow:var(--sh-card-h)}
+    .btile-ico{
+      width:36px;height:36px;border-radius:10px;background:var(--bg);border:1px solid var(--line);
+      color:var(--ink);margin-bottom:16px;display:inline-flex;align-items:center;justify-content:center;
+    }
     .btile h3{font-size:var(--t-h3);font-weight:650;letter-spacing:-.02em;color:var(--ink);margin-bottom:8px}
-    .btile p{font-size:var(--t-body);line-height:1.6;color:var(--ink2)}
+    .btile p{font-size:var(--t-body);line-height:1.62;color:var(--ink2)}
 
-    .vignette{margin-top:auto;padding-top:22px}
-    .ver-strip,.mini-sheet{
-      border-radius:16px;background:var(--sf);border:1px solid var(--line);overflow:hidden;
+    .vignette{margin-top:auto;padding-top:20px}
+    .vig-box{
+      border-radius:16px;background:var(--bg);border:1px solid var(--line);overflow:hidden;
     }
-    .ver-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:13px 16px}
-    .v-pill{padding:4px 12px;border-radius:999px;font-size:var(--t-sm);font-weight:500;color:var(--ink3);background:#F7F4EE}
-    .v-pill.active{background:var(--ink);color:#FFF;font-weight:600}
-    .v-spacer{flex:1}
-    .v-act{font-size:var(--t-sm);font-weight:550;color:var(--cb)}
-    .ver-note{
-      display:flex;align-items:center;justify-content:space-between;gap:12px;
-      padding:10px 16px;border-top:1px solid var(--line);background:#FCFBF9;
-      font-size:var(--t-sm);color:var(--ink3);
+    /* Vignette 1: Visibility selector */
+    .vis-row{
+      display:flex;align-items:center;gap:6px;flex-wrap:wrap;
+      padding:12px 14px;
     }
-    .ver-note strong{color:var(--ink2);font-weight:500}
+    .vis-pill{
+      border:1px solid var(--line);background:var(--sf);color:var(--ink2);
+      border-radius:999px;padding:4px 11px;font-size:var(--t-sm);font-weight:500;
+      white-space:nowrap;
+    }
+    .vis-pill:hover{border-color:var(--line2);color:var(--ink)}
+    .vis-pill[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:#FFF;font-weight:600}
+    .vig-foot{
+      display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+      padding:10px 14px;border-top:1px solid var(--line);background:#FCFBF9;
+      font-size:var(--t-sm);color:var(--ink2);
+    }
+    .vig-foot strong{color:var(--ink);font-weight:550}
+    .vig-foot span.muted{color:var(--ink3)}
+
+    /* Vignette 2: Mini sheet */
     .ms-row{
-      display:grid;grid-template-columns:1fr 1.2fr auto;gap:12px;align-items:center;
-      padding:10px 16px;font-size:var(--t-sm);color:var(--ink2);
+      display:grid;grid-template-columns:1fr 1.25fr auto;gap:12px;align-items:center;
+      padding:10px 14px;font-size:var(--t-sm);color:var(--ink2);background:var(--sf);
     }
     .ms-row+.ms-row{border-top:1px solid var(--line)}
     .ms-row.head{color:var(--ink3);background:#FCFBF9;font-weight:500}
-    .ms-row strong{color:var(--ink);font-weight:550}
-    .ms-link{color:var(--cb);font-weight:550}
+    .ms-row strong{color:var(--ink);font-weight:600}
+    .ms-link{color:var(--cb);font-weight:600}
+
+    /* Vignette 3: Version strip */
+    .ver-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 14px}
+    .v-pill{
+      padding:4px 11px;border-radius:999px;font-size:var(--t-sm);font-weight:500;
+      color:var(--ink3);background:var(--sf);border:1px solid var(--line);white-space:nowrap;
+    }
+    .v-pill.active{background:var(--ink);border-color:var(--ink);color:#FFF;font-weight:600}
+    .v-act{margin-left:auto;font-size:var(--t-sm);font-weight:550;color:var(--cb);white-space:nowrap}
+
+    /* Vignette 4: Dual state rows */
+    .st-row{
+      display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+      padding:11px 14px;font-size:var(--t-sm);background:var(--sf);
+    }
+    .st-row+.st-row{border-top:1px solid var(--line);background:#FCFBF9}
+    .st-badge{display:inline-flex;align-items:center;gap:7px;font-weight:600;color:var(--ink)}
+    .st-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0}
+    .st-dot.live{background:var(--mt)}
+    .st-dot.arch{background:var(--ink3)}
+    .st-txt{color:var(--ink2)}
 
     /* Section 4: Closing */
-    .closing{padding:80px 0;text-align:center}
-    .closing-logo{width:44px;height:44px;border-radius:12px;margin:0 auto 20px;box-shadow:0 8px 22px rgba(23,22,21,.08)}
+    .closing{padding:76px 0;text-align:center}
+    .closing-logo{width:44px;height:44px;border-radius:12px;margin:0 auto 18px;box-shadow:0 8px 20px rgba(23,22,21,.08)}
     .closing h2{
-      font-size:clamp(1.7rem,3.1vw,2.4rem);font-weight:700;
-      line-height:1.2;letter-spacing:-.03em;color:var(--ink);
+      font-size:clamp(1.65rem,3vw,2.35rem);font-weight:700;
+      line-height:1.22;letter-spacing:-.03em;color:var(--ink);
     }
     .closing-cta{
-      margin-top:26px;display:inline-flex;align-items:center;justify-content:center;
-      flex-wrap:wrap;gap:14px 26px;
+      margin-top:24px;display:inline-flex;align-items:center;justify-content:center;
+      flex-wrap:wrap;gap:14px 24px;
     }
 
     /* TAB 2: Cases */
-    .page-head{padding:58px 0 32px;text-align:center}
+    .page-head{padding:52px 0 30px;text-align:center}
     .page-head h1{
-      font-size:clamp(2.05rem,4vw,3.05rem);font-weight:700;
-      line-height:1.15;letter-spacing:-.035em;color:var(--ink);
+      font-size:clamp(1.95rem,3.8vw,2.95rem);font-weight:700;
+      line-height:1.18;letter-spacing:-.035em;color:var(--ink);
     }
-    .page-sub{margin:14px auto 0;max-width:34rem;font-size:1rem;line-height:1.6;color:var(--ink2)}
-    .filter-wrap{margin-top:26px;display:flex;flex-direction:column;align-items:center;gap:10px}
+    .page-sub{margin:14px auto 0;max-width:36rem;font-size:1rem;line-height:1.6;color:var(--ink2)}
+    .filter-wrap{margin-top:24px;display:flex;flex-direction:column;align-items:center;gap:10px}
     .fcount{font-size:var(--t-sm);color:var(--ink3)}
 
     .case-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;padding:8px 0 68px}
     .ccard{
-      background:var(--bg-alt);border:1px solid transparent;border-radius:24px;
-      padding:28px;display:flex;flex-direction:column;gap:12px;
+      background:var(--sf);border:1px solid var(--line);border-radius:22px;
+      padding:26px;box-shadow:var(--sh-card);
+      display:flex;flex-direction:column;gap:12px;
     }
-    .ccard:hover{background:var(--sf);border-color:rgba(35,71,229,.18);box-shadow:var(--sh-card);transform:translateY(-2px)}
+    .ccard:hover{transform:translateY(-2px);border-color:var(--line2);box-shadow:var(--sh-card-h)}
     .c-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
-    .c-ico{color:var(--ink);display:inline-flex}
-    .c-tpl{font-family:var(--mono);font-size:var(--t-sm);color:var(--ink3)}
+    .c-ico{
+      width:36px;height:36px;border-radius:10px;background:var(--bg);border:1px solid var(--line);
+      color:var(--ink);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;
+    }
+    .c-badge{
+      padding:3px 10px;border-radius:999px;background:var(--bg);border:1px solid var(--line);
+      font-size:var(--t-sm);font-weight:500;color:var(--ink2);white-space:nowrap;
+    }
     .ccard h2{font-size:var(--t-h3);font-weight:650;letter-spacing:-.02em;color:var(--ink)}
-    .c-desc{font-size:var(--t-body);line-height:1.6;color:var(--ink2)}
+    .c-desc{font-size:var(--t-body);line-height:1.62;color:var(--ink2)}
     .c-foot{
-      margin-top:auto;padding-top:12px;display:flex;align-items:center;
+      margin-top:auto;padding-top:10px;display:flex;align-items:center;
       justify-content:space-between;flex-wrap:wrap;gap:10px 16px;
     }
 
     /* TAB 3: AI Guide */
     .steps-g{
-      display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:36px;
-      padding:10px 0 48px;
+      display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;
+      padding:8px 0 44px;
     }
-    .step{padding-top:18px;border-top:1px solid var(--line2)}
-    .s-lbl{font-size:var(--t-sm);font-weight:600;color:var(--ink3);margin-bottom:8px}
+    .step{
+      background:var(--sf);border:1px solid var(--line);border-radius:20px;
+      padding:22px 24px;box-shadow:var(--sh-card);
+    }
+    .s-lbl{font-size:var(--t-sm);font-weight:600;color:var(--cb);margin-bottom:8px}
     .step h3{font-size:var(--t-h3);font-weight:650;letter-spacing:-.02em;margin-bottom:6px;color:var(--ink)}
     .step p{font-size:var(--t-body);line-height:1.6;color:var(--ink2)}
 
-    .qs{background:var(--bg-alt);border-radius:26px;padding:34px;margin-bottom:64px}
-    .qs-h{text-align:center;max-width:34rem;margin:0 auto 22px}
-    .qs-h h2{font-size:clamp(1.5rem,2.6vw,1.9rem);font-weight:700;letter-spacing:-.025em;color:var(--ink)}
-    .qs-seg-wrap{display:flex;justify-content:center;margin-bottom:18px}
-    .qs .seg{background:rgba(23,22,21,.05);border-color:transparent}
+    .qs{
+      background:var(--bg-alt);border:1px solid var(--line);border-radius:24px;
+      padding:32px;margin-bottom:36px;
+    }
+    .qs-h{text-align:center;max-width:34rem;margin:0 auto 20px}
+    .qs-h h2{font-size:clamp(1.45rem,2.5vw,1.85rem);font-weight:700;letter-spacing:-.025em;color:var(--ink)}
+    .qs-seg-wrap{display:flex;justify-content:center;margin-bottom:16px}
+    .qs .seg{background:rgba(23,22,21,.045);border-color:rgba(23,22,21,.06)}
     .tool-tip{text-align:center;margin:0 auto 18px;max-width:38rem;font-size:var(--t-sm);color:var(--ink2)}
     .qs-stack{display:flex;flex-direction:column;gap:12px;max-width:860px;margin:0 auto}
     .qs-box{
       display:flex;align-items:center;justify-content:space-between;gap:20px;
-      padding:20px 22px;border-radius:16px;background:var(--sf);border:1px solid var(--line);
+      padding:18px 20px;border-radius:16px;background:var(--sf);border:1px solid var(--line);
     }
     .qs-col{flex:1;min-width:0}
     .qs-lbl{font-size:var(--t-sm);font-weight:600;color:var(--ink3);margin-bottom:5px}
     .qs-txt{font-size:var(--t-body);line-height:1.65;color:var(--ink);overflow-wrap:anywhere;word-break:break-word}
     .qs-txt.mono{font-family:var(--mono);font-size:var(--t-sm)}
     .qs-ft{
-      max-width:860px;margin:16px auto 0;display:flex;align-items:center;
+      max-width:860px;margin:14px auto 0;display:flex;align-items:center;
       justify-content:flex-end;font-size:var(--t-sm);
     }
 
-    .tpl-head{text-align:center;max-width:34rem;margin:0 auto 30px}
-    .tpl-head h2{font-size:clamp(1.35rem,2.2vw,1.7rem);font-weight:650;letter-spacing:-.025em;color:var(--ink)}
-    .tpl-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;padding-bottom:76px}
-    .tcard{
-      background:var(--bg-alt);border:1px solid transparent;border-radius:22px;
-      padding:26px;display:flex;flex-direction:column;gap:10px;
+    /* Collapsible secondary developer starter templates */
+    .dev-drawer{
+      margin-bottom:68px;border:1px solid var(--line);border-radius:22px;
+      background:var(--sf);box-shadow:var(--sh-card);overflow:hidden;
     }
-    .tcard:hover{background:var(--sf);border-color:rgba(35,71,229,.18);box-shadow:var(--sh-card)}
-    .tcard.flash{background:var(--sf);border-color:var(--cb);box-shadow:0 0 0 4px rgba(35,71,229,.12)}
+    .dev-summary{
+      list-style:none;cursor:pointer;
+      display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;
+      padding:20px 24px;background:var(--sf);
+      transition:background-color .18s var(--ease);
+    }
+    .dev-summary::-webkit-details-marker{display:none}
+    .dev-summary:hover{background:#FCFBF9}
+    .dev-sum-l{display:flex;flex-direction:column;gap:3px}
+    .dev-sum-title{font-size:var(--t-body);font-weight:650;color:var(--ink)}
+    .dev-sum-sub{font-size:var(--t-sm);color:var(--ink3)}
+    .dev-sum-r{
+      display:inline-flex;align-items:center;gap:8px;
+      font-size:var(--t-sm);font-weight:550;color:var(--cb);
+    }
+    .dev-chev{
+      width:18px;height:18px;display:inline-flex;align-items:center;justify-content:center;
+      transition:transform .22s var(--ease);
+    }
+    .dev-drawer[open] .dev-chev{transform:rotate(180deg)}
+    .dev-drawer[open] .dev-summary{border-bottom:1px solid var(--line);background:#FCFBF9}
+    .dev-body{padding:22px 24px 24px;background:var(--bg)}
+
+    .tpl-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+    .tcard{
+      background:var(--sf);border:1px solid var(--line);border-radius:18px;
+      padding:22px;box-shadow:var(--sh-card);
+      display:flex;flex-direction:column;gap:10px;
+    }
+    .tcard:hover{border-color:var(--line2);box-shadow:var(--sh-card-h)}
+    .tcard.flash{border-color:var(--cb);box-shadow:0 0 0 4px rgba(35,71,229,.12)}
     .tcard.full{grid-column:span 2}
     .t-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
     .t-id{font-family:var(--mono);font-size:var(--t-sm);font-weight:600;color:var(--cb)}
@@ -483,16 +726,16 @@
     .tcard h3{font-size:var(--t-h3);font-weight:650;letter-spacing:-.02em;color:var(--ink)}
     .tcard p{font-size:var(--t-body);line-height:1.58;color:var(--ink2)}
     .t-cmd{
-      padding:11px 14px;border-radius:12px;background:var(--sf);border:1px solid var(--line);
+      padding:10px 13px;border-radius:12px;background:var(--bg);border:1px solid var(--line);
       font-family:var(--mono);font-size:var(--t-sm);line-height:1.5;color:var(--ink);
       overflow-wrap:anywhere;word-break:break-word;
     }
     .t-acts{margin-top:auto;padding-top:4px;display:flex;flex-wrap:wrap;gap:10px}
 
-    /* Footer */
+    /* Footer with generous clearance for floating feedback pill */
     footer{border-top:1px solid var(--line);background:var(--bg)}
     .ft-in{
-      max-width:var(--mw);margin:0 auto;padding:24px 24px 56px;
+      max-width:var(--mw);margin:0 auto;padding:26px 24px 76px;
       display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px 24px;
       font-size:var(--t-sm);color:var(--ink3);
     }
@@ -501,33 +744,19 @@
     .ft-l{display:flex;flex-wrap:wrap;gap:8px 22px}
     .ft-l a:hover{color:var(--ink)}
 
-    /* ClickSpark overlay canvas */
-    #spark-canvas{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:99}
-
-    @media(prefers-reduced-motion:no-preference){
-      @supports ((animation-timeline:view()) and (animation-range:entry)){
-        @keyframes softReveal{
-          from{opacity:.72;transform:translateY(12px)}
-          to{opacity:1;transform:translateY(0)}
-        }
-        .reveal{
-          animation:softReveal linear both;
-          animation-timeline:view();
-          animation-range:entry 0% entry 22%;
-        }
-      }
-    }
     @media(prefers-reduced-motion:reduce){
-      html{scroll-behavior:auto}
       *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
-      .hero-rot-word{color:var(--cb);background:none;-webkit-background-clip:initial;background-clip:initial}
     }
 
     @media(max-width:960px){
-      .cmp-grid{gap:32px 40px}
-      .bento,.case-grid,.tpl-grid,.steps-g{grid-template-columns:1fr}
-      .btile,.btile.wide,.tcard.full{grid-column:span 1}
+      .journey-grid,.bento,.case-grid,.tpl-grid,.steps-g{grid-template-columns:1fr}
+      .tcard.full{grid-column:span 1}
       .sec-band,.closing{padding:64px 0}
+    }
+    @media(max-width:820px){
+      .stage-grid{grid-template-columns:1fr}
+      .stage-left{min-height:0}
+      .stage-right{border-left:0;border-top:1px solid var(--line)}
     }
     @media(max-width:720px){
       .bar-in{
@@ -543,29 +772,48 @@
       .main-tab{padding:11px 4px;text-align:center}
       .b-en{display:none}
     }
+    @media(max-width:680px){
+      /* Mobile multi-item filters wrap into clean centered pills with zero clipping */
+      .seg.seg-wrap-m{
+        display:flex;flex-wrap:wrap;justify-content:center;gap:7px;
+        background:transparent;border:0;padding:0;border-radius:0;
+      }
+      .seg.seg-wrap-m .seg-thumb{display:none!important}
+      .seg.seg-wrap-m .seg-btn{
+        min-block-size:34px;padding:0 11px;
+        background:var(--sf);border:1px solid var(--line);color:var(--ink2);
+      }
+      .seg.seg-wrap-m .seg-btn[aria-selected="true"],
+      .seg.seg-wrap-m .seg-btn[aria-pressed="true"]{
+        background:var(--ink);border-color:var(--ink);color:#FFF;box-shadow:none;
+      }
+    }
     @media(max-width:560px){
       .wrap{padding-inline:18px}
-      .hero{padding:44px 0 58px}
-      .hero h1{font-size:1.95rem;line-height:1.22}
-      .hero-sub{font-size:var(--t-body);margin-top:14px}
-      .hero-cta{margin-top:22px;width:100%}
-      .stage-wrap{margin-top:32px}
-      .seg{max-width:100%;overflow-x:auto;scrollbar-width:none;flex-wrap:nowrap}
-      .seg::-webkit-scrollbar{display:none}
-      .seg-btn{padding:0 12px;flex-shrink:0}
-      .stage-bar{padding:12px 16px}
-      .stage-body{padding:20px 18px;min-height:232px}
-      .stage-foot{padding:11px 16px}
-      .sc-ft{flex-wrap:wrap}
+      .hero{padding:32px 0 54px}
+      .hero h1{font-size:1.875rem;line-height:1.24}
+      .hero-sub{font-size:var(--t-body);margin-top:12px}
+      .hero-cta{margin-top:18px;width:100%}
+      .stage-wrap{margin-top:24px}
+      .stage-bar{padding:11px 16px;flex-wrap:wrap;gap:8px}
+      .stage-left{padding:18px 16px}
+      .stage-right{padding:16px}
+      .stage-foot{padding:10px 16px;flex-wrap:wrap;gap:6px 12px}
+      .qr-card{flex-direction:column;text-align:center}
+      .qr-copy{align-items:center}
+      .qr-badge{align-self:center}
       .sec-band,.closing{padding:52px 0}
       .sec-head{margin-bottom:28px}
-      .cmp-grid{grid-template-columns:1fr;gap:28px}
-      .btile,.ccard,.tcard{padding:24px 20px;border-radius:20px}
-      .qs{padding:24px 18px;border-radius:20px}
+      .jcard,.btile,.ccard,.step,.tcard{padding:20px 18px;border-radius:20px}
+      .vis-row{padding:10px 12px}
+      .vis-pill{padding:4px 10px}
+      .qs{padding:22px 16px;border-radius:20px}
       .qs-box{flex-direction:column;align-items:stretch;gap:14px;padding:16px}
       .qs-box .btn-soft{width:100%}
-      .page-head{padding:38px 0 22px}
-      .ft-in{padding:22px 18px 68px;flex-direction:column;align-items:flex-start}
+      .dev-summary{padding:18px}
+      .dev-body{padding:16px}
+      .page-head{padding:34px 0 22px}
+      .ft-in{padding:24px 18px 92px;flex-direction:column;align-items:flex-start}
     }
   </style>
 </head>
@@ -595,188 +843,286 @@
     <div class="view" id="view-home" role="tabpanel" aria-labelledby="tab-home">
       <section class="band-light hero" aria-labelledby="hero-h">
         <div class="wrap">
-          <h1 id="hero-h" class="blur-in">
-            <span class="hero-line">AI 帮你写的<span class="hero-rot-wrap" id="hero-rot" title="点击切换示例"><span class="hero-rot-word is-active">拼单表</span><span class="hero-rot-word">报名页</span><span class="hero-rot-word">旅行单</span><span class="hero-rot-word">小助手</span></span>，</span>
-            <span class="hero-line">发个链接就能用。</span>
+          <h1 id="hero-h" class="rise-in">
+            <span class="hero-line">AI 写的小工具</span>
+            <span class="hero-line"><span class="hero-accent">分享出去</span>，点开就能用</span>
           </h1>
-          <p class="hero-sub blur-in d2">别让好点子停在聊天框里，丢进兔贝直接用。</p>
-          <div class="hero-cta blur-in d3">
-            <a class="btn-primary tr-btn magnet" data-spark="true" id="hero-publish" href="/console">去发布一个</a>
+          <p class="hero-sub rise-in d2">丢进兔贝，生成链接与二维码，发到微信群里<span class="nw">直接用</span>。</p>
+          <div class="hero-cta rise-in d3">
+            <a class="btn-primary tr-btn magnet" id="hero-publish" href="/console">去发布并分享</a>
             <a class="lnk-quiet tr-btn" id="hero-lab" href="/t/lab/"><span>先玩玩体验馆</span><span class="chev" aria-hidden="true">›</span></a>
           </div>
 
-          <div class="stage-wrap" aria-label="交互预览">
+          <div class="stage-wrap rise-in d4" aria-label="交互分享预览">
             <div class="stage-switcher">
               <div class="seg" role="tablist" aria-label="示例微应用切换">
-                <button type="button" class="seg-btn tr-btn" role="tab" id="mt-lunch" data-sc="lunch" aria-selected="true" aria-controls="sc-lunch">一起点餐</button>
-                <button type="button" class="seg-btn tr-btn" role="tab" id="mt-ai" data-sc="ai" aria-selected="false" aria-controls="sc-ai">AI 写文案</button>
-                <button type="button" class="seg-btn tr-btn" role="tab" id="mt-bot" data-sc="bot" aria-selected="false" aria-controls="sc-bot">群里提醒</button>
+                <button type="button" class="seg-btn tr-btn" role="tab" id="mt-lunch" data-sc="lunch" aria-selected="true" aria-controls="sc-lunch">团队拼饭</button>
+                <button type="button" class="seg-btn tr-btn" role="tab" id="mt-signup" data-sc="signup" aria-selected="false" aria-controls="sc-signup">活动报名</button>
+                <button type="button" class="seg-btn tr-btn" role="tab" id="mt-ai" data-sc="ai" aria-selected="false" aria-controls="sc-ai">文案助手</button>
               </div>
             </div>
 
-            <div class="stage-card spot">
+            <div class="stage-card">
               <div class="stage-bar">
-                <span class="stage-title-bar">
-                  <span class="stage-ico" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18"/></svg></span>
-                  <span id="mock-url">一起点餐 · 点一下试试</span>
-                </span>
+                <div class="stage-meta">
+                  <span class="live-dot" aria-hidden="true"></span>
+                  <span class="stage-app-name" id="stage-app-name">团队拼饭</span>
+                  <span class="perm-badge" id="stage-perm-badge">公开链接</span>
+                </div>
                 <a class="stage-live tr-btn" id="mock-lab" href="/t/lab/" target="_blank" rel="noopener noreferrer">体验完整版 ↗</a>
               </div>
 
-              <div class="stage-body">
-                <div class="scene" id="sc-lunch" role="tabpanel" aria-labelledby="mt-lunch">
-                  <div class="sc-head">
-                    <h2>今天中午吃什么</h2>
-                    <span>点一下试试</span>
-                  </div>
-                  <div class="poll-list">
-                    <button type="button" class="poll-opt on tr-btn" data-pi="0"><span class="p-fill" style="width:50%"></span><span class="p-l"><span class="p-r" aria-hidden="true"></span>酸汤肥牛饭</span><span class="p-c">5 份</span></button>
-                    <button type="button" class="poll-opt tc tr-btn" data-pi="1"><span class="p-fill" style="width:30%"></span><span class="p-l"><span class="p-r" aria-hidden="true"></span>潮汕牛肉粿</span><span class="p-c">3 份</span></button>
-                    <button type="button" class="poll-opt tm tr-btn" data-pi="2"><span class="p-fill" style="width:20%"></span><span class="p-l"><span class="p-r" aria-hidden="true"></span>牛油果鸡肉碗</span><span class="p-c">2 份</span></button>
-                  </div>
-                  <div class="sc-ft">
-                    <span id="poll-st">已选好 · 共 10 人</span>
-                    <span>自动汇成表格</span>
-                  </div>
-                </div>
-
-                <div class="scene" id="sc-ai" role="tabpanel" aria-labelledby="mt-ai" hidden>
-                  <div class="sc-head">
-                    <h2>周报润色小助手</h2>
-                    <span>点选看效果</span>
-                  </div>
-                  <div class="ai-chips" id="ai-chips">
-                    <button type="button" class="ai-chip on tr-btn" data-ai="0">写周报</button>
-                    <button type="button" class="ai-chip tr-btn" data-ai="1">发通知</button>
-                    <button type="button" class="ai-chip tr-btn" data-ai="2">理清单</button>
-                  </div>
-                  <div class="ai-stream">
-                    <p class="ai-ans"><span id="ai-ans-txt"></span><span class="ai-cur" id="ai-cur" aria-hidden="true"></span></p>
-                  </div>
-                  <div class="sc-ft">
-                    <span>打开就能问</span>
-                    <button type="button" class="btn-soft tr-btn" id="ai-replay">再看一遍</button>
-                  </div>
-                </div>
-
-                <div class="scene" id="sc-bot" role="tabpanel" aria-labelledby="mt-bot" hidden>
-                  <div class="sc-head">
-                    <h2>群里自动提醒</h2>
-                    <span>不用盯表格</span>
-                  </div>
-                  <div class="bot-card" aria-live="polite">
-                    <div class="bot-top">
-                      <span class="bot-title" id="bot-title">有人刚提交了报名</span>
-                      <span class="bot-stat" id="bot-stat">已发群里</span>
+              <div class="stage-grid">
+                <!-- Left Pane: Friend's Live App View -->
+                <div class="stage-left">
+                  <div class="scene" id="sc-lunch" role="tabpanel" aria-labelledby="mt-lunch">
+                    <div class="sc-head">
+                      <h2>今天中午吃什么</h2>
+                      <span>点一下试试</span>
                     </div>
-                    <p class="bot-meta" id="bot-desc">名单自动记进表格，顺手在群里提醒你。</p>
+                    <div class="poll-list">
+                      <button type="button" class="poll-opt on tr-btn" data-pi="0"><span class="p-fill" style="width:50%"></span><span class="p-l"><span class="p-r" aria-hidden="true"></span>酸汤肥牛饭</span><span class="p-c">5 份</span></button>
+                      <button type="button" class="poll-opt tc tr-btn" data-pi="1"><span class="p-fill" style="width:30%"></span><span class="p-l"><span class="p-r" aria-hidden="true"></span>潮汕牛肉粿</span><span class="p-c">3 份</span></button>
+                      <button type="button" class="poll-opt tm tr-btn" data-pi="2"><span class="p-fill" style="width:20%"></span><span class="p-l"><span class="p-r" aria-hidden="true"></span>牛油果鸡肉碗</span><span class="p-c">2 份</span></button>
+                    </div>
+                    <div class="live-note" id="lunch-note" aria-live="polite"><span class="live-note-dot" aria-hidden="true"></span><span id="lunch-note-txt">点「模拟发到群里」，看好友点开后实时涨票</span></div>
+                    <div class="sc-ft">
+                      <span id="poll-st">已选好 · 共 10 人</span>
+                      <span>自动汇成表格</span>
+                    </div>
                   </div>
-                  <div class="sc-ft">
-                    <span id="bot-time">刚刚</span>
-                    <button type="button" class="btn-soft tr-btn" id="bot-next">换一条看看</button>
+
+                  <div class="scene" id="sc-signup" role="tabpanel" aria-labelledby="mt-signup" hidden>
+                    <div class="sc-head">
+                      <h2>周六城郊轻徒步</h2>
+                      <span>选偏好并报名</span>
+                    </div>
+                    <div class="tag-row" id="signup-tags" role="group" aria-label="报名偏好">
+                      <button type="button" class="tag-chip tr-btn" data-tag="自带帐篷" aria-pressed="true">自带帐篷</button>
+                      <button type="button" class="tag-chip tr-btn" data-tag="需要拼车" aria-pressed="false">需要拼车</button>
+                      <button type="button" class="tag-chip tr-btn" data-tag="素食备注" aria-pressed="false">素食备注</button>
+                    </div>
+                    <div class="signup-feed" id="signup-feed" aria-live="polite">
+                      <div class="sf-row"><span class="sf-who"><strong>林安</strong><span class="sf-tag">需要拼车</span></span><span class="sf-tm">2 分钟前</span></div>
+                      <div class="sf-row"><span class="sf-who"><strong>周铭</strong><span class="sf-tag">自带帐篷</span></span><span class="sf-tm">5 分钟前</span></div>
+                      <div class="sf-row"><span class="sf-who"><strong>苏苏</strong><span class="sf-tag">素食备注</span></span><span class="sf-tm">9 分钟前</span></div>
+                    </div>
+                    <div class="live-note" id="signup-note" aria-live="polite"><span class="live-note-dot" aria-hidden="true"></span><span id="signup-note-txt">点「模拟发到群里」，体验新报名自动通知群里</span></div>
+                    <div class="sc-ft">
+                      <span id="signup-count">已报名 12 人</span>
+                      <button type="button" class="btn-mini tr-btn" id="btn-sim-signup">模拟朋友报名</button>
+                    </div>
+                  </div>
+
+                  <div class="scene" id="sc-ai" role="tabpanel" aria-labelledby="mt-ai" hidden>
+                    <div class="sc-head">
+                      <h2>周报润色小助手</h2>
+                      <span>点选看效果</span>
+                    </div>
+                    <div class="ai-chips" id="ai-chips">
+                      <button type="button" class="ai-chip on tr-btn" data-ai="0">写周报</button>
+                      <button type="button" class="ai-chip tr-btn" data-ai="1">发通知</button>
+                      <button type="button" class="ai-chip tr-btn" data-ai="2">理清单</button>
+                    </div>
+                    <div class="ai-stream">
+                      <p class="ai-ans"><span id="ai-ans-txt"></span><span class="ai-cur" id="ai-cur" aria-hidden="true"></span></p>
+                    </div>
+                    <div class="live-note" id="ai-note" aria-live="polite"><span class="live-note-dot" aria-hidden="true"></span><span id="ai-note-txt">点「模拟发到群里」，看好友点开即刻生成文案</span></div>
+                    <div class="sc-ft">
+                      <span>免注册 · 打开就能问</span>
+                      <button type="button" class="btn-mini tr-btn" id="ai-replay">再看一遍</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Right Pane: One-Click Share Panel -->
+                <div class="stage-right" aria-label="一秒分享体验">
+                  <div class="share-head">
+                    <span class="share-lbl">一秒分享</span>
+                    <div class="seg seg-sm" role="tablist" aria-label="分享形态切换">
+                      <button type="button" class="seg-btn tr-btn" role="tab" id="sh-tab-wx" data-sh="wx" aria-selected="true" aria-controls="sh-panel-wx">发微信群</button>
+                      <button type="button" class="seg-btn tr-btn" role="tab" id="sh-tab-qr" data-sh="qr" aria-selected="false" aria-controls="sh-panel-qr">扫二维码</button>
+                    </div>
+                  </div>
+
+                  <div class="share-panel" id="sh-panel-wx" role="tabpanel" aria-labelledby="sh-tab-wx">
+                    <div class="wx-card" id="wx-card">
+                      <div class="wx-top">
+                        <div class="wx-info">
+                          <div class="wx-title" id="wx-title">今天中午吃什么 · 团队拼饭</div>
+                          <div class="wx-desc" id="wx-desc">点开直接选午饭，份数自动汇成表格，不用群里接龙。</div>
+                        </div>
+                        <div class="wx-thumb" aria-hidden="true">
+                          <img src="/_sdk/logo.png" alt="" width="32" height="32">
+                        </div>
+                      </div>
+                      <div class="wx-foot">
+                        <span class="wx-src" id="wx-src">兔贝 · 免注册点开即用</span>
+                        <span class="wx-pill" id="wx-status">微信群卡片</span>
+                      </div>
+                    </div>
+
+                    <button type="button" class="btn-send tr-btn" id="btn-sim-send">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+                      <span id="btn-sim-send-txt">模拟发到群里</span>
+                    </button>
+                  </div>
+
+                  <div class="share-panel" id="sh-panel-qr" role="tabpanel" aria-labelledby="sh-tab-qr" hidden>
+                    <div class="qr-card">
+                      <div class="qr-box" id="stage-qr-box" aria-label="官方体验馆二维码"></div>
+                      <div class="qr-copy">
+                        <div class="qr-title">手机微信扫一扫</div>
+                        <p class="qr-desc">扫码直达官方体验馆，在手机上<span class="nw">亲手试</span>。</p>
+                        <span class="qr-badge" id="qr-badge">免下载 · 扫码即开</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="share-controls">
+                    <button type="button" class="lock-switch" id="share-lock-switch" role="switch" aria-checked="false">
+                      <span class="sw-track" aria-hidden="true"><span class="sw-knob"></span></span>
+                      <span>熟人口令锁</span>
+                    </button>
+                    <button type="button" class="copy-url-btn tr-btn" id="stage-copy-url">复制体验馆链接</button>
                   </div>
                 </div>
               </div>
 
               <div class="stage-foot">
                 <span class="stage-brand"><img src="/_sdk/logo.png" alt="" width="16" height="16" aria-hidden="true">兔贝托管</span>
-                <span id="mock-tag">微信与电脑都能打开</span>
+                <span>链接直达 · 扫码打开 · 群卡片 · 口令锁</span>
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      <section class="band-alt sec-band" aria-labelledby="cmp-h">
-        <div class="wrap reveal">
+      <!-- Section 2: Three-Step Share Journey -->
+      <section class="band-alt sec-band" aria-labelledby="journey-h">
+        <div class="wrap">
           <div class="sec-head">
-            <h2 id="cmp-h">写只要一分钟，用起来也该这么简单。</h2>
+            <h2 id="journey-h">从聊天框到微信群，只需三步</h2>
           </div>
-          <div class="cmp-grid">
-            <div class="cmp-col">
-              <h3>以前</h3>
-              <ul class="cmp-list">
-                <li>AI 写好的网页，只能躺在电脑文件夹里</li>
-                <li>发给朋友打不开，填完一关就没了</li>
-                <li>想改两个字，还得从头折腾一遍</li>
-              </ul>
-            </div>
-            <div class="cmp-col now">
-              <h3>有了兔贝</h3>
-              <ul class="cmp-list">
-                <li>拖进来就是网址，微信点开就能用</li>
-                <li>投票、报名和留言，自动帮你存成表格</li>
-                <li>随时让 AI 改，改乱了点一下退回上一版</li>
-              </ul>
-            </div>
+          <div class="journey-grid">
+            <article class="jcard tr-card">
+              <span class="j-num">01</span>
+              <div class="j-strip" aria-hidden="true">
+                <span class="j-strip-file">午饭拼单.html</span>
+                <span class="j-strip-ok">已上线</span>
+              </div>
+              <h3>把 AI 写的文件丢进来</h3>
+              <p>豆包或 AI 助手生成的网页，拖进来就有专属网址，不用买服务器。</p>
+            </article>
+
+            <article class="jcard tr-card">
+              <span class="j-num">02</span>
+              <div class="j-strip" aria-hidden="true">
+                <div class="j-strip-chips">
+                  <span class="j-chip">专属链接</span>
+                  <span class="j-chip">群卡片</span>
+                  <span class="j-chip">二维码</span>
+                </div>
+              </div>
+              <h3>发出去，谁点开都能用</h3>
+              <p>发到微信群、朋友圈或印在海报上，朋友免下载、免注册打开即填。</p>
+            </article>
+
+            <article class="jcard tr-card">
+              <span class="j-num">03</span>
+              <div class="j-strip" aria-hidden="true">
+                <span>已收齐 18 份</span>
+                <span class="j-strip-act">导出 Excel</span>
+              </div>
+              <h3>结果自动收成一张表</h3>
+              <p>投票、报名和留言实时汇总，再也不用翻群聊天一条条统计接龙。</p>
+            </article>
           </div>
         </div>
       </section>
 
+      <!-- Section 3: 2x2 Sculpted Warm Porcelain Bento -->
       <section class="band-light sec-band" aria-labelledby="cap-h">
-        <div class="wrap reveal">
+        <div class="wrap">
           <div class="sec-head">
-            <h2 id="cap-h">你只管想点子，剩下的交给我们。</h2>
+            <h2 id="cap-h">发出去省心，收回来也体面</h2>
           </div>
           <div class="bento">
-            <article class="btile wide tr-card spot">
-              <span class="btile-ico" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg></span>
-              <h3>改坏也不怕</h3>
-              <p>每次更新都会留一份旧版，随时退回，数据不丢。</p>
-              <div class="vignette" aria-hidden="true">
-                <div class="ver-strip">
-                  <div class="ver-row">
-                    <span class="v-pill">v1</span>
-                    <span class="v-pill">v2</span>
-                    <span class="v-pill active">v3 · 使用中</span>
-                    <span class="v-spacer"></span>
-                    <span class="v-act">退回上一版</span>
+            <article class="btile tr-card">
+              <span class="btile-ico" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.59 13.51l6.83 3.98"/><path d="M15.41 6.51l-6.82 3.98"/></svg></span>
+              <h3>发给谁、怎么发，都顺手</h3>
+              <p>自带专属链接、二维码与熟人口令，公开或小圈子分享都<span class="nw">省心</span>。</p>
+              <div class="vignette">
+                <div class="vig-box">
+                  <div class="vis-row" role="group" aria-label="可见范围预览">
+                    <button type="button" class="vis-pill tr-btn" data-vis-msg="所有人点开都能用，并可展示在广场" aria-pressed="false">公开可见</button>
+                    <button type="button" class="vis-pill tr-btn" data-vis-msg="只有收到链接或扫码的朋友可打开" aria-pressed="false">仅链接可见</button>
+                    <button type="button" class="vis-pill tr-btn" data-vis-msg="仅持口令的朋友可打开" aria-pressed="true">加熟人口令</button>
                   </div>
-                  <div class="ver-note"><strong>原有数据不受影响</strong><span>14:20</span></div>
+                  <div class="vig-foot"><strong id="vis-demo-txt">仅持口令的朋友可打开</strong><span class="muted">随时切换</span></div>
                 </div>
               </div>
             </article>
 
-            <article class="btile wide tr-card spot">
-              <span class="btile-ico" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="8" height="6" rx="2"/><rect x="15" y="14" width="6" height="6" rx="2"/></svg></span>
-              <h3>大家填的，自动成表</h3>
-              <p>报名、点餐、收意见不用建表，一键导成 Excel。</p>
+            <article class="btile tr-card">
+              <span class="btile-ico" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="8" height="6" rx="2"/><rect x="15" y="14" width="6" height="6" rx="2"/></svg></span>
+              <h3>大家填的，自动汇成表</h3>
+              <p>报名、拼单、收意见不用建表，随时一键<span class="nw">导出 Excel</span>。</p>
               <div class="vignette" aria-hidden="true">
-                <div class="mini-sheet">
-                  <div class="ms-row head"><span>姓名</span><span>选了什么</span><span class="ms-link">导成表格</span></div>
+                <div class="vig-box">
+                  <div class="ms-row head"><span>姓名</span><span>选了什么</span><span class="ms-link">导出表格</span></div>
                   <div class="ms-row"><strong>林安</strong><span>酸汤肥牛饭</span><span>11:42</span></div>
                   <div class="ms-row"><strong>周铭</strong><span>潮汕牛肉粿</span><span>11:45</span></div>
                 </div>
               </div>
             </article>
 
-            <article class="btile tr-card spot">
-              <span class="btile-ico" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span>
-              <h3>加把锁，只给熟人看</h3>
-              <p>设访问口令或登录后才能打开，私密内容放心放。</p>
+            <article class="btile tr-card">
+              <span class="btile-ico" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg></span>
+              <h3>随时让 AI 改，改完原链接不变</h3>
+              <p>发到群里后想改字或加选项？随时更新，原链接照常可用，改乱也能退回。</p>
+              <div class="vignette" aria-hidden="true">
+                <div class="vig-box">
+                  <div class="ver-row">
+                    <span class="v-pill">第 1 版</span>
+                    <span class="v-pill">第 2 版</span>
+                    <span class="v-pill active">当前版 · 链接不变</span>
+                    <span class="v-act">退回上一版</span>
+                  </div>
+                  <div class="vig-foot"><strong>原有 18 条记录完整保留</strong><span class="muted">14:20</span></div>
+                </div>
+              </div>
             </article>
 
-            <article class="btile tr-card spot">
-              <span class="btile-ico" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
-              <h3>AI 与群提醒直接用</h3>
-              <p>做成专属小助手，或有人填单时自动发消息到群里。</p>
-            </article>
-
-            <article class="btile tr-card spot">
-              <span class="btile-ico" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
-              <h3>用完体面收尾</h3>
-              <p>活动结束可设为只读留念，数据随时打包带走。</p>
+            <article class="btile tr-card">
+              <span class="btile-ico" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></span>
+              <h3>群里实时提醒，用完体面收尾</h3>
+              <p>有人填单自动通知到群，活动结束可定格只读，数据<span class="nw">随时打包带走</span>。</p>
+              <div class="vignette" aria-hidden="true">
+                <div class="vig-box">
+                  <div class="st-row">
+                    <span class="st-badge"><span class="st-dot live"></span>进行中</span>
+                    <span class="st-txt">新报名自动发群提醒</span>
+                  </div>
+                  <div class="st-row">
+                    <span class="st-badge"><span class="st-dot arch"></span>已定格只读</span>
+                    <span class="st-txt">留作纪念并打包数据</span>
+                  </div>
+                </div>
+              </div>
             </article>
           </div>
         </div>
       </section>
 
+      <!-- Section 4: Closing -->
       <section class="band-alt closing" aria-labelledby="bridge-h">
-        <div class="wrap reveal">
+        <div class="wrap">
           <img class="closing-logo" src="/_sdk/logo.png" alt="兔贝 ToolBay" width="44" height="44">
-          <h2 id="bridge-h">下一个小灵感，这次让它上线。</h2>
+          <h2 id="bridge-h">下一个小点子，这次发给大家用</h2>
           <div class="closing-cta">
-            <button type="button" class="btn-primary tr-btn magnet" data-spark="true" data-go-view="cases">看看大家做了什么</button>
+            <a class="btn-primary tr-btn magnet" id="closing-publish" href="/console">去发布并分享</a>
+            <button type="button" class="lnk-quiet tr-btn" data-go-view="cases"><span>看看大家做了什么</span><span class="chev" aria-hidden="true">›</span></button>
             <button type="button" class="lnk-quiet tr-btn" data-go-view="guide"><span>怎么跟 AI 说</span><span class="chev" aria-hidden="true">›</span></button>
             <a class="lnk-quiet tr-btn" id="bridge-gallery" href="/"><span>逛兔贝广场</span><span class="chev" aria-hidden="true">›</span></a>
           </div>
@@ -789,15 +1135,15 @@
       <section class="band-light page-head" aria-labelledby="cases-h">
         <div class="wrap">
           <h1 id="cases-h">原来这些，跟 AI 说一句就能做</h1>
-          <p class="page-sub">点一下复制话术，发给豆包或你的 AI 助手就能开工。</p>
+          <p class="page-sub">复制话术发给豆包或你的 AI 助手，做好丢进兔贝就能发到群里。</p>
 
           <div class="filter-wrap">
-            <div class="seg" role="group" aria-label="按场景筛选示例">
+            <div class="seg seg-wrap-m" role="group" aria-label="按场景筛选示例">
               <button type="button" class="seg-btn fbtn tr-btn" data-cat="all" aria-pressed="true">全部</button>
               <button type="button" class="seg-btn fbtn tr-btn" data-cat="team" aria-pressed="false">日常协作</button>
-              <button type="button" class="seg-btn fbtn tr-btn" data-cat="ai" aria-pressed="false">AI 小助手</button>
-              <button type="button" class="seg-btn fbtn tr-btn" data-cat="auto" aria-pressed="false">自动提醒</button>
-              <button type="button" class="seg-btn fbtn tr-btn" data-cat="local" aria-pressed="false">随手小工具</button>
+              <button type="button" class="seg-btn fbtn tr-btn" data-cat="ai" aria-pressed="false">AI 助手</button>
+              <button type="button" class="seg-btn fbtn tr-btn" data-cat="auto" aria-pressed="false">群提醒</button>
+              <button type="button" class="seg-btn fbtn tr-btn" data-cat="local" aria-pressed="false">小工具</button>
             </div>
             <span class="fcount" id="case-count" aria-live="polite">共 6 个示例</span>
           </div>
@@ -807,81 +1153,81 @@
       <section class="band-light" aria-label="微应用示例列表">
         <div class="wrap">
           <div class="case-grid" id="case-grid">
-            <article class="ccard tr-card spot" data-cat="team">
+            <article class="ccard tr-card" data-cat="team">
               <div class="c-top">
-                <span class="c-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span>
-                <span class="c-tpl">spa-crud</span>
+                <span class="c-ico" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span>
+                <span class="c-badge">发微信群最常用</span>
               </div>
               <h2>团队拼饭与活动报名</h2>
-              <p class="c-desc">发群里就能勾选统计，还能一键导成表格。</p>
+              <p class="c-desc">发到群里大家直接点选，份数自动统计，<span class="nw">一键导出 Excel</span>。</p>
               <div class="c-foot">
-                <button type="button" class="btn-dark tr-btn case-copy" data-prompt="请先阅读兔贝 ToolBay 接入指南，使用 spa-crud 模板帮我做一个「团队午餐拼单与活动报名表」：支持填写菜单、同事勾选并备注、自动汇总份数、设访问口令并一键导成 Excel 表格，完成后发布到兔贝并把链接发给我。">复制话术</button>
-                <button type="button" class="lnk-quiet sm tr-btn" data-jump-tpl="tpl-spa-crud"><span>查看模板</span><span class="chev" aria-hidden="true">›</span></button>
+                <button type="button" class="btn-dark tr-btn case-copy" data-prompt="请先阅读兔贝 ToolBay 接入指南，帮我做一个「团队午餐拼单与活动报名表」：支持填写菜单、同事点选并备注、自动汇总份数、设熟人口令并一键导出 Excel，完成后发布到兔贝并把分享链接发给我。">复制话术</button>
+                <button type="button" class="lnk-quiet sm tr-btn" data-jump-tpl="tpl-spa-crud"><span>看起步模板</span><span class="chev" aria-hidden="true">›</span></button>
               </div>
             </article>
 
-            <article class="ccard tr-card spot" data-cat="ai">
+            <article class="ccard tr-card" data-cat="ai">
               <div class="c-top">
-                <span class="c-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.2 5.3L20 10l-4.5 3.6L16.8 19 12 16l-4.8 3 1.3-5.4L4 10l5.8-1.7L12 3z"/></svg></span>
-                <span class="c-tpl">ai-chat</span>
+                <span class="c-ico" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.2 5.3L20 10l-4.5 3.6L16.8 19 12 16l-4.8 3 1.3-5.4L4 10l5.8-1.7L12 3z"/></svg></span>
+                <span class="c-badge">发链接就能问</span>
               </div>
               <h2>专属文案与周报助手</h2>
-              <p class="c-desc">存好常用语气，点开链接就能直接润色回答。</p>
+              <p class="c-desc">存好常用语气与模板，朋友点开链接就能<span class="nw">直接润色写稿</span>。</p>
               <div class="c-foot">
-                <button type="button" class="btn-dark tr-btn case-copy" data-prompt="请先阅读兔贝 ToolBay 接入指南，使用 ai-chat 模板帮我做一个「周报与通知润色小助手」：内置常用风格和快捷按钮，支持逐字回答与登录访问，完成后发布到兔贝并把链接发给我。">复制话术</button>
-                <button type="button" class="lnk-quiet sm tr-btn" data-jump-tpl="tpl-ai-chat"><span>查看模板</span><span class="chev" aria-hidden="true">›</span></button>
+                <button type="button" class="btn-dark tr-btn case-copy" data-prompt="请先阅读兔贝 ToolBay 接入指南，帮我做一个「周报与通知润色小助手」：内置常用风格和快捷按钮，支持逐字回答并可分享给团队成员使用，完成后发布到兔贝并把链接发给我。">复制话术</button>
+                <button type="button" class="lnk-quiet sm tr-btn" data-jump-tpl="tpl-ai-chat"><span>看起步模板</span><span class="chev" aria-hidden="true">›</span></button>
               </div>
             </article>
 
-            <article class="ccard tr-card spot" data-cat="auto">
+            <article class="ccard tr-card" data-cat="auto">
               <div class="c-top">
-                <span class="c-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></span>
-                <span class="c-tpl">webhook-bot</span>
+                <span class="c-ico" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></span>
+                <span class="c-badge">不用反复盯表</span>
               </div>
               <h2>填单自动提醒到群里</h2>
-              <p class="c-desc">有人报名或反馈，第一时间发卡片到飞书或企微群。</p>
+              <p class="c-desc">有人提交报名或反馈，第一时间发提醒卡片到飞书或企微群。</p>
               <div class="c-foot">
-                <button type="button" class="btn-dark tr-btn case-copy" data-prompt="请先阅读兔贝 ToolBay 接入指南，使用 webhook-bot 模板帮我做一个「提交自动提醒机器人」：收到消息后记进在线表格，同时发提醒卡片到飞书或企微群，完成后发布到兔贝。">复制话术</button>
-                <button type="button" class="lnk-quiet sm tr-btn" data-jump-tpl="tpl-webhook-bot"><span>查看模板</span><span class="chev" aria-hidden="true">›</span></button>
+                <button type="button" class="btn-dark tr-btn case-copy" data-prompt="请先阅读兔贝 ToolBay 接入指南，帮我做一个「填单自动群提醒助手」：有人提交报名或反馈时自动记进在线表格，同时发提醒卡片到飞书或企微群，完成后发布到兔贝。">复制话术</button>
+                <button type="button" class="lnk-quiet sm tr-btn" data-jump-tpl="tpl-webhook-bot"><span>看起步模板</span><span class="chev" aria-hidden="true">›</span></button>
               </div>
             </article>
 
-            <article class="ccard tr-card spot" data-cat="local">
+            <article class="ccard tr-card" data-cat="local">
               <div class="c-top">
-                <span class="c-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 18v3"/></svg></span>
-                <span class="c-tpl">html / react</span>
+                <span class="c-ico" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 18v3"/></svg></span>
+                <span class="c-badge">手机电脑秒开</span>
               </div>
               <h2>不用联网的随手小工具</h2>
-              <p class="c-desc">图片裁剪、格式转换或预算表，手机电脑都能秒开。</p>
+              <p class="c-desc">图片裁剪、旅行分账或倒计时，做好丢进兔贝随时分享。</p>
               <div class="c-foot">
-                <button type="button" class="btn-dark tr-btn case-copy" data-prompt="请帮我做一个纯本地运行的单文件小工具（不引用外部网络资源，手机和微信里都能流畅打开）：【这里写需求，比如图片裁剪、旅行预算分摊表】。做好后给我下载，我直接拖进兔贝发布。">复制话术</button>
-                <button type="button" class="lnk-quiet sm tr-btn" data-go-view="guide"><span>接入步骤</span><span class="chev" aria-hidden="true">›</span></button>
+                <button type="button" class="btn-dark tr-btn case-copy" data-prompt="请帮我做一个纯本地运行的单文件小工具（不引用外部网络资源，手机和微信里都能流畅打开）：【这里写需求，比如图片裁剪、旅行预算分摊表】。做好后给我下载，我直接拖进兔贝生成链接和二维码分享给大家。">复制话术</button>
+                <button type="button" class="lnk-quiet sm tr-btn" data-go-view="guide"><span>怎么发给 AI</span><span class="chev" aria-hidden="true">›</span></button>
               </div>
             </article>
 
-            <article class="ccard tr-card spot" data-cat="auto">
+            <article class="ccard tr-card" data-cat="auto">
               <div class="c-top">
-                <span class="c-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg></span>
-                <span class="c-tpl">sync-dashboard</span>
+                <span class="c-ico" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg></span>
+                <span class="c-badge">定时自动更新</span>
               </div>
               <h2>每天自动刷新的看板</h2>
-              <p class="c-desc">定时把数据刷新成图表，有异常立刻通知你。</p>
+              <p class="c-desc">按计划自动刷新进度与图表，遇到异常立刻在群里提醒你。</p>
               <div class="c-foot">
-                <button type="button" class="btn-dark tr-btn case-copy" data-prompt="请先阅读兔贝 ToolBay 接入指南，使用 sync-dashboard 模板帮我做一个「每日自动刷新看板」：按计划更新状态并展示记录，出现异常时发消息提醒，完成后发布到兔贝。">复制话术</button>
-                <button type="button" class="lnk-quiet sm tr-btn" data-jump-tpl="tpl-sync-dashboard"><span>查看模板</span><span class="chev" aria-hidden="true">›</span></button>
+                <button type="button" class="btn-dark tr-btn case-copy" data-prompt="请先阅读兔贝 ToolBay 接入指南，帮我做一个「每日自动刷新看板」：按计划更新状态并展示记录，遇到异常时在群里发提醒，完成后发布到兔贝。">复制话术</button>
+                <button type="button" class="lnk-quiet sm tr-btn" data-jump-tpl="tpl-sync-dashboard"><span>看起步模板</span><span class="chev" aria-hidden="true">›</span></button>
               </div>
             </article>
 
-            <article class="ccard tr-card spot" data-cat="ai">
+            <article class="ccard tr-card" data-cat="ai">
               <div class="c-top">
-                <span class="c-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="19" r="3"/><circle cx="19" cy="19" r="3"/><path d="M10.5 7.6L6.5 16.4"/><path d="M13.5 7.6l4 8.8"/><path d="M8 19h8"/></svg></span>
-                <span class="c-tpl">mcp-hub</span>
+                <span class="c-ico" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="19" r="3"/><circle cx="19" cy="19" r="3"/><path d="M10.5 7.6L6.5 16.4"/><path d="M13.5 7.6l4 8.8"/><path d="M8 19h8"/></svg></span>
+                <span class="c-badge">进阶团队推荐</span>
               </div>
-              <h2>多工具统一面板</h2>
-              <p class="c-desc">给进阶团队用，把分散的 AI 工具收进一个入口。</p>
+              <h2>团队 AI 工具统一入口</h2>
+              <p class="c-desc">把分散的常用 AI 能力收进同一个入口，集中管理更省心。</p>
               <div class="c-foot">
-                <button type="button" class="btn-dark tr-btn case-copy" data-prompt="请先阅读兔贝 ToolBay 接入指南，使用 mcp-hub 模板帮我搭建一个「团队远程 MCP 聚合管控台」：集中管理多个上游工具开关与凭据，并提供给 AI 编程工具的接入配置，完成后发布到兔贝。">复制话术</button>
-                <button type="button" class="lnk-quiet sm tr-btn" data-jump-tpl="tpl-mcp-hub"><span>查看模板</span><span class="chev" aria-hidden="true">›</span></button>
+                <button type="button" class="btn-dark tr-btn case-copy" data-prompt="请先阅读兔贝 ToolBay 接入指南，使用 mcp-hub 模板帮我搭建一个「团队 AI 工具统一入口」：集中管理常用工具开关与接入配置，完成后发布到兔贝。">复制话术</button>
+                <button type="button" class="lnk-quiet sm tr-btn" data-jump-tpl="tpl-mcp-hub"><span>看起步模板</span><span class="chev" aria-hidden="true">›</span></button>
               </div>
             </article>
           </div>
@@ -890,9 +1236,10 @@
 
       <section class="band-alt closing" aria-labelledby="cases-close-h">
         <div class="wrap">
-          <h2 id="cases-close-h">想先亲手点一点？</h2>
+          <h2 id="cases-close-h">想先亲手试一遍</h2>
           <div class="closing-cta">
-            <a class="btn-primary tr-btn magnet" data-spark="true" id="cases-lab" href="/t/lab/">去能力体验馆</a>
+            <a class="btn-primary tr-btn magnet" id="cases-lab" href="/t/lab/">去能力体验馆</a>
+            <a class="lnk-quiet tr-btn" id="cases-publish" href="/console"><span>去发布并分享</span><span class="chev" aria-hidden="true">›</span></a>
             <button type="button" class="lnk-quiet tr-btn" data-go-view="guide"><span>怎么跟 AI 说</span><span class="chev" aria-hidden="true">›</span></button>
           </div>
         </div>
@@ -903,8 +1250,8 @@
     <div class="view" id="view-guide" role="tabpanel" aria-labelledby="tab-guide" hidden>
       <section class="band-light page-head" aria-labelledby="guide-h">
         <div class="wrap">
-          <h1 id="guide-h">不用懂代码，<br>会聊天就能做应用。</h1>
-          <p class="page-sub">豆包或编程助手都能用，三步上线。</p>
+          <h1 id="guide-h">不用懂代码，<br>会聊天就能做</h1>
+          <p class="page-sub">豆包或编程助手都能用，三步生成分享链接。</p>
         </div>
       </section>
 
@@ -914,27 +1261,27 @@
             <article class="step">
               <div class="s-lbl">第一步</div>
               <h3>复制这段话</h3>
-              <p>在下面选你平时用的 AI，点一下复制。</p>
+              <p>在下面选你常用的 AI，点一下复制。</p>
             </article>
             <article class="step">
               <div class="s-lbl">第二步</div>
               <h3>换成你的想法</h3>
-              <p>把括号里改成你想做的小工具，发给它。</p>
+              <p>把括号里改成想做的小工具，直接发给它。</p>
             </article>
             <article class="step">
               <div class="s-lbl">第三步</div>
-              <h3>拖进来就有网址</h3>
-              <p>把 AI 给的文件拖进兔贝，立刻拿到链接。</p>
+              <h3>丢进兔贝分享</h3>
+              <p>把做好的文件拖进兔贝，立刻拿到链接与<span class="nw">二维码</span>。</p>
             </article>
           </div>
 
           <div class="qs" aria-labelledby="qs-h">
             <div class="qs-h">
-              <h2 id="qs-h">你平时用哪个 AI？</h2>
+              <h2 id="qs-h">你平时用哪个 AI</h2>
             </div>
 
             <div class="qs-seg-wrap">
-              <div class="seg" role="tablist" aria-label="AI 工具切换">
+              <div class="seg seg-wrap-m" role="tablist" aria-label="AI 工具切换">
                 <button type="button" class="seg-btn tr-btn" role="tab" id="ai-tab-doubao" data-tool="doubao" aria-selected="true">豆包 / 网页 AI</button>
                 <button type="button" class="seg-btn tr-btn" role="tab" id="ai-tab-claude" data-tool="claude" aria-selected="false">Claude Code</button>
                 <button type="button" class="seg-btn tr-btn" role="tab" id="ai-tab-cursor" data-tool="cursor" aria-selected="false">Cursor</button>
@@ -969,81 +1316,92 @@
             </div>
           </div>
 
-          <div class="tpl-head">
-            <h2 id="tpl-h">进阶：开发者起步模板</h2>
-          </div>
+          <details class="dev-drawer" id="dev-tpl-drawer">
+            <summary class="dev-summary">
+              <span class="dev-sum-l">
+                <span class="dev-sum-title" id="tpl-h">进阶：开发者起步模板与命令行</span>
+                <span class="dev-sum-sub">给熟悉终端或编程助手的同学，一键初始化并部署</span>
+              </span>
+              <span class="dev-sum-r">
+                <span>5 套官方模板</span>
+                <span class="dev-chev" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></span>
+              </span>
+            </summary>
 
-          <div class="tpl-grid">
-            <article class="tcard tr-card spot" id="tpl-spa-crud">
-              <div class="t-head">
-                <span class="t-id">spa-crud</span>
-                <span class="t-kind">日常协作</span>
-              </div>
-              <h3>在线协作看板</h3>
-              <p>自带表格、筛选、口令与导出。</p>
-              <div class="t-cmd" data-cmd="toolbay init my-board --template spa-crud && cd my-board && toolbay deploy ./index.html">toolbay init my-board --template spa-crud &amp;&amp; cd my-board &amp;&amp; toolbay deploy ./index.html</div>
-              <div class="t-acts">
-                <button type="button" class="btn-soft tr-btn tpl-copy-cmd">复制命令</button>
-                <button type="button" class="btn-soft tr-btn tpl-copy-ai" data-ai="请使用兔贝 ToolBay 的 spa-crud 模板初始化一个团队协作看板项目，按我的业务字段改好界面并发布到兔贝。">复制话术</button>
-              </div>
-            </article>
+            <div class="dev-body">
+              <div class="tpl-grid">
+                <article class="tcard tr-card" id="tpl-spa-crud">
+                  <div class="t-head">
+                    <span class="t-id">spa-crud</span>
+                    <span class="t-kind">日常协作</span>
+                  </div>
+                  <h3>在线协作看板</h3>
+                  <p>自带表格、筛选、口令锁与一键导出。</p>
+                  <div class="t-cmd" data-cmd="toolbay init my-board --template spa-crud && cd my-board && toolbay deploy ./index.html">toolbay init my-board --template spa-crud &amp;&amp; cd my-board &amp;&amp; toolbay deploy ./index.html</div>
+                  <div class="t-acts">
+                    <button type="button" class="btn-soft tr-btn tpl-copy-cmd">复制命令</button>
+                    <button type="button" class="btn-soft tr-btn tpl-copy-ai" data-ai="请使用兔贝 ToolBay 的 spa-crud 模板初始化一个团队协作看板项目，按我的需求改好界面并发布到兔贝。">复制话术</button>
+                  </div>
+                </article>
 
-            <article class="tcard tr-card spot" id="tpl-ai-chat">
-              <div class="t-head">
-                <span class="t-id">ai-chat</span>
-                <span class="t-kind">AI 小助手</span>
-              </div>
-              <h3>流式 AI 助手</h3>
-              <p>密钥留服务端，支持逐字回复与登录。</p>
-              <div class="t-cmd" data-cmd="toolbay init my-copilot --template ai-chat && cd my-copilot && toolbay deploy ./index.html">toolbay init my-copilot --template ai-chat &amp;&amp; cd my-copilot &amp;&amp; toolbay deploy ./index.html</div>
-              <div class="t-acts">
-                <button type="button" class="btn-soft tr-btn tpl-copy-cmd">复制命令</button>
-                <button type="button" class="btn-soft tr-btn tpl-copy-ai" data-ai="请使用兔贝 ToolBay 的 ai-chat 模板创建一个流式 AI 助手微应用，绑定受管模型连接保护密钥，完成后发布到兔贝。">复制话术</button>
-              </div>
-            </article>
+                <article class="tcard tr-card" id="tpl-ai-chat">
+                  <div class="t-head">
+                    <span class="t-id">ai-chat</span>
+                    <span class="t-kind">AI 助手</span>
+                  </div>
+                  <h3>AI 问答助手</h3>
+                  <p>开箱即用的逐字问答与登录访问控制。</p>
+                  <div class="t-cmd" data-cmd="toolbay init my-copilot --template ai-chat && cd my-copilot && toolbay deploy ./index.html">toolbay init my-copilot --template ai-chat &amp;&amp; cd my-copilot &amp;&amp; toolbay deploy ./index.html</div>
+                  <div class="t-acts">
+                    <button type="button" class="btn-soft tr-btn tpl-copy-cmd">复制命令</button>
+                    <button type="button" class="btn-soft tr-btn tpl-copy-ai" data-ai="请使用兔贝 ToolBay 的 ai-chat 模板创建一个 AI 问答助手微应用，绑定模型连接并发布到兔贝。">复制话术</button>
+                  </div>
+                </article>
 
-            <article class="tcard tr-card spot" id="tpl-webhook-bot">
-              <div class="t-head">
-                <span class="t-id">webhook-bot</span>
-                <span class="t-kind">自动提醒</span>
-              </div>
-              <h3>群通知机器人</h3>
-              <p>收消息自动入库，并向群里发卡片。</p>
-              <div class="t-cmd" data-cmd="toolbay init my-bot --template webhook-bot && cd my-bot && toolbay deploy ./index.html">toolbay init my-bot --template webhook-bot &amp;&amp; cd my-bot &amp;&amp; toolbay deploy ./index.html</div>
-              <div class="t-acts">
-                <button type="button" class="btn-soft tr-btn tpl-copy-cmd">复制命令</button>
-                <button type="button" class="btn-soft tr-btn tpl-copy-ai" data-ai="请使用兔贝 ToolBay 的 webhook-bot 模板搭建一个飞书/企微实时通知机器人，接收回调、自动入库并推送群提醒卡片，发布到兔贝。">复制话术</button>
-              </div>
-            </article>
+                <article class="tcard tr-card" id="tpl-webhook-bot">
+                  <div class="t-head">
+                    <span class="t-id">webhook-bot</span>
+                    <span class="t-kind">群提醒</span>
+                  </div>
+                  <h3>群通知机器人</h3>
+                  <p>收消息自动入表，并向飞书或企微群发提醒卡片。</p>
+                  <div class="t-cmd" data-cmd="toolbay init my-bot --template webhook-bot && cd my-bot && toolbay deploy ./index.html">toolbay init my-bot --template webhook-bot &amp;&amp; cd my-bot &amp;&amp; toolbay deploy ./index.html</div>
+                  <div class="t-acts">
+                    <button type="button" class="btn-soft tr-btn tpl-copy-cmd">复制命令</button>
+                    <button type="button" class="btn-soft tr-btn tpl-copy-ai" data-ai="请使用兔贝 ToolBay 的 webhook-bot 模板搭建一个飞书/企微群提醒机器人，接收提交、自动入表并推送卡片，发布到兔贝。">复制话术</button>
+                  </div>
+                </article>
 
-            <article class="tcard tr-card spot" id="tpl-mcp-hub">
-              <div class="t-head">
-                <span class="t-id">mcp-hub</span>
-                <span class="t-kind">工具聚合</span>
-              </div>
-              <h3>MCP 聚合管控台</h3>
-              <p>集中托管多工具凭据，一站接入 AI。</p>
-              <div class="t-cmd" data-cmd="toolbay init my-mcp-hub --template mcp-hub && cd my-mcp-hub && toolbay deploy ./index.html">toolbay init my-mcp-hub --template mcp-hub &amp;&amp; cd my-mcp-hub &amp;&amp; toolbay deploy ./index.html</div>
-              <div class="t-acts">
-                <button type="button" class="btn-soft tr-btn tpl-copy-cmd">复制命令</button>
-                <button type="button" class="btn-soft tr-btn tpl-copy-ai" data-ai="请使用兔贝 ToolBay 的 mcp-hub 模板搭建一个远程 MCP 聚合管控台，集中托管上游工具凭据并生成 AI 编程工具接入配置，发布到兔贝。">复制话术</button>
-              </div>
-            </article>
+                <article class="tcard tr-card" id="tpl-mcp-hub">
+                  <div class="t-head">
+                    <span class="t-id">mcp-hub</span>
+                    <span class="t-kind">团队进阶</span>
+                  </div>
+                  <h3>多工具统一入口</h3>
+                  <p>集中管理团队常用工具与凭据，一站接入常用 AI。</p>
+                  <div class="t-cmd" data-cmd="toolbay init my-mcp-hub --template mcp-hub && cd my-mcp-hub && toolbay deploy ./index.html">toolbay init my-mcp-hub --template mcp-hub &amp;&amp; cd my-mcp-hub &amp;&amp; toolbay deploy ./index.html</div>
+                  <div class="t-acts">
+                    <button type="button" class="btn-soft tr-btn tpl-copy-cmd">复制命令</button>
+                    <button type="button" class="btn-soft tr-btn tpl-copy-ai" data-ai="请使用兔贝 ToolBay 的 mcp-hub 模板搭建一个多工具统一入口，集中管理团队工具配置并发布到兔贝。">复制话术</button>
+                  </div>
+                </article>
 
-            <article class="tcard full tr-card spot" id="tpl-sync-dashboard">
-              <div class="t-head">
-                <span class="t-id">sync-dashboard</span>
-                <span class="t-kind">定时同步</span>
+                <article class="tcard full tr-card" id="tpl-sync-dashboard">
+                  <div class="t-head">
+                    <span class="t-id">sync-dashboard</span>
+                    <span class="t-kind">定时更新</span>
+                  </div>
+                  <h3>定时同步看板</h3>
+                  <p>按计划自动刷新状态看板，遇到异常即时发群提醒。</p>
+                  <div class="t-cmd" data-cmd="toolbay init my-sync --template sync-dashboard && cd my-sync && toolbay deploy ./index.html">toolbay init my-sync --template sync-dashboard &amp;&amp; cd my-sync &amp;&amp; toolbay deploy ./index.html</div>
+                  <div class="t-acts">
+                    <button type="button" class="btn-soft tr-btn tpl-copy-cmd">复制命令</button>
+                    <button type="button" class="btn-soft tr-btn tpl-copy-ai" data-ai="请使用兔贝 ToolBay 的 sync-dashboard 模板搭建一个定时同步看板，按计划刷新状态并在异常时发群提醒，发布到兔贝。">复制话术</button>
+                  </div>
+                </article>
               </div>
-              <h3>定时同步看板</h3>
-              <p>定时拉取刷新看板，异常发群提醒。</p>
-              <div class="t-cmd" data-cmd="toolbay init my-sync --template sync-dashboard && cd my-sync && toolbay deploy ./index.html">toolbay init my-sync --template sync-dashboard &amp;&amp; cd my-sync &amp;&amp; toolbay deploy ./index.html</div>
-              <div class="t-acts">
-                <button type="button" class="btn-soft tr-btn tpl-copy-cmd">复制命令</button>
-                <button type="button" class="btn-soft tr-btn tpl-copy-ai" data-ai="请使用兔贝 ToolBay 的 sync-dashboard 模板搭建一个定时同步看板，按计划拉取外部接口刷新状态、失败时发群告警并支持人工确认流转，发布到兔贝。">复制话术</button>
-              </div>
-            </article>
-          </div>
+            </div>
+          </details>
         </div>
       </section>
     </div>
@@ -1062,7 +1420,6 @@
     </div>
   </footer>
   <span class="sr" id="sr" aria-live="polite"></span>
-  <canvas id="spark-canvas" aria-hidden="true"></canvas>
 
   <script>
     (function(){
@@ -1118,10 +1475,16 @@
         }
       }
 
+      var labAbsUrl=labUrl;
+      if(labAbsUrl&&labAbsUrl.charAt(0)==='/'){
+        var curOrig=(location.origin&&location.origin!=='null')?location.origin:(host?(proto+sep+host):gOrigin);
+        labAbsUrl=curOrig+labAbsUrl;
+      }
+
       var $=function(id){return document.getElementById(id)};
       var sh=function(id,h){var e=$(id);if(e&&h)e.setAttribute('href',h)};
       ['nav-gallery','bridge-gallery','ft-gal'].forEach(function(id){sh(id,home)});
-      ['nav-publish','hero-publish'].forEach(function(id){sh(id,origin+'/console')});
+      ['nav-publish','hero-publish','closing-publish','cases-publish'].forEach(function(id){sh(id,origin+'/console')});
       ['hero-lab','mock-lab','cases-lab','ft-lab'].forEach(function(id){sh(id,labUrl)});
       ['qs-more','ft-guide'].forEach(function(id){sh(id,origin+'/mcp-guide')});
       sh('ft-terms',origin+'/terms');
@@ -1133,25 +1496,167 @@
       var reduceMotion=Boolean(window.matchMedia&&window.matchMedia('(prefers-reduced-motion:reduce)').matches);
       var finePointer=Boolean(window.matchMedia&&window.matchMedia('(pointer:fine)').matches);
 
-      /* React Bits #1: RotatingText + ShinyText in Hero H1 */
-      var rotWrap=$('hero-rot');
-      if(rotWrap){
-        var rotWords=[].slice.call(rotWrap.querySelectorAll('.hero-rot-word'));
-        var rotIdx=0;
-        function advanceRot(){
-          var prev=rotWords[rotIdx];
-          rotIdx=(rotIdx+1)%rotWords.length;
-          var next=rotWords[rotIdx];
-          if(prev){prev.classList.remove('is-active');prev.classList.add('is-exit');setTimeout(function(){prev.classList.remove('is-exit')},480)}
-          if(next){next.classList.remove('is-exit');next.classList.add('is-active')}
+      /* Zero-dependency ISO/IEC 18004 QR SVG encoder (Byte mode, ECC-L, Version 1-6) */
+      function buildQrSvg(text){
+        var bytes=[];
+        for(var i=0;i<text.length;i++){
+          var c=text.charCodeAt(i);
+          if(c<0x80)bytes.push(c);
+          else if(c<0x800)bytes.push(0xc0|(c>>6),0x80|(c&0x3f));
+          else bytes.push(0xe0|(c>>12),0x80|((c>>6)&0x3f),0x80|(c&0x3f));
         }
-        rotWrap.addEventListener('click',advanceRot);
-        if(!reduceMotion&&rotWords.length>1){
-          setInterval(advanceRot,2800);
+        var SPECS=[[1,19,7,1,0],[2,34,10,1,18],[3,55,15,1,22],[4,80,20,1,26],[5,108,26,1,30],[6,136,18,2,34]];
+        var spec=SPECS[SPECS.length-1];
+        for(var si=0;si<SPECS.length;si++){
+          if(bytes.length+2<=SPECS[si][1]){spec=SPECS[si];break}
         }
+        var ver=spec[0],totalData=spec[1],ecLen=spec[2],numBlocks=spec[3],alignC=spec[4];
+        var size=ver*4+17,bits=[];
+        function pushBits(val,len){for(var b=len-1;b>=0;b--)bits.push((val>>b)&1)}
+        var pLen=Math.min(bytes.length,totalData-2);
+        pushBits(4,4);pushBits(pLen,8);
+        for(var bi=0;bi<pLen;bi++)pushBits(bytes[bi],8);
+        pushBits(0,Math.min(4,totalData*8-bits.length));
+        while(bits.length%8!==0)bits.push(0);
+        var dataCW=[];
+        for(var k=0;k<bits.length;k+=8){
+          var v=0;for(var j=0;j<8;j++)v=(v<<1)|bits[k+j];dataCW.push(v);
+        }
+        for(var pd=0;dataCW.length<totalData;pd++)dataCW.push(pd%2===0?0xec:0x11);
+
+        var exp=new Array(512),log=new Array(256),x=1;
+        for(var gi=0;gi<255;gi++){exp[gi]=x;log[x]=gi;x<<=1;if(x&0x100)x^=0x11d}
+        for(var gi2=255;gi2<512;gi2++)exp[gi2]=exp[gi2-255];
+        function gfMul(a,b){return(a===0||b===0)?0:exp[log[a]+log[b]]}
+        function rsEncode(data,deg){
+          var gen=[1];
+          for(var d=0;d<deg;d++){
+            var nxt=[],f=exp[d];
+            for(var ni=0;ni<=gen.length;ni++)nxt.push(0);
+            for(var m=0;m<gen.length;m++){nxt[m]^=gen[m];nxt[m+1]^=gfMul(gen[m],f)}
+            gen=nxt;
+          }
+          var rem=[];for(var ri=0;ri<deg;ri++)rem.push(0);
+          for(var di=0;di<data.length;di++){
+            var factor=data[di]^rem.shift();rem.push(0);
+            if(factor!==0)for(var rj=0;rj<deg;rj++)rem[rj]^=gfMul(gen[rj+1],factor);
+          }
+          return rem;
+        }
+
+        var bSize=totalData/numBlocks,dBlocks=[],eBlocks=[];
+        for(var bk=0;bk<numBlocks;bk++){
+          var sl=dataCW.slice(bk*bSize,(bk+1)*bSize);
+          dBlocks.push(sl);eBlocks.push(rsEncode(sl,ecLen));
+        }
+        var allCW=[];
+        for(var c1=0;c1<bSize;c1++)for(var b1=0;b1<numBlocks;b1++)allCW.push(dBlocks[b1][c1]);
+        for(var c2=0;c2<ecLen;c2++)for(var b2=0;b2<numBlocks;b2++)allCW.push(eBlocks[b2][c2]);
+
+        var base=[];
+        for(var r=0;r<size;r++){var z=[];for(var zc=0;zc<size;zc++)z.push(0);base.push(z)}
+        function setFunc(rr,cc,dk){if(rr>=0&&rr<size&&cc>=0&&cc<size)base[rr][cc]=dk?2:1}
+        function drawFinder(tr,tc){
+          for(var dr=-1;dr<=7;dr++)for(var dc=-1;dc<=7;dc++){
+            var dk=dr>=0&&dr<=6&&dc>=0&&dc<=6&&(dr===0||dr===6||dc===0||dc===6||(dr>=2&&dr<=4&&dc>=2&&dc<=4));
+            setFunc(tr+dr,tc+dc,dk);
+          }
+        }
+        drawFinder(0,0);drawFinder(0,size-7);drawFinder(size-7,0);
+        for(var t=8;t<size-8;t++){setFunc(6,t,t%2===0);setFunc(t,6,t%2===0)}
+        if(alignC){
+          for(var ar=-2;ar<=2;ar++)for(var ac=-2;ac<=2;ac++){
+            setFunc(alignC+ar,alignC+ac,Math.max(Math.abs(ar),Math.abs(ac))!==1);
+          }
+        }
+        for(var fi=0;fi<9;fi++){if(base[8][fi]===0)setFunc(8,fi,false);if(base[fi][8]===0)setFunc(fi,8,false)}
+        for(var fi2=0;fi2<8;fi2++){setFunc(8,size-1-fi2,false);setFunc(size-1-fi2,8,false)}
+        setFunc(size-8,8,true);
+
+        var allBits=[];
+        for(var ci=0;ci<allCW.length;ci++)for(var bb=7;bb>=0;bb--)allBits.push((allCW[ci]>>bb)&1);
+        var bitPtr=0,up=true;
+        for(var col=size-1;col>0;col-=2){
+          if(col===6)col--;
+          for(var st=0;st<size;st++){
+            var row=up?(size-1-st):st;
+            for(var dc2=0;dc2<2;dc2++){
+              var cc=col-dc2;
+              if(base[row][cc]===0){
+                var bt=bitPtr<allBits.length?allBits[bitPtr++]:0;
+                base[row][cc]=bt?4:3;
+              }
+            }
+          }
+          up=!up;
+        }
+
+        function formatBits(mask){
+          var d=(1<<3)|mask,rem=d<<10;
+          for(var b=14;b>=10;b--)if((rem>>b)&1)rem^=0x537<<(b-10);
+          return((d<<10)|rem)^0x5412;
+        }
+        var mFns=[
+          function(r,c){return(r+c)%2===0},
+          function(r,c){return r%2===0},
+          function(r,c){return c%3===0},
+          function(r,c){return(r+c)%3===0},
+          function(r,c){return(Math.floor(r/2)+Math.floor(c/3))%2===0},
+          function(r,c){return((r*c)%2+(r*c)%3)===0},
+          function(r,c){return(((r*c)%2+(r*c)%3)%2)===0},
+          function(r,c){return(((r+c)%2+(r*c)%3)%2)===0}
+        ];
+        function buildMasked(m){
+          var g=[];
+          for(var rr=0;rr<size;rr++){
+            var rw=[];
+            for(var cc=0;cc<size;cc++){
+              var cell=base[rr][cc];
+              if(cell===1||cell===2)rw.push(cell===2?1:0);
+              else{var dk=cell===4?1:0;rw.push(mFns[m](rr,cc)?(dk^1):dk)}
+            }
+            g.push(rw);
+          }
+          var fmt=formatBits(m);
+          for(var i1=0;i1<=5;i1++)g[8][i1]=(fmt>>(14-i1))&1;
+          g[8][7]=(fmt>>8)&1;g[8][8]=(fmt>>7)&1;g[7][8]=(fmt>>6)&1;
+          for(var i2=9;i2<15;i2++)g[14-i2][8]=(fmt>>(14-i2))&1;
+          for(var i3=0;i3<8;i3++)g[8][size-1-i3]=(fmt>>i3)&1;
+          for(var i4=0;i4<7;i4++)g[size-1-i4][8]=(fmt>>(14-i4))&1;
+          g[size-8][8]=1;
+          return g;
+        }
+        function penalty(g){
+          var sc=0,dc=0;
+          for(var rr=0;rr<size;rr++){
+            var rR=1,rC=1;
+            for(var cc=0;cc<size;cc++){
+              dc+=g[rr][cc];
+              if(cc>0){
+                if(g[rr][cc]===g[rr][cc-1]){rR++;if(rR===5)sc+=3;else if(rR>5)sc++}else rR=1;
+                if(g[cc][rr]===g[cc-1][rr]){rC++;if(rC===5)sc+=3;else if(rC>5)sc++}else rC=1;
+              }
+              if(rr<size-1&&cc<size-1){
+                var s=g[rr][cc]+g[rr][cc+1]+g[rr+1][cc]+g[rr+1][cc+1];
+                if(s===0||s===4)sc+=3;
+              }
+            }
+          }
+          sc+=Math.floor(Math.abs(dc*100/(size*size)-50)/5)*10;
+          return sc;
+        }
+
+        var bestG=null,bestS=1e9;
+        for(var mi=0;mi<8;mi++){var mg=buildMasked(mi),ms=penalty(mg);if(ms<bestS){bestS=ms;bestG=mg}}
+        var q=4,tot=size+q*2,d='';
+        for(var ry=0;ry<size;ry++)for(var cx=0;cx<size;cx++)if(bestG[ry][cx])d+='M'+(cx+q)+','+(ry+q)+'h1v1h-1z';
+        return '<svg viewBox="0 0 '+tot+' '+tot+'" role="img" aria-label="扫码打开官方体验馆" shape-rendering="crispEdges"><rect width="'+tot+'" height="'+tot+'" fill="#FFFFFF"/><path fill="#171615" d="'+d+'"/></svg>';
       }
 
-      /* React Bits #2: SpringTabs gliding thumb */
+      var qrBox=$('stage-qr-box');
+      if(qrBox)qrBox.innerHTML=buildQrSvg(labAbsUrl);
+
+      /* SpringTabs gliding thumb (gracefully yields to wrapped pills on narrow viewports) */
       var springUpdaters=[];
       function initSpringTabs(seg){
         var thumb=document.createElement('span');
@@ -1159,8 +1664,17 @@
         thumb.setAttribute('aria-hidden','true');
         seg.insertBefore(thumb,seg.firstChild);
         function update(){
+          var st=getComputedStyle(seg);
+          if(st.flexWrap==='wrap'){
+            thumb.classList.remove('ready');
+            seg.classList.remove('spring-ready');
+            return;
+          }
           var active=seg.querySelector('[aria-selected="true"],[aria-pressed="true"]');
-          if(!active||!active.offsetWidth){thumb.classList.remove('ready');return}
+          if(!active||!active.offsetWidth){
+            thumb.classList.remove('ready');
+            return;
+          }
           thumb.style.width=active.offsetWidth+'px';
           thumb.style.transform='translate3d('+active.offsetLeft+'px,0,0)';
           thumb.classList.add('ready');
@@ -1180,72 +1694,17 @@
         requestAnimationFrame(function(){springUpdaters.forEach(function(fn){fn()})});
       }
 
-      /* React Bits #3: SpotlightCard warm cursor-tracked glow */
+      /* Restrained desktop-only micro magnet on primary CTA (+/- 2.5px) */
       if(finePointer&&!reduceMotion){
-        [].slice.call(document.querySelectorAll('.spot')).forEach(function(el){
-          el.addEventListener('pointermove',function(e){
-            var r=el.getBoundingClientRect();
-            el.style.setProperty('--mx',(e.clientX-r.left).toFixed(1)+'px');
-            el.style.setProperty('--my',(e.clientY-r.top).toFixed(1)+'px');
-            el.style.setProperty('--spot-op','1');
-          });
-          el.addEventListener('pointerleave',function(){
-            el.style.setProperty('--spot-op','0');
-          });
-        });
-
-        /* React Bits #4: Gentle Magnet pull on primary CTAs */
         [].slice.call(document.querySelectorAll('.magnet')).forEach(function(el){
           el.addEventListener('pointermove',function(e){
             var r=el.getBoundingClientRect();
-            var dx=Math.max(-4,Math.min(4,(e.clientX-(r.left+r.width/2))*0.14));
-            var dy=Math.max(-4,Math.min(4,(e.clientY-(r.top+r.height/2))*0.14));
+            var dx=Math.max(-2.5,Math.min(2.5,(e.clientX-(r.left+r.width/2))*0.09));
+            var dy=Math.max(-2.5,Math.min(2.5,(e.clientY-(r.top+r.height/2))*0.09));
             el.style.transform='translate3d('+dx.toFixed(2)+'px,'+dy.toFixed(2)+'px,0)';
           });
-          el.addEventListener('pointerleave',function(){
-            el.style.transform='';
-          });
+          el.addEventListener('pointerleave',function(){el.style.transform=''});
         });
-      }
-
-      /* React Bits #5: ClickSpark subtle radial burst on primary CTA */
-      var spCanvas=$('spark-canvas');
-      if(spCanvas&&!reduceMotion){
-        var sctx=spCanvas.getContext('2d'),sparks=[],sraf=0;
-        function sizeSpark(){
-          var dpr=Math.min(devicePixelRatio||1,2);
-          spCanvas.width=innerWidth*dpr;spCanvas.height=innerHeight*dpr;
-          sctx.setTransform(dpr,0,0,dpr,0,0);
-        }
-        sizeSpark();addEventListener('resize',sizeSpark);
-        function drawSparks(now){
-          sctx.clearRect(0,0,innerWidth,innerHeight);
-          var alive=[];
-          for(var i=0;i<sparks.length;i++){
-            var sp=sparks[i],t=(now-sp.t0)/260;
-            if(t>=1)continue;
-            alive.push(sp);
-            var ease=1-Math.pow(1-t,3),dist=ease*18,len=(1-ease)*7;
-            var cx=Math.cos(sp.a),sy=Math.sin(sp.a);
-            sctx.strokeStyle='rgba(35,71,229,'+(0.85*(1-t)).toFixed(3)+')';
-            sctx.lineWidth=1.8;sctx.lineCap='round';
-            sctx.beginPath();
-            sctx.moveTo(sp.x+cx*dist,sp.y+sy*dist);
-            sctx.lineTo(sp.x+cx*(dist+len),sp.y+sy*(dist+len));
-            sctx.stroke();
-          }
-          sparks=alive;
-          sraf=sparks.length?requestAnimationFrame(drawSparks):0;
-        }
-        document.addEventListener('pointerdown',function(e){
-          var btn=e.target&&e.target.closest?e.target.closest('[data-spark="true"]'):null;
-          if(!btn)return;
-          var now=performance.now();
-          for(var i=0;i<6;i++){
-            sparks.push({x:e.clientX,y:e.clientY,a:(Math.PI*2*i)/6+0.25,t0:now});
-          }
-          if(!sraf)sraf=requestAnimationFrame(drawSparks);
-        },{passive:true});
       }
 
       var sr=$('sr');
@@ -1268,7 +1727,7 @@
         b._t=setTimeout(function(){b.textContent=o;b.classList.remove('is-ok')},1600);
       }
 
-      /* 3-Tab Navigation */
+      /* 3-Tab Navigation with instant scroll-to-top (prevents mobile jank) */
       var views=['home','cases','guide'],curView='home';
       var mTabs=[].slice.call(document.querySelectorAll('.main-tab'));
       function setView(v,opts){
@@ -1285,7 +1744,7 @@
         if(opts.hash!==false){
           try{history.replaceState(null,'','#'+next)}catch(e){}
         }
-        if(opts.scroll!==false){scrollTo({top:0,behavior:'smooth'})}
+        if(opts.scroll!==false){scrollTo(0,0)}
       }
       mTabs.forEach(function(b,i){
         b.addEventListener('click',function(){setView(b.getAttribute('data-view'),{anim:true})});
@@ -1303,11 +1762,13 @@
       document.querySelectorAll('[data-jump-tpl]').forEach(function(el){
         el.addEventListener('click',function(){
           var tid=el.getAttribute('data-jump-tpl');
+          var drawer=$('dev-tpl-drawer');
+          if(drawer)drawer.open=true;
           setView('guide',{anim:true,scroll:false});
           setTimeout(function(){
             var card=$(tid);
             if(card){
-              card.scrollIntoView({behavior:'smooth',block:'center'});
+              card.scrollIntoView({behavior:reduceMotion?'auto':'smooth',block:'center'});
               card.classList.add('flash');
               setTimeout(function(){card.classList.remove('flash')},1600);
             }
@@ -1321,22 +1782,60 @@
       addEventListener('hashchange',syncHash);
       syncHash();
 
-      /* TAB 1: Interactive Stage */
-      var sc={
-        lunch:{u:'一起点餐 · 点一下试试',g:'微信与电脑都能打开'},
-        ai:{u:'AI 写文案 · 点一下试试',g:'不用懂代码，打开就能问'},
-        bot:{u:'群里提醒 · 点一下试试',g:'不用盯表格，消息自动到群'}
+      /* TAB 1: Dual-Pane Interactive Share Stage */
+      var lockSvg='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+      var scMeta={
+        lunch:{
+          name:'团队拼饭',
+          wxTitle:'今天中午吃什么 · 团队拼饭',
+          wxDesc:'点开直接选午饭，份数自动汇成表格，不用群里接龙。'
+        },
+        signup:{
+          name:'活动报名',
+          wxTitle:'周六城郊轻徒步 · 活动报名',
+          wxDesc:'选好装备与拼车需求即可报名，新报名自动通知到群。'
+        },
+        ai:{
+          name:'文案助手',
+          wxTitle:'周报与通知润色小助手',
+          wxDesc:'点开就能直接润色周报、发通知或理清单，免注册即用。'
+        }
       };
-      var curSc='lunch',stabs=[].slice.call(document.querySelectorAll('.stage-switcher .seg-btn'));
+
+      var curSc='lunch',curSh='wx',isLocked=false;
+      var stabs=[].slice.call(document.querySelectorAll('.stage-switcher .seg-btn'));
+      var shtabs=[].slice.call(document.querySelectorAll('.share-head .seg-btn'));
+
+      function syncSharePreview(){
+        var meta=scMeta[curSc]||scMeta.lunch;
+        if($('stage-app-name'))$('stage-app-name').textContent=meta.name;
+        if($('wx-title'))$('wx-title').textContent=meta.wxTitle;
+        if($('wx-desc'))$('wx-desc').textContent=meta.wxDesc;
+
+        var pb=$('stage-perm-badge');
+        if(pb){
+          pb.classList.toggle('locked',isLocked);
+          pb.innerHTML=isLocked?(lockSvg+'<span>已设熟人口令</span>'):'公开链接';
+        }
+        var ws=$('wx-src');
+        if(ws){
+          ws.innerHTML=isLocked?(lockSvg+'<span>兔贝 · 需输入熟人口令打开</span>'):'兔贝 · 免注册点开即用';
+        }
+        var qb=$('qr-badge');
+        if(qb){
+          qb.classList.toggle('locked',isLocked);
+          qb.innerHTML=isLocked?(lockSvg+'<span>已设熟人口令</span>'):'免下载 · 扫码即开';
+        }
+      }
+
       function goSc(k,anim){
-        curSc=sc[k]?k:'lunch';
+        curSc=scMeta[k]?k:'lunch';
         stabs.forEach(function(b){b.setAttribute('aria-selected',b.getAttribute('data-sc')===curSc?'true':'false')});
-        Object.keys(sc).forEach(function(key){
+        Object.keys(scMeta).forEach(function(key){
           var p=$('sc-'+key);if(!p)return;
           var on=key===curSc;p.hidden=!on;p.classList.toggle('anim-in',on&&!!anim);
         });
-        if($('mock-url'))$('mock-url').textContent=sc[curSc].u;
-        if($('mock-tag'))$('mock-tag').textContent=sc[curSc].g;
+        syncSharePreview();
         syncAllSpringTabs();
         if(curSc==='ai'&&anim)playAI(curAiIdx);
       }
@@ -1350,26 +1849,103 @@
         });
       });
 
+      function goSh(k,anim){
+        curSh=(k==='qr')?'qr':'wx';
+        shtabs.forEach(function(b){b.setAttribute('aria-selected',b.getAttribute('data-sh')===curSh?'true':'false')});
+        ['wx','qr'].forEach(function(key){
+          var p=$('sh-panel-'+key);if(!p)return;
+          var on=key===curSh;p.hidden=!on;p.classList.toggle('anim-in',on&&!!anim);
+        });
+        syncAllSpringTabs();
+      }
+      shtabs.forEach(function(b,i){
+        b.addEventListener('click',function(){goSh(b.getAttribute('data-sh'),1)});
+        b.addEventListener('keydown',function(e){
+          if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;
+          e.preventDefault();
+          var n=(i+(e.key==='ArrowRight'?1:-1)+shtabs.length)%shtabs.length;
+          shtabs[n].focus();goSh(shtabs[n].getAttribute('data-sh'),1);
+        });
+      });
+
+      /* Lock switch */
+      var lockSw=$('share-lock-switch');
+      if(lockSw){
+        lockSw.addEventListener('click',function(){
+          isLocked=!isLocked;
+          lockSw.setAttribute('aria-checked',isLocked?'true':'false');
+          syncSharePreview();
+          if(sr)sr.textContent=isLocked?'已开启熟人口令锁':'已关闭熟人口令锁';
+        });
+      }
+
+      /* Copy real lab URL */
+      var copyUrlBtn=$('stage-copy-url');
+      if(copyUrlBtn){
+        copyUrlBtn.addEventListener('click',function(){
+          cp(labAbsUrl).then(function(){fl(copyUrlBtn,'已复制链接')}).catch(function(){});
+        });
+      }
+
       /* Scene 1: Poll */
-      var bv=[4,3,2],pk=0,pb=[].slice.call(document.querySelectorAll('.poll-opt'));
-      function rp(){
-        var cs=bv.map(function(n,i){return n+(i===pk?1:0)}),tot=cs[0]+cs[1]+cs[2];
-        pb.forEach(function(b,i){
-          b.classList.toggle('on',i===pk);
+      var pollCounts=[4,3,2],pollPick=0,pollBtns=[].slice.call(document.querySelectorAll('.poll-opt'));
+      var pollNames=['酸汤肥牛饭','潮汕牛肉粿','牛油果鸡肉碗'];
+      function renderPoll(bumpIdx){
+        var cs=pollCounts.map(function(n,i){return n+(i===pollPick?1:0)});
+        var tot=cs[0]+cs[1]+cs[2];
+        pollBtns.forEach(function(b,i){
+          b.classList.toggle('on',i===pollPick);
           b.querySelector('.p-fill').style.width=Math.round(cs[i]*100/tot)+'%';
           b.querySelector('.p-c').textContent=cs[i]+' 份';
+          if(i===bumpIdx){
+            b.classList.remove('bump');void b.offsetWidth;b.classList.add('bump');
+          }
         });
         if($('poll-st'))$('poll-st').textContent='已选好 · 共 '+tot+' 人';
       }
-      pb.forEach(function(b){b.addEventListener('click',function(){pk=+b.getAttribute('data-pi');rp()})});
-      rp();
+      pollBtns.forEach(function(b){
+        b.addEventListener('click',function(){pollPick=+b.getAttribute('data-pi');renderPoll(-1)});
+      });
+      renderPoll(-1);
 
-      /* Scene 2: Streaming AI */
+      /* Scene 2: Activity Signup */
+      var activeTag='自带帐篷',signupTotal=12;
+      var tagChips=[].slice.call(document.querySelectorAll('#signup-tags .tag-chip'));
+      tagChips.forEach(function(ch){
+        ch.addEventListener('click',function(){
+          activeTag=ch.getAttribute('data-tag')||'自带帐篷';
+          tagChips.forEach(function(c){c.setAttribute('aria-pressed',c===ch?'true':'false')});
+        });
+      });
+      var signupGuests=['小林','阿雅','大鹏','思思','阿杰'];
+      var signupGuestIdx=0;
+      function addSignupEntry(who,tag){
+        var feed=$('signup-feed');
+        if(!feed)return;
+        signupTotal++;
+        var row=document.createElement('div');
+        row.className='sf-row is-new';
+        row.innerHTML='<span class="sf-who"><strong>'+who+'</strong><span class="sf-tag">'+tag+'</span></span><span class="sf-tm">刚刚</span>';
+        feed.insertBefore(row,feed.firstChild);
+        while(feed.children.length>3)feed.removeChild(feed.lastChild);
+        if($('signup-count'))$('signup-count').textContent='已报名 '+signupTotal+' 人';
+        showNote('signup-note','signup-note-txt','已自动通知群里：'+who+'完成了活动报名');
+      }
+      if($('btn-sim-signup')){
+        $('btn-sim-signup').addEventListener('click',function(){
+          var who=signupGuests[signupGuestIdx%signupGuests.length];
+          signupGuestIdx++;
+          addSignupEntry(who,activeTag);
+        });
+      }
+
+      /* Scene 3: Streaming AI */
       var aiItems=[
         '这周完成了活动报名表和午饭拼单工具，大家发到群里就能直接填，周五再一键导成表格。',
         '各位好，周末露营报名表已开放。点开链接选好装备与餐食，明天下午 5 点前截止统计。',
         '1. 确认周六集合时间\n2. 收集大家饮食禁忌\n3. 统计好人数直接导表发车队'
       ];
+      var aiLabels=['周报','活动通知','出发清单'];
       var curAiIdx=0,aiTimer=null,aiChips=[].slice.call(document.querySelectorAll('#ai-chips .ai-chip'));
       function playAI(idx){
         curAiIdx=idx;
@@ -1380,32 +1956,91 @@
         if(reduceMotion){
           aEl.textContent=txt;if(curEl)curEl.style.display='none';return;
         }
-        var pos=0;aEl.textContent='';if(curEl)curEl.style.display='inline-block';
+        var pos=2;aEl.textContent=txt.slice(0,pos);if(curEl)curEl.style.display='inline-block';
         aiTimer=setInterval(function(){
           pos+=2;aEl.textContent=txt.slice(0,pos);
           if(pos>=txt.length){clearInterval(aiTimer);aiTimer=null;if(curEl)curEl.style.display='none'}
-        },26);
+        },24);
       }
       aiChips.forEach(function(c){c.addEventListener('click',function(){playAI(+c.getAttribute('data-ai'))})});
       if($('ai-replay'))$('ai-replay').addEventListener('click',function(){playAI(curAiIdx)});
       playAI(0);
 
-      /* Scene 3: Bot */
-      var botEvents=[
-        {t:'有人刚提交了报名',s:'已发群里',d:'名单自动记进表格，顺手在群里提醒你。',tm:'刚刚'},
-        {t:'新版本已生效',s:'已发群里',d:'页面刚更新好了，原来收集的数据都还在。',tm:'2 分钟前'},
-        {t:'今日人数已汇总',s:'已发群里',d:'目前 12 人参加，点开就能直接导出表格。',tm:'09:30'}
-      ];
-      var botIdx=0;
-      function renderBot(){
-        var ev=botEvents[botIdx];
-        if($('bot-title'))$('bot-title').textContent=ev.t;
-        if($('bot-stat'))$('bot-stat').textContent=ev.s;
-        if($('bot-desc'))$('bot-desc').textContent=ev.d;
-        if($('bot-time'))$('bot-time').textContent=ev.tm;
+      /* Live arrival strip helper */
+      function showNote(boxId,txtId,msg){
+        var box=$(boxId),tx=$(txtId);
+        if(!box||!tx)return;
+        tx.textContent=msg;
+        box.classList.remove('show');
+        void box.offsetWidth;
+        box.classList.add('show');
+        if(sr)sr.textContent=msg;
       }
-      if($('bot-next'))$('bot-next').addEventListener('click',function(){botIdx=(botIdx+1)%botEvents.length;renderBot()});
+
+      /* Core delight interaction: "模拟发到群里" -> friend opens link -> live left-pane reaction */
+      var lunchFriends=[
+        {who:'小陈',idx:0},
+        {who:'阿宁',idx:1},
+        {who:'周周',idx:2},
+        {who:'老林',idx:0}
+      ];
+      var aiFriends=[
+        {who:'小周',idx:1},
+        {who:'陈姐',idx:2},
+        {who:'阿泽',idx:0}
+      ];
+      var signupTagsPool=['自带帐篷','需要拼车','素食备注'];
+      var sendRound=0,sendTimer=null,resetBtnTimer=null;
+      var sendBtn=$('btn-sim-send'),sendTxt=$('btn-sim-send-txt'),wxCard=$('wx-card'),wxStat=$('wx-status');
+      if(sendBtn){
+        sendBtn.addEventListener('click',function(){
+          var round=sendRound++;
+          var targetSc=curSc;
+          if(sendTimer)clearTimeout(sendTimer);
+          if(resetBtnTimer)clearTimeout(resetBtnTimer);
+
+          if(wxCard){wxCard.classList.remove('sent');void wxCard.offsetWidth;wxCard.classList.add('sent')}
+          if(wxStat){wxStat.textContent='已发到微信群';wxStat.classList.add('sent')}
+          sendBtn.classList.add('sent');
+          if(sendTxt)sendTxt.textContent='已发到微信群 · 好友点开中…';
+
+          var delay=reduceMotion?40:600;
+          sendTimer=setTimeout(function(){
+            if(targetSc==='lunch'){
+              var lf=lunchFriends[round%lunchFriends.length];
+              pollCounts[lf.idx]++;
+              renderPoll(lf.idx);
+              showNote('lunch-note','lunch-note-txt',lf.who+'刚通过群链接选了'+pollNames[lf.idx]);
+            }else if(targetSc==='signup'){
+              var who=signupGuests[signupGuestIdx%signupGuests.length];
+              var tg=signupTagsPool[round%signupTagsPool.length];
+              signupGuestIdx++;
+              addSignupEntry(who,tg);
+            }else if(targetSc==='ai'){
+              var af=aiFriends[round%aiFriends.length];
+              playAI(af.idx);
+              showNote('ai-note','ai-note-txt',af.who+'刚通过群链接生成了'+aiLabels[af.idx]);
+            }
+            if(sendTxt)sendTxt.textContent='再发一次，看好友互动';
+            resetBtnTimer=setTimeout(function(){
+              sendBtn.classList.remove('sent');
+            },900);
+          },delay);
+        });
+      }
+
       goSc('lunch',0);
+      goSh('wx',0);
+
+      /* Bento Card 1 interactive visibility preview */
+      var visBtns=[].slice.call(document.querySelectorAll('.vis-pill'));
+      visBtns.forEach(function(btn){
+        btn.addEventListener('click',function(){
+          visBtns.forEach(function(b){b.setAttribute('aria-pressed',b===btn?'true':'false')});
+          var txt=$('vis-demo-txt');
+          if(txt)txt.textContent=btn.getAttribute('data-vis-msg')||'';
+        });
+      });
 
       /* TAB 2: Filter & Copy */
       var fBtns=[].slice.call(document.querySelectorAll('.fbtn'));
@@ -1434,35 +2069,35 @@
       var tgzUrl=gOrigin+'/downloads/toolbay-cli.tgz';
       var tools={
         doubao:{
-          tip:'不用装任何软件，做好文件直接拖进兔贝就行。',
+          tip:'不用装任何软件，做好文件直接拖进兔贝就能生成链接与二维码。',
           pLbl:'直接复制发给豆包 / 网页 AI',
-          prompt:'请帮我做一个单文件网页小工具（不依赖外部网络，手机和微信里都能流畅打开）。我想做的是：【例如：周末露营分工与报名表】。做好后请给我下载，我直接拖进兔贝就能发给大家用。',
+          prompt:'请帮我做一个单文件网页小工具（不依赖外部网络，手机和微信里都能流畅打开）。我想做的是：【例如：周末露营分工与报名表】。做好后请给我下载，我拖进兔贝生成链接和二维码就能发到群里用。',
           cLbl:'',
           cmd:''
         },
         claude:{
-          tip:'复制下面一句话，它会自动看懂兔贝并帮你上线。',
+          tip:'复制下面一句话，它会自动看懂兔贝并帮你生成分享链接。',
           pLbl:'发给 Claude Code',
-          prompt:'请阅读 '+skillUrl+'，帮我把想法做成微应用并发布到兔贝。',
+          prompt:'请阅读 '+skillUrl+'，帮我把想法做成微应用并发布到兔贝，把分享链接发给我。',
           cLbl:'可选：安装技能',
           cmd:'npm i -g '+tgzUrl+' && toolbay login --server '+gOrigin+' && toolbay skill install --agent claude'
         },
         cursor:{
-          tip:'粘贴到 Cursor 对话框即可。',
+          tip:'粘贴到 Cursor 对话框即可自动搭建并发布。',
           pLbl:'发给 Cursor',
-          prompt:'请阅读 '+skillUrl+'，用最合适的模板实现需求并发布到兔贝。',
+          prompt:'请阅读 '+skillUrl+'，用最合适的模板实现需求并发布到兔贝，返回分享链接。',
           cLbl:'可选：安装技能',
           cmd:'npm i -g '+tgzUrl+' && toolbay login --server '+gOrigin+' && toolbay skill install --agent cursor'
         },
         codex:{
-          tip:'附在任务说明里即可自动部署。',
+          tip:'附在任务说明里即可自动部署并拿到链接。',
           pLbl:'发给 Codex',
-          prompt:'请阅读 '+skillUrl+'，生成微应用并执行发布，返回线上链接。',
+          prompt:'请阅读 '+skillUrl+'，生成微应用并执行发布，返回线上分享链接。',
           cLbl:'可选：安装技能',
           cmd:'npm i -g '+tgzUrl+' && toolbay login --server '+gOrigin+' && toolbay skill install --agent codex'
         },
         antigravity:{
-          tip:'发送后自动选模板并上线。',
+          tip:'发送后自动选模板、验证并发布到兔贝。',
           pLbl:'发给 Antigravity',
           prompt:'请阅读 '+skillUrl+'，挑选官方模板开发验证并发布到兔贝。',
           cLbl:'可选：安装技能',
