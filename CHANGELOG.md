@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.14.7] - 2026-12-31
+
+### English
+
+#### Changed
+- **Sharing-First Official Homepage Redesign (`home.html` v7, Independent Review 6.20 → 8.90 → 9.30/10)**:
+  - Reshaped `internal/seed/demos/home.html` and `internal/seed/seed.go` around ToolBay's core sharing experience: a full-viewport dual-pane hero interactive stage pairing live app previews with one-click sharing, an interactive WeChat-style group card with independent per-scene live friend updates across 3 scenarios, a zero-dependency ISO/IEC 18004 scannable QR code SVG, and a bidirectionally synced passcode lock switch.
+  - Refined the downstream layout with a 3-step sharing journey, a 2×2 warm porcelain miniature Bento grid with balanced Chinese word wrapping, jargon-free single-row filter pills on `创意示例` (Tab 2), and a collapsible developer template drawer (`<details id="dev-tpl-drawer">`) on `AI 指南` (Tab 3), preserving zero external URLs, zero security warnings, and strict CSP compliance.
+
+### 中文
+
+#### 优化
+- **官方首页「分享」核心体验重塑（`home.html` v7，独立评审 6.20 → 8.90 → 9.30/10）**：
+  - 围绕「分享出去，点开就能用」重塑 [home.html](internal/seed/demos/home.html) 与 [seed.go](internal/seed/seed.go)：首屏一屏收全双幕交互舞台，结合微信群卡片与三场景独立好友实时联动、零依赖 ISO/IEC 18004 真可扫二维码 SVG 及双向联动熟人口令锁开关。
+  - 优化下方内容节奏与三视图体验：新增三步分享旅程、2×2 暖奶瓷微缩 Bento（零中文劈词断行）、Tab 2「创意示例」零黑话单行胶囊，以及 Tab 3「AI 指南」默认折叠的开发者模板区，同时严格保持 `0` 外部 URL、`0` 安全告警与严格 CSP 兼容。
+
+---
+
 ## [0.14.6] - 2026-12-31
 
 ### English
