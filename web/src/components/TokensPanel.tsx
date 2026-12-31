@@ -163,7 +163,7 @@ export const TokensPanel: React.FC<TokensPanelProps> = ({ activeWorkspace, works
   return (
     <div className="mt-6 space-y-6">
       {/* Creation Form */}
-      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6">
+      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="t-heading flex items-center gap-2">
@@ -276,22 +276,27 @@ export const TokensPanel: React.FC<TokensPanelProps> = ({ activeWorkspace, works
               {TOKEN_SCOPE_OPTIONS.map((opt) => {
                 const checked = selectedScopes.includes(opt.value);
                 return (
-                  <label
+                  <button
                     key={opt.value}
-                    className={`t-sm inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 transition-colors ease-studio ${
+                    type="button"
+                    aria-pressed={checked}
+                    onClick={() => toggleScope(opt.value)}
+                    className={`t-sm inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 transition-colors ease-studio ${
                       checked
                         ? 'border-[var(--accent)] bg-[var(--accent-soft)] font-medium text-[var(--accent)]'
-                        : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]'
                     }`}
                   >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => toggleScope(opt.value)}
+                    <Check
+                      className={`h-3.5 w-3.5 shrink-0 ${
+                        checked ? 'text-[var(--accent)] opacity-100' : 'opacity-25'
+                      }`}
                     />
                     <span className="t-mono">{opt.value}</span>
-                    <span className="text-[var(--ink-muted)]">{opt.desc}</span>
-                  </label>
+                    <span className={checked ? 'text-[var(--accent)]/85' : 'text-[var(--ink-muted)]'}>
+                      {opt.desc}
+                    </span>
+                  </button>
                 );
               })}
             </div>
@@ -349,7 +354,7 @@ export const TokensPanel: React.FC<TokensPanelProps> = ({ activeWorkspace, works
       </section>
 
       {/* Authorized Devices & Tokens List */}
-      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6">
+      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="t-heading">已授权设备与令牌 ({displayedTokens.length})</h2>

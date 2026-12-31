@@ -1,18 +1,34 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, Database, Eye, RefreshCw, SlidersHorizontal, Sparkles, Users } from 'lucide-react';
+import {
+  Activity,
+  BarChart3,
+  Check,
+  ChevronRight,
+  Copy,
+  Database,
+  Eye,
+  RefreshCw,
+  SlidersHorizontal,
+  Sparkles,
+  Users,
+} from 'lucide-react';
 import { api } from '../api';
 import type { ToolAnalytics } from '../types';
 import { SpringTabs } from './motion';
+import { useToast } from './Toast';
 
 interface ToolAnalyticsPanelProps {
   slug: string;
   onSelectVersionFeedback?: (version: number) => void;
 }
 
+const SDK_SNIPPET = `ToolBay.track('submit_order', { channel: "web", count: 1 })`;
+
 export const ToolAnalyticsPanel: React.FC<ToolAnalyticsPanelProps> = ({
   slug,
   onSelectVersionFeedback,
 }) => {
+  const { notify } = useToast();
   const [days, setDays] = useState<'7' | '30'>('7');
   const [eventFilter, setEventFilter] = useState('');
   const [groupBy, setGroupBy] = useState<string[]>([]);
@@ -21,6 +37,7 @@ export const ToolAnalyticsPanel: React.FC<ToolAnalyticsPanelProps> = ({
   const [breakdownLoading, setBreakdownLoading] = useState(false);
   const [error, setError] = useState('');
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [copiedSnippet, setCopiedSnippet] = useState(false);
   const hasLoadedOnceRef = useRef(false);
 
   useEffect(() => {
@@ -80,15 +97,35 @@ export const ToolAnalyticsPanel: React.FC<ToolAnalyticsPanelProps> = ({
     return Math.max(1, ...data.events.map((e) => e.count));
   }, [data]);
 
+  const defaultHighlightIdx = useMemo(() => {
+    if (!data?.daily.length) return null;
+    for (let i = data.daily.length - 1; i >= 0; i -= 1) {
+      const d = data.daily[i];
+      if (d.views > 0 || d.interactions > 0) return i;
+    }
+    return data.daily.length - 1;
+  }, [data]);
+
+  const handleCopySnippet = async () => {
+    try {
+      await navigator.clipboard.writeText(SDK_SNIPPET);
+      setCopiedSnippet(true);
+      notify('已复制埋点示例代码', 'success');
+      window.setTimeout(() => setCopiedSnippet(false), 1800);
+    } catch {
+      notify('复制失败，请检查剪贴板权限', 'error');
+    }
+  };
+
   if (loading) {
     return (
-      <div className="mx-auto max-w-5xl space-y-5 px-4 py-8 sm:px-6">
+      <div className="mx-auto max-w-5xl space-y-5 px-4 py-6 sm:px-6 sm:py-8">
         <div className="h-9 w-40 rounded-lg bg-[var(--bg-subtle)]" />
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
           {[1, 2, 3, 4].map((n) => (
             <div
               key={n}
-              className="h-24 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+              className="h-28 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
             />
           ))}
         </div>
@@ -117,23 +154,61 @@ export const ToolAnalyticsPanel: React.FC<ToolAnalyticsPanelProps> = ({
 
   const daily = data.daily;
   const svgW = 720;
-  const svgH = 220;
-  const padL = 36;
-  const padR = 12;
+  const svgH = 228;
+  const padL = 40;
+  const padR = 14;
   const padT = 16;
-  const padB = 28;
+  const padB = 30;
   const plotW = svgW - padL - padR;
   const plotH = svgH - padT - padB;
   const slotW = daily.length > 0 ? plotW / daily.length : plotW;
-  const barW = Math.max(3, Math.min(18, slotW * 0.34));
-  const hoveredDay = hoverIdx !== null ? daily[hoverIdx] : null;
+  const barW = Math.max(3, Math.min(20, slotW * 0.32));
+  const activeIdx = hoverIdx !== null ? hoverIdx : defaultHighlightIdx;
+  const activeDay = activeIdx !== null ? daily[activeIdx] : null;
   const propKeys = data.available_prop_keys || [];
 
+  const kpiCards = [
+    {
+      label: '浏览 PV',
+      hint: `近 ${days} 天页面访问`,
+      value: data.totals.views.toLocaleString(),
+      icon: Eye,
+      iconClass: 'bg-[var(--accent-soft)] text-[var(--accent)]',
+    },
+    {
+      label: '访客 UV',
+      hint: '去重独立访客',
+      value: data.totals.uv.toLocaleString(),
+      icon: Users,
+      iconClass: 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)]',
+    },
+    {
+      label: '总交互',
+      hint: '写入与事件合计',
+      value: data.totals.interactions.toLocaleString(),
+      icon: Activity,
+      iconClass: 'bg-[var(--mint-soft)] text-[var(--ok)]',
+    },
+    {
+      label: '写入 / 事件',
+      hint: '数据写入 · 自定义埋点',
+      value: (
+        <>
+          {data.totals.data_writes.toLocaleString()}{' '}
+          <span className="font-normal text-[var(--ink-muted)]">/</span>{' '}
+          {data.totals.custom_events.toLocaleString()}
+        </>
+      ),
+      icon: Database,
+      iconClass: 'bg-[var(--coral-soft)] text-[var(--coral)]',
+    },
+  ];
+
   return (
-    <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
+    <div className="mx-auto max-w-5xl space-y-5 px-4 py-6 sm:space-y-6 sm:px-6 sm:py-8">
       {/* Unified Header & Period toggle */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+      <div className="flex flex-wrap items-start justify-between gap-3 sm:items-center">
+        <div className="min-w-0">
           <h2 className="t-heading">访问与交互分析</h2>
           <p className="t-sm mt-0.5 text-[var(--ink-secondary)]">
             自动汇总独立访客、页面浏览、在线数据写入与自定义埋点维度拆解
@@ -155,48 +230,37 @@ export const ToolAnalyticsPanel: React.FC<ToolAnalyticsPanelProps> = ({
       </div>
 
       {/* 4 KPI cards */}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 sm:p-5">
-          <div className="flex items-center justify-between text-[var(--ink-secondary)]">
-            <span className="t-sm font-medium">浏览 PV</span>
-            <Eye className="h-4 w-4 text-[var(--accent)]" />
-          </div>
-          <div className="t-display t-num mt-2">{data.totals.views.toLocaleString()}</div>
-        </div>
-
-        <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 sm:p-5">
-          <div className="flex items-center justify-between text-[var(--ink-secondary)]">
-            <span className="t-sm font-medium">访客 UV</span>
-            <Users className="h-4 w-4 text-[var(--ink-muted)]" />
-          </div>
-          <div className="t-display t-num mt-2">{data.totals.uv.toLocaleString()}</div>
-        </div>
-
-        <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 sm:p-5">
-          <div className="flex items-center justify-between text-[var(--ink-secondary)]">
-            <span className="t-sm font-medium">总交互</span>
-            <Activity className="h-4 w-4 text-[var(--ok)]" />
-          </div>
-          <div className="t-display t-num mt-2">{data.totals.interactions.toLocaleString()}</div>
-        </div>
-
-        <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 sm:p-5">
-          <div className="flex items-center justify-between text-[var(--ink-secondary)]">
-            <span className="t-sm font-medium">数据写入 / 自定义事件</span>
-            <Database className="h-4 w-4 text-[var(--ink-muted)]" />
-          </div>
-          <div className="t-display t-num mt-2">
-            {data.totals.data_writes} <span className="text-[var(--ink-muted)]">/</span>{' '}
-            {data.totals.custom_events}
-          </div>
-        </div>
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        {kpiCards.map((card) => {
+          const Icon = card.icon;
+          return (
+            <div
+              key={card.label}
+              className="flex flex-col justify-between rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5 transition-colors ease-studio hover:border-[var(--border-strong)] sm:p-5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="t-sm font-medium text-[var(--ink-secondary)]">{card.label}</span>
+                <span
+                  className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${card.iconClass}`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                </span>
+              </div>
+              <div className="t-display t-num mt-2.5 leading-none">{card.value}</div>
+              <p className="t-sm mt-2 truncate text-[var(--ink-muted)]">{card.hint}</p>
+            </div>
+          );
+        })}
       </div>
 
       {/* Pure-SVG responsive daily bar chart */}
-      <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-4">
-            <h3 className="t-heading">每日趋势</h3>
+      <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 sm:p-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+            <h3 className="t-heading inline-flex items-center gap-2">
+              <BarChart3 className="h-4 w-4 text-[var(--accent)]" />
+              每日趋势
+            </h3>
             <div className="t-sm flex items-center gap-3 text-[var(--ink-secondary)]">
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-2.5 w-2.5 rounded-sm bg-[var(--accent)]" /> 浏览 PV
@@ -207,16 +271,22 @@ export const ToolAnalyticsPanel: React.FC<ToolAnalyticsPanelProps> = ({
             </div>
           </div>
 
-          <div className="t-sm t-num min-h-[20px] text-[var(--ink-secondary)]">
-            {hoveredDay ? (
-              <span>
-                <strong className="text-[var(--ink-primary)]">{hoveredDay.day}</strong> · 浏览{' '}
-                {hoveredDay.views} · UV {hoveredDay.uv} · 交互 {hoveredDay.interactions}
+          {activeDay && (
+            <div className="t-sm t-num inline-flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5">
+              <span className="font-semibold text-[var(--ink-primary)]">{activeDay.day}</span>
+              <span className="inline-flex items-center gap-1 text-[var(--ink-secondary)]">
+                <span className="h-2 w-2 rounded-full bg-[var(--accent)]" />
+                PV <strong className="text-[var(--ink-primary)]">{activeDay.views}</strong>
               </span>
-            ) : (
-              <span className="text-[var(--ink-muted)]">悬停柱状图查看单日明细</span>
-            )}
-          </div>
+              <span className="text-[var(--ink-secondary)]">
+                UV <strong className="text-[var(--ink-primary)]">{activeDay.uv}</strong>
+              </span>
+              <span className="inline-flex items-center gap-1 text-[var(--ink-secondary)]">
+                <span className="h-2 w-2 rounded-full bg-[var(--ok)]" />
+                交互 <strong className="text-[var(--ink-primary)]">{activeDay.interactions}</strong>
+              </span>
+            </div>
+          )}
         </div>
 
         {daily.length === 0 ? (
@@ -225,9 +295,10 @@ export const ToolAnalyticsPanel: React.FC<ToolAnalyticsPanelProps> = ({
           <div className="mt-4 w-full">
             <svg
               viewBox={`0 0 ${svgW} ${svgH}`}
-              className="h-52 w-full select-none overflow-visible"
+              className="h-48 w-full select-none overflow-visible sm:h-56"
               role="img"
               aria-label="每日浏览与交互趋势柱状图"
+              onMouseLeave={() => setHoverIdx(null)}
             >
               {[0, 0.5, 1].map((ratio) => {
                 const y = padT + plotH - ratio * plotH;
@@ -239,15 +310,15 @@ export const ToolAnalyticsPanel: React.FC<ToolAnalyticsPanelProps> = ({
                       y1={y}
                       x2={svgW - padR}
                       y2={y}
-                      stroke="#E5E5E0"
-                      strokeDasharray={ratio === 0 ? undefined : '3 3'}
+                      stroke={ratio === 0 ? 'var(--border-strong)' : 'var(--border-hairline)'}
+                      strokeDasharray={ratio === 0 ? undefined : '4 4'}
                     />
                     <text
-                      x={padL - 6}
+                      x={padL - 8}
                       y={y + 4}
                       textAnchor="end"
-                      fill="#6E6E68"
-                      fontSize="11"
+                      fill="var(--ink-muted)"
+                      fontSize="12"
                       style={{ fontVariantNumeric: 'tabular-nums' }}
                     >
                       {val}
@@ -260,7 +331,7 @@ export const ToolAnalyticsPanel: React.FC<ToolAnalyticsPanelProps> = ({
                 const cx = padL + idx * slotW + slotW / 2;
                 const vH = (d.views / maxDailyValue) * plotH;
                 const iH = (d.interactions / maxDailyValue) * plotH;
-                const isHovered = hoverIdx === idx;
+                const isActive = activeIdx === idx;
                 const showLabel =
                   daily.length <= 10 ||
                   idx === 0 ||
@@ -271,43 +342,44 @@ export const ToolAnalyticsPanel: React.FC<ToolAnalyticsPanelProps> = ({
                   <g
                     key={d.day}
                     onMouseEnter={() => setHoverIdx(idx)}
-                    onMouseLeave={() => setHoverIdx((cur) => (cur === idx ? null : cur))}
                     onClick={() => setHoverIdx(idx)}
                     className="cursor-pointer"
                   >
                     <rect
-                      x={padL + idx * slotW}
-                      y={padT}
-                      width={slotW}
-                      height={plotH}
-                      fill={isHovered ? '#F1F1EE' : 'transparent'}
-                      rx="4"
+                      x={padL + idx * slotW + 2}
+                      y={padT - 4}
+                      width={Math.max(4, slotW - 4)}
+                      height={plotH + 6}
+                      fill={isActive ? 'var(--bg-subtle)' : 'transparent'}
+                      opacity={isActive ? 0.75 : 0}
+                      rx="6"
                     />
                     <rect
                       x={cx - barW - 1}
-                      y={padT + plotH - Math.max(vH, d.views > 0 ? 2 : 0)}
+                      y={padT + plotH - Math.max(vH, d.views > 0 ? 3 : 0)}
                       width={barW}
-                      height={Math.max(vH, d.views > 0 ? 2 : 0)}
-                      rx="2"
-                      fill="#2347E5"
-                      opacity={isHovered || hoverIdx === null ? 0.92 : 0.45}
+                      height={Math.max(vH, d.views > 0 ? 3 : 0)}
+                      rx="3"
+                      fill="var(--accent)"
+                      opacity={isActive ? 1 : hoverIdx === null ? 0.85 : 0.35}
                     />
                     <rect
                       x={cx + 1}
-                      y={padT + plotH - Math.max(iH, d.interactions > 0 ? 2 : 0)}
+                      y={padT + plotH - Math.max(iH, d.interactions > 0 ? 3 : 0)}
                       width={barW}
-                      height={Math.max(iH, d.interactions > 0 ? 2 : 0)}
-                      rx="2"
-                      fill="#0F766E"
-                      opacity={isHovered || hoverIdx === null ? 0.9 : 0.45}
+                      height={Math.max(iH, d.interactions > 0 ? 3 : 0)}
+                      rx="3"
+                      fill="var(--ok)"
+                      opacity={isActive ? 1 : hoverIdx === null ? 0.85 : 0.35}
                     />
                     {showLabel && (
                       <text
                         x={cx}
                         y={svgH - 6}
                         textAnchor="middle"
-                        fill={isHovered ? '#141413' : '#6E6E68'}
-                        fontSize="11"
+                        fill={isActive ? 'var(--ink-primary)' : 'var(--ink-muted)'}
+                        fontWeight={isActive ? 600 : 400}
+                        fontSize="12"
                         style={{ fontVariantNumeric: 'tabular-nums' }}
                       >
                         {d.day.slice(5)}
@@ -317,26 +389,37 @@ export const ToolAnalyticsPanel: React.FC<ToolAnalyticsPanelProps> = ({
                 );
               })}
             </svg>
+            <p className="t-sm mt-2 text-[var(--ink-muted)] sm:hidden">
+              点击任意日期柱状条即可切换上方单日明细
+            </p>
           </div>
         )}
       </div>
 
       {/* Bottom grid: Versions table + Events breakdown */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.45fr_1fr]">
-        <div className="min-w-0 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
-          <h3 className="t-heading">分版本表现</h3>
-          <p className="t-sm mt-0.5 text-[var(--ink-secondary)]">
-            点击任意版本行可快速跳转查看对应版本的用户反馈
-          </p>
-          <div className="mt-4 overflow-x-auto">
+      <div className="grid grid-cols-1 gap-5 sm:gap-6 lg:grid-cols-[1.45fr_1fr]">
+        <div className="min-w-0 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="t-heading">分版本表现</h3>
+              <p className="t-sm mt-0.5 text-[var(--ink-secondary)]">
+                点击任意版本行可快速跳转查看对应版本的用户反馈
+              </p>
+            </div>
+            <span className="t-sm t-num rounded-md bg-[var(--bg-subtle)] px-2 py-0.5 font-medium text-[var(--ink-secondary)]">
+              共 {data.versions.length} 个版本
+            </span>
+          </div>
+
+          <div className="tb-scroll-fade-x mt-4">
             <table className="w-full border-collapse text-left">
               <thead>
                 <tr className="t-sm border-b border-[var(--border-hairline)] text-[var(--ink-muted)]">
-                  <th className="py-2 pr-3 font-medium">版本</th>
-                  <th className="py-2 px-3 font-medium">浏览</th>
-                  <th className="py-2 px-3 font-medium">UV</th>
-                  <th className="py-2 px-3 font-medium">交互</th>
-                  <th className="py-2 pl-3 font-medium">反馈</th>
+                  <th className="py-2 pr-2 font-medium sm:pr-3">版本</th>
+                  <th className="py-2 px-1.5 font-medium sm:px-2.5">浏览</th>
+                  <th className="py-2 px-1.5 font-medium sm:px-2.5">UV</th>
+                  <th className="py-2 px-1.5 font-medium sm:px-2.5">交互</th>
+                  <th className="py-2 pl-1.5 text-right font-medium sm:pl-2.5">反馈</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-hairline)]">
@@ -351,21 +434,32 @@ export const ToolAnalyticsPanel: React.FC<ToolAnalyticsPanelProps> = ({
                     <tr
                       key={v.version}
                       onClick={() => onSelectVersionFeedback?.(v.version)}
-                      className="t-sm t-num cursor-pointer transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
+                      className="t-sm t-num group cursor-pointer transition-colors ease-studio hover:bg-[var(--bg-canvas)]"
                     >
-                      <td className="t-mono py-2.5 pr-3 font-semibold text-[var(--ink-primary)]">
-                        v{v.version}
+                      <td className="py-3 pr-2 sm:pr-3">
+                        <span className="t-mono inline-flex items-center rounded-md bg-[var(--bg-subtle)] px-2 py-0.5 font-semibold text-[var(--ink-primary)]">
+                          v{v.version}
+                        </span>
                       </td>
-                      <td className="py-2.5 px-3 text-[var(--ink-primary)]">{v.views}</td>
-                      <td className="py-2.5 px-3 text-[var(--ink-secondary)]">{v.uv}</td>
-                      <td className="py-2.5 px-3 text-[var(--ink-secondary)]">{v.interactions}</td>
-                      <td className="py-2.5 pl-3">
-                        <span className="text-[var(--ink-primary)]">{v.feedback_count}</span>
-                        {v.open_feedback_count > 0 && (
-                          <span className="ml-1.5 rounded-full bg-[var(--warn)]/12 px-1.5 py-0.5 text-[var(--warn)]">
-                            {v.open_feedback_count} 待处理
-                          </span>
-                        )}
+                      <td className="py-3 px-1.5 font-medium text-[var(--ink-primary)] sm:px-2.5">
+                        {v.views.toLocaleString()}
+                      </td>
+                      <td className="py-3 px-1.5 text-[var(--ink-secondary)] sm:px-2.5">
+                        {v.uv.toLocaleString()}
+                      </td>
+                      <td className="py-3 px-1.5 text-[var(--ink-secondary)] sm:px-2.5">
+                        {v.interactions.toLocaleString()}
+                      </td>
+                      <td className="py-3 pl-1.5 text-right sm:pl-2.5">
+                        <span className="inline-flex items-center justify-end gap-1 whitespace-nowrap sm:gap-1.5">
+                          <span className="text-[var(--ink-primary)]">{v.feedback_count}</span>
+                          {v.open_feedback_count > 0 && (
+                            <span className="rounded-md bg-[var(--warn)]/12 px-1.5 py-0.5 font-medium text-[var(--warn)]">
+                              {v.open_feedback_count} 待处理
+                            </span>
+                          )}
+                          <ChevronRight className="h-3.5 w-3.5 text-[var(--ink-muted)] transition-transform ease-studio group-hover:translate-x-0.5 group-hover:text-[var(--ink-primary)]" />
+                        </span>
                       </td>
                     </tr>
                   ))
@@ -375,46 +469,90 @@ export const ToolAnalyticsPanel: React.FC<ToolAnalyticsPanelProps> = ({
           </div>
         </div>
 
-        <div className="min-w-0 flex flex-col justify-between rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
+        <div className="min-w-0 flex flex-col justify-between rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 sm:p-5">
           <div>
-            <h3 className="t-heading">热门自定义事件</h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="t-heading">热门自定义事件</h3>
+              {data.events.length > 0 && (
+                <span className="t-sm t-num rounded-md bg-[var(--bg-subtle)] px-2 py-0.5 font-medium text-[var(--ink-secondary)]">
+                  {data.events.length} 项
+                </span>
+              )}
+            </div>
+
             {data.events.length === 0 ? (
-              <p className="t-sm mt-4 text-[var(--ink-muted)]">
-                暂未收到自定义埋点事件。在微应用代码中调用下方 SDK 即可上报关键交互。
-              </p>
+              <div className="mt-4 rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)]/70 px-4 py-6 text-center">
+                <p className="t-sm font-medium text-[var(--ink-primary)]">暂未收到自定义埋点事件</p>
+                <p className="t-sm mt-1 text-[var(--ink-secondary)]">
+                  在微应用关键按钮或提交动作中调用下方代码，即可实时追踪转化与交互。
+                </p>
+              </div>
             ) : (
-              <div className="mt-4 space-y-3">
+              <div className="mt-4 space-y-3.5">
                 {data.events.map((ev) => {
                   const pct = Math.max(4, Math.round((ev.count / maxEventCount) * 100));
+                  const active = eventFilter === ev.event_name;
                   return (
-                    <div key={ev.event_name}>
+                    <button
+                      key={ev.event_name}
+                      type="button"
+                      onClick={() => {
+                        if (propKeys.length > 0) {
+                          setEventFilter((cur) => (cur === ev.event_name ? '' : ev.event_name));
+                        }
+                      }}
+                      className={`block w-full rounded-xl p-2 -mx-2 text-left transition-colors ease-studio ${
+                        active
+                          ? 'bg-[var(--accent-soft)]'
+                          : propKeys.length > 0
+                            ? 'hover:bg-[var(--bg-canvas)]'
+                            : 'cursor-default'
+                      }`}
+                    >
                       <div className="t-sm flex items-center justify-between gap-2">
-                        <span className="t-mono truncate text-[var(--ink-primary)]">
+                        <span className="t-mono truncate font-medium text-[var(--ink-primary)]">
                           {ev.event_name}
                         </span>
-                        <span className="t-num shrink-0 font-medium text-[var(--ink-secondary)]">
-                          {ev.count}
+                        <span className="t-num shrink-0 font-semibold text-[var(--ink-secondary)]">
+                          {ev.count.toLocaleString()}
                         </span>
                       </div>
-                      <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+                      <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
                         <div
-                          className="h-full rounded-full bg-[var(--accent)]"
+                          className="h-full rounded-full bg-[var(--accent)] transition-all duration-300"
                           style={{ width: `${pct}%` }}
                         />
                       </div>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
             )}
           </div>
 
-          <div className="mt-6 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
-            <div className="t-sm flex items-center gap-1.5 font-medium text-[var(--ink-primary)]">
-              <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" /> SDK 埋点提示
+          <div className="mt-5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="t-sm flex items-center gap-1.5 font-medium text-[var(--ink-primary)]">
+                <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" /> SDK 埋点示例
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleCopySnippet()}
+                className="t-sm inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:text-[var(--ink-primary)]"
+              >
+                {copiedSnippet ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-[var(--ok)]" /> 已复制
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" /> 复制
+                  </>
+                )}
+              </button>
             </div>
-            <p className="t-sm t-mono mt-1.5 break-all text-[var(--ink-secondary)]">
-              ToolBay.track(&apos;submit_order&apos;, {'{ channel: "web", count: 1 }'})
+            <p className="t-sm t-mono mt-2 break-words rounded-lg bg-[var(--bg-surface)] px-2.5 py-2 text-[var(--ink-secondary)]">
+              {SDK_SNIPPET}
             </p>
           </div>
         </div>
@@ -422,7 +560,7 @@ export const ToolAnalyticsPanel: React.FC<ToolAnalyticsPanelProps> = ({
 
       {/* Custom Event Property Breakdown (sharing the single period state) */}
       {propKeys.length > 0 && (
-        <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
+        <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="t-heading flex items-center gap-2">
@@ -438,7 +576,7 @@ export const ToolAnalyticsPanel: React.FC<ToolAnalyticsPanelProps> = ({
               aria-label="筛选自定义事件"
               value={eventFilter}
               onChange={(e) => setEventFilter(e.target.value)}
-              className="t-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-medium text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
+              className="t-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 font-medium text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
             >
               <option value="">全部事件</option>
               {data.events.map((ev) => (
@@ -483,13 +621,13 @@ export const ToolAnalyticsPanel: React.FC<ToolAnalyticsPanelProps> = ({
             )}
           </div>
 
-          <div className="mt-4 overflow-x-auto">
+          <div className="tb-scroll-fade-x mt-4">
             {breakdownLoading ? (
               <div className="t-sm py-8 text-center text-[var(--ink-muted)]">
                 正在汇总维度数据...
               </div>
             ) : data.breakdown && data.breakdown.length > 0 ? (
-              <table className="w-full border-collapse text-left">
+              <table className="w-full min-w-[420px] border-collapse text-left">
                 <thead>
                   <tr className="t-sm border-b border-[var(--border-hairline)] text-[var(--ink-muted)]">
                     <th className="py-2 pr-3 font-medium">事件名</th>
@@ -511,7 +649,7 @@ export const ToolAnalyticsPanel: React.FC<ToolAnalyticsPanelProps> = ({
                               {entries.map(([k, v]) => (
                                 <span
                                   key={k}
-                                  className="t-sm t-mono rounded-md bg-[var(--bg-canvas)] px-2 py-0.5 text-[var(--ink-secondary)]"
+                                  className="t-sm t-mono rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[var(--ink-secondary)]"
                                 >
                                   {k}={v || '-'}
                                 </span>
@@ -530,7 +668,7 @@ export const ToolAnalyticsPanel: React.FC<ToolAnalyticsPanelProps> = ({
                 </tbody>
               </table>
             ) : (
-              <div className="t-sm py-8 text-center text-[var(--ink-muted)]">
+              <div className="t-sm rounded-xl border border-dashed border-[var(--border-hairline)] bg-[var(--bg-canvas)]/60 py-8 text-center text-[var(--ink-muted)]">
                 {groupBy.length === 0
                   ? '点击上方属性维度标签，即可按维度拆解查看事件统计'
                   : '当前筛选条件下暂无拆解数据'}

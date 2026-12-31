@@ -425,8 +425,8 @@ export const ToolFunctionsPanel: React.FC<ToolFunctionsPanelProps> = ({
             <span>
               当前为只读视图：
               {caps.runtime_profile === 'intranet'
-                ? '仅平台管理员或工作区 owner / admin / developer 可管理与调试函数。'
-                : '当前处于 strict 模式，仅平台管理员或工作区 owner / admin 可创建、修改或调试函数。'}
+                ? '仅平台管理员或工作区管理员、开发者可管理与调试函数。'
+                : '当前处于公网安全模式，仅平台管理员或工作区管理员可创建、修改或调试函数。'}
             </span>
           </div>
         )}
@@ -490,7 +490,7 @@ export const ToolFunctionsPanel: React.FC<ToolFunctionsPanelProps> = ({
                   key={fn.id}
                   className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 transition-colors hover:border-[var(--border-strong)]"
                 >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0 flex-1 space-y-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="t-body font-semibold text-[var(--ink-primary)]">
@@ -601,56 +601,58 @@ export const ToolFunctionsPanel: React.FC<ToolFunctionsPanelProps> = ({
                       )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex max-w-full flex-wrap items-center gap-1.5 sm:shrink-0 sm:justify-end">
                       {canManage && (
                         <button
                           type="button"
                           onClick={() => setTestTarget(fn)}
-                          className="t-sm inline-flex items-center gap-1 rounded-lg bg-[var(--accent)] px-2.5 py-1.5 font-medium text-white hover:opacity-90"
+                          className="t-sm inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 font-medium text-white transition-opacity hover:opacity-90"
                         >
                           <Play className="h-3.5 w-3.5" />
                           调试
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setLogsTargetFn(fn);
-                          setLogsModalOpen(true);
-                        }}
-                        className="t-sm inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] px-2.5 py-1.5 text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
-                      >
-                        <History className="h-3.5 w-3.5" />
-                        日志
-                      </button>
-                      {canManage && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => openEdit(fn)}
-                            className="t-sm inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] px-2.5 py-1.5 text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
-                          >
-                            <Edit3 className="h-3.5 w-3.5" />
-                            编辑
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleToggle(fn)}
-                            disabled={togglingId === fn.id}
-                            className="t-sm rounded-lg border border-[var(--border-hairline)] px-2.5 py-1.5 text-[var(--ink-secondary)] hover:border-[var(--border-strong)] disabled:opacity-50"
-                          >
-                            {fn.enabled ? '暂停' : '启用'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDeleteTarget(fn)}
-                            aria-label="删除函数"
-                            className="t-sm rounded-lg border border-[var(--border-hairline)] p-1.5 text-[var(--danger)] hover:bg-[var(--danger)]/10"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </>
-                      )}
+                      <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLogsTargetFn(fn);
+                            setLogsModalOpen(true);
+                          }}
+                          className="t-sm inline-flex items-center gap-1 rounded-md px-2 py-1 text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]"
+                        >
+                          <History className="h-3.5 w-3.5" />
+                          日志
+                        </button>
+                        {canManage && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openEdit(fn)}
+                              className="t-sm inline-flex items-center gap-1 rounded-md px-2 py-1 text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" />
+                              编辑
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleToggle(fn)}
+                              disabled={togglingId === fn.id}
+                              className="t-sm rounded-md px-2 py-1 text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)] disabled:opacity-50"
+                            >
+                              {fn.enabled ? '暂停' : '启用'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(fn)}
+                              aria-label="删除函数"
+                              className="t-sm rounded-md p-1.5 text-[var(--danger)] transition-colors hover:bg-[var(--danger)]/10"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -745,7 +747,7 @@ export const ToolFunctionsPanel: React.FC<ToolFunctionsPanelProps> = ({
               />
             </label>
             <label className="block space-y-1">
-              <span className="t-sm font-medium text-[var(--ink-primary)]">鉴权模式 (auth_mode)</span>
+              <span className="t-sm font-medium text-[var(--ink-primary)]">访问鉴权方式</span>
               <select
                 value={formAuthMode}
                 onChange={(e) => setFormAuthMode(e.target.value as FunctionAuthMode)}
@@ -787,22 +789,32 @@ export const ToolFunctionsPanel: React.FC<ToolFunctionsPanelProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-4">
-              <label className="t-sm inline-flex items-center gap-1.5 text-[var(--ink-primary)]">
-                <input
-                  type="checkbox"
-                  checked={formEnabled}
-                  onChange={(e) => setFormEnabled(e.target.checked)}
-                />
-                启用路由
-              </label>
-              <label className="t-sm inline-flex items-center gap-1.5 text-[var(--ink-primary)]">
-                <input
-                  type="checkbox"
-                  checked={formDebugLogs}
-                  onChange={(e) => setFormDebugLogs(e.target.checked)}
-                />
-                记录全量调试日志
-              </label>
+              <div className="inline-flex items-center gap-2">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={formEnabled}
+                  aria-label="启用路由"
+                  onClick={() => setFormEnabled((v) => !v)}
+                  className="tb-switch"
+                >
+                  <span className="tb-switch-thumb" />
+                </button>
+                <span className="t-sm text-[var(--ink-primary)]">启用路由</span>
+              </div>
+              <div className="inline-flex items-center gap-2">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={formDebugLogs}
+                  aria-label="记录全量调试日志"
+                  onClick={() => setFormDebugLogs((v) => !v)}
+                  className="tb-switch"
+                >
+                  <span className="tb-switch-thumb" />
+                </button>
+                <span className="t-sm text-[var(--ink-primary)]">全量调试日志</span>
+              </div>
             </div>
           </div>
 
@@ -926,14 +938,33 @@ ctx.kv          -> get(k) / set(k, v) / del(k)      ctx.table(t) -> query / add 
 ctx.http        -> get(url, opts) / post(url, opts) ctx.secret(k) / ctx.log.info|warn|error`}
               </pre>
             )}
-            <textarea
-              required
-              rows={13}
-              value={formScript}
-              onChange={(e) => setFormScript(e.target.value)}
-              spellCheck={false}
-              className="t-sm t-mono w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 leading-relaxed text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
-            />
+            <div className="overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] focus-within:border-[var(--accent)]">
+              <textarea
+                required
+                rows={13}
+                value={formScript}
+                onChange={(e) => setFormScript(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Tab') {
+                    e.preventDefault();
+                    const el = e.currentTarget;
+                    const start = el.selectionStart;
+                    const end = el.selectionEnd;
+                    const next = formScript.slice(0, start) + '  ' + formScript.slice(end);
+                    setFormScript(next);
+                    window.requestAnimationFrame(() => {
+                      el.selectionStart = el.selectionEnd = start + 2;
+                    });
+                  }
+                }}
+                spellCheck={false}
+                className="t-sm t-mono block w-full resize-y bg-[var(--bg-surface)] p-3.5 leading-relaxed text-[var(--ink-primary)] focus:outline-none"
+              />
+              <div className="t-sm t-num flex items-center justify-between border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-1.5 text-[var(--ink-muted)]">
+                <span>{formScript ? formScript.split('\n').length : 0} 行 · {formScript.length} 字符</span>
+                <span>Tab 插入 2 空格缩进</span>
+              </div>
+            </div>
           </div>
 
           {/* Collapsed Advanced Limits */}

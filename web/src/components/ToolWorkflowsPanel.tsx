@@ -262,7 +262,7 @@ export const ToolWorkflowsPanel: React.FC<ToolWorkflowsPanelProps> = ({
     e.preventDefault();
     const key = signalEventKey.trim();
     if (!key) {
-      notify('请填写事件键 (event_key)', 'error');
+      notify('请填写事件键', 'error');
       return;
     }
     let payload: unknown;
@@ -326,21 +326,20 @@ export const ToolWorkflowsPanel: React.FC<ToolWorkflowsPanelProps> = ({
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
       <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
-          <div className="min-w-0">
+        <div className="flex flex-col gap-3 border-b border-[var(--border-hairline)] pb-4 lg:flex-row lg:items-start lg:justify-between">
+          <div className="min-w-0 flex-1">
             <h2 className="t-heading flex items-center gap-2">
               <Workflow className="h-4 w-4 text-[var(--violet)]" />
               <span>
                 持久化轻工作流 ({workflows.length} / {maxPerTool})
               </span>
             </h2>
-            <p className="t-sm mt-1 text-[var(--ink-secondary)]">
-              支持跨小时与跨天持久执行的步骤编排：提供 <code className="t-mono">step.run</code>、
-              <code className="t-mono">step.sleep</code> 与 <code className="t-mono">step.waitForEvent</code>，等待期间自动休眠且重启不丢进度。
+            <p className="t-sm mt-1 max-w-2xl text-[var(--ink-secondary)]">
+              支持跨小时与跨天持久执行的步骤编排，等待休眠或事件唤醒期间自动保存进度。
             </p>
             {caps && (
               <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                <span className="t-sm inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-0.5 text-[var(--ink-secondary)]">
+                <span className="t-sm t-num inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-0.5 text-[var(--ink-secondary)]">
                   <ShieldCheck className="h-3.5 w-3.5 text-[var(--ok)]" />
                   单实例 ≤ {caps.max_steps_per_run} 步 · 最长休眠 {caps.max_sleep_days} 天 · 并发 ≤{' '}
                   {caps.max_concurrent}
@@ -358,7 +357,7 @@ export const ToolWorkflowsPanel: React.FC<ToolWorkflowsPanelProps> = ({
               </div>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
             {canManage && (
               <button
                 type="button"
@@ -409,8 +408,8 @@ export const ToolWorkflowsPanel: React.FC<ToolWorkflowsPanelProps> = ({
             <span>
               当前为只读视图：
               {caps.runtime_profile === 'intranet'
-                ? '仅平台管理员或工作区 owner / admin / developer 可管理与触发工作流。'
-                : '当前处于 strict 模式，仅平台管理员或工作区 owner / admin 可管理与触发工作流。'}
+                ? '仅平台管理员或工作区管理员、开发者可管理与触发工作流。'
+                : '当前处于公网安全模式，仅平台管理员或工作区管理员可管理与触发工作流。'}
             </span>
           </div>
         )}
@@ -455,7 +454,7 @@ export const ToolWorkflowsPanel: React.FC<ToolWorkflowsPanelProps> = ({
                   key={wf.id}
                   className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 transition-colors hover:border-[var(--border-strong)]"
                 >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0 flex-1 space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="t-body font-semibold text-[var(--ink-primary)]">
@@ -509,7 +508,7 @@ export const ToolWorkflowsPanel: React.FC<ToolWorkflowsPanelProps> = ({
                       )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex max-w-full flex-wrap items-center gap-1.5 sm:shrink-0 sm:justify-end">
                       {canManage && (
                         <button
                           type="button"
@@ -518,51 +517,53 @@ export const ToolWorkflowsPanel: React.FC<ToolWorkflowsPanelProps> = ({
                             setTriggerTarget(wf);
                             setTriggerInputRaw('{\n  "ticket_id": "T-1001"\n}');
                           }}
-                          className="t-sm inline-flex items-center gap-1 rounded-lg bg-[var(--accent)] px-2.5 py-1.5 font-medium text-white hover:opacity-90 disabled:opacity-45"
+                          className="t-sm inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-45"
                         >
                           <Play className="h-3.5 w-3.5" />
                           触发运行
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setHighlightRunId(undefined);
-                          setRunsWf(wf);
-                        }}
-                        className="t-sm inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] px-2.5 py-1.5 text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
-                      >
-                        <History className="h-3.5 w-3.5" />
-                        运行时间线
-                      </button>
-                      {canManage && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => openEdit(wf)}
-                            className="t-sm inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] px-2.5 py-1.5 text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
-                          >
-                            <Edit3 className="h-3.5 w-3.5" />
-                            编辑
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleToggle(wf)}
-                            disabled={togglingId === wf.id}
-                            className="t-sm rounded-lg border border-[var(--border-hairline)] px-2.5 py-1.5 text-[var(--ink-secondary)] hover:border-[var(--border-strong)] disabled:opacity-50"
-                          >
-                            {wf.enabled ? '暂停' : '启用'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDeleteTarget(wf)}
-                            aria-label="删除工作流"
-                            className="t-sm rounded-lg border border-[var(--border-hairline)] p-1.5 text-[var(--danger)] hover:bg-[var(--danger)]/10"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </>
-                      )}
+                      <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setHighlightRunId(undefined);
+                            setRunsWf(wf);
+                          }}
+                          className="t-sm inline-flex items-center gap-1 rounded-md px-2 py-1 text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]"
+                        >
+                          <History className="h-3.5 w-3.5" />
+                          时间线
+                        </button>
+                        {canManage && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openEdit(wf)}
+                              className="t-sm inline-flex items-center gap-1 rounded-md px-2 py-1 text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" />
+                              编辑
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleToggle(wf)}
+                              disabled={togglingId === wf.id}
+                              className="t-sm rounded-md px-2 py-1 text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)] disabled:opacity-50"
+                            >
+                              {wf.enabled ? '暂停' : '启用'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(wf)}
+                              aria-label="删除工作流"
+                              className="t-sm rounded-md p-1.5 text-[var(--danger)] transition-colors hover:bg-[var(--danger)]/10"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -646,14 +647,21 @@ export const ToolWorkflowsPanel: React.FC<ToolWorkflowsPanelProps> = ({
             </label>
           </div>
 
-          <label className="t-sm inline-flex items-center gap-1.5 text-[var(--ink-primary)]">
-            <input
-              type="checkbox"
-              checked={formEnabled}
-              onChange={(e) => setFormEnabled(e.target.checked)}
-            />
-            启用此工作流（允许手动或接口触发运行）
-          </label>
+          <div className="inline-flex items-center gap-2.5">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={formEnabled}
+              aria-label="启用此工作流"
+              onClick={() => setFormEnabled((v) => !v)}
+              className="tb-switch"
+            >
+              <span className="tb-switch-thumb" />
+            </button>
+            <span className="t-sm text-[var(--ink-primary)]">
+              启用此工作流（允许手动或接口触发运行）
+            </span>
+          </div>
 
           {/* Allowed Hosts */}
           <div className="space-y-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
@@ -762,14 +770,33 @@ ctx.input                                       -> 触发工作流时传入的 J
 ctx.kv / ctx.table / ctx.http / ctx.conn / ctx.crypto / ctx.secret / ctx.log`}
               </pre>
             )}
-            <textarea
-              required
-              rows={13}
-              value={formScript}
-              onChange={(e) => setFormScript(e.target.value)}
-              spellCheck={false}
-              className="t-sm t-mono w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 leading-relaxed text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
-            />
+            <div className="overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] focus-within:border-[var(--accent)]">
+              <textarea
+                required
+                rows={13}
+                value={formScript}
+                onChange={(e) => setFormScript(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Tab') {
+                    e.preventDefault();
+                    const el = e.currentTarget;
+                    const start = el.selectionStart;
+                    const end = el.selectionEnd;
+                    const next = formScript.slice(0, start) + '  ' + formScript.slice(end);
+                    setFormScript(next);
+                    window.requestAnimationFrame(() => {
+                      el.selectionStart = el.selectionEnd = start + 2;
+                    });
+                  }
+                }}
+                spellCheck={false}
+                className="t-sm t-mono block w-full resize-y bg-[var(--bg-surface)] p-3.5 leading-relaxed text-[var(--ink-primary)] focus:outline-none"
+              />
+              <div className="t-sm t-num flex items-center justify-between border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-1.5 text-[var(--ink-muted)]">
+                <span>{formScript ? formScript.split('\n').length : 0} 行 · {formScript.length} 字符</span>
+                <span>Tab 插入 2 空格缩进</span>
+              </div>
+            </div>
           </div>
 
           {/* Advanced Limits */}
@@ -880,7 +907,7 @@ ctx.kv / ctx.table / ctx.http / ctx.conn / ctx.crypto / ctx.secret / ctx.log`}
           </div>
           <label className="block space-y-1.5">
             <span className="t-sm font-medium text-[var(--ink-primary)]">
-              输入参数 Input (JSON，可选，脚本通过 ctx.input 读取)
+              输入参数（JSON，可选）
             </span>
             <textarea
               rows={6}
@@ -923,7 +950,7 @@ ctx.kv / ctx.table / ctx.http / ctx.conn / ctx.crypto / ctx.secret / ctx.log`}
         <form onSubmit={(e) => void handleGlobalSignal(e)} className="space-y-4 p-5 sm:p-6">
           <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-3">
             <h3 id="wf-signal-title" className="t-heading">
-              发送工作流唤醒事件信号 (Signal)
+              发送工作流唤醒信号
             </h3>
             <button
               type="button"
@@ -936,7 +963,7 @@ ctx.kv / ctx.table / ctx.http / ctx.conn / ctx.crypto / ctx.secret / ctx.log`}
             </button>
           </div>
           <label className="block space-y-1">
-            <span className="t-sm font-medium text-[var(--ink-primary)]">事件键 (event_key)</span>
+            <span className="t-sm font-medium text-[var(--ink-primary)]">事件键</span>
             <input
               required
               value={signalEventKey}
@@ -957,7 +984,7 @@ ctx.kv / ctx.table / ctx.http / ctx.conn / ctx.crypto / ctx.secret / ctx.log`}
             />
           </label>
           <label className="block space-y-1">
-            <span className="t-sm font-medium text-[var(--ink-primary)]">事件载荷 Payload (JSON)</span>
+            <span className="t-sm font-medium text-[var(--ink-primary)]">事件数据（JSON）</span>
             <textarea
               rows={5}
               spellCheck={false}

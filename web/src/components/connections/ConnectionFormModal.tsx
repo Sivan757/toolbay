@@ -158,14 +158,14 @@ export const ConnectionFormModal: React.FC<{ ctrl: ConnectionsPanelController }>
                   }}
                   className="t-sm w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:bg-[var(--bg-surface)] focus:outline-none"
                 >
-                  <optgroup label="外部服务连接器（供函数 ctx.conn & MCP 网关调用）">
-                    <option value="llm_provider">大模型网关 (llm_provider)</option>
-                    <option value="upstream_mcp">远程 MCP 上游 (upstream_mcp)</option>
-                    <option value="external_http">外部 HTTP 服务 (external_http)</option>
+                  <optgroup label="外部服务连接器（供应用与工具网关安全调用）">
+                    <option value="llm_provider">大模型网关</option>
+                    <option value="upstream_mcp">远程工具服务（MCP）</option>
+                    <option value="external_http">外部 HTTP 服务</option>
                   </optgroup>
                   <optgroup label="消息通知推送通道">
-                    <option value="feishu_webhook">飞书群自定义机器人 (feishu_webhook)</option>
-                    <option value="generic_webhook">通用 Webhook (generic_webhook)</option>
+                    <option value="feishu_webhook">飞书群自定义机器人</option>
+                    <option value="generic_webhook">通用 Webhook</option>
                     <option value="feishu_app_bot" disabled>
                       飞书自建应用机器人（即将支持）
                     </option>
@@ -202,7 +202,7 @@ export const ConnectionFormModal: React.FC<{ ctrl: ConnectionsPanelController }>
                   </label>
                   <input
                     disabled
-                    value="平台共享通道 (platform)"
+                    value="平台共享通道"
                     className="t-sm w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-2 text-[var(--ink-secondary)]"
                   />
                 </div>
@@ -721,8 +721,8 @@ export const ConnectionFormModal: React.FC<{ ctrl: ConnectionsPanelController }>
                   }
                   className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
                 >
-                  <option value="rendered">标题与正文 JSON（rendered）</option>
-                  <option value="raw_event">原始事件 JSON（raw_event）</option>
+                  <option value="rendered">标题与正文 JSON</option>
+                  <option value="raw_event">原始事件 JSON</option>
                 </select>
               </div>
 
@@ -730,27 +730,37 @@ export const ConnectionFormModal: React.FC<{ ctrl: ConnectionsPanelController }>
             </div>
           )}
 
-          <div className="flex flex-wrap items-center gap-5">
-            <label className="t-sm inline-flex cursor-pointer items-center gap-2 text-[var(--ink-primary)]">
-              <input
-                type="checkbox"
-                checked={form.enabled}
-                onChange={(e) => setForm((prev) => ({ ...prev, enabled: e.target.checked }))}
-              />
-              <span>创建/保存后立即启用此连接</span>
-            </label>
+          <div className="space-y-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-3.5">
+            <div className="flex items-center justify-between gap-3">
+              <span className="t-sm font-medium text-[var(--ink-primary)]">创建/保存后立即启用此连接</span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={form.enabled}
+                aria-label="创建/保存后立即启用此连接"
+                onClick={() => setForm((prev) => ({ ...prev, enabled: !prev.enabled }))}
+                className="tb-switch"
+              >
+                <span className="tb-switch-thumb" />
+              </button>
+            </div>
 
             {editing && isRuntimeType && existingHasSecret && (
-              <label className="t-sm inline-flex cursor-pointer items-center gap-2 text-[var(--danger)]">
-                <input
-                  type="checkbox"
-                  checked={form.clear_secret}
-                  onChange={(e) =>
-                    setForm((prev) => ({ ...prev, clear_secret: e.target.checked }))
+              <div className="flex items-center justify-between gap-3 border-t border-[var(--border-hairline)] pt-2.5">
+                <span className="t-sm font-medium text-[var(--danger)]">清除已保存的认证密钥</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={form.clear_secret}
+                  aria-label="清除已保存的认证密钥"
+                  onClick={() =>
+                    setForm((prev) => ({ ...prev, clear_secret: !prev.clear_secret }))
                   }
-                />
-                <span>清除已保存的认证密钥</span>
-              </label>
+                  className="tb-switch"
+                >
+                  <span className="tb-switch-thumb" />
+                </button>
+              </div>
             )}
           </div>
 

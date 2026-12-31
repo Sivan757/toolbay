@@ -276,19 +276,24 @@ export const AdminWorkspacesUsersSection: React.FC<{ ctrl: AdminPanelViewControl
                       />
                     </div>
 
-                    <label className="t-sm inline-flex items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 text-[var(--ink-primary)]">
-                      <input
-                        type="checkbox"
-                        checked={draft.can_invite}
-                        onChange={(e) =>
+                    <div className="t-sm flex items-center justify-between gap-2.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 text-[var(--ink-primary)]">
+                      <span>允许邀请</span>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={draft.can_invite}
+                        aria-label={`允许 ${u.name || u.email} 邀请新成员`}
+                        onClick={() =>
                           setUserDrafts((prev) => ({
                             ...prev,
-                            [u.user_id]: { ...draft, can_invite: e.target.checked },
+                            [u.user_id]: { ...draft, can_invite: !draft.can_invite },
                           }))
                         }
-                      />
-                      <span>允许邀请</span>
-                    </label>
+                        className="tb-switch"
+                      >
+                        <span className="tb-switch-thumb" />
+                      </button>
+                    </div>
 
                     <button
                       type="button"
@@ -429,7 +434,7 @@ export const AdminWorkspacesUsersSection: React.FC<{ ctrl: AdminPanelViewControl
                 工作空间内网主机授权：{grantTargetWs?.name ?? ''}
               </h3>
               <p className="t-sm mt-1 text-[var(--ink-secondary)]">
-                生效列表 = 工作空间授权 ∩ 平台允许池（跨空间严格隔离）
+                生效列表 = 工作空间授权 ∩ 平台允许池（跨空间相互隔离）
               </p>
             </div>
             <button
@@ -454,21 +459,26 @@ export const AdminWorkspacesUsersSection: React.FC<{ ctrl: AdminPanelViewControl
               {effectiveModalPool.map((host) => {
                 const checked = selectedHosts.includes(host);
                 return (
-                  <label
+                  <div
                     key={host}
-                    className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 transition-colors ${
+                    className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 transition-colors ${
                       checked
                         ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
                         : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] hover:border-[var(--border-strong)]'
                     }`}
                   >
                     <span className="t-sm t-mono break-all text-[var(--ink-primary)]">{host}</span>
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => toggleHost(host)}
-                    />
-                  </label>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={checked}
+                      aria-label={`授权主机 ${host}`}
+                      onClick={() => toggleHost(host)}
+                      className="tb-switch"
+                    >
+                      <span className="tb-switch-thumb" />
+                    </button>
+                  </div>
                 );
               })}
             </div>

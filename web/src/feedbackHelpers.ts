@@ -42,6 +42,18 @@ export function formatFeedbackTime(raw: string): string {
   return `${yyyy}-${mm}-${dd} ${hh}:${mi}`;
 }
 
+export function formatRelativeFeedbackTime(raw: string, nowMs: number = Date.now()): string {
+  if (!raw) return '';
+  const d = new Date(raw.replace(' ', 'T'));
+  if (Number.isNaN(d.getTime())) return raw.slice(0, 16);
+  const diffSec = Math.floor((nowMs - d.getTime()) / 1000);
+  if (diffSec < 60 && diffSec >= -60) return '刚刚';
+  if (diffSec >= 60 && diffSec < 3600) return `${Math.floor(diffSec / 60)} 分钟前`;
+  if (diffSec >= 3600 && diffSec < 86400) return `${Math.floor(diffSec / 3600)} 小时前`;
+  if (diffSec >= 86400 && diffSec < 86400 * 7) return `${Math.floor(diffSec / 86400)} 天前`;
+  return formatFeedbackTime(raw);
+}
+
 export function buildFeedbackAIPrompt(item: FeedbackItem, fallbackToolName?: string): string {
   const name = item.tool_name || fallbackToolName || item.tool_slug;
   const kindLabel = FEEDBACK_KIND_META[item.kind]?.label || item.kind;
