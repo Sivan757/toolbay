@@ -48,6 +48,7 @@ export function useCreatorConsoleViewController({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState<AppFilter>('all');
+  const [searchQuery, setSearchQuery] = useState('');
   const [resolvingId, setResolvingId] = useState('');
 
   useEffect(() => {
@@ -98,14 +99,19 @@ export function useCreatorConsoleViewController({
   const scopedTools = useMemo(() => overview?.tools || [], [overview]);
 
   const filteredTools = useMemo(() => {
-    if (filter === 'feedback') {
-      return scopedTools.filter((t) => (t.open_feedback_count || 0) > 0);
-    }
-    if (filter === 'passcode') {
-      return scopedTools.filter((t) => t.has_passcode);
-    }
-    return scopedTools;
-  }, [scopedTools, filter]);
+    const q = searchQuery.trim().toLowerCase();
+    return scopedTools.filter((t) => {
+      if (filter === 'feedback' && (t.open_feedback_count || 0) <= 0) return false;
+      if (filter === 'passcode' && !t.has_passcode) return false;
+      if (!q) return true;
+      return (
+        t.name.toLowerCase().includes(q) ||
+        t.slug.toLowerCase().includes(q) ||
+        (t.description || '').toLowerCase().includes(q) ||
+        (t.workspace_name || '').toLowerCase().includes(q)
+      );
+    });
+  }, [scopedTools, filter, searchQuery]);
 
   const openFeedbackItems = useMemo(
     () => (overview?.recent_feedback || []).filter((item) => item.status === 'open'),
@@ -180,6 +186,8 @@ export function useCreatorConsoleViewController({
     setError,
     filter,
     setFilter,
+    searchQuery,
+    setSearchQuery,
     resolvingId,
     setResolvingId,
     setConsoleTab,

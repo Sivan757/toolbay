@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowUpRight, Building2, GitFork, Lock, Search } from 'lucide-react';
+import { ArrowUpRight, Building2, GitFork, Lock, Search, X } from 'lucide-react';
 import { buildToolURL } from '../api';
 import type { WorkspaceTab } from '../feedbackHelpers';
 import type { PublicConfig, ToolItem } from '../types';
@@ -70,9 +70,9 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
             {categories.length > 1 && (
-              <div className="max-w-full overflow-x-auto no-scrollbar">
+              <div className="tb-scroll-fade-x no-scrollbar max-w-full">
                 <SpringTabs
                   layoutId="gallery-cat"
                   size="sm"
@@ -84,14 +84,25 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
               </div>
             )}
 
-            <div className="relative">
-              <Search className="absolute left-3 top-2.5 h-4 w-4 text-[var(--ink-muted)]" />
+            <div className="relative w-full sm:w-56">
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[var(--ink-muted)]" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="筛选工具或空间..."
-                className="t-sm w-48 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] py-2 pl-9 pr-3 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none sm:w-56"
+                aria-label="筛选工具或空间"
+                className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] py-2 pl-9 pr-8 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
               />
+              {search && (
+                <button
+                  type="button"
+                  aria-label="清空搜索"
+                  onClick={() => setSearch('')}
+                  className="absolute right-2.5 top-2 rounded p-0.5 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -115,11 +126,31 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
           <div className="mt-10 rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-20 text-center">
             <p className="t-heading">还没有符合条件的微应用</p>
             <p className="t-body mt-1.5 text-[var(--ink-secondary)]">
-              直接将 .html 文件拖到页面任意位置，即可立刻生成可分享的在线工具。
+              {categoryFilter !== '全部' || search
+                ? '试试切换分类或清空搜索关键词，也可以直接拖入 .html 文件发布新应用。'
+                : '直接将 .html 文件拖到页面任意位置，即可立刻生成可分享的在线工具。'}
             </p>
+            {(categoryFilter !== '全部' || search) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCategoryFilter('全部');
+                  setSearch('');
+                }}
+                className="t-sm mt-5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-2 font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
+              >
+                重置筛选
+              </button>
+            )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-6 pt-8 md:grid-cols-2 lg:grid-cols-3">
+          <>
+            {(categoryFilter !== '全部' || search.trim()) && (
+              <p className="t-sm t-num pt-5 text-[var(--ink-muted)]">
+                找到 {filteredTools.length} 个微应用
+              </p>
+            )}
+            <div className="grid grid-cols-1 gap-6 pt-6 md:grid-cols-2 lg:grid-cols-3">
             {filteredTools.map((tool, index) => {
               const liveURL = buildToolURL(config, tool);
               const categoryLabel = getCategoryDisplayLabel(tool.category);
@@ -250,7 +281,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                             onMouseEnter={onPrefetchWorkspace}
                             onFocus={onPrefetchWorkspace}
                             onClick={() => onOpenToolDetail(tool.slug, 'preview', 'gallery')}
-                            className="rounded-md px-2 py-0.5 font-medium text-[var(--accent)] transition-colors ease-studio hover:bg-[var(--accent)]/8"
+                            className="rounded-md bg-[var(--accent-soft)] px-2.5 py-0.5 font-medium text-[var(--accent)] transition-opacity ease-studio hover:opacity-90"
                           >
                             工作台
                           </button>
@@ -261,7 +292,8 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                 </SpotlightCard>
               );
             })}
-          </div>
+            </div>
+          </>
         )}
       </div>
 

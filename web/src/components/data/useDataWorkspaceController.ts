@@ -22,13 +22,13 @@ export const ACL_LABELS: Record<TableACLMode, { short: string; full: string; bad
     badgeClass: 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)]',
   },
   append_only: {
-    short: '仅追加',
-    full: '仅追加 (append_only)',
+    short: '仅新增',
+    full: '仅允许新增记录',
     badgeClass: 'bg-[var(--accent-soft)] text-[var(--accent)]',
   },
   read_only: {
-    short: '公开只读',
-    full: '公开只读 (read_only)',
+    short: '只读',
+    full: '访客只读',
     badgeClass: 'bg-[var(--amber-soft)] text-[var(--warn)]',
   },
 };

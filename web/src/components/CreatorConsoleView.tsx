@@ -90,8 +90,12 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = (props) => 
     return (
       <>
         {/* 4-Card KPI Grid */}
-        <section className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
+        <section className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+          <button
+            type="button"
+            onClick={() => ctrl.setFilter('all')}
+            className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5 text-left transition-colors ease-studio hover:border-[var(--border-strong)] sm:p-5"
+          >
             <div className="flex items-center justify-between text-[var(--ink-secondary)]">
               <span className="t-sm font-medium">
                 {!ctrl.showAllWorkspacesTools && activeWorkspace ? '当前空间应用' : '可管理应用'}
@@ -101,17 +105,28 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = (props) => 
             <div className="t-display t-num mt-2">{totals.tool_count}</div>
             <div className="t-sm t-num mt-2 flex flex-wrap items-center justify-between gap-2 text-[var(--ink-muted)]">
               <span>{totals.public_count} 公开 · {totals.private_count} 直链</span>
-              <button
-                type="button"
-                onClick={() => setConsoleTab('storage')}
+              <span
+                role="button"
+                tabIndex={0}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setConsoleTab('storage');
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setConsoleTab('storage');
+                  }
+                }}
                 className="font-medium text-[var(--accent)] hover:underline"
               >
                 存储概览
-              </button>
+              </span>
             </div>
-          </div>
+          </button>
 
-          <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
+          <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5 sm:p-5">
             <div className="flex items-center justify-between text-[var(--ink-secondary)]">
               <span className="t-sm font-medium">近 {overview.days} 日浏览</span>
               <Eye className="h-4 w-4 text-[var(--accent)]" />
@@ -122,7 +137,7 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = (props) => 
             </p>
           </div>
 
-          <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
+          <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5 sm:p-5">
             <div className="flex items-center justify-between text-[var(--ink-secondary)]">
               <span className="t-sm font-medium">近 {overview.days} 日交互</span>
               <Activity className="h-4 w-4 text-[var(--ok)]" />
@@ -131,7 +146,12 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = (props) => 
             <p className="t-sm mt-2 text-[var(--ink-muted)]">数据写入与埋点事件</p>
           </div>
 
-          <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
+          <button
+            type="button"
+            disabled={totals.open_feedback <= 0}
+            onClick={() => ctrl.setFilter('feedback')}
+            className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5 text-left transition-colors ease-studio enabled:hover:border-[var(--border-strong)] disabled:cursor-default sm:p-5"
+          >
             <div className="flex items-center justify-between text-[var(--ink-secondary)]">
               <span className="t-sm font-medium">待处理反馈</span>
               <Inbox
@@ -142,9 +162,9 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = (props) => 
             </div>
             <div className="t-display t-num mt-2">{totals.open_feedback}</div>
             <p className="t-sm mt-2 text-[var(--ink-muted)]">
-              {totals.open_feedback > 0 ? '建议及时响应或交给 AI 修复' : '全部反馈已处理完毕'}
+              {totals.open_feedback > 0 ? '点击筛选待处理应用' : '全部反馈已处理完毕'}
             </p>
-          </div>
+          </button>
         </section>
 
         <ConsoleAppsAndInboxSection ctrl={ctrl} />
@@ -202,7 +222,7 @@ export const CreatorConsoleView: React.FC<CreatorConsoleViewProps> = (props) => 
       </div>
 
       {/* Console Top Navigation Tabs */}
-      <div className="no-scrollbar mt-5 flex max-w-full items-center justify-between gap-3 overflow-x-auto pb-1">
+      <div className="tb-scroll-fade-x no-scrollbar mt-5 flex max-w-full items-center justify-between gap-3 pb-1">
         <SpringTabs
           layoutId="console-main-tab"
           size="sm"

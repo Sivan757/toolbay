@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import { Building2, ChevronDown, ChevronRight, FileCode2, Upload, X } from 'lucide-react';
 import { api } from '../api';
 import { SpringTabs } from './motion';
 import { DEFAULT_CATEGORY, normalizeCategory } from '../categories';
 import { CategoryPicker } from './CategoryPicker';
+import { ModalDialog } from './ModalDialog';
 import { useToast } from './Toast';
 import type { QuotaSummary, ToolItem, VersionItem, WorkspaceDTO } from '../types';
 
@@ -78,6 +79,8 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
   onPublished,
 }) => {
   const { notify } = useToast();
+  const titleId = useId();
+  const isUpdateMode = Boolean(existingTool);
   const publishableWorkspaces = useMemo(
     () =>
       workspaces.filter(
@@ -237,36 +240,37 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
   };
 
   return (
-    <div
-      onClick={onClose}
-      className="tb-animate-fade-in fixed inset-0 z-[80] flex items-center justify-center bg-black/30 p-4 backdrop-blur-[2px]"
+    <ModalDialog
+      open
+      onClose={onClose}
+      lightDismiss={false}
+      preventClose={submitting}
+      ariaLabelledBy={titleId}
+      className="w-full max-w-xl"
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="tb-animate-dialog-in max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl"
-      >
-        <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-6 py-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="t-heading">
-              {existingTool ? `更新版本：${existingTool.name}` : '发布微应用'}
-            </h2>
-            {existingTool && (
-              <span className="t-sm t-mono t-num rounded-md bg-[var(--accent-soft)] px-2 py-0.5 font-medium text-[var(--accent)]">
-                v{existingTool.active_version} → v{nextVersionNumber}
-              </span>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="关闭"
-            className="rounded-lg p-1 text-[var(--ink-muted)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
-          >
-            <X className="h-4 w-4" />
-          </button>
+      <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-6 py-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 id={titleId} className="t-heading">
+            {existingTool ? `更新版本：${existingTool.name}` : '发布微应用'}
+          </h2>
+          {existingTool && (
+            <span className="t-sm t-mono t-num rounded-md bg-[var(--accent-soft)] px-2 py-0.5 font-medium text-[var(--accent)]">
+              v{existingTool.active_version} → v{nextVersionNumber}
+            </span>
+          )}
         </div>
+        <button
+          type="button"
+          disabled={submitting}
+          onClick={onClose}
+          aria-label="关闭"
+          className="rounded-lg p-1 text-[var(--ink-muted)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)] disabled:opacity-50"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
 
-        <form onSubmit={handleSubmit} className="space-y-5 p-6">
+      <form onSubmit={handleSubmit} className="min-h-0 flex-1 space-y-5 overflow-y-auto p-6">
           {!existingTool && quota && !quota.is_unlimited && quota.max_tools > 0 && (
             <div
               className={`t-sm t-num rounded-xl border px-3.5 py-2.5 ${
@@ -340,54 +344,20 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
             />
           )}
 
+          {existingTool && (
+            <div className="t-sm flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-[var(--ink-secondary)]">
+              <span className="min-w-0 truncate">
+                目标应用：<span className="font-medium text-[var(--ink-primary)]">{existingTool.name}</span>
+                <span className="t-mono ml-1.5 text-[var(--ink-muted)]">/{existingTool.slug}</span>
+              </span>
+              <span className="t-num shrink-0 font-medium text-[var(--accent)]">
+                即将发布 v{nextVersionNumber}
+              </span>
+            </div>
+          )}
+
           <div className="space-y-3.5">
-            {publishableWorkspaces.length > 0 && (
-              <div>
-                <label className="t-sm mb-1.5 flex items-center gap-1.5 font-medium text-[var(--ink-primary)]">
-                  <Building2 className="h-4 w-4 text-[var(--ink-secondary)]" />
-                  <span>发布到工作空间</span>
-                </label>
-                <select
-                  value={workspaceId}
-                  disabled={Boolean(existingTool)}
-                  onChange={(e) => setWorkspaceId(e.target.value)}
-                  className="t-body w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none disabled:bg-[var(--bg-subtle)] disabled:text-[var(--ink-secondary)]"
-                >
-                  {publishableWorkspaces.map((ws) => (
-                    <option key={ws.id} value={ws.id}>
-                      {ws.name} ({ws.is_system ? '官方' : ws.kind === 'personal' ? '个人' : '团队'} · {ws.slug})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            <div>
-              <label className="t-sm mb-1.5 block font-medium text-[var(--ink-primary)]">
-                工具名称
-              </label>
-              <input
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="例如：活动报名表"
-                className="t-body w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="t-sm mb-1.5 block font-medium text-[var(--ink-primary)]">
-                一句话简介（可选）
-              </label>
-              <input
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="说明这个小工具能帮同事或访客解决什么问题"
-                className="t-body w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
-              />
-            </div>
-
-            {existingTool && (
+            {isUpdateMode ? (
               <div>
                 <label className="t-sm mb-1.5 block font-medium text-[var(--ink-primary)]">
                   v{nextVersionNumber} 更新说明（可选）
@@ -399,6 +369,53 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
                   className="t-body w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
                 />
               </div>
+            ) : (
+              <>
+                {publishableWorkspaces.length > 0 && (
+                  <div>
+                    <label className="t-sm mb-1.5 flex items-center gap-1.5 font-medium text-[var(--ink-primary)]">
+                      <Building2 className="h-4 w-4 text-[var(--ink-secondary)]" />
+                      <span>发布到工作空间</span>
+                    </label>
+                    <select
+                      value={workspaceId}
+                      onChange={(e) => setWorkspaceId(e.target.value)}
+                      className="t-body w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
+                    >
+                      {publishableWorkspaces.map((ws) => (
+                        <option key={ws.id} value={ws.id}>
+                          {ws.name} ({ws.is_system ? '官方' : ws.kind === 'personal' ? '个人' : '团队'} · {ws.slug})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div>
+                  <label className="t-sm mb-1.5 block font-medium text-[var(--ink-primary)]">
+                    工具名称
+                  </label>
+                  <input
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="例如：活动报名表"
+                    className="t-body w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="t-sm mb-1.5 block font-medium text-[var(--ink-primary)]">
+                    一句话简介（可选）
+                  </label>
+                  <input
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="说明这个小工具能帮同事或访客解决什么问题"
+                    className="t-body w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
+                  />
+                </div>
+              </>
             )}
           </div>
 
@@ -409,11 +426,34 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
               className="t-sm inline-flex items-center gap-1.5 font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
             >
               {showAdvanced ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-              更多设置（访问路径、开放复刻、SEO 与安全策略）
+              {isUpdateMode
+                ? '更多设置（修改名称简介、访问控制与安全策略）'
+                : '更多设置（访问路径、开放复刻、SEO 与安全策略）'}
             </button>
 
             {showAdvanced && (
               <div className="mt-4 space-y-3.5 rounded-xl bg-[var(--bg-canvas)] p-4">
+                {isUpdateMode && (
+                  <div className="space-y-3 border-b border-[var(--border-hairline)] pb-3.5">
+                    <div>
+                      <label className="t-sm mb-1 block text-[var(--ink-secondary)]">工具名称</label>
+                      <input
+                        required
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="t-sm mb-1 block text-[var(--ink-secondary)]">一句话简介</label>
+                      <input
+                        value={description}
+                        onChange={(e) => setDescription(e.target.value)}
+                        className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
                 <div className="space-y-3">
                   <div>
                     <label className="t-sm mb-1 block text-[var(--ink-secondary)]">访问路径 Slug</label>
@@ -572,6 +612,7 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
             </button>
             <button
               type="submit"
+              data-spark="true"
               disabled={submitting}
               className="t-sm rounded-lg bg-[var(--ink-primary)] px-5 py-2 font-medium text-white transition-opacity ease-studio hover:opacity-90 disabled:opacity-50"
             >
@@ -583,7 +624,6 @@ export const PublishSheet: React.FC<PublishSheetProps> = ({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </ModalDialog>
   );
 };

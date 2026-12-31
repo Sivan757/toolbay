@@ -357,7 +357,7 @@ export const ToolFunctionsPanel: React.FC<ToolFunctionsPanelProps> = ({
                       : 'bg-[var(--accent-soft)] text-[var(--accent)]'
                   }`}
                 >
-                  {caps.runtime_profile === 'intranet' ? '内网策略 (intranet)' : '严格公网策略 (strict)'}
+                  {caps.runtime_profile === 'intranet' ? '内网协作模式' : '公网安全模式'}
                 </span>
                 <span className="t-sm inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-0.5 text-[var(--ink-secondary)]">
                   <ShieldCheck className="h-3.5 w-3.5 text-[var(--ok)]" />
@@ -371,7 +371,7 @@ export const ToolFunctionsPanel: React.FC<ToolFunctionsPanelProps> = ({
                     className="t-sm inline-flex items-center gap-1 text-[var(--accent)] hover:underline"
                   >
                     <Link2 className="h-3.5 w-3.5" />
-                    管理受管连接 (ctx.conn)
+                    管理外部连接
                   </button>
                 )}
               </div>
@@ -512,7 +512,7 @@ export const ToolFunctionsPanel: React.FC<ToolFunctionsPanelProps> = ({
                           className={`t-sm inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium ${authMeta.badgeClass}`}
                         >
                           <Lock className="h-3 w-3" />
-                          {authMeta.shortLabel} ({fn.auth_mode})
+                          {authMeta.shortLabel}
                         </span>
                         {fn.debug_logs && (
                           <span className="t-sm rounded-md border border-[var(--amber)]/35 bg-[var(--amber-soft)] px-2 py-0.5 text-[var(--warn)]">

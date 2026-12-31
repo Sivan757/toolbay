@@ -3,17 +3,19 @@ import React from 'react';
 interface BrandMarkProps {
   size?: number;
   showWordmark?: boolean;
+  hideWordmarkOnMobile?: boolean;
   className?: string;
 }
 
 export const BrandMark: React.FC<BrandMarkProps> = ({
   size = 28,
   showWordmark = false,
+  hideWordmarkOnMobile = false,
   className = '',
 }) => {
   return (
-    <span className={`inline-flex items-center gap-2 ${className}`.trim()}>
-      <picture>
+    <span className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap ${className}`.trim()}>
+      <picture className="shrink-0">
         <source srcSet="/brand-logo.webp" type="image/webp" />
         <img
           src="/brand-logo.png"
@@ -26,7 +28,11 @@ export const BrandMark: React.FC<BrandMarkProps> = ({
       </picture>
 
       {showWordmark && (
-        <span className="inline-flex items-center gap-1.5">
+        <span
+          className={`${
+            hideWordmarkOnMobile ? 'hidden sm:inline-flex' : 'inline-flex'
+          } items-center gap-1.5 whitespace-nowrap`}
+        >
           <span className="text-[18px] font-bold tracking-[-0.03em] text-[var(--ink-primary)]">
             兔贝
           </span>

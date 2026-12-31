@@ -175,11 +175,15 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
                   onClick={() => onNavigate('gallery')}
                   className="tubei-ear-hover flex shrink-0 items-center text-left"
                 >
-                  <BrandMark size={26} showWordmark />
+                  <BrandMark
+                    size={26}
+                    showWordmark
+                    hideWordmarkOnMobile={isLoggedIn}
+                  />
                 </button>
               </Magnet>
 
-              <nav className="hidden md:flex items-center gap-2">
+              <nav aria-label="主导航" className="hidden md:flex items-center gap-2">
                 <SpringTabs
                   layoutId="nav-tab"
                   size="sm"
@@ -191,6 +195,39 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
                   options={navOptions}
                 />
               </nav>
+
+              {isLoggedIn && (
+                <nav
+                  aria-label="移动端主导航"
+                  className="inline-flex md:hidden items-center rounded-lg bg-[var(--bg-subtle)] p-0.5"
+                >
+                  <button
+                    type="button"
+                    aria-current={activeNavTab === 'gallery' ? 'page' : undefined}
+                    onClick={() => onNavigate('gallery')}
+                    className={`t-sm rounded-md px-2 py-1 font-medium whitespace-nowrap transition-colors ease-studio ${
+                      activeNavTab === 'gallery'
+                        ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-[0_1px_2px_rgba(20,20,19,0.06)]'
+                        : 'text-[var(--ink-secondary)]'
+                    }`}
+                  >
+                    广场
+                  </button>
+                  <button
+                    type="button"
+                    aria-current={activeNavTab === 'console' ? 'page' : undefined}
+                    onMouseEnter={() => onPrefetch('console')}
+                    onClick={() => onNavigate('console')}
+                    className={`t-sm rounded-md px-2 py-1 font-medium whitespace-nowrap transition-colors ease-studio ${
+                      activeNavTab === 'console'
+                        ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-[0_1px_2px_rgba(20,20,19,0.06)]'
+                        : 'text-[var(--ink-secondary)]'
+                    }`}
+                  >
+                    工作台
+                  </button>
+                </nav>
+              )}
             </>
           )}
         </div>
@@ -206,16 +243,6 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
               {view === 'mcp' ? '广场' : 'AI 接入'}
             </button>
           )}
-          {!isDetailMode && isLoggedIn && (
-            <button
-              type="button"
-              onMouseEnter={() => onPrefetch('console')}
-              onClick={() => onNavigate(view === 'console' ? 'gallery' : 'console')}
-              className="t-sm hidden sm:inline-flex md:hidden shrink-0 whitespace-nowrap rounded-lg px-2 py-1 font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-            >
-              {view === 'console' ? '广场' : '工作台'}
-            </button>
-          )}
 
           {!isDetailMode && (canInstall || installing) && (
             <button
@@ -229,7 +256,9 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
                 }
               }}
               title="安装兔贝 ToolBay 到桌面"
-              className="t-sm inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)] disabled:cursor-wait disabled:opacity-75"
+              className={`t-sm ${
+                isLoggedIn ? 'hidden sm:inline-flex' : 'inline-flex'
+              } shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)] disabled:cursor-wait disabled:opacity-75`}
             >
               {installing ? (
                 <>
@@ -244,6 +273,17 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
               )}
             </button>
           )}
+
+          <button
+            type="button"
+            aria-label="快速跳转"
+            onMouseEnter={() => onPrefetch('cmd')}
+            onFocus={() => onPrefetch('cmd')}
+            onClick={onOpenCmd}
+            className="t-sm inline-flex sm:hidden shrink-0 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-1.5 text-[var(--ink-secondary)] transition-colors ease-studio hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
+          >
+            <Search className="h-4 w-4" />
+          </button>
 
           <button
             type="button"
@@ -263,6 +303,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
                 <Magnet strength={0.18} maxOffset={5}>
                   <button
                     type="button"
+                    data-spark="true"
                     onMouseEnter={() => onPrefetch('publish')}
                     onFocus={() => onPrefetch('publish')}
                     onClick={onOpenPublish}
@@ -333,46 +374,59 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
                     </div>
 
                     <div className="space-y-0.5 pt-1.5">
-                      {isDetailMode && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setUserMenuOpen(false);
-                              onNavigate('gallery');
-                            }}
-                            className="t-sm flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
-                          >
-                            <LayoutGrid className="h-4 w-4 text-[var(--ink-secondary)]" />
-                            <span>工具广场</span>
-                          </button>
-                          <button
-                            type="button"
-                            onMouseEnter={() => onPrefetch('console')}
-                            onClick={() => {
-                              setUserMenuOpen(false);
-                              onNavigate('console');
-                            }}
-                            className="t-sm flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
-                          >
-                            <Wrench className="h-4 w-4 text-[var(--ink-secondary)]" />
-                            <span>创作者工作台</span>
-                          </button>
-                          <button
-                            type="button"
-                            onMouseEnter={() => onPrefetch('mcp')}
-                            onClick={() => {
-                              setUserMenuOpen(false);
-                              onNavigate('mcp');
-                            }}
-                            className="t-sm flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
-                          >
-                            <Bot className="h-4 w-4 text-[var(--ink-secondary)]" />
-                            <span>AI 接入</span>
-                          </button>
-                          <div className="my-1 border-t border-[var(--border-hairline)]" />
-                        </>
-                      )}
+                      <div className={isDetailMode ? 'space-y-0.5' : 'space-y-0.5 md:hidden'}>
+                        <button
+                          type="button"
+                          aria-current={view === 'gallery' ? 'page' : undefined}
+                          onClick={() => {
+                            setUserMenuOpen(false);
+                            onNavigate('gallery');
+                          }}
+                          className={`t-sm flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left font-medium transition-colors ease-studio ${
+                            view === 'gallery'
+                              ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                              : 'text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]'
+                          }`}
+                        >
+                          <LayoutGrid className="h-4 w-4 opacity-80" />
+                          <span>工具广场</span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-current={view === 'console' ? 'page' : undefined}
+                          onMouseEnter={() => onPrefetch('console')}
+                          onClick={() => {
+                            setUserMenuOpen(false);
+                            onNavigate('console');
+                          }}
+                          className={`t-sm flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left font-medium transition-colors ease-studio ${
+                            view === 'console'
+                              ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                              : 'text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]'
+                          }`}
+                        >
+                          <Wrench className="h-4 w-4 opacity-80" />
+                          <span>创作者工作台</span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-current={view === 'mcp' ? 'page' : undefined}
+                          onMouseEnter={() => onPrefetch('mcp')}
+                          onClick={() => {
+                            setUserMenuOpen(false);
+                            onNavigate('mcp');
+                          }}
+                          className={`t-sm flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left font-medium transition-colors ease-studio ${
+                            view === 'mcp'
+                              ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                              : 'text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]'
+                          }`}
+                        >
+                          <Bot className="h-4 w-4 opacity-80" />
+                          <span>AI 接入</span>
+                        </button>
+                        <div className="my-1 border-t border-[var(--border-hairline)]" />
+                      </div>
                       <button
                         type="button"
                         onClick={() => {

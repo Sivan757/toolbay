@@ -59,7 +59,7 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
 
     const handleClose = () => {
       el.returnValue = '';
-      if (!suppressCloseRef.current) {
+      if (!suppressCloseRef.current && !el.open) {
         onCloseRef.current();
       }
     };

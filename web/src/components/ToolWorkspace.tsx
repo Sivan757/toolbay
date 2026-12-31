@@ -1,11 +1,28 @@
-import React, { Suspense, lazy, useState } from 'react';
-import { BarChart3, Bell, Bot, Code2, Eye, GitBranch, MessageSquare, Monitor, Plus, RefreshCw, Smartphone, Terminal, Workflow, Zap } from 'lucide-react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import {
+  ChevronDown,
+  ExternalLink,
+  Monitor,
+  Plus,
+  RefreshCw,
+  Smartphone,
+} from 'lucide-react';
 
 import { SpringTabs } from './motion';
 import type { ToolLifecycleStatus } from '../types';
 import { CaptureThumbnailButton } from './workspace/CaptureThumbnailButton';
+import {
+  ToolWorkspaceMobileDrawer,
+  ToolWorkspaceSidebar,
+  buildWorkspaceNavGroups,
+  findActiveWorkspaceNavItem,
+  type WorkspaceNavItem,
+  type WorkspaceNavItemId,
+} from './workspace/ToolWorkspaceSidebar';
 import { useToolWorkspaceController } from './workspace/useToolWorkspaceController';
-import type { ToolWorkspaceProps, WorkspacePillar } from './workspace/useToolWorkspaceController';
+import type { ToolWorkspaceProps } from './workspace/useToolWorkspaceController';
+
+const SIDEBAR_COLLAPSE_KEY = 'toolbay_ws_sidebar_collapsed';
 
 const loadAppAPIPanel = () => import('./AppAPIPanel');
 const loadDataWorkspace = () => import('./DataWorkspace');
@@ -19,6 +36,7 @@ const loadToolWorkflowsPanel = () => import('./ToolWorkflowsPanel');
 const loadToolVersionsPanel = () => import('./ToolVersionsPanel');
 const loadToolSettingsPanel = () => import('./ToolSettingsPanel');
 const loadLiveSplitSourceEditor = () => import('./workspace/LiveSplitSourceEditor');
+
 const AppAPIPanel = lazy(() =>
   loadAppAPIPanel().then((m) => ({ default: m.AppAPIPanel }))
 );
@@ -55,6 +73,7 @@ const ToolSettingsPanel = lazy(() =>
 const LiveSplitSourceEditor = lazy(() =>
   loadLiveSplitSourceEditor().then((m) => ({ default: m.LiveSplitSourceEditor }))
 );
+
 const PanelSuspenseFallback: React.FC<{ label?: string }> = ({ label = '正在加载模块...' }) => (
   <div className="t-sm py-16 text-center text-[var(--ink-muted)]">{label}</div>
 );
@@ -62,6 +81,23 @@ const PanelSuspenseFallback: React.FC<{ label?: string }> = ({ label = '正在�
 export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
   const ctrl = useToolWorkspaceController(props);
   const [sourceSplitMode, setSourceSplitMode] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try {
+      return window.localStorage.getItem(SIDEBAR_COLLAPSE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SIDEBAR_COLLAPSE_KEY, sidebarCollapsed ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+  }, [sidebarCollapsed]);
+
   const {
     slug,
     config,
@@ -72,8 +108,6 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
     onDeleted,
     tab,
     setTab,
-    activePillar,
-    selectPillar,
     tool,
     setTool,
     versions,
@@ -101,6 +135,15 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
     handleDownloadVersion,
   } = ctrl;
 
+  const navGroups = useMemo(() => {
+    if (!tool) return [];
+    return buildWorkspaceNavGroups({
+      versionsCount: versions.length,
+      openFeedbackCount,
+      tool,
+    });
+  }, [tool, versions.length, openFeedbackCount]);
+
   if (loading) {
     return (
       <div className="t-body py-24 text-center text-[var(--ink-muted)]">正在打开工作台...</div>
@@ -125,505 +168,445 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = (props) => {
 
   const lifecycleStatus: ToolLifecycleStatus = tool.lifecycle_status || 'active';
   const sunsetDate = tool.sunset_at ? tool.sunset_at.slice(0, 10) : '';
+  const activeNavId: WorkspaceNavItemId =
+    tab === 'preview' ? (sourceSplitMode ? 'source' : 'preview') : tab;
+  const activeNavItem = findActiveWorkspaceNavItem(navGroups, activeNavId);
 
-  const prefetchPillar = (pillar: WorkspacePillar) => {
-    if (pillar === 'delivery') void loadToolVersionsPanel();
-    else if (pillar === 'data') void loadDataWorkspace();
-    else if (pillar === 'insights') {
-      void loadToolAnalyticsPanel();
-      void loadToolFeedbackPanel();
-    } else if (pillar === 'automation') {
-      void loadAppAPIPanel();
-      void loadToolFunctionsPanel();
-      void loadToolWorkflowsPanel();
-      void loadToolNotificationsPanel();
-      void loadToolJobsPanel();
-    } else if (pillar === 'settings') {
-      void loadToolSettingsPanel();
+  const handleSelectNav = (item: WorkspaceNavItem) => {
+    if (item.id === 'source') {
+      void loadLiveSplitSourceEditor();
+      setTab('preview');
+      setSourceSplitMode(true);
+    } else {
+      setSourceSplitMode(false);
+      setTab(item.tab);
     }
   };
 
+  const handleHoverNav = (itemId: WorkspaceNavItemId) => {
+    if (itemId === 'source') void loadLiveSplitSourceEditor();
+    else if (itemId === 'versions') void loadToolVersionsPanel();
+    else if (itemId === 'data') void loadDataWorkspace();
+    else if (itemId === 'analytics') void loadToolAnalyticsPanel();
+    else if (itemId === 'feedback') void loadToolFeedbackPanel();
+    else if (itemId === 'api') void loadAppAPIPanel();
+    else if (itemId === 'functions') void loadToolFunctionsPanel();
+    else if (itemId === 'workflows') void loadToolWorkflowsPanel();
+    else if (itemId === 'notifications') void loadToolNotificationsPanel();
+    else if (itemId === 'jobs') void loadToolJobsPanel();
+    else if (itemId === 'settings') void loadToolSettingsPanel();
+  };
+
+  const showPreviewControls = tab === 'preview' && !sourceSplitMode;
+
   return (
-    <div className="min-h-[calc(100vh-56px)] bg-[var(--bg-canvas)]">
-      {/* Top 5-Pillar Studio Bar */}
-      <div className="border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]">
-        <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-2.5 px-4 py-2 sm:px-6">
-          <div className="flex min-w-0 items-center gap-2.5">
-            {canManage ? (
-              <div className="no-scrollbar max-w-full overflow-x-auto">
-                <SpringTabs
-                  layoutId="workspace-pillar"
-                  size="sm"
-                  value={activePillar}
-                  onChange={selectPillar}
-                  onOptionHover={prefetchPillar}
-                  options={[
-                    { value: 'delivery', label: `预览与版本 (${versions.length || 1})` },
-                    { value: 'data', label: '数据与存储' },
-                    {
-                      value: 'insights',
-                      label:
-                        openFeedbackCount > 0
-                          ? `运营与反馈 (${openFeedbackCount})`
-                          : '运营与反馈',
-                    },
-                    {
-                      value: 'automation',
-                      label: tool.api_action_count
-                        ? `接口与自动化 (${tool.api_action_count})`
-                        : '接口与自动化',
-                    },
-                    { value: 'settings', label: '应用设置' },
-                  ]}
-                />
-              </div>
-            ) : (
-              <span className="t-sm t-num rounded-md bg-[var(--bg-canvas)] border border-[var(--border-hairline)] px-2 py-0.5 text-[var(--ink-secondary)]">
-                v{tool.active_version}
-              </span>
-            )}
+    <div className="flex min-h-[calc(100vh-56px)] bg-[var(--bg-canvas)]">
+      {canManage && (
+        <ToolWorkspaceSidebar
+          groups={navGroups}
+          activeId={activeNavId}
+          collapsed={sidebarCollapsed}
+          onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
+          onSelect={handleSelectNav}
+          onHoverItem={handleHoverNav}
+        />
+      )}
 
-            {canManage && versions.length > 0 && tab === 'preview' && (
-              <select
-                aria-label="选择预览版本"
-                value={previewVersion}
-                onChange={(e) => {
-                  setPreviewVersion(Number(e.target.value));
-                  setIframeKey((k) => k + 1);
-                }}
-                className="t-sm t-num rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 font-medium text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
-              >
-                {versions.map((v) => (
-                  <option key={v.id} value={v.version}>
-                    v{v.version}
-                    {v.is_active ? ' (线上)' : ''}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Single Compact Context Bar (48px) */}
+        <div className="sticky top-14 z-20 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]">
+          <div className="flex h-12 items-center justify-between gap-2 px-3 sm:px-5">
+            <div className="flex min-w-0 items-center gap-2">
+              {canManage ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setMobileNavOpen(true)}
+                    aria-label="切换工作台模块"
+                    className="t-sm inline-flex min-w-0 items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 font-medium text-[var(--ink-primary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] lg:hidden"
+                  >
+                    {activeNavItem.icon}
+                    <span className="max-w-[116px] truncate">{activeNavItem.label}</span>
+                    <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
+                  </button>
 
-          <div className="flex items-center gap-2">
-            {tab === 'preview' && (
-              <>
-                <SpringTabs
-                  layoutId="viewport-tab"
-                  size="sm"
-                  value={viewport}
-                  onChange={setViewport}
-                  className="hidden sm:inline-flex"
-                  options={[
-                    { value: 'desktop', label: '', icon: <Monitor className="h-4 w-4" />, ariaLabel: '桌面视图' },
-                    { value: 'mobile', label: '', icon: <Smartphone className="h-4 w-4" />, ariaLabel: '手机视图' },
-                  ]}
-                />
-                <button
-                  type="button"
-                  onClick={() => setIframeKey((k) => k + 1)}
-                  aria-label="刷新预览"
-                  className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1.5 text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
-                >
-                  <RefreshCw className="h-4 w-4" />
-                </button>
-                {canManage && !viewingHistorical && !sourceSplitMode && !tool.has_passcode && (
-                  <CaptureThumbnailButton
-                    status={thumbCapture.status}
-                    onClick={thumbCapture.captureNow}
-                  />
-                )}
-              </>
-            )}
+                  <span className="t-sm hidden shrink-0 items-center gap-1.5 font-semibold text-[var(--ink-primary)] lg:inline-flex">
+                    {activeNavItem.icon}
+                    <span>{activeNavItem.label}</span>
+                  </span>
 
-            <Suspense
-              fallback={
-                <span className="t-sm inline-flex items-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 font-medium text-[var(--ink-muted)]">
-                  分享
+                  <span className="t-sm t-num hidden shrink-0 rounded-md bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[var(--ink-secondary)] sm:inline-flex">
+                    v{tool.active_version}
+                  </span>
+                </>
+              ) : (
+                <span className="t-sm t-num rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[var(--ink-secondary)]">
+                  v{tool.active_version}
                 </span>
-              }
-            >
-              <SharePopover
-                liveUrl={liveUrl}
-                pinnedUrl={pinnedUrl}
-                pinnedVersion={viewingHistorical ? previewVersion : undefined}
-                toolName={tool.name}
-                description={tool.description}
-                hasPasscode={tool.has_passcode}
-              />
-            </Suspense>
-
-            {canManage && (
-              <button
-                type="button"
-                onClick={() => onOpenPublishModal(tool)}
-                className="t-sm inline-flex items-center gap-1 rounded-lg bg-[var(--ink-primary)] px-3.5 py-1.5 font-medium text-white transition-opacity ease-studio hover:opacity-90"
-              >
-                <Plus className="h-4 w-4" /> 更新版本
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Contextual Secondary Sub-Navigation for Multi-Facet Pillars */}
-        {canManage && (activePillar === 'delivery' || activePillar === 'insights' || activePillar === 'automation') && (
-          <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)]/75 px-4 py-1.5 sm:px-6">
-            <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-2">
-              {activePillar === 'delivery' && (
-                <>
-                  <SpringTabs
-                    layoutId="sub-delivery"
-                    size="sm"
-                    value={tab === 'versions' ? 'versions' : sourceSplitMode ? 'source' : 'preview'}
-                    onChange={(v) => {
-                      if (v === 'source') {
-                        void loadLiveSplitSourceEditor();
-                        setTab('preview');
-                        setSourceSplitMode(true);
-                      } else {
-                        setSourceSplitMode(false);
-                        setTab(v);
-                      }
-                    }}
-                    options={[
-                      { value: 'preview', label: '实时沙箱预览', icon: <Eye className="h-3.5 w-3.5" /> },
-                      { value: 'source', label: '在线源码热改', icon: <Code2 className="h-3.5 w-3.5" /> },
-                      {
-                        value: 'versions',
-                        label: `版本快照与回滚 (${versions.length})`,
-                        icon: <GitBranch className="h-3.5 w-3.5" />,
-                      },
-                    ]}
-                  />
-                  <span className="t-sm hidden lg:inline truncate text-[var(--ink-muted)]">
-                    当前线上版本 v{tool.active_version}
-                  </span>
-                </>
               )}
 
-              {activePillar === 'insights' && (
-                <>
-                  <SpringTabs
-                    layoutId="sub-insights"
-                    size="sm"
-                    value={tab === 'feedback' ? 'feedback' : 'analytics'}
-                    onChange={(v) => setTab(v)}
-                    options={[
-                      { value: 'analytics', label: '访问与埋点分析', icon: <BarChart3 className="h-3.5 w-3.5" /> },
-                      {
-                        value: 'feedback',
-                        label:
-                          openFeedbackCount > 0
-                            ? `用户反馈收件箱 (${openFeedbackCount} 待处理)`
-                            : '用户反馈收件箱',
-                        icon: <MessageSquare className="h-3.5 w-3.5" />,
-                      },
-                    ]}
-                  />
-                  <span className="t-sm hidden lg:inline truncate text-[var(--ink-muted)]">
-                    点击版本行可筛选对应反馈
-                  </span>
-                </>
+              {canManage && versions.length > 1 && showPreviewControls && (
+                <select
+                  aria-label="选择预览版本"
+                  value={previewVersion}
+                  onChange={(e) => {
+                    setPreviewVersion(Number(e.target.value));
+                    setIframeKey((k) => k + 1);
+                  }}
+                  className="t-sm t-num hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-1 font-medium text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none sm:inline-flex"
+                >
+                  {versions.map((v) => (
+                    <option key={v.id} value={v.version}>
+                      v{v.version}
+                      {v.is_active ? ' (线上)' : ''}
+                    </option>
+                  ))}
+                </select>
               )}
+            </div>
 
-              {activePillar === 'automation' && (
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+              {showPreviewControls && (
                 <>
-                  <div className="no-scrollbar max-w-full overflow-x-auto">
+                  <div className="hidden sm:block">
                     <SpringTabs
-                      layoutId="sub-automation"
+                      layoutId="viewport-tab"
                       size="sm"
-                      value={
-                        tab === 'functions' ||
-                        tab === 'workflows' ||
-                        tab === 'notifications' ||
-                        tab === 'jobs'
-                          ? tab
-                          : 'api'
-                      }
-                      onChange={(v) => setTab(v)}
+                      value={viewport}
+                      onChange={setViewport}
                       options={[
-                        {
-                          value: 'api',
-                          label: tool.api_action_count
-                            ? `AI 接口契约 (${tool.api_action_count})`
-                            : 'AI 接口契约',
-                          icon: <Bot className="h-3.5 w-3.5" />,
-                        },
-                        {
-                          value: 'functions',
-                          label: '请求函数',
-                          icon: <Zap className="h-3.5 w-3.5" />,
-                        },
-                        {
-                          value: 'workflows',
-                          label: '轻工作流',
-                          icon: <Workflow className="h-3.5 w-3.5" />,
-                        },
-                        {
-                          value: 'notifications',
-                          label: '消息推送',
-                          icon: <Bell className="h-3.5 w-3.5" />,
-                        },
-                        {
-                          value: 'jobs',
-                          label: '定时脚本',
-                          icon: <Terminal className="h-3.5 w-3.5" />,
-                        },
+                        { value: 'desktop', label: '', icon: <Monitor className="h-4 w-4" />, ariaLabel: '桌面视图' },
+                        { value: 'mobile', label: '', icon: <Smartphone className="h-4 w-4" />, ariaLabel: '手机视图' },
                       ]}
                     />
                   </div>
-                  <span className="t-sm hidden xl:inline truncate text-[var(--ink-muted)]">
-                    管理 AI 接口、请求函数、轻工作流、推送与定时脚本
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setIframeKey((k) => k + 1)}
+                    aria-label="刷新预览"
+                    title="刷新预览"
+                    className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1.5 text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)]"
+                  >
+                    <RefreshCw className="h-4 w-4" />
+                  </button>
+                  <a
+                    href={liveUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label="在新窗口打开应用"
+                    title="在新窗口打开应用"
+                    className="hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1.5 text-[var(--ink-secondary)] transition-colors ease-studio hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)] sm:inline-flex"
+                  >
+                    <ExternalLink className="h-4 w-4" />
+                  </a>
+                  {canManage && !viewingHistorical && !tool.has_passcode && (
+                    <span className="hidden md:inline-flex">
+                      <CaptureThumbnailButton
+                        status={thumbCapture.status}
+                        onClick={thumbCapture.captureNow}
+                      />
+                    </span>
+                  )}
                 </>
               )}
-            </div>
-          </div>
-        )}
 
-        {tab === 'preview' && viewingHistorical && (
-          <div className="border-t border-[var(--border-hairline)] bg-[var(--accent-soft)] px-4 py-2 sm:px-6">
-            <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-2">
-              <span className="t-sm text-[var(--ink-primary)]">
-                当前正在预览历史版本 v{previewVersion}，同事打开直链默认访问的是线上 v{tool.active_version}。
-              </span>
+              <Suspense
+                fallback={
+                  <span className="t-sm inline-flex items-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-medium text-[var(--ink-muted)]">
+                    分享
+                  </span>
+                }
+              >
+                <SharePopover
+                  liveUrl={liveUrl}
+                  pinnedUrl={pinnedUrl}
+                  pinnedVersion={viewingHistorical ? previewVersion : undefined}
+                  toolName={tool.name}
+                  description={tool.description}
+                  hasPasscode={tool.has_passcode}
+                />
+              </Suspense>
+
               {canManage && (
                 <button
                   type="button"
-                  onClick={() => void handleActivate(previewVersion)}
-                  className="t-sm font-medium text-[var(--accent)] hover:underline"
+                  data-spark="true"
+                  onClick={() => onOpenPublishModal(tool)}
+                  className="t-sm inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-[var(--ink-primary)] px-2.5 py-1.5 font-medium text-white transition-opacity ease-studio hover:opacity-90 sm:px-3.5"
                 >
-                  将 v{previewVersion} 设为线上版本
+                  <Plus className="h-4 w-4" />
+                  <span className="hidden sm:inline">更新版本</span>
+                  <span className="sm:hidden">更新</span>
                 </button>
               )}
             </div>
           </div>
-        )}
 
-        {lifecycleStatus !== 'active' && (
-          <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-2 sm:px-6">
-            <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-2">
-              <span className="t-sm text-[var(--ink-secondary)]">
-                {lifecycleStatus === 'archived'
-                  ? '当前应用已转为只读归档模式：线上数据写入已锁定，仍可正常浏览与导出备份。'
-                  : lifecycleStatus === 'sunsetting'
-                    ? `当前应用处于下线冷静期${sunsetDate ? `（预计 ${sunsetDate} 下线）` : ''}：访客可在页面查看迁移通知并导出数据。`
-                    : '当前应用已下线（410 Gone）：访客将无法正常访问此应用。'}
-              </span>
-              {canManage && tab !== 'settings' && (
-                <button
-                  type="button"
-                  onClick={() => setTab('settings')}
-                  className="t-sm font-medium text-[var(--accent)] hover:underline"
-                >
-                  前往生命周期设置
-                </button>
-              )}
+          {tab === 'preview' && viewingHistorical && (
+            <div className="border-t border-[var(--border-hairline)] bg-[var(--accent-soft)] px-4 py-2 sm:px-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="t-sm text-[var(--ink-primary)]">
+                  当前正在预览历史版本 v{previewVersion}，访客打开直链默认访问的是线上 v{tool.active_version}。
+                </span>
+                {canManage && (
+                  <button
+                    type="button"
+                    onClick={() => void handleActivate(previewVersion)}
+                    className="t-sm font-medium text-[var(--accent)] hover:underline"
+                  >
+                    将 v{previewVersion} 设为线上版本
+                  </button>
+                )}
+              </div>
             </div>
-          </div>
-        )}
+          )}
+
+          {lifecycleStatus !== 'active' && (
+            <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-2 sm:px-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="t-sm text-[var(--ink-secondary)]">
+                  {lifecycleStatus === 'archived'
+                    ? '当前应用已转为只读归档模式：线上数据写入已锁定，仍可正常浏览与导出备份。'
+                    : lifecycleStatus === 'sunsetting'
+                      ? `当前应用处于下线冷静期${sunsetDate ? `（预计 ${sunsetDate} 下线）` : ''}：访客可在页面查看迁移通知并导出数据。`
+                      : '当前应用已下线（410 Gone）：访客将无法正常访问此应用。'}
+                </span>
+                {canManage && tab !== 'settings' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSourceSplitMode(false);
+                      setTab('settings');
+                    }}
+                    className="t-sm font-medium text-[var(--accent)] hover:underline"
+                  >
+                    前往生命周期设置
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Main Content Canvas */}
+        <div className="min-w-0 flex-1">
+          {tab === 'preview' && sourceSplitMode && canManage && (
+            <Suspense fallback={<PanelSuspenseFallback label="正在加载在线源码分屏编辑器..." />}>
+              <LiveSplitSourceEditor
+                slug={slug}
+                tool={tool}
+                baseVersion={previewVersion || tool.active_version}
+                previewUrl={previewUrl}
+                iframeKey={iframeKey}
+                onRefreshPreview={() => setIframeKey((k) => k + 1)}
+                onPublished={(nextTool) => {
+                  setTool(nextTool);
+                  setPreviewVersion(nextTool.active_version);
+                  setIframeKey((k) => k + 1);
+                  void ctrl.loadTool();
+                }}
+              />
+            </Suspense>
+          )}
+
+          {tab === 'preview' && (!sourceSplitMode || !canManage) && (
+            <div
+              key="tab-preview"
+              className={`tb-animate-slide-up ${
+                viewport === 'mobile'
+                  ? 'flex justify-center bg-[var(--bg-subtle)] px-4 py-8'
+                  : 'bg-[var(--bg-surface)]'
+              }`}
+            >
+              <iframe
+                ref={previewIframeRef}
+                key={`${previewUrl}-${iframeKey}`}
+                src={previewUrl}
+                title={tool.name}
+                onLoad={thumbCapture.handleIframeLoad}
+                sandbox="allow-scripts allow-forms allow-downloads allow-popups allow-modals"
+                className={
+                  viewport === 'mobile'
+                    ? 'h-[720px] w-[390px] rounded-2xl border border-[var(--border-hairline)] bg-white shadow-xl'
+                    : 'h-[calc(100vh-104px)] w-full border-0 bg-white'
+                }
+              />
+            </div>
+          )}
+
+          {tab === 'analytics' && canManage && (
+            <div key="tab-analytics" className="tb-animate-slide-up">
+              <Suspense fallback={<PanelSuspenseFallback label="正在加载统计分析..." />}>
+                <ToolAnalyticsPanel
+                  slug={slug}
+                  onSelectVersionFeedback={(ver) => {
+                    setFeedbackVersionFilter(ver);
+                    setTab('feedback');
+                  }}
+                />
+              </Suspense>
+            </div>
+          )}
+
+          {tab === 'feedback' && canManage && (
+            <div key="tab-feedback" className="tb-animate-slide-up">
+              <Suspense fallback={<PanelSuspenseFallback label="正在加载反馈面板..." />}>
+                <ToolFeedbackPanel
+                  slug={slug}
+                  toolName={tool.name}
+                  versions={versions}
+                  initialVersion={feedbackVersionFilter}
+                  onOpenCountChange={setOpenFeedbackCount}
+                />
+              </Suspense>
+            </div>
+          )}
+
+          {tab === 'data' && canManage && (
+            <div key="tab-data" className="tb-animate-slide-up">
+              <Suspense fallback={<PanelSuspenseFallback label="正在加载在线数据表..." />}>
+                <DataWorkspace
+                  slug={slug}
+                  tableAcl={tool.table_acl}
+                  onToolUpdated={(nextTool) => setTool(nextTool)}
+                />
+              </Suspense>
+            </div>
+          )}
+
+          {tab === 'api' && canManage && (
+            <div key="tab-api" className="tb-animate-slide-up">
+              <Suspense fallback={<PanelSuspenseFallback label="正在加载接口契约..." />}>
+                <AppAPIPanel
+                  slug={slug}
+                  toolName={tool.name}
+                  onOpenFunctions={() => setTab('functions')}
+                  onOpenNotifications={() => setTab('notifications')}
+                  onSpecUpdated={(spec) =>
+                    setTool((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            has_api_spec: Boolean(spec && spec.actions?.length > 0),
+                            api_action_count: spec?.actions?.length || 0,
+                          }
+                        : prev
+                    )
+                  }
+                />
+              </Suspense>
+            </div>
+          )}
+
+          {tab === 'functions' && canManage && (
+            <div key="tab-functions" className="tb-animate-slide-up">
+              <Suspense fallback={<PanelSuspenseFallback label="正在加载请求函数..." />}>
+                <ToolFunctionsPanel
+                  slug={slug}
+                  tool={tool}
+                  config={config}
+                  onOpenConnections={onOpenConsoleConnections}
+                />
+              </Suspense>
+            </div>
+          )}
+
+          {tab === 'workflows' && canManage && (
+            <div key="tab-workflows" className="tb-animate-slide-up">
+              <Suspense fallback={<PanelSuspenseFallback label="正在加载轻工作流..." />}>
+                <ToolWorkflowsPanel
+                  slug={slug}
+                  tool={tool}
+                  onOpenConnections={onOpenConsoleConnections}
+                />
+              </Suspense>
+            </div>
+          )}
+
+          {tab === 'notifications' && canManage && (
+            <div key="tab-notifications" className="tb-animate-slide-up">
+              <Suspense fallback={<PanelSuspenseFallback label="正在加载通知与定时规则..." />}>
+                <ToolNotificationsPanel
+                  slug={slug}
+                  tool={tool}
+                  config={config}
+                  onOpenConnections={onOpenConsoleConnections}
+                />
+              </Suspense>
+            </div>
+          )}
+
+          {tab === 'jobs' && canManage && (
+            <div key="tab-jobs" className="tb-animate-slide-up">
+              <Suspense fallback={<PanelSuspenseFallback label="正在加载定时脚本..." />}>
+                <ToolJobsPanel
+                  slug={slug}
+                  tool={tool}
+                  onOpenNotifications={() => setTab('notifications')}
+                />
+              </Suspense>
+            </div>
+          )}
+
+          {tab === 'versions' && canManage && (
+            <div key="tab-versions">
+              <Suspense fallback={<PanelSuspenseFallback label="正在加载版本历史..." />}>
+                <ToolVersionsPanel
+                  versions={versions}
+                  onPublishNewVersion={() => onOpenPublishModal(tool)}
+                  onPreviewVersion={(ver) => {
+                    setPreviewVersion(ver);
+                    setSourceSplitMode(false);
+                    setTab('preview');
+                    setIframeKey((k) => k + 1);
+                  }}
+                  onActivateVersion={(ver) => void handleActivate(ver)}
+                  onOpenFeedbackForVersion={(ver) => {
+                    setFeedbackVersionFilter(ver);
+                    setTab('feedback');
+                  }}
+                  onDownloadVersion={(ver) => void handleDownloadVersion(ver)}
+                  downloadingVersion={downloadingVersion}
+                />
+              </Suspense>
+            </div>
+          )}
+
+          {tab === 'settings' && canManage && (
+            <div key="tab-settings">
+              <Suspense fallback={<PanelSuspenseFallback label="正在加载应用设置..." />}>
+                <ToolSettingsPanel
+                  slug={slug}
+                  tool={tool}
+                  isAdmin={isAdmin}
+                  onToolUpdated={(nextTool, refreshPreview) => {
+                    setTool(nextTool);
+                    if (refreshPreview) {
+                      setIframeKey((k) => k + 1);
+                    }
+                  }}
+                  onOpenPreview={() => {
+                    setPreviewVersion(tool.active_version);
+                    setSourceSplitMode(false);
+                    setTab('preview');
+                  }}
+                  onDeleted={onDeleted}
+                />
+              </Suspense>
+            </div>
+          )}
+        </div>
       </div>
 
-      {tab === 'preview' && sourceSplitMode && canManage && (
-        <Suspense fallback={<PanelSuspenseFallback label="正在加载在线源码分屏编辑器..." />}>
-          <LiveSplitSourceEditor
-            slug={slug}
-            tool={tool}
-            baseVersion={previewVersion || tool.active_version}
-            previewUrl={previewUrl}
-            iframeKey={iframeKey}
-            onRefreshPreview={() => setIframeKey((k) => k + 1)}
-            onPublished={(nextTool) => {
-              setTool(nextTool);
-              setPreviewVersion(nextTool.active_version);
-              setIframeKey((k) => k + 1);
-              void ctrl.loadTool();
-            }}
-          />
-        </Suspense>
-      )}
-
-      {tab === 'preview' && (!sourceSplitMode || !canManage) && (
-        <div
-          key="tab-preview"
-          className={`tb-animate-slide-up ${
-            viewport === 'mobile'
-              ? 'flex justify-center bg-[var(--bg-subtle)] px-4 py-8'
-              : 'bg-[var(--bg-surface)]'
-          }`}
-        >
-          <iframe
-            ref={previewIframeRef}
-            key={`${previewUrl}-${iframeKey}`}
-            src={previewUrl}
-            title={tool.name}
-            onLoad={thumbCapture.handleIframeLoad}
-            sandbox="allow-scripts allow-forms allow-downloads allow-popups allow-modals"
-            className={
-              viewport === 'mobile'
-                ? 'h-[720px] w-[390px] rounded-2xl border border-[var(--border-hairline)] bg-white shadow-xl'
-                : 'h-[calc(100vh-152px)] w-full border-0 bg-white'
-            }
-          />
-        </div>
-      )}
-
-      {tab === 'analytics' && canManage && (
-        <div key="tab-analytics" className="tb-animate-slide-up">
-          <Suspense fallback={<PanelSuspenseFallback label="正在加载统计分析..." />}>
-            <ToolAnalyticsPanel
-              slug={slug}
-              onSelectVersionFeedback={(ver) => {
-                setFeedbackVersionFilter(ver);
-                setTab('feedback');
-              }}
-            />
-          </Suspense>
-        </div>
-      )}
-
-      {tab === 'feedback' && canManage && (
-        <div key="tab-feedback" className="tb-animate-slide-up">
-          <Suspense fallback={<PanelSuspenseFallback label="正在加载反馈面板..." />}>
-            <ToolFeedbackPanel
-              slug={slug}
-              toolName={tool.name}
-              versions={versions}
-              initialVersion={feedbackVersionFilter}
-              onOpenCountChange={setOpenFeedbackCount}
-            />
-          </Suspense>
-        </div>
-      )}
-
-      {tab === 'data' && canManage && (
-        <div key="tab-data" className="tb-animate-slide-up">
-          <Suspense fallback={<PanelSuspenseFallback label="正在加载在线数据表..." />}>
-            <DataWorkspace
-              slug={slug}
-              tableAcl={tool.table_acl}
-              onToolUpdated={(nextTool) => setTool(nextTool)}
-            />
-          </Suspense>
-        </div>
-      )}
-
-      {tab === 'api' && canManage && (
-        <div key="tab-api" className="tb-animate-slide-up">
-          <Suspense fallback={<PanelSuspenseFallback label="正在加载接口契约..." />}>
-            <AppAPIPanel
-              slug={slug}
-              toolName={tool.name}
-              onOpenFunctions={() => setTab('functions')}
-              onOpenNotifications={() => setTab('notifications')}
-              onSpecUpdated={(spec) =>
-                setTool((prev) =>
-                  prev
-                    ? {
-                        ...prev,
-                        has_api_spec: Boolean(spec && spec.actions?.length > 0),
-                        api_action_count: spec?.actions?.length || 0,
-                      }
-                    : prev
-                )
-              }
-            />
-          </Suspense>
-        </div>
-      )}
-
-      {tab === 'functions' && canManage && (
-        <div key="tab-functions" className="tb-animate-slide-up">
-          <Suspense fallback={<PanelSuspenseFallback label="正在加载请求函数..." />}>
-            <ToolFunctionsPanel
-              slug={slug}
-              tool={tool}
-              config={config}
-              onOpenConnections={onOpenConsoleConnections}
-            />
-          </Suspense>
-        </div>
-      )}
-
-      {tab === 'workflows' && canManage && (
-        <div key="tab-workflows" className="tb-animate-slide-up">
-          <Suspense fallback={<PanelSuspenseFallback label="正在加载轻工作流..." />}>
-            <ToolWorkflowsPanel
-              slug={slug}
-              tool={tool}
-              onOpenConnections={onOpenConsoleConnections}
-            />
-          </Suspense>
-        </div>
-      )}
-
-      {tab === 'notifications' && canManage && (
-        <div key="tab-notifications" className="tb-animate-slide-up">
-          <Suspense fallback={<PanelSuspenseFallback label="正在加载通知与定时规则..." />}>
-            <ToolNotificationsPanel
-              slug={slug}
-              tool={tool}
-              config={config}
-              onOpenConnections={onOpenConsoleConnections}
-            />
-          </Suspense>
-        </div>
-      )}
-
-      {tab === 'jobs' && canManage && (
-        <div key="tab-jobs" className="tb-animate-slide-up">
-          <Suspense fallback={<PanelSuspenseFallback label="正在加载定时脚本..." />}>
-            <ToolJobsPanel
-              slug={slug}
-              tool={tool}
-              onOpenNotifications={() => setTab('notifications')}
-            />
-          </Suspense>
-        </div>
-      )}
-
-      {tab === 'versions' && canManage && (
-        <div key="tab-versions">
-          <Suspense fallback={<PanelSuspenseFallback label="正在加载版本历史..." />}>
-            <ToolVersionsPanel
-              versions={versions}
-              onPublishNewVersion={() => onOpenPublishModal(tool)}
-              onPreviewVersion={(ver) => {
-                setPreviewVersion(ver);
-                setTab('preview');
-                setIframeKey((k) => k + 1);
-              }}
-              onActivateVersion={(ver) => void handleActivate(ver)}
-              onOpenFeedbackForVersion={(ver) => {
-                setFeedbackVersionFilter(ver);
-                setTab('feedback');
-              }}
-              onDownloadVersion={(ver) => void handleDownloadVersion(ver)}
-              downloadingVersion={downloadingVersion}
-            />
-          </Suspense>
-        </div>
-      )}
-
-      {tab === 'settings' && canManage && (
-        <div key="tab-settings">
-          <Suspense fallback={<PanelSuspenseFallback label="正在加载应用设置..." />}>
-            <ToolSettingsPanel
-              slug={slug}
-              tool={tool}
-              isAdmin={isAdmin}
-              onToolUpdated={(nextTool, refreshPreview) => {
-                setTool(nextTool);
-                if (refreshPreview) {
-                  setIframeKey((k) => k + 1);
-                }
-              }}
-              onOpenPreview={() => {
-                setPreviewVersion(tool.active_version);
-                setTab('preview');
-              }}
-              onDeleted={onDeleted}
-            />
-          </Suspense>
-        </div>
+      {canManage && (
+        <ToolWorkspaceMobileDrawer
+          open={mobileNavOpen}
+          onClose={() => setMobileNavOpen(false)}
+          toolName={tool.name}
+          groups={navGroups}
+          activeId={activeNavId}
+          onSelect={handleSelectNav}
+        />
       )}
     </div>
   );

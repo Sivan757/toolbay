@@ -8,6 +8,7 @@ import type { AppAPIPanelProps } from './app-api/appApiHelpers';
 
 export const AppAPIPanel: React.FC<AppAPIPanelProps> = (props) => {
   const ctrl = useAppAPIPanelController(props);
+  const [mcpConfigExpanded, setMcpConfigExpanded] = React.useState(false);
   const { slug, toolName, copiedId, specLoading, savedSpec, rawSpec, setRawSpec, specSaving, specClearing, specSaveError, setSpecSaveError, confirmClearSpecOpen, setConfirmClearSpecOpen, selectedActionName, actionInputRaw, setActionInputRaw, invoking, invokeResult, mcpEndpoint, openApiUrl, actionsEndpoint, mcpClientSnippet, copyText, draftParse, runnerActions, selectedAction, handleSelectAction, handleLoadTemplate, handleLoadScriptTemplate, handleSaveSpec, handleConfirmClearSpec, handleInvokeAction, hasUnsavedSpecChanges, savedActionCount } = ctrl;
   const activeSpec = draftParse.spec || savedSpec;
   const scriptActionCount = runnerActions.filter((a) => a.kind === 'script').length;
@@ -15,10 +16,9 @@ export const AppAPIPanel: React.FC<AppAPIPanelProps> = (props) => {
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
       <div className="border-b border-[var(--border-hairline)] pb-4">
-        <h2 className="t-heading">接口契约与自动化</h2>
+        <h2 className="t-heading">AI 接口契约</h2>
         <p className="t-body mt-1 text-[var(--ink-secondary)]">
-          为{toolName ? `「${toolName}」` : '当前微应用'}暴露 Per-App MCP 工具集与 OpenAPI 3.1
-          接口；事件推送与定时提醒可在「消息推送与提醒」中统一配置。
+          为{toolName ? `「${toolName}」` : '当前微应用'}提供专属 AI 工具地址与标准接口文档；事件推送与定时提醒可在「消息推送」中统一配置。
         </p>
       </div>
 
@@ -28,23 +28,26 @@ export const AppAPIPanel: React.FC<AppAPIPanelProps> = (props) => {
           <div>
             <h3 className="t-heading flex items-center gap-2">
               <Bot className="h-4 w-4 text-[var(--accent)]" />
-              Per-App AI 接入（MCP & OpenAPI 3.1）
+              专属 AI 接入地址
             </h3>
             <p className="t-sm mt-1 text-[var(--ink-secondary)]">
-              每个微应用拥有独立的语义化 MCP 端点与标准 OpenAPI 3.1 描述，AI 客户端可直接按业务 Action
-              操作数据。
+              复制下方地址到 AI 客户端，即可直接按业务能力读写当前微应用数据。
             </p>
           </div>
           <span
             className={`t-sm t-num rounded-md px-2.5 py-1 font-medium ${
-              savedActionCount > 0
-                ? 'bg-[var(--mint-soft)] text-[var(--ok)]'
-                : 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)]'
+              specLoading
+                ? 'bg-[var(--bg-subtle)] text-[var(--ink-muted)]'
+                : savedActionCount > 0
+                  ? 'bg-[var(--mint-soft)] text-[var(--ok)]'
+                  : 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)]'
             }`}
           >
-            {savedActionCount > 0
-              ? `已启用 ${savedActionCount} 个语义 Action`
-              : '未定义声明式 Action（通用数据模式）'}
+            {specLoading
+              ? '正在加载接口定义...'
+              : savedActionCount > 0
+                ? `已启用 ${savedActionCount} 个业务接口`
+                : '尚未自定义业务接口（当前提供通用数据读写）'}
           </span>
         </div>
 
@@ -52,21 +55,21 @@ export const AppAPIPanel: React.FC<AppAPIPanelProps> = (props) => {
           {[
             {
               id: 'mcp-endpoint',
-              label: 'Per-App Semantic MCP Endpoint',
+              label: '专属 AI 接口地址 (MCP)',
               value: mcpEndpoint,
-              toast: '已复制 Per-App MCP 端点地址',
+              toast: '已复制专属 AI 接口地址',
             },
             {
               id: 'openapi-url',
-              label: 'OpenAPI 3.1 Spec URL',
+              label: '标准接口文档 (OpenAPI 3.1)',
               value: openApiUrl,
-              toast: '已复制 OpenAPI 3.1 文档地址',
+              toast: '已复制标准接口文档地址',
             },
             {
               id: 'actions-endpoint',
-              label: 'Actions Endpoint',
+              label: '接口直接调用地址',
               value: actionsEndpoint,
-              toast: '已复制 Actions 调用地址',
+              toast: '已复制接口直接调用地址',
             },
           ].map((item) => (
             <div
@@ -95,11 +98,15 @@ export const AppAPIPanel: React.FC<AppAPIPanelProps> = (props) => {
           ))}
         </div>
 
-        <div className="mt-4 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-4">
+        <div className="mt-4 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="t-sm font-medium text-[var(--ink-primary)]">
-              Cursor / Claude Desktop / OpenClaw MCP 客户端配置片段
-            </span>
+            <button
+              type="button"
+              onClick={() => setMcpConfigExpanded((v) => !v)}
+              className="t-sm font-medium text-[var(--ink-primary)] hover:text-[var(--accent)]"
+            >
+              {mcpConfigExpanded ? '▾ 收起 AI 客户端配置 JSON' : '▸ 查看 / 复制 AI 客户端配置 JSON'}
+            </button>
             <button
               type="button"
               onClick={() => void copyText('mcp-json', mcpClientSnippet, '已复制 MCP 客户端配置 JSON')}
@@ -113,14 +120,16 @@ export const AppAPIPanel: React.FC<AppAPIPanelProps> = (props) => {
               {copiedId === 'mcp-json' ? '已复制配置' : '复制 MCP 配置'}
             </button>
           </div>
-          <pre className="t-sm t-mono mt-2.5 overflow-x-auto rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 leading-relaxed text-[var(--ink-primary)]">
-            {mcpClientSnippet}
-          </pre>
-          <p className="t-sm mt-2 text-[var(--ink-muted)]">
-            请将 <span className="t-mono">&lt;YOUR_SCOPED_TOKEN&gt;</span> 替换为在工作台「凭证与令牌」中心生成的
-            Scoped API 令牌（建议限定当前应用 <span className="t-mono">{slug}</span> 与{' '}
-            <span className="t-mono">data:read / data:write</span> 权限）。
-          </p>
+          {mcpConfigExpanded && (
+            <>
+              <pre className="t-sm t-mono mt-2.5 overflow-x-auto rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 leading-relaxed text-[var(--ink-primary)]">
+                {mcpClientSnippet}
+              </pre>
+              <p className="t-sm mt-2 text-[var(--ink-muted)]">
+                请将 <span className="t-mono">&lt;YOUR_SCOPED_TOKEN&gt;</span> 替换为在工作台「令牌」中心生成的受限访问令牌（建议限定当前应用 <span className="t-mono">{slug}</span> 与最小读写权限）。
+              </p>
+            </>
+          )}
         </div>
       </section>
 

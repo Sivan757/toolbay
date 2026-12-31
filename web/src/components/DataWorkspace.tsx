@@ -12,6 +12,7 @@ export const DataWorkspace: React.FC<DataWorkspaceProps> = (props) => {
   const ctrl = useDataWorkspaceController(props);
   const { slug, notify, summary, selectedTable, setSelectedTable, setRows, search, setSearch, loading, aclSavingTable, ruleTableName, setRuleTableName, ruleMode, setRuleMode, ruleSaving, setKvModalOpen, setKvKey, setKvText, confirmState, setConfirmState, confirmLoading, setConfirmLoading, loadSummary, allTables, currentTableMode, handleChangeTableACL, handleCreateRule, columns, filteredRows, openAddRow, openEditRow } = ctrl;
   const activeTableReqRef = React.useRef<string>('');
+  const [ruleFormOpen, setRuleFormOpen] = React.useState(false);
   return (
     <div className="mx-auto max-w-[1360px] px-4 py-6 sm:px-6">
       <div className="overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
@@ -75,41 +76,50 @@ export const DataWorkspace: React.FC<DataWorkspaceProps> = (props) => {
               )}
             </div>
 
-            {/* Pre-configure table ACL rule before rows exist */}
-            <form
-              onSubmit={handleCreateRule}
-              className="mt-4 space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3"
-            >
-              <div className="t-sm flex items-center gap-1.5 font-medium text-[var(--ink-primary)]">
+            {/* Pre-configure table ACL rule before rows exist (collapsed by default) */}
+            <div className="mt-4">
+              <button
+                type="button"
+                onClick={() => setRuleFormOpen((v) => !v)}
+                className="t-sm inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-medium text-[var(--ink-secondary)] transition-colors hover:text-[var(--ink-primary)]"
+              >
                 <Shield className="h-3.5 w-3.5 text-[var(--accent)]" />
-                <span>预置表权限规则</span>
-              </div>
-              <input
-                value={ruleTableName}
-                onChange={(e) => setRuleTableName(e.target.value)}
-                placeholder="输入表名，如 submissions"
-                className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:bg-[var(--bg-surface)] focus:outline-none"
-              />
-              <div className="flex items-center gap-1.5">
-                <select
-                  aria-label="预置权限模式"
-                  value={ruleMode}
-                  onChange={(e) => setRuleMode(e.target.value as TableACLMode)}
-                  className="t-sm min-w-0 flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-1.5 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
+                <span>{ruleFormOpen ? '收起权限规则配置' : '预置表权限规则'}</span>
+              </button>
+
+              {ruleFormOpen && (
+                <form
+                  onSubmit={handleCreateRule}
+                  className="mt-2 space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3"
                 >
-                  <option value="read_write">公开读写</option>
-                  <option value="append_only">仅追加 (append_only)</option>
-                  <option value="read_only">公开只读 (read_only)</option>
-                </select>
-                <button
-                  type="submit"
-                  disabled={ruleSaving || !ruleTableName.trim()}
-                  className="t-sm shrink-0 rounded-lg bg-[var(--ink-primary)] px-2.5 py-1.5 font-medium text-white transition-opacity ease-studio hover:opacity-90 disabled:opacity-45"
-                >
-                  {ruleSaving ? '保存中' : '设置'}
-                </button>
-              </div>
-            </form>
+                  <input
+                    value={ruleTableName}
+                    onChange={(e) => setRuleTableName(e.target.value)}
+                    placeholder="输入表名，如 submissions"
+                    className="t-sm w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:bg-[var(--bg-surface)] focus:outline-none"
+                  />
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      aria-label="预置权限模式"
+                      value={ruleMode}
+                      onChange={(e) => setRuleMode(e.target.value as TableACLMode)}
+                      className="t-sm min-w-0 flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-1.5 text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
+                    >
+                      <option value="read_write">公开读写</option>
+                      <option value="append_only">仅允许新增记录</option>
+                      <option value="read_only">访客只读</option>
+                    </select>
+                    <button
+                      type="submit"
+                      disabled={ruleSaving || !ruleTableName.trim()}
+                      className="t-sm shrink-0 rounded-lg bg-[var(--ink-primary)] px-2.5 py-1.5 font-medium text-white transition-opacity ease-studio hover:opacity-90 disabled:opacity-45"
+                    >
+                      {ruleSaving ? '保存中' : '设置'}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
 
             <div className="mt-6 border-t border-[var(--border-hairline)] pt-4">
               <div className="flex items-center justify-between">
@@ -210,8 +220,8 @@ export const DataWorkspace: React.FC<DataWorkspaceProps> = (props) => {
                       className="t-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 font-medium text-[var(--ink-primary)] focus:border-[var(--accent)] focus:bg-[var(--bg-surface)] focus:outline-none disabled:opacity-60"
                     >
                       <option value="read_write">公开读写</option>
-                      <option value="append_only">仅追加 (append_only)</option>
-                      <option value="read_only">公开只读 (read_only)</option>
+                      <option value="append_only">仅允许新增记录</option>
+                      <option value="read_only">访客只读</option>
                     </select>
                   </div>
 

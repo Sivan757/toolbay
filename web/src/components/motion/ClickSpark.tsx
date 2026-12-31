@@ -81,7 +81,7 @@ export const ClickSpark: React.FC<ClickSparkProps> = ({
 
     const onPointerDown = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
-      if (!target || !target.closest('button, a, [role="button"]')) return;
+      if (!target || !target.closest('[data-spark="true"]')) return;
       const now = performance.now();
       for (let i = 0; i < sparkCount; i++) {
         sparksRef.current.push({

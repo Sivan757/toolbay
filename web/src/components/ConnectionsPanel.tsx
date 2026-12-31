@@ -108,8 +108,8 @@ export const ConnectionsPanel: React.FC<ConnectionsPanelProps> = (props) => {
             </h2>
             <p className="t-sm mt-1 text-[var(--ink-secondary)]">
               {mode === 'platform_admin'
-                ? '全站可复用的大模型网关、远程 MCP、外部 API 与通知通道，开发者通过 ctx.conn() 按权限调用且永不接触底层密钥。'
-                : '集中管理大模型网关 (llm_provider)、远程 MCP (upstream_mcp)、外部 HTTP API 与飞书/Webhook 通知通道。'}
+                ? '全站可复用的大模型服务、远程工具服务、外部接口与通知通道，应用按权限安全调用且不暴露底层密钥。'
+                : '集中管理大模型服务、远程工具服务、外部接口与飞书/消息通知通道。'}
             </p>
           </div>
 
